@@ -162,8 +162,8 @@ For Telegram, point your bot's webhook at `<NEXT_PUBLIC_APP_URL>/api/telegram-we
 | `HYDRADB_DATABASE` _(optional)_ | HydraDB database (workspace) the agent reads and writes |
 | `HYDRADB_COLLECTION` _(optional)_ | Collection scope inside that database |
 | `HYDRADB_BASE_URL` _(optional)_ | Override the HydraDB API host (default `https://api.hydradb.com`) |
-| `SIGNUP_RESTRICTED` _(recommended)_ | `true` gates account creation to `ALLOWED_EMAIL_DOMAINS` / `ALLOWED_EMAILS` / `SIGNUP_INVITE_CODE`. Registration is open otherwise |
-| `ALLOWED_EMAIL_DOMAINS` _(optional)_ | Comma-separated domains allowed to sign up (`hydradb.com` is always allowed) |
+| `SIGNUP_RESTRICTED` _(optional)_ | `true` gates account creation to `ALLOWED_EMAIL_DOMAINS` / `ALLOWED_EMAILS` / `SIGNUP_INVITE_CODE`. Registration is open otherwise |
+| `ALLOWED_EMAIL_DOMAINS` _(optional)_ | Comma-separated domains allowed to sign up when `SIGNUP_RESTRICTED=true` (none are allowed by default) |
 | `TELEGRAM_BOT_TOKEN` _(optional)_ | Telegram bot |
 | `TELEGRAM_BOT_USERNAME` _(optional)_ | Telegram bot |
 | `TELEGRAM_WEBHOOK_SECRET` _(optional)_ | Telegram webhook auth |

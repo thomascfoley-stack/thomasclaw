@@ -60,19 +60,19 @@ const redisRateLimitStorage = isRedisConfigured()
     }
   : {};
 
-// Who may CREATE an account. Allowed if ANY of these match:
-//   - email on an allowed domain (hydradb.com is always allowed; extra domains
-//     via ALLOWED_EMAIL_DOMAINS) - applies to BOTH password and Google sign-up.
+// Who may CREATE an account. Registration is OPEN to everyone unless
+// SIGNUP_RESTRICTED="true". When restricted, allowed if ANY of these match:
+//   - email on a domain listed in ALLOWED_EMAIL_DOMAINS - applies to BOTH
+//     password and Google sign-up.
 //   - email on the explicit ALLOWED_EMAILS list ("anyone I tell you").
 //   - a valid SIGNUP_INVITE_CODE (password form only, via the x-invite-code
 //     header) - lets anyone with the code in regardless of email.
 // Enforced in the user.create.before hook so Google sign-up can't slip past the
 // email gate (OAuth carries no invite-code header).
-// Registration is OPEN to everyone unless SIGNUP_RESTRICTED="true", in which
-// case the gate below (allowed domains / emails / invite code) applies.
+// No domain is hardcoded here: the allow-list comes entirely from env vars.
 const signupRestricted = env.SIGNUP_RESTRICTED === "true";
 
-const BASE_ALLOWED_DOMAINS = ["hydradb.com"];
+const BASE_ALLOWED_DOMAINS: string[] = [];
 
 const ALLOWED_DOMAINS = Array.from(
   new Set([
@@ -98,15 +98,17 @@ function emailAllowed(email: string): boolean {
   return ALLOWED_DOMAINS.includes(domain);
 }
 
-// Exported so the login page can show the real gate (actual allowed domains,
-// invite-code availability) instead of a hardcoded guess.
+// Exported so the login page can show the real gate (configured domains,
+// invited addresses, invite-code availability) instead of a hardcoded guess.
 export function signupRestrictionMessage(): string {
-  const domains = ALLOWED_DOMAINS.map((d) => `@${d}`).join(", ");
-  const extra = ALLOWED_EMAILS.length
-    ? " (and specifically-invited addresses)"
-    : "";
-  const code = env.SIGNUP_INVITE_CODE ? " - or enter a valid invite code" : "";
-  return `Sign-up is restricted to ${domains}${extra}${code}.`;
+  const ways: string[] = [];
+  if (ALLOWED_DOMAINS.length) {
+    ways.push(`an email on ${ALLOWED_DOMAINS.map((d) => `@${d}`).join(", ")}`);
+  }
+  if (ALLOWED_EMAILS.length) ways.push("a specifically-invited address");
+  if (env.SIGNUP_INVITE_CODE) ways.push("a valid invite code");
+  if (!ways.length) return "Sign-up is currently closed on this instance.";
+  return `Sign-up is restricted - requires ${ways.join(", or ")}.`;
 }
 
 // Constant-time check of the shared signup code (x-invite-code header). When a

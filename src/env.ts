@@ -88,8 +88,8 @@ export const env = createEnv({
     GOOGLE_CLIENT_SECRET: z.string().optional(),
 
     // Sign-up gate. Account creation is allowed if ANY of these match:
-    //   ALLOWED_EMAIL_DOMAINS: comma-separated domains (composio.dev is always
-    //     allowed regardless). Applies to BOTH Google and password sign-up.
+    //   ALLOWED_EMAIL_DOMAINS: comma-separated domains (no domain is allowed by
+    //     default). Applies to BOTH Google and password sign-up.
     //   ALLOWED_EMAILS: comma-separated specific addresses ("anyone I tell you").
     //   SIGNUP_INVITE_CODE: a shared code that lets ANYONE sign up with the
     //     password form (sent as the x-invite-code header) regardless of email.
