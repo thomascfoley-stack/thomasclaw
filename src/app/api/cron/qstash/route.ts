@@ -13,7 +13,7 @@ import { runSingleCronJob } from "~/server/cron/run-single-job";
 // not for a failed RUN (run failures are the job's own retry/auto-pause
 // domain, so those still ack 200).
 // Pro + Fluid Compute ceiling - the runner's 720s wall clock needs headroom.
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 const deliveryBody = z.object({ jobId: z.string() });
 
