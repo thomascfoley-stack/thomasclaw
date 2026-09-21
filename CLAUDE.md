@@ -31,7 +31,7 @@ This dashboard uses a **single tRPC backend** running within Next.js. Auth is ha
 - Route handler at `src/app/api/auth/[...all]/route.ts`
 - Client module at `src/clients/auth/react.tsx` (exports `authClient` from `better-auth/react`)
 - Username/password login via Better Auth; optional Google OAuth (`socialProviders.google`, gated on `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`)
-- `ALLOWED_EMAIL_DOMAINS` (comma-separated) gates account creation for BOTH password and Google via a `databaseHooks.user.create.before` hook, so social login can't bypass the `SIGNUP_INVITE_CODE` cell gate
+- `BASE_ALLOWED_DOMAINS` in `auth.ts` is `hydradb.com` (always allowed); `ALLOWED_EMAIL_DOMAINS` (comma-separated) adds more and gates account creation for BOTH password and Google via a `databaseHooks.user.create.before` hook, so social login can't bypass the `SIGNUP_INVITE_CODE` cell gate
 - Session model: `{ user, session }` (no org/project)
 
 ```
@@ -493,6 +493,7 @@ src/server/clients/
 ├── composio.ts   # Composio SDK (@composio/core) - per-user key loaded from ComposioClawInstance
 ├── telegram.ts   # Telegram Bot API helper
 ├── redis.ts      # Redis client (resumable streams, streaming state, abort flags)
+├── hydradb.ts    # HydraDB v2 HTTP client (graph context layer) - powers the hydra_* agent tools
 └── db.ts         # Prisma client
 ```
 

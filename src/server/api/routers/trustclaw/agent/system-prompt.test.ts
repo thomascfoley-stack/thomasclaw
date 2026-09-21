@@ -65,6 +65,33 @@ describe("buildSystemPrompt", () => {
     });
   });
 
+  describe("HydraDB tool docs follow the ToolSet", () => {
+    it("omits every hydra section when hydra is off", () => {
+      const prompt = buildSystemPrompt(baseParams);
+      expect(prompt).not.toContain("### hydra_search");
+      expect(prompt).not.toContain("### hydra_relations");
+      expect(prompt).not.toContain("### hydra_remember");
+    });
+
+    it("advertises all three hydra tools when configured", () => {
+      const prompt = buildSystemPrompt({ ...baseParams, hydra: true });
+      expect(prompt).toContain("### hydra_search");
+      expect(prompt).toContain("### hydra_relations");
+      expect(prompt).toContain("### hydra_remember");
+    });
+
+    it("keeps read tools but drops hydra_remember in incognito", () => {
+      const prompt = buildSystemPrompt({
+        ...baseParams,
+        hydra: true,
+        incognito: true,
+      });
+      expect(prompt).toContain("### hydra_search");
+      expect(prompt).toContain("### hydra_relations");
+      expect(prompt).not.toContain("### hydra_remember");
+    });
+  });
+
   describe("current time rendering", () => {
     it("formats the frozen clock in the user's timezone", () => {
       const utc = buildSystemPrompt(baseParams);

@@ -1,6 +1,7 @@
 import { ToolLoopAgent, stepCountIs } from "ai";
 import type { ToolSet, SystemModelMessage } from "ai";
 import { db } from "~/server/clients/db";
+import { isHydraConfigured } from "~/server/clients/hydradb";
 import { getComposioForInstance } from "~/server/clients/composio";
 import { loadMcpTools } from "~/server/clients/mcp";
 import { resolveAgentModel, isHouseModel } from "./resolve-model";
@@ -303,6 +304,7 @@ export async function prepareAgentRun(
       // free Kimi/DeepSeek (the mainstream path since key-less onboarding).
       uncensored: isHouseModel(instance.anthropicModel) && !personaApplies,
       incognito,
+      hydra: isHydraConfigured(),
     }),
   );
 

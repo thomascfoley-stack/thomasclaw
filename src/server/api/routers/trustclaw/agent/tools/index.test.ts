@@ -40,9 +40,43 @@ describe("createCustomTools", () => {
     }
   });
 
+  describe("HydraDB tools", () => {
+    it("are absent when hydra is off", () => {
+      const tools = createCustomTools("instance-1", "UTC", { hydra: false });
+      expect(tools).not.toHaveProperty("hydra_search");
+      expect(tools).not.toHaveProperty("hydra_relations");
+      expect(tools).not.toHaveProperty("hydra_remember");
+    });
+
+    it("adds search, relations and remember when configured", () => {
+      const tools = createCustomTools("instance-1", "UTC", { hydra: true });
+      expect(Object.keys(tools).sort()).toEqual([
+        "generate_image",
+        "hydra_relations",
+        "hydra_remember",
+        "hydra_search",
+        "memory_save",
+        "memory_search",
+        "schedule",
+      ]);
+    });
+
+    it("keeps read-only hydra tools but drops the write path in incognito", () => {
+      const tools = createCustomTools("instance-1", "UTC", {
+        hydra: true,
+        incognito: true,
+      });
+      expect(tools).toHaveProperty("hydra_search");
+      expect(tools).toHaveProperty("hydra_relations");
+      expect(tools).not.toHaveProperty("hydra_remember");
+      expect(tools).not.toHaveProperty("memory_save");
+    });
+  });
+
   it("returns real tool definitions with descriptions and input schemas", () => {
     const tools = createCustomTools("instance-1", "America/New_York", {
       activeBucket: "work",
+      hydra: true,
     });
     for (const [name, tool] of Object.entries(tools)) {
       expect(tool?.description, `${name} description`).toBeTruthy();
