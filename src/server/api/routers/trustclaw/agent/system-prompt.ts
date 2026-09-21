@@ -16,6 +16,8 @@ interface SystemPromptParams {
   uncensored?: boolean;
   // Incognito chats have no memory tools - the prompt must not advertise them.
   incognito?: boolean;
+  // HydraDB tools are present only when the deploy is configured for it.
+  hydra?: boolean;
 }
 
 const DEFAULT_SOUL_PROMPT = `## Who You Are
@@ -144,11 +146,26 @@ This chat is in incognito mode: you have NO memory tools and no recall of saved 
 
 `;
 
+// HydraDB docs render only when the tools exist this turn (same rule as the
+// memory tools). hydra_remember is additionally dropped in incognito.
+const HYDRA_TOOLS_DESCRIPTION = `### hydra_search
+Search the HydraDB context layer: a graph-backed store of ingested knowledge and saved memories, separate from your own memory_search store. Use it when the user asks about documents, people, projects or facts that live in HydraDB, or when memory_search comes up empty on something that sounds like organizational knowledge. Results include source titles and a relevance score.
+
+### hydra_relations
+Traverse the HydraDB knowledge graph as subject / predicate / object triplets. Use it after hydra_search to see what a source connects to (pass its sourceId), or to answer "how is X related to Y" questions that similarity search alone cannot.
+
+{{HYDRA_WRITE_SECTION}}`;
+
+const HYDRA_WRITE_DESCRIPTION = `### hydra_remember
+Store durable facts in HydraDB so they become searchable and linked in its graph. Use it when the user explicitly asks to save something to HydraDB. Only claim a memory was stored if the call returned saved > 0.
+
+`;
+
 const CUSTOM_TOOLS_DESCRIPTION = `## Your Custom Tools
 
 Beyond the Composio Tool Router, you have these built-in capabilities:
 
-{{MEMORY_SECTION}}### generate_image
+{{MEMORY_SECTION}}{{HYDRA_SECTION}}### generate_image
 Generate an image from a text prompt (returns a URL that's displayed inline in the chat). Use this when the user asks you to create, draw, design, or make an image, mockup, logo, or visual. Write a detailed prompt; pick a size (square/landscape/portrait) that fits the request.
 
 ### schedule
@@ -244,11 +261,17 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
   }
 
   sections.push(COMPOSIO_TOOLS_DESCRIPTION);
+  const hydraSection = params.hydra
+    ? HYDRA_TOOLS_DESCRIPTION.replace(
+        "{{HYDRA_WRITE_SECTION}}",
+        params.incognito ? "" : HYDRA_WRITE_DESCRIPTION,
+      )
+    : "";
   sections.push(
     CUSTOM_TOOLS_DESCRIPTION.replace(
       "{{MEMORY_SECTION}}",
       params.incognito ? INCOGNITO_MEMORY_NOTE : MEMORY_TOOLS_DESCRIPTION,
-    ),
+    ).replace("{{HYDRA_SECTION}}", hydraSection),
   );
 
   if (params.skills && params.skills.length > 0) {

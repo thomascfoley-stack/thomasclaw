@@ -61,7 +61,7 @@ const redisRateLimitStorage = isRedisConfigured()
   : {};
 
 // Who may CREATE an account. Allowed if ANY of these match:
-//   - email on an allowed domain (composio.dev is always allowed; extra domains
+//   - email on an allowed domain (hydradb.com is always allowed; extra domains
 //     via ALLOWED_EMAIL_DOMAINS) - applies to BOTH password and Google sign-up.
 //   - email on the explicit ALLOWED_EMAILS list ("anyone I tell you").
 //   - a valid SIGNUP_INVITE_CODE (password form only, via the x-invite-code
@@ -72,7 +72,7 @@ const redisRateLimitStorage = isRedisConfigured()
 // case the gate below (allowed domains / emails / invite code) applies.
 const signupRestricted = env.SIGNUP_RESTRICTED === "true";
 
-const BASE_ALLOWED_DOMAINS = ["composio.dev"];
+const BASE_ALLOWED_DOMAINS = ["hydradb.com"];
 
 const ALLOWED_DOMAINS = Array.from(
   new Set([

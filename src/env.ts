@@ -67,6 +67,15 @@ export const env = createEnv({
     LIVEKIT_API_SECRET: z.string().optional(),
     VOICE_WORKER_SHARED_SECRET: z.string().optional(),
 
+    // HydraDB (optional). When BOTH the key and the database are set, the agent
+    // gets hydra_search / hydra_relations / hydra_remember tools that read and
+    // write the HydraDB context layer alongside its own pgvector memory. Base
+    // URL and collection are optional overrides. See server/clients/hydradb.ts.
+    HYDRADB_API_KEY: z.string().optional(),
+    HYDRADB_DATABASE: z.string().optional(),
+    HYDRADB_COLLECTION: z.string().optional(),
+    HYDRADB_BASE_URL: z.string().url().optional(),
+
     // Cron auth. Required in production so unauthenticated callers can't hit
     // /api/cron/* endpoints. Vercel auto-injects this when crons are configured
     // in vercel.json; the trustclaw deploy CLI also generates one on first deploy.
@@ -115,6 +124,10 @@ export const env = createEnv({
     MOONSHOT_API_KEY: process.env.MOONSHOT_API_KEY,
     SMALLEST_API_KEY: process.env.SMALLEST_API_KEY,
     COMPOSIO_API_KEY: process.env.COMPOSIO_API_KEY,
+    HYDRADB_API_KEY: process.env.HYDRADB_API_KEY,
+    HYDRADB_DATABASE: process.env.HYDRADB_DATABASE,
+    HYDRADB_COLLECTION: process.env.HYDRADB_COLLECTION,
+    HYDRADB_BASE_URL: process.env.HYDRADB_BASE_URL,
     LIVEKIT_API_KEY: process.env.LIVEKIT_API_KEY,
     LIVEKIT_API_SECRET: process.env.LIVEKIT_API_SECRET,
     VOICE_WORKER_SHARED_SECRET: process.env.VOICE_WORKER_SHARED_SECRET,
