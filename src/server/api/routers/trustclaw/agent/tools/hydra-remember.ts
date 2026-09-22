@@ -1,6 +1,9 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
-import { hydraIngestMemories } from "~/server/clients/hydradb";
+import {
+  hydraCollectionFor,
+  hydraIngestMemories,
+} from "~/server/clients/hydradb";
 import {
   hydraRememberSchema,
   type HydraRememberInput,
@@ -19,6 +22,7 @@ export function createHydraRememberTool(
       try {
         const { saved, errors } = await hydraIngestMemories({
           texts: memories,
+          collection: hydraCollectionFor(instanceId),
         });
         const failed = memories.length - saved;
         return {

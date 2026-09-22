@@ -57,7 +57,9 @@ agent/
 └── tools/                      # Agent tool definitions (one tool per file + sibling .schema.ts)
     ├── index.ts                # createCustomTools()
     ├── memory-save.ts / .schema.ts    # Save a memory (pgvector + OpenAI embeddings)
-    ├── memory-search.ts / .schema.ts  # Cosine-similarity search over memories
+    ├── memory-search.ts / .schema.ts  # Cosine-similarity search over memories (+ HydraDB recall, merged)
+    ├── hydra-memory.ts                # HydraDB as the memory layer: mirror on save, per-turn recall, merge
+    ├── hydra-search.ts / hydra-relations.ts / hydra-remember.ts  # Explicit HydraDB tools (per-instance collection)
     ├── schedule.ts / .schema.ts       # Create/list/delete cron jobs
     └── cron-utils.ts           # computeNextRunAt(), validateCronExpression()
 ```
@@ -97,7 +99,7 @@ Runs **after** the response when `contextTokens > contextWindow - reserveTokens`
 
 **Fallback chain**: Full summarization → retry without large tool results → minimal text description. Never throws - compaction failure just means the next turn retries.
 
-**Persistence**: Updates `instance.lastCompactionSummary` with an optimistic lock on `compactionCount` to prevent concurrent compactions. The summary is injected as the first user message (wrapped in `<summary>` tags) on subsequent turns.
+**Persistence**: Updates `instance.lastCompactionSummary` with an optimistic lock on `compactionCount` to prevent concurrent compactions. The summary is injected as the first user message (wrapped in `<summary>` tags) on subsequent turns. When HydraDB is configured the summary is also ingested into the instance's HydraDB memories with `infer: true`, so facts from compacted turns remain recallable in later conversations.
 
 ## Message Flow Through DB
 
@@ -121,8 +123,9 @@ When real LLM usage is available (from `result.usage` after `streamText()`), tho
 ## Tools
 
 ### Custom tools (always available)
-- **memory_save**: Persist a durable fact to the pgvector memory store
-- **memory_search**: Cosine-similarity search over memories
+- **memory_save**: Persist a durable fact to the pgvector memory store; when HydraDB is configured it is mirrored into the instance's HydraDB collection (`tools/hydra-memory.ts`)
+- **memory_search**: Cosine-similarity search over memories. Per-turn recall (`searchMemoriesForContext`) merges pgvector with HydraDB, capped at 5
+- **hydra_search / hydra_relations / hydra_remember**: only when `HYDRADB_API_KEY` + `HYDRADB_DATABASE` are set; all scoped to `hydraCollectionFor(instanceId)`
 - **schedule**: Create/list/delete cron jobs (see `../../../app/api/cron/trustclaw/CLAUDE.md`)
 
 ### Composio tools (dynamic)

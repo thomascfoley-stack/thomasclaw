@@ -2,6 +2,7 @@ import { zodSchema, embed } from "ai";
 import type { Tool } from "ai";
 import { db } from "~/server/clients/db";
 import { DEFAULT_MEMORY_BUCKET } from "../../memory-buckets";
+import { rememberInHydra } from "./hydra-memory";
 import { memorySaveSchema, type MemorySaveInput } from "./memory-save.schema";
 
 // Well under text-embedding-3-large's token limit; longer content is truncated
@@ -43,6 +44,11 @@ export async function saveMemory(
     INSERT INTO composio_claw_memory (id, "instanceId", content, category, embedding, "createdAt")
     VALUES (${id}, ${instanceId}, ${trimmed}, ${bucketSlug}, ${embeddingString}::vector, NOW())
   `;
+
+  // Mirror into the instance's HydraDB collection so the memory also lives in
+  // the context graph. Best-effort and after the pgvector write: the row above
+  // is the system of record, and a HydraDB outage must not fail the save.
+  await rememberInHydra(instanceId, [trimmed]);
 }
 
 export function createMemorySaveTool(

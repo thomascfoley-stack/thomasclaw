@@ -5,6 +5,7 @@ import { generateText, type LanguageModel } from "ai";
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { resolveAgentModel } from "../resolve-model";
+import { rememberInHydra } from "../tools/hydra-memory";
 import type { ReconstructedMessage } from "../types";
 import {
   COMPACTION_SYSTEM_PROMPT,
@@ -177,6 +178,16 @@ export async function runCompaction(
     }
     return null;
   }
+
+  // The compacted turns leave the context window here. Mirror the summary
+  // into the instance's HydraDB memories (infer: true lets HydraDB extract the
+  // durable facts) so what was summarized away stays recallable in later
+  // conversations instead of surviving only as this one's rolling summary.
+  await rememberInHydra(
+    instanceId,
+    [`Summary of an earlier conversation:\n${summary}`],
+    { infer: true },
+  );
 
   return {
     summary,

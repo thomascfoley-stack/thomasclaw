@@ -1,6 +1,10 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
-import { hydraQuery, type HydraSearchHit } from "~/server/clients/hydradb";
+import {
+  hydraCollectionFor,
+  hydraQuery,
+  type HydraSearchHit,
+} from "~/server/clients/hydradb";
 import {
   hydraSearchSchema,
   type HydraSearchInput,
@@ -25,6 +29,7 @@ export function createHydraSearchTool(
           query,
           type: type ?? "all",
           maxResults: maxResults ?? 8,
+          collection: hydraCollectionFor(instanceId),
         });
         return { found: hits.length > 0, results: hits };
       } catch (err) {
