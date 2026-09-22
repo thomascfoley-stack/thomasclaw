@@ -24,6 +24,15 @@ export function isHydraConfigured(): boolean {
   return Boolean(env.HYDRADB_API_KEY && env.HYDRADB_DATABASE);
 }
 
+// Memories are partitioned per instance (HydraDB's "collection = user_id"
+// pattern) so one user's recall can never surface another's. An optional
+// HYDRADB_COLLECTION prefixes the name, e.g. to keep prod and staging apart
+// inside one database.
+export function hydraCollectionFor(instanceId: string): string {
+  const prefix = env.HYDRADB_COLLECTION ? `${env.HYDRADB_COLLECTION}_` : "";
+  return `${prefix}${instanceId}`;
+}
+
 // --- Wire schemas ---------------------------------------------------------
 
 const envelopeError = z
@@ -228,6 +237,9 @@ export async function hydraQuery(params: {
   type?: HydraCorpus;
   maxResults?: number;
   collection?: string;
+  // "fast" for per-turn recall; omit for HydraDB's default (reranking +
+  // deeper graph traversal) on explicit tool calls.
+  mode?: "fast" | "thinking";
 }): Promise<{ hits: HydraSearchHit[] }> {
   const { database } = requireConfig();
   const maxResults = Math.min(
@@ -246,6 +258,7 @@ export async function hydraQuery(params: {
       query_by: "hybrid",
       max_results: maxResults,
       graph_context: true,
+      ...(params.mode ? { mode: params.mode } : {}),
     }),
   });
 
@@ -329,6 +342,9 @@ export async function hydraRelations(params: {
 export async function hydraIngestMemories(params: {
   texts: string[];
   collection?: string;
+  // true: HydraDB extracts the durable fact from raw signal (summaries,
+  // transcripts); false/undefined: store the text verbatim.
+  infer?: boolean;
 }): Promise<{ saved: number; ids: string[]; errors: string[] }> {
   const { database } = requireConfig();
   const texts = params.texts.map((t) => t.trim()).filter(Boolean);
@@ -341,7 +357,14 @@ export async function hydraIngestMemories(params: {
   form.set("database", database);
   const collection = params.collection ?? env.HYDRADB_COLLECTION;
   if (collection) form.set("collection", collection);
-  form.set("memories", JSON.stringify(texts.map((text) => ({ text }))));
+  form.set(
+    "memories",
+    JSON.stringify(
+      texts.map((text) =>
+        params.infer === undefined ? { text } : { text, infer: params.infer },
+      ),
+    ),
+  );
 
   const parsed = await hydraFetch("/context/ingest", ingestEnvelope, {
     method: "POST",

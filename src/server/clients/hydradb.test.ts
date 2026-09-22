@@ -13,6 +13,7 @@ const mockEnv = vi.hoisted(() => ({
 vi.mock("~/env", () => mockEnv);
 
 import {
+  hydraCollectionFor,
   hydraIngestMemories,
   hydraQuery,
   hydraRelations,
@@ -269,5 +270,33 @@ describe("hydraIngestMemories", () => {
     const result = await hydraIngestMemories({ texts: ["", "   "] });
     expect(result).toEqual({ saved: 0, ids: [], errors: [] });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("hydraCollectionFor", () => {
+  it("partitions by instance, with HYDRADB_COLLECTION as an optional prefix", () => {
+    expect(hydraCollectionFor("inst_1")).toBe("inst_1");
+    mockEnv.env.HYDRADB_COLLECTION = "prod";
+    expect(hydraCollectionFor("inst_1")).toBe("prod_inst_1");
+  });
+});
+
+describe("per-turn recall options", () => {
+  it("passes mode through on /query and infer through on ingest", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { chunks: [] } }));
+    await hydraQuery({ query: "x", type: "memory", mode: "fast" });
+    expect(JSON.parse(bodyText(lastCall().init.body))).toMatchObject({
+      type: "memory",
+      mode: "fast",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { results: [{ id: "m1", status: "queued" }] } }),
+    );
+    await hydraIngestMemories({ texts: ["summary"], infer: true });
+    const form = lastCall().init.body as FormData;
+    expect(JSON.parse(formText(form.get("memories")))).toEqual([
+      { text: "summary", infer: true },
+    ]);
   });
 });

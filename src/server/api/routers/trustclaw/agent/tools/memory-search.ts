@@ -3,6 +3,7 @@ import { zodSchema, embed } from "ai";
 import type { Tool } from "ai";
 import { db } from "~/server/clients/db";
 import { DEFAULT_MEMORY_BUCKET } from "../../memory-buckets";
+import { mergeRecall, recallFromHydra } from "./hydra-memory";
 import {
   memorySearchSchema,
   type MemorySearchInput,
@@ -131,11 +132,31 @@ export async function getBucketMemories(
   }
 }
 
+// Per-turn recall: pgvector and (when configured) the instance's HydraDB
+// memories are searched concurrently and merged into one list capped at
+// maxResults, so adding the graph store never grows the injected context.
 export async function searchMemoriesForContext(
   instanceId: string,
   query: string,
   activeBucket: string = DEFAULT_MEMORY_BUCKET,
   maxResults = 5,
+): Promise<string[]> {
+  const [local, hydra] = await Promise.all([
+    searchLocalMemoriesForContext(instanceId, query, activeBucket, maxResults),
+    recallFromHydra(instanceId, query, maxResults),
+  ]);
+  return mergeRecall(
+    local,
+    hydra.map((h) => h.content),
+    maxResults,
+  );
+}
+
+async function searchLocalMemoriesForContext(
+  instanceId: string,
+  query: string,
+  activeBucket: string,
+  maxResults: number,
 ): Promise<string[]> {
   try {
     // Skip the embedding round-trip entirely when there's nothing to recall -

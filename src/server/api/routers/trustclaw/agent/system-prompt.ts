@@ -149,7 +149,7 @@ This chat is in incognito mode: you have NO memory tools and no recall of saved 
 // HydraDB docs render only when the tools exist this turn (same rule as the
 // memory tools). hydra_remember is additionally dropped in incognito.
 const HYDRA_TOOLS_DESCRIPTION = `### hydra_search
-Search the HydraDB context layer: a graph-backed store of ingested knowledge and saved memories, separate from your own memory_search store. Use it when the user asks about documents, people, projects or facts that live in HydraDB, or when memory_search comes up empty on something that sounds like organizational knowledge. Results include source titles and a relevance score.
+Search the HydraDB context layer: a graph-backed store holding this user's memories (everything you memory_save is mirrored here, plus summaries of their earlier conversations) and any ingested knowledge. Relevant memories are already recalled into your context each turn; call this for a deeper or wider search - documents, people, projects, or something from a past conversation that the automatic recall didn't surface. Results include source titles and a relevance score.
 
 ### hydra_relations
 Traverse the HydraDB knowledge graph as subject / predicate / object triplets. Use it after hydra_search to see what a source connects to (pass its sourceId), or to answer "how is X related to Y" questions that similarity search alone cannot.
@@ -157,7 +157,7 @@ Traverse the HydraDB knowledge graph as subject / predicate / object triplets. U
 {{HYDRA_WRITE_SECTION}}`;
 
 const HYDRA_WRITE_DESCRIPTION = `### hydra_remember
-Store durable facts in HydraDB so they become searchable and linked in its graph. Use it when the user explicitly asks to save something to HydraDB. Only claim a memory was stored if the call returned saved > 0.
+Store durable facts in HydraDB so they become searchable and linked in its graph. memory_save already mirrors into HydraDB, so reach for this only when the user explicitly asks to save something to HydraDB. Only claim a memory was stored if the call returned saved > 0.
 
 `;
 

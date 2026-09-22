@@ -1,6 +1,10 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
-import { hydraRelations, type HydraRelation } from "~/server/clients/hydradb";
+import {
+  hydraCollectionFor,
+  hydraRelations,
+  type HydraRelation,
+} from "~/server/clients/hydradb";
 import {
   hydraRelationsSchema,
   type HydraRelationsInput,
@@ -27,6 +31,7 @@ export function createHydraRelationsTool(instanceId: string): Tool<
           sourceId,
           type,
           limit: limit ?? 50,
+          collection: hydraCollectionFor(instanceId),
         });
         return { found: relations.length > 0, relations, truncated };
       } catch (err) {

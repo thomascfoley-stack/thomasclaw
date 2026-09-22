@@ -158,9 +158,9 @@ For Telegram, point your bot's webhook at `<NEXT_PUBLIC_APP_URL>/api/telegram-we
 | `DEEPSEEK_API_KEY` _(optional)_ | Native key for the DeepSeek house models |
 | `ENCRYPTION_KEY` _(optional)_ | Encrypts per-user Composio keys at rest (32 bytes, hex/base64). Plaintext when unset - set it in any shared deploy |
 | `REDIS_URL` _(optional)_ | Resumable streams + abort flags |
-| `HYDRADB_API_KEY` _(optional)_ | Enables the `hydra_search` / `hydra_relations` / `hydra_remember` agent tools against the [HydraDB](https://hydradb.com) context layer. Needs `HYDRADB_DATABASE` too |
+| `HYDRADB_API_KEY` _(optional)_ | Turns on the [HydraDB](https://hydradb.com) memory layer: every `memory_save` is mirrored into HydraDB, per-turn recall merges HydraDB with pgvector, compaction summaries are kept there, and the `hydra_search` / `hydra_relations` / `hydra_remember` tools appear. Needs `HYDRADB_DATABASE` too |
 | `HYDRADB_DATABASE` _(optional)_ | HydraDB database (workspace) the agent reads and writes |
-| `HYDRADB_COLLECTION` _(optional)_ | Collection scope inside that database |
+| `HYDRADB_COLLECTION` _(optional)_ | Prefix for the per-user collections (`<prefix>_<instanceId>`), e.g. to separate prod and staging in one database |
 | `HYDRADB_BASE_URL` _(optional)_ | Override the HydraDB API host (default `https://api.hydradb.com`) |
 | `SIGNUP_RESTRICTED` _(optional)_ | `true` gates account creation to `ALLOWED_EMAIL_DOMAINS` / `ALLOWED_EMAILS` / `SIGNUP_INVITE_CODE`. Registration is open otherwise |
 | `ALLOWED_EMAIL_DOMAINS` _(optional)_ | Comma-separated domains allowed to sign up when `SIGNUP_RESTRICTED=true` (none are allowed by default) |
