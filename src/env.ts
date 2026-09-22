@@ -124,7 +124,9 @@ export const env = createEnv({
     MOONSHOT_API_KEY: process.env.MOONSHOT_API_KEY,
     SMALLEST_API_KEY: process.env.SMALLEST_API_KEY,
     COMPOSIO_API_KEY: process.env.COMPOSIO_API_KEY,
-    HYDRADB_API_KEY: process.env.HYDRADB_API_KEY,
+    // `hydradb` is accepted as an alias: Vercel Secrets can't be renamed once
+    // created, and the production key was saved under that name.
+    HYDRADB_API_KEY: process.env.HYDRADB_API_KEY ?? process.env.hydradb,
     HYDRADB_DATABASE: process.env.HYDRADB_DATABASE,
     HYDRADB_COLLECTION: process.env.HYDRADB_COLLECTION,
     HYDRADB_BASE_URL: process.env.HYDRADB_BASE_URL,
