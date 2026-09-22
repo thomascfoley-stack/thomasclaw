@@ -166,7 +166,10 @@ function requireConfig(): {
 
 async function hydraFetch<T>(
   path: string,
-  schema: z.ZodType<T>,
+  // Input type is `unknown` so T is inferred from the schema's OUTPUT - with
+  // `.default()` fields the input and output shapes differ, and inferring from
+  // both made every defaulted field optional at the call sites.
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   init: RequestInit & { query?: Record<string, string | undefined> },
 ): Promise<T> {
   const { apiKey, baseUrl } = requireConfig();
