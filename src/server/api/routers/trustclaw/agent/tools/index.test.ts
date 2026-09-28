@@ -8,27 +8,28 @@ vi.mock("~/server/clients/db", () => ({ db: {} }));
 import { createCustomTools } from "./index";
 
 describe("createCustomTools", () => {
-  it("includes memory, schedule, and image tools by default", () => {
-    const tools = createCustomTools("instance-1");
-    expect(Object.keys(tools).sort()).toEqual([
-      "generate_image",
-      "memory_save",
-      "memory_search",
-      "schedule",
-    ]);
+  it("offers no memory tools without HydraDB, the only memory store", () => {
+    const tools = createCustomTools("instance-1", "UTC", { hydra: false });
+    expect(Object.keys(tools).sort()).toEqual(["generate_image", "schedule"]);
   });
 
   it("drops BOTH memory tools in incognito mode", () => {
     // Advertising absent tools makes the model call undeclared names and
     // hallucinate saves - incognito must remove them entirely, not stub them.
-    const tools = createCustomTools("instance-1", "UTC", { incognito: true });
-    expect(Object.keys(tools).sort()).toEqual(["generate_image", "schedule"]);
+    const tools = createCustomTools("instance-1", "UTC", {
+      incognito: true,
+      hydra: true,
+    });
+    expect(tools).not.toHaveProperty("knowledge_ingest");
     expect(tools).not.toHaveProperty("memory_save");
     expect(tools).not.toHaveProperty("memory_search");
   });
 
   it("keeps memory tools when incognito is explicitly false", () => {
-    const tools = createCustomTools("instance-1", "UTC", { incognito: false });
+    const tools = createCustomTools("instance-1", "UTC", {
+      incognito: false,
+      hydra: true,
+    });
     expect(tools).toHaveProperty("memory_save");
     expect(tools).toHaveProperty("memory_search");
   });
@@ -45,7 +46,8 @@ describe("createCustomTools", () => {
       const tools = createCustomTools("instance-1", "UTC", { hydra: false });
       expect(tools).not.toHaveProperty("hydra_search");
       expect(tools).not.toHaveProperty("hydra_relations");
-      expect(tools).not.toHaveProperty("hydra_remember");
+      expect(tools).not.toHaveProperty("knowledge_ingest");
+      expect(tools).not.toHaveProperty("memory_save");
     });
 
     it("adds search, relations and remember when configured", () => {
@@ -53,8 +55,9 @@ describe("createCustomTools", () => {
       expect(Object.keys(tools).sort()).toEqual([
         "generate_image",
         "hydra_relations",
-        "hydra_remember",
         "hydra_search",
+        "knowledge_add_url",
+        "knowledge_ingest",
         "memory_save",
         "memory_search",
         "schedule",
@@ -68,7 +71,8 @@ describe("createCustomTools", () => {
       });
       expect(tools).toHaveProperty("hydra_search");
       expect(tools).toHaveProperty("hydra_relations");
-      expect(tools).not.toHaveProperty("hydra_remember");
+      expect(tools).not.toHaveProperty("knowledge_ingest");
+      expect(tools).not.toHaveProperty("knowledge_add_url");
       expect(tools).not.toHaveProperty("memory_save");
     });
   });

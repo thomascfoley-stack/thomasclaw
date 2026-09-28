@@ -68,8 +68,8 @@ export const env = createEnv({
     VOICE_WORKER_SHARED_SECRET: z.string().optional(),
 
     // HydraDB (optional). When BOTH the key and the database are set, the agent
-    // gets hydra_search / hydra_relations / hydra_remember tools that read and
-    // write the HydraDB context layer alongside its own pgvector memory. Base
+    // gets its memory (HydraDB is the only memory store), the hydra_search /
+    // hydra_relations tools, and knowledge ingestion. Without them memory is off. Base
     // URL and collection are optional overrides. See server/clients/hydradb.ts.
     HYDRADB_API_KEY: z.string().optional(),
     HYDRADB_DATABASE: z.string().optional(),

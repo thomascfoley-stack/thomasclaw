@@ -21,6 +21,7 @@ import { SkillsSettingsSkeleton } from "./skills-settings.skeleton";
 import { CronJobsSettingsSkeleton } from "./cron-jobs-settings.skeleton";
 import { KnowledgeBucketsSettingsSkeleton } from "./knowledge-buckets-settings.skeleton";
 import { MemorySettingsSkeleton } from "./memory-settings.skeleton";
+import { KnowledgeSourcesSettingsSkeleton } from "./knowledge-sources-settings.skeleton";
 
 // The heavy below-the-fold cards are code-split so the settings route's
 // initial bundle carries only the top-of-page sections; each split card
@@ -51,6 +52,13 @@ const KnowledgeBucketsSettings = dynamic(
       (m) => m.KnowledgeBucketsSettings,
     ),
   { loading: () => <KnowledgeBucketsSettingsSkeleton /> },
+);
+const KnowledgeSourcesSettings = dynamic(
+  () =>
+    import("./knowledge-sources-settings").then(
+      (m) => m.KnowledgeSourcesSettings,
+    ),
+  { loading: () => <KnowledgeSourcesSettingsSkeleton /> },
 );
 const MemorySettings = dynamic(
   () => import("./memory-settings").then((m) => m.MemorySettings),
@@ -153,6 +161,10 @@ export function SettingsPageClient() {
 
       <ErrorBoundary>
         <KnowledgeBucketsSettings />
+      </ErrorBoundary>
+
+      <ErrorBoundary>
+        <KnowledgeSourcesSettings />
       </ErrorBoundary>
 
       <ErrorBoundary>

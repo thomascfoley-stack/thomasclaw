@@ -104,7 +104,7 @@ export function MemoryGraph() {
       <EmptyState
         icon={Network}
         title="No connections yet"
-        description="HydraDB is connected. Once your agent remembers a few related things, they'll appear here as a graph."
+        description="HydraDB is connected. Once your agent remembers related things, or you add knowledge sources below, they'll appear here as a graph."
       />
     );
   }

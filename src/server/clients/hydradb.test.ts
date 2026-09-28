@@ -13,8 +13,18 @@ const mockEnv = vi.hoisted(() => ({
 vi.mock("~/env", () => mockEnv);
 
 import {
+  HydraError,
   hydraCollectionFor,
+  hydraDeleteKnowledge,
+  hydraDeleteMemories,
+  hydraListMemories,
+  hydraSaveMemories,
+  hydraSaveMemory,
+  hydraIngestAppKnowledge,
+  hydraIngestKnowledgeFile,
   hydraIngestMemories,
+  hydraKnowledgeDownloadUrl,
+  hydraKnowledgeStatus,
   hydraQuery,
   hydraRelations,
   isHydraConfigured,
@@ -298,5 +308,359 @@ describe("per-turn recall options", () => {
     expect(JSON.parse(formText(form.get("memories")))).toEqual([
       { text: "summary", infer: true },
     ]);
+  });
+});
+
+describe("hydraQuery app-aware retrieval", () => {
+  it("asks for app sources when searching knowledge", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { chunks: [] } }));
+    await hydraQuery({ query: "pricing", type: "knowledge" });
+    expect(JSON.parse(bodyText(lastCall().init.body))).toMatchObject({
+      query_apps: true,
+    });
+  });
+
+  it("leaves app sources out of memory-only recall", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { chunks: [] } }));
+    await hydraQuery({ query: "pricing", type: "memory" });
+    expect(JSON.parse(bodyText(lastCall().init.body))).not.toHaveProperty(
+      "query_apps",
+    );
+  });
+});
+
+describe("hydraIngestKnowledgeFile", () => {
+  it("uploads the file under our stable id with upsert", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { data: { results: [{ id: "ks_1", status: "queued" }] } },
+        202,
+      ),
+    );
+
+    const result = await hydraIngestKnowledgeFile({
+      id: "ks_1",
+      collection: "col_a",
+      file: new Blob(["hello"], { type: "text/plain" }),
+      fileName: "notes.txt",
+    });
+
+    expect(result).toEqual({ id: "ks_1", status: "queued" });
+    const { url, init } = lastCall();
+    expect(url.pathname).toBe("/context/ingest");
+    const form = init.body as FormData;
+    expect(formText(form.get("type"))).toBe("knowledge");
+    expect(formText(form.get("database"))).toBe("db_test");
+    expect(formText(form.get("collection"))).toBe("col_a");
+    expect(formText(form.get("upsert"))).toBe("true");
+    expect(JSON.parse(formText(form.get("document_metadata")))).toEqual([
+      { id: "ks_1" },
+    ]);
+    const doc = form.get("documents");
+    expect(doc).toBeInstanceOf(File);
+    expect((doc as File).name).toBe("notes.txt");
+  });
+
+  it("reports a per-item rejection as failed instead of throwing", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { data: { results: [{ id: "ks_1", error: "unsupported" }] } },
+        202,
+      ),
+    );
+    const result = await hydraIngestKnowledgeFile({
+      id: "ks_1",
+      collection: "col_a",
+      file: new Blob(["x"]),
+      fileName: "a.bin",
+    });
+    expect(result).toEqual({
+      id: "ks_1",
+      status: "failed",
+      error: "unsupported",
+    });
+  });
+});
+
+describe("hydraIngestAppKnowledge", () => {
+  it("sends extracted text as a single app_knowledge item", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { data: { results: [{ id: "ksurl_1", status: "processing" }] } },
+        202,
+      ),
+    );
+
+    await hydraIngestAppKnowledge({
+      collection: "col_a",
+      source: {
+        id: "ksurl_1",
+        title: "Pricing",
+        type: "webpage",
+        text: "Three tiers.",
+        url: "https://example.com/pricing",
+        timestamp: "2026-09-28T00:00:00.000Z",
+        additionalMetadata: { bucket: "sales" },
+      },
+    });
+
+    const form = lastCall().init.body as FormData;
+    expect(formText(form.get("type"))).toBe("knowledge");
+    expect(form.get("documents")).toBeNull();
+    expect(JSON.parse(formText(form.get("app_knowledge")))).toEqual([
+      {
+        id: "ksurl_1",
+        database: "db_test",
+        collection: "col_a",
+        title: "Pricing",
+        type: "webpage",
+        url: "https://example.com/pricing",
+        timestamp: "2026-09-28T00:00:00.000Z",
+        content: { text: "Three tiers." },
+        additional_metadata: { bucket: "sales" },
+      },
+    ]);
+  });
+});
+
+describe("hydraKnowledgeStatus", () => {
+  it("reads the indexing status for one id", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          statuses: [
+            {
+              id: "ks_1",
+              indexing_status: "failed",
+              error_message: "corrupt pdf",
+            },
+          ],
+        },
+      }),
+    );
+    await expect(
+      hydraKnowledgeStatus({ collection: "col_a", id: "ks_1" }),
+    ).resolves.toEqual({ status: "failed", error: "corrupt pdf" });
+    const { url } = lastCall();
+    expect(url.pathname).toBe("/context/status");
+    expect(url.searchParams.get("ids")).toBe("ks_1");
+  });
+
+  it("treats an unknown state as still queued", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: { statuses: [{ id: "ks_1", indexing_status: "weird" }] },
+      }),
+    );
+    await expect(
+      hydraKnowledgeStatus({ collection: "col_a", id: "ks_1" }),
+    ).resolves.toEqual({ status: "queued" });
+  });
+});
+
+describe("hydraDeleteKnowledge", () => {
+  it("deletes by id with a JSON body", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { deleted_count: 1 } }),
+    );
+    await expect(
+      hydraDeleteKnowledge({ collection: "col_a", ids: ["ks_1"] }),
+    ).resolves.toBe(1);
+    const { url, init } = lastCall();
+    expect(init.method).toBe("DELETE");
+    expect(url.pathname).toBe("/context");
+    expect(JSON.parse(bodyText(init.body))).toEqual({
+      database: "db_test",
+      collection: "col_a",
+      ids: ["ks_1"],
+      type: "knowledge",
+    });
+  });
+
+  it("surfaces a 404 as a HydraError carrying the status", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { message: "not found" } }, 404),
+    );
+    const err = await hydraDeleteKnowledge({
+      collection: "c",
+      ids: ["x"],
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HydraError);
+    expect((err as HydraError).status).toBe(404);
+  });
+});
+
+describe("hydraKnowledgeDownloadUrl", () => {
+  it("returns the presigned url", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { presigned_url: "https://files.example/abc" } }),
+    );
+    await expect(
+      hydraKnowledgeDownloadUrl({ collection: "col_a", id: "ks_1" }),
+    ).resolves.toBe("https://files.example/abc");
+    expect(lastCall().url.searchParams.get("expiry_seconds")).toBe("600");
+  });
+
+  it("returns null when no original was kept", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { presigned_url: "" } }),
+    );
+    await expect(
+      hydraKnowledgeDownloadUrl({ collection: "col_a", id: "ks_1" }),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("memory bucket tags", () => {
+  it("filters a query by our bucket tag and reads it back on hits", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          chunks: [
+            {
+              id: "mem_1",
+              chunk_content: "Deal closes Friday",
+              additional_metadata: { bucket: "sales", author: "x" },
+            },
+          ],
+        },
+      }),
+    );
+    const { hits } = await hydraQuery({
+      query: "deal",
+      type: "memory",
+      additionalMetadataFilter: { bucket: "sales" },
+    });
+    expect(JSON.parse(bodyText(lastCall().init.body))).toMatchObject({
+      metadata_filters: { additional_metadata: { bucket: "sales" } },
+    });
+    expect(hits[0]).toMatchObject({ sourceId: "mem_1", bucket: "sales" });
+  });
+
+  it("tags ingested summaries when asked", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { results: [{ id: "a" }] } }));
+    await hydraIngestMemories({
+      texts: ["summary"],
+      infer: true,
+      additionalMetadata: { bucket: "general" },
+    });
+    const form = lastCall().init.body as FormData;
+    expect(JSON.parse(formText(form.get("memories")))).toEqual([
+      { text: "summary", infer: true, additional_metadata: { bucket: "general" } },
+    ]);
+  });
+});
+
+describe("hydraSaveMemories", () => {
+  it("writes verbatim, titled, bucket-tagged items with stable ids", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { results: [{ id: "mem_1" }, { id: "mem_2", error: "too long" }] } }, 202),
+    );
+    const long = "x".repeat(250);
+    const result = await hydraSaveMemories({
+      collection: "col_a",
+      items: [
+        { id: "mem_1", text: "Likes green", bucket: "personal" },
+        { id: "mem_2", text: long, bucket: "general" },
+      ],
+    });
+
+    expect(result).toEqual({ ids: ["mem_1"], errors: ["too long"] });
+    const form = lastCall().init.body as FormData;
+    expect(formText(form.get("type"))).toBe("memory");
+    expect(formText(form.get("upsert"))).toBe("true");
+    const items = JSON.parse(formText(form.get("memories"))) as Array<{
+      id: string;
+      title: string;
+      text: string;
+      infer: boolean;
+      additional_metadata: { bucket: string };
+    }>;
+    expect(items[0]).toEqual({
+      id: "mem_1",
+      title: "Likes green",
+      text: "Likes green",
+      infer: false,
+      additional_metadata: { bucket: "personal" },
+    });
+    // The list endpoint returns titles, so the title is the text, capped.
+    expect(items[1]!.title).toHaveLength(200);
+    expect(items[1]!.text).toHaveLength(250);
+  });
+
+  it("hydraSaveMemory throws a per-item rejection", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { results: [{ error: "quota exceeded" }] } }, 202),
+    );
+    await expect(
+      hydraSaveMemory({ collection: "c", id: "mem_1", text: "x", bucket: "general" }),
+    ).rejects.toThrow("quota exceeded");
+  });
+});
+
+describe("hydraListMemories", () => {
+  it("lists a page of memories with their bucket", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          user_memories: [
+            {
+              memory_id: "mem_1",
+              title: "Likes green",
+              timestamp: "2026-09-28T00:00:00Z",
+              additional_metadata: { bucket: "personal" },
+            },
+            { memory_id: "mem_2", description: "Untitled legacy copy" },
+            { title: "no id - skipped" },
+          ],
+          total: 3,
+          pagination: { has_next: true },
+        },
+      }),
+    );
+    const result = await hydraListMemories({ collection: "col_a", page: 2, pageSize: 500 });
+
+    expect(result).toEqual({
+      items: [
+        {
+          id: "mem_1",
+          text: "Likes green",
+          bucket: "personal",
+          timestamp: "2026-09-28T00:00:00Z",
+        },
+        { id: "mem_2", text: "Untitled legacy copy", bucket: undefined, timestamp: undefined },
+      ],
+      hasNext: true,
+      total: 3,
+    });
+    expect(JSON.parse(bodyText(lastCall().init.body))).toEqual({
+      database: "db_test",
+      collection: "col_a",
+      type: "memory",
+      page: 2,
+      // Clamped to HydraDB's page-size ceiling.
+      page_size: 100,
+    });
+  });
+
+  it("filters by bucket when asked", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { user_memories: [] } }));
+    await hydraListMemories({ collection: "c", page: 1, pageSize: 10, bucket: "sales" });
+    expect(JSON.parse(bodyText(lastCall().init.body))).toMatchObject({
+      filters: { additional_metadata: { bucket: "sales" } },
+    });
+  });
+});
+
+describe("hydraDeleteMemories", () => {
+  it("deletes memories by id", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { deleted_count: 2 } }));
+    await expect(
+      hydraDeleteMemories({ collection: "c", ids: ["mem_1", "mem_2"] }),
+    ).resolves.toBe(2);
+    expect(JSON.parse(bodyText(lastCall().init.body))).toMatchObject({
+      ids: ["mem_1", "mem_2"],
+      type: "memory",
+    });
   });
 });

@@ -1,0 +1,140 @@
+"use client";
+
+import { useState } from "react";
+import { Library, MessageSquareText } from "lucide-react";
+import { trpc } from "~/clients/trpc";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import { EmptyState } from "~/components/core/empty-state";
+import { ErrorDisplay } from "~/components/core/error-display";
+import { KnowledgeSourcesSettingsSkeleton } from "./knowledge-sources-settings.skeleton";
+import { KnowledgeUploadZone } from "./knowledge-upload-zone";
+import { KnowledgeUrlForm } from "./knowledge-url-form";
+import { KnowledgeSourceRow } from "./knowledge-source-row";
+
+const DEFAULT_BUCKET = "general";
+const POLL_MS = 5000;
+
+export function KnowledgeSourcesSettings() {
+  const [bucket, setBucket] = useState(DEFAULT_BUCKET);
+
+  const buckets = trpc.trustclaw.getBuckets.useQuery();
+  const { data, isLoading, error, refetch } =
+    trpc.trustclaw.getKnowledgeSources.useQuery(undefined, {
+      refetchOnMount: "always",
+      // Keep polling while HydraDB is still indexing something; stop once
+      // everything has settled.
+      refetchInterval: (query) =>
+        query.state.data?.sources.some(
+          (s) => s.status === "queued" || s.status === "processing",
+        )
+          ? POLL_MS
+          : false,
+    });
+
+  const labelFor = (slug: string) =>
+    buckets.data?.buckets.find((b) => b.slug === slug)?.label ?? slug;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Knowledge sources</CardTitle>
+        <CardDescription>
+          Files and links your agent can search, stored in HydraDB and filed
+          into buckets.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? (
+          <ErrorDisplay
+            message="Failed to load knowledge sources"
+            retryText="Try again"
+            onRetry={() => void refetch()}
+          />
+        ) : isLoading || !data ? (
+          <KnowledgeSourcesSettingsSkeleton />
+        ) : (
+          <>
+            {!data.configured && (
+              <p className="border-border bg-muted/30 text-muted-foreground rounded-md border p-3 text-sm">
+                Knowledge ingestion needs HydraDB. Set{" "}
+                <code>HYDRADB_API_KEY</code> and <code>HYDRADB_DATABASE</code>{" "}
+                on the deployment to turn it on.
+              </p>
+            )}
+
+            <div className="space-y-1.5">
+              <p className="text-foreground text-sm font-medium">
+                Add to bucket
+              </p>
+              <Select value={bucket} onValueChange={setBucket}>
+                <SelectTrigger className="h-11 w-full sm:h-9 sm:w-64">
+                  <SelectValue placeholder="Choose a bucket" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(
+                    buckets.data?.buckets ?? [
+                      { slug: DEFAULT_BUCKET, label: "General" },
+                    ]
+                  ).map((b) => (
+                    <SelectItem key={b.slug} value={b.slug}>
+                      {b.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <KnowledgeUploadZone bucket={bucket} disabled={!data.configured} />
+            <KnowledgeUrlForm bucket={bucket} disabled={!data.configured} />
+
+            <div className="border-border bg-muted/20 flex items-start gap-2 rounded-md border p-3">
+              <MessageSquareText
+                className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                aria-hidden="true"
+              />
+              <p className="text-muted-foreground text-xs">
+                <span className="text-foreground font-medium">
+                  Connected apps:
+                </span>{" "}
+                ask your agent, e.g. &ldquo;Ingest my Notion Q4 roadmap page
+                into Product knowledge.&rdquo; Add &ldquo;every morning&rdquo;
+                to keep it in sync.
+              </p>
+            </div>
+
+            {data.sources.length === 0 ? (
+              <EmptyState
+                icon={Library}
+                title="No knowledge yet"
+                description="Upload a file, add a link, or ask your agent to ingest something from a connected app."
+              />
+            ) : (
+              <ul className="space-y-2">
+                {data.sources.map((source) => (
+                  <KnowledgeSourceRow
+                    key={source.id}
+                    source={source}
+                    bucketLabel={labelFor(source.bucketSlug)}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
