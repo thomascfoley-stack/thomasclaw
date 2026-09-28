@@ -194,6 +194,11 @@ export const auth = betterAuth({
       ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
       : []),
     ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+    // A preview is usually opened on its branch URL, not the per-deployment
+    // one above - without this, sign-in on a PR preview fails "Invalid origin".
+    ...(process.env.VERCEL_BRANCH_URL
+      ? [`https://${process.env.VERCEL_BRANCH_URL}`]
+      : []),
   ],
   database: prismaAdapter(db, { provider: "postgresql" }),
   emailAndPassword: {
