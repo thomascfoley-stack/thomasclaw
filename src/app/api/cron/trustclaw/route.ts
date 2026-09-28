@@ -49,7 +49,13 @@ function parseNowOverride(request: Request): Date {
   return parsed;
 }
 
+// Knowledge re-sync runs after dispatch, in the same 300s function. Each
+// sync can take ~70s (25s fetch + 45s HydraDB write), so stop starting new
+// ones well before the function's end, counted from its start.
+const KNOWLEDGE_SYNC_START_BY_MS = 215_000;
+
 export async function GET(request: Request) {
+  const startedAt = Date.now();
   // Vercel auto-injects CRON_SECRET when crons are declared in vercel.json and
   // sends `Authorization: Bearer <CRON_SECRET>` on cron-triggered requests.
   // In dev we allow unauthenticated calls so the local trigger script works.
@@ -215,7 +221,7 @@ export async function GET(request: Request) {
   // Daily re-fetch of "keep in sync" knowledge links. After the response, so
   // slow or dead pages can never delay job dispatch; syncDueUrlSources records
   // per-source failures itself and never throws.
-  after(() => syncDueUrlSources(now));
+  after(() => syncDueUrlSources(now, startedAt + KNOWLEDGE_SYNC_START_BY_MS));
 
   return NextResponse.json({
     dispatched: claimedJobs.length,

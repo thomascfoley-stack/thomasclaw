@@ -59,7 +59,8 @@ agent/
     ├── memory-save.ts / .schema.ts    # Save a memory (to HydraDB)
     ├── memory-search.ts / .schema.ts  # Cosine-similarity search over memories (+ HydraDB recall, merged)
     ├── hydra-memory.ts                # The memory layer: store/search/remove in HydraDB, bucket rules, legacy migration
-    ├── hydra-search.ts / hydra-relations.ts / hydra-remember.ts  # Explicit HydraDB tools (per-instance collection)
+    ├── hydra-search.ts / hydra-relations.ts  # Explicit HydraDB read tools (per-instance collection)
+    ├── knowledge-ingest.ts / knowledge-add-url.ts  # Knowledge write tools (HydraDB), dropped in incognito
     ├── schedule.ts / .schema.ts       # Create/list/delete cron jobs
     └── cron-utils.ts           # computeNextRunAt(), validateCronExpression()
 ```

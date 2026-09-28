@@ -423,8 +423,10 @@ export async function hydraIngestMemories(params: {
 // tracks it (KnowledgeSource). Every write passes a stable source id with
 // upsert=true, so re-ingesting the same source replaces it in place.
 
-// Uploads of a few MB need longer than the 15s query budget.
-const UPLOAD_TIMEOUT_MS = 60_000;
+// Uploads of a few MB need longer than the 15s query budget, but must still
+// finish well inside the tRPC route's maxDuration so a timeout surfaces as an
+// error instead of the function being killed mid-write.
+const UPLOAD_TIMEOUT_MS = 45_000;
 
 export type HydraIndexingStatus =
   | "queued"
@@ -446,6 +448,12 @@ function toIndexingStatus(
     case "completed":
     case "failed":
       return value;
+    // Already searchable; only the graph is still being built.
+    case "graph_creation":
+      return "completed";
+    // HydraDB's docs name both errored and failed as terminal failures.
+    case "errored":
+      return "failed";
     default:
       return "queued";
   }
@@ -552,6 +560,7 @@ const statusEnvelope = z.object({
             id: z.string().optional(),
             indexing_status: z.string().nullable().optional(),
             error_message: z.string().nullable().optional(),
+            error_code: z.string().nullable().optional(),
           }),
         )
         .default([]),
@@ -564,7 +573,7 @@ const statusEnvelope = z.object({
 export async function hydraKnowledgeStatus(params: {
   collection: string;
   id: string;
-}): Promise<{ status: HydraIndexingStatus; error?: string }> {
+}): Promise<{ status: HydraIndexingStatus; found: boolean; error?: string }> {
   const { database } = requireConfig();
   const parsed = await hydraFetch("/context/status", statusEnvelope, {
     method: "GET",
@@ -573,9 +582,24 @@ export async function hydraKnowledgeStatus(params: {
   const entry =
     parsed.data?.statuses.find((s) => s.id === params.id) ??
     parsed.data?.statuses[0];
+  // HydraDB reports an id it hasn't stored (yet) as errored/FILE_NOT_FOUND -
+  // that's "not landed", not an indexing failure.
+  if (entry?.error_code === "FILE_NOT_FOUND") {
+    return { status: "queued", found: false };
+  }
   const status = toIndexingStatus(entry?.indexing_status);
-  const error = entry?.error_message ?? undefined;
-  return status === "failed" && error ? { status, error } : { status };
+  // Failures can come back with an empty message - fall back to the code.
+  const message =
+    entry?.error_message && entry.error_message.length > 0
+      ? entry.error_message
+      : entry?.error_code && entry.error_code.length > 0
+        ? entry.error_code
+        : undefined;
+  return {
+    status,
+    found: entry !== undefined,
+    ...(status === "failed" && message ? { error: message } : {}),
+  };
 }
 
 const deleteEnvelope = z.object({
@@ -595,7 +619,13 @@ async function deleteContext(params: {
   if (params.ids.length === 0) return 0;
   const parsed = await hydraFetch("/context", deleteEnvelope, {
     method: "DELETE",
-    headers: { "Content-Type": "application/json" },
+    // Without strict mode HydraDB answers 200 even when nothing was removed
+    // (e.g. a source still indexing). Strict turns that into 404 / 409 so a
+    // delete that didn't happen can't be mistaken for one that did.
+    headers: {
+      "Content-Type": "application/json",
+      "X-HydraDB-Delete-Status": "strict",
+    },
     body: JSON.stringify({
       database,
       collection: params.collection,
@@ -641,6 +671,8 @@ export async function hydraKnowledgeDownloadUrl(params: {
       database,
       collection: params.collection,
       id: params.id,
+      // Ask for the link itself rather than the extracted file content.
+      mode: "url",
       expiry_seconds: "600",
     },
   });
@@ -670,9 +702,11 @@ export const HYDRA_MAX_MEMORY_BATCH = 50;
 export async function hydraSaveMemories(params: {
   collection: string;
   items: HydraMemoryWrite[];
-}): Promise<{ ids: string[]; errors: string[] }> {
+}): Promise<{ ids: string[]; errors: string[]; unacknowledged: number }> {
   const { database } = requireConfig();
-  if (params.items.length === 0) return { ids: [], errors: [] };
+  if (params.items.length === 0)
+    return { ids: [], errors: [], unacknowledged: 0 };
+  const items = params.items.slice(0, HYDRA_MAX_MEMORY_BATCH);
   const form = new FormData();
   form.set("type", "memory");
   form.set("database", database);
@@ -681,7 +715,7 @@ export async function hydraSaveMemories(params: {
   form.set(
     "memories",
     JSON.stringify(
-      params.items.slice(0, HYDRA_MAX_MEMORY_BATCH).map((item) => ({
+      items.map((item) => ({
         id: item.id,
         title: item.text.slice(0, HYDRA_MEMORY_TITLE_CHARS),
         text: item.text,
@@ -704,17 +738,30 @@ export async function hydraSaveMemories(params: {
     if (r.error) errors.push(r.error);
     else if (r.id) ids.push(r.id);
   }
-  return { ids, errors };
+  // Items with no result at all weren't confirmed either way - callers must
+  // not treat them as saved.
+  return {
+    ids,
+    errors,
+    unacknowledged: items.length - ids.length - errors.length,
+  };
 }
 
-export async function hydraSaveMemory(params: {
-  collection: string;
-} & HydraMemoryWrite): Promise<string> {
+export async function hydraSaveMemory(
+  params: {
+    collection: string;
+  } & HydraMemoryWrite,
+): Promise<string> {
   const { collection, ...item } = params;
-  const { ids, errors } = await hydraSaveMemories({ collection, items: [item] });
+  const { ids, errors } = await hydraSaveMemories({
+    collection,
+    items: [item],
+  });
   const [first] = ids;
   if (first) return first;
-  throw new HydraError(errors[0] ?? "HydraDB returned no result for the memory");
+  throw new HydraError(
+    errors[0] ?? "HydraDB returned no result for the memory",
+  );
 }
 
 const memoryListEnvelope = z.object({
@@ -771,7 +818,10 @@ export async function hydraListMemories(params: {
       collection: params.collection,
       type: "memory",
       page: Math.max(1, params.page),
-      page_size: Math.min(Math.max(1, params.pageSize), HYDRA_MAX_LIST_PAGE_SIZE),
+      page_size: Math.min(
+        Math.max(1, params.pageSize),
+        HYDRA_MAX_LIST_PAGE_SIZE,
+      ),
       ...(params.bucket
         ? { filters: { additional_metadata: { bucket: params.bucket } } }
         : {}),
@@ -795,4 +845,26 @@ export async function hydraListMemories(params: {
     hasNext: parsed.data?.pagination?.has_next ?? false,
     total: parsed.data?.total,
   };
+}
+
+// Remove a whole collection and everything in it - including items still
+// indexing, which per-id deletes refuse. Returns false if it didn't exist.
+export async function hydraDeleteCollection(
+  collection: string,
+): Promise<boolean> {
+  const { database } = requireConfig();
+  try {
+    await hydraFetch(
+      "/databases/collections",
+      z.object({ error: envelopeError }),
+      {
+        method: "DELETE",
+        query: { database, collection },
+      },
+    );
+    return true;
+  } catch (err) {
+    if (err instanceof HydraError && err.status === 404) return false;
+    throw err;
+  }
 }

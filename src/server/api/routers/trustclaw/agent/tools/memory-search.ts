@@ -88,14 +88,24 @@ export async function searchMemoriesForContext(
   activeBucket: string = DEFAULT_MEMORY_BUCKET,
   maxResults = 5,
 ): Promise<string[]> {
+  // First turn after the switch copies any old Neon memories across. Its
+  // failure is logged and retried later - it must not cost this turn recall.
+  // Small budget: a large history copies over several turns, never stalling one.
+  await migrateLegacyMemories(instanceId, 3_000).catch((err: Error) => {
+    console.error(
+      `[memory] legacy migration failed for ${instanceId}:`,
+      err.message,
+    );
+  });
   try {
-    await migrateLegacyMemories(instanceId);
     const results = await searchMemories({
       instanceId,
       query,
       buckets: [activeBucket, DEFAULT_MEMORY_BUCKET],
       limit: maxResults,
       mode: "fast",
+      // Auto-injected every turn, so keep only hits close to the best one.
+      relativeFloor: 0.5,
     });
     return results.map((r) => r.content);
   } catch (err) {

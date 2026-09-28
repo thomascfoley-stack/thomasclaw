@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
+import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import {
   HydraError,
@@ -32,6 +33,14 @@ const MAX_APP_CONTENT_CHARS = 300_000;
 // "yesterday" must still count as due today.
 const RESYNC_AFTER_MS = 20 * 60 * 60 * 1000;
 const MAX_STATUS_REFRESH = 10;
+// A source HydraDB still has no record of after this long never landed (the
+// function died mid-ingest) - stop showing it as indexing.
+const NEVER_LANDED_AFTER_MS = 15 * 60 * 1000;
+// Daily link re-sync: bounded work per sweeper run. The sweeper's function
+// has 300s; stop *starting* syncs well before that (each can take ~60s).
+const SYNC_BATCH = 200;
+const SYNC_CONCURRENCY = 4;
+const SYNC_BUDGET_MS = 200_000;
 
 export const knowledgeSourceSelect = {
   id: true,
@@ -125,12 +134,119 @@ function hydraFailure(action: string, err: unknown): TRPCError {
   });
 }
 
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002"
+  );
+}
+
 function writeFields(result: HydraKnowledgeWriteResult, now: Date) {
   return {
     status: result.status,
     error: result.error ?? null,
     lastSyncedAt: now,
   };
+}
+
+// Every write records its Neon row BEFORE calling HydraDB. If the function is
+// killed mid-ingest, what's left is a visible "indexing" row the user can
+// remove (it turns "failed" once it's clearly never landing) - never content
+// in HydraDB that Neon has lost track of. A failed ingest removes a row this
+// call created.
+async function createPendingRow(
+  data: Prisma.KnowledgeSourceUncheckedCreateInput,
+): Promise<string | null> {
+  try {
+    const row = await db.knowledgeSource.create({
+      data: { ...data, status: "queued" },
+      select: { id: true },
+    });
+    return row.id;
+  } catch (err) {
+    // A concurrent call created the same source first - write into that one.
+    if (isUniqueViolation(err)) return null;
+    throw err;
+  }
+}
+
+async function dropPendingRow(id: string | null): Promise<void> {
+  if (!id) return;
+  await db.knowledgeSource.delete({ where: { id } }).catch(() => undefined);
+}
+
+// A 4xx (other than timeout / conflict / rate limit) is HydraDB refusing the
+// item outright. A timeout, 5xx or network error might have stored it anyway.
+function isDefiniteRejection(err: unknown): boolean {
+  return (
+    err instanceof HydraError &&
+    err.status !== undefined &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    ![408, 409, 429].includes(err.status)
+  );
+}
+
+// After a failed write: a row this call created is dropped only when HydraDB
+// definitely refused the item. If it might have landed, the row stays as a
+// removable "failed" entry - removing it also removes it from HydraDB - so
+// the content can't end up somewhere Neon lost track of. Pre-existing rows
+// are left untouched (their previous version is still indexed).
+async function settleFailedWrite(
+  pendingId: string | null,
+  err: unknown,
+): Promise<void> {
+  if (!pendingId) return;
+  if (isDefiniteRejection(err)) {
+    await dropPendingRow(pendingId);
+    return;
+  }
+  await db.knowledgeSource
+    .update({
+      where: { id: pendingId },
+      data: {
+        status: "failed",
+        error: "HydraDB didn't confirm this write - remove it and try again.",
+      },
+    })
+    .catch(() => undefined);
+}
+
+function isRowGone(err: unknown): boolean {
+  return (
+    err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025"
+  );
+}
+
+// Record the write's outcome. If the user removed the source while it was
+// uploading, the row is gone - take the content back out of HydraDB rather
+// than leave it searchable with nothing in Neon pointing at it.
+async function finishWrite(
+  instanceId: string,
+  hydraId: string,
+  data: Prisma.KnowledgeSourceUpdateInput,
+) {
+  try {
+    return await db.knowledgeSource.update({
+      where: { instanceId_hydraId: { instanceId, hydraId } },
+      data,
+      select: knowledgeSourceSelect,
+    });
+  } catch (err) {
+    if (!isRowGone(err)) throw err;
+    await hydraDeleteKnowledge({
+      collection: hydraCollectionFor(instanceId),
+      ids: [hydraId],
+    }).catch((deleteErr: Error) => {
+      console.error(
+        `[knowledge] couldn't remove ${hydraId} after its row was deleted:`,
+        deleteErr.message,
+      );
+    });
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "That source was removed while it was being added.",
+    });
+  }
 }
 
 export async function ingestUploadedFile(params: {
@@ -165,6 +281,16 @@ export async function ingestUploadedFile(params: {
     params.bucketSlug,
   );
   const hydraId = `ks_${randomUUID()}`;
+  const pendingId = await createPendingRow({
+    instanceId,
+    bucketSlug,
+    kind: "file",
+    title: file.name,
+    hydraId,
+    fileName: file.name,
+    mimeType: file.type || null,
+    sizeBytes: file.size,
+  });
 
   let result: HydraKnowledgeWriteResult;
   try {
@@ -175,24 +301,24 @@ export async function ingestUploadedFile(params: {
       fileName: file.name,
     });
   } catch (err) {
-    // Nothing was stored, so there's no row to keep - surface it instead.
+    await settleFailedWrite(pendingId, err);
     throw hydraFailure("store that file", err);
   }
 
-  return db.knowledgeSource.create({
-    data: {
-      instanceId,
-      bucketSlug,
-      kind: "file",
-      title: file.name,
-      hydraId: result.id,
-      fileName: file.name,
-      mimeType: file.type || null,
-      sizeBytes: file.size,
-      ...writeFields(result, new Date()),
-    },
-    select: knowledgeSourceSelect,
-  });
+  return finishWrite(instanceId, hydraId, writeFields(result, new Date()));
+}
+
+// Re-adding a source keeps its bucket unless the caller explicitly chose one
+// (a scheduled agent re-ingest shouldn't quietly move it to General).
+async function bucketForWrite(
+  instanceId: string,
+  requested: string | undefined,
+  existing: string | undefined,
+): Promise<string> {
+  if (requested !== undefined) {
+    return resolveKnowledgeBucket(instanceId, requested);
+  }
+  return existing ?? DEFAULT_MEMORY_BUCKET;
 }
 
 export async function ingestUrl(params: {
@@ -202,7 +328,7 @@ export async function ingestUrl(params: {
   syncDaily: boolean;
 }) {
   requireHydraForKnowledge();
-  const { instanceId, syncDaily } = params;
+  const { instanceId } = params;
 
   let normalized: string;
   try {
@@ -214,11 +340,18 @@ export async function ingestUrl(params: {
     });
   }
 
-  const bucketSlug = await resolveKnowledgeBucket(
+  const hydraId = urlHydraId(instanceId, normalized);
+  const existing = await db.knowledgeSource.findUnique({
+    where: { instanceId_hydraId: { instanceId, hydraId } },
+    select: { bucketSlug: true, syncDaily: true },
+  });
+  const bucketSlug = await bucketForWrite(
     instanceId,
     params.bucketSlug,
+    existing?.bucketSlug,
   );
-  const hydraId = urlHydraId(instanceId, normalized);
+  // Re-adding can turn daily sync on, never off - that's the row's switch.
+  const syncDaily = params.syncDaily || (existing?.syncDaily ?? false);
   const now = new Date();
 
   let page;
@@ -241,6 +374,20 @@ export async function ingestUrl(params: {
         "That page has no readable text (it may need JavaScript to render).",
     });
   }
+
+  const mimeType = page.kind === "file" ? page.mimeType : "text/html";
+  const pendingId = existing
+    ? null
+    : await createPendingRow({
+        instanceId,
+        bucketSlug,
+        kind: "url",
+        title: page.title,
+        hydraId,
+        url: normalized,
+        mimeType,
+        syncDaily,
+      });
 
   let result: HydraKnowledgeWriteResult;
   try {
@@ -266,29 +413,16 @@ export async function ingestUrl(params: {
             },
           });
   } catch (err) {
+    await settleFailedWrite(pendingId, err);
     throw hydraFailure("store that page", err);
   }
 
-  return db.knowledgeSource.upsert({
-    where: { instanceId_hydraId: { instanceId, hydraId } },
-    create: {
-      instanceId,
-      bucketSlug,
-      kind: "url",
-      title: page.title,
-      hydraId,
-      url: normalized,
-      mimeType: page.kind === "file" ? page.mimeType : "text/html",
-      syncDaily,
-      ...writeFields(result, now),
-    },
-    update: {
-      bucketSlug,
-      title: page.title,
-      syncDaily,
-      ...writeFields(result, now),
-    },
-    select: knowledgeSourceSelect,
+  return finishWrite(instanceId, hydraId, {
+    bucketSlug,
+    title: page.title,
+    mimeType,
+    syncDaily,
+    ...writeFields(result, now),
   });
 }
 
@@ -307,13 +441,30 @@ export async function ingestAppContent(params: {
   requireHydraForKnowledge();
   const { instanceId } = params;
 
-  const bucketSlug = await resolveKnowledgeBucket(
+  const hydraId = appHydraId(instanceId, params.sourceKey);
+  const existing = await db.knowledgeSource.findUnique({
+    where: { instanceId_hydraId: { instanceId, hydraId } },
+    select: { bucketSlug: true },
+  });
+  const bucketSlug = await bucketForWrite(
     instanceId,
     params.bucketSlug,
+    existing?.bucketSlug,
   );
-  const hydraId = appHydraId(instanceId, params.sourceKey);
   const appType = params.appType.trim().toLowerCase() || "app";
   const now = new Date();
+
+  const pendingId = existing
+    ? null
+    : await createPendingRow({
+        instanceId,
+        bucketSlug,
+        kind: "app",
+        title: params.title,
+        hydraId,
+        url: params.sourceUrl ?? null,
+        appType,
+      });
 
   let result: HydraKnowledgeWriteResult;
   try {
@@ -330,29 +481,16 @@ export async function ingestAppContent(params: {
       },
     });
   } catch (err) {
+    await settleFailedWrite(pendingId, err);
     throw hydraFailure("store that content", err);
   }
 
-  return db.knowledgeSource.upsert({
-    where: { instanceId_hydraId: { instanceId, hydraId } },
-    create: {
-      instanceId,
-      bucketSlug,
-      kind: "app",
-      title: params.title,
-      hydraId,
-      url: params.sourceUrl ?? null,
-      appType,
-      ...writeFields(result, now),
-    },
-    update: {
-      bucketSlug,
-      title: params.title,
-      url: params.sourceUrl ?? null,
-      appType,
-      ...writeFields(result, now),
-    },
-    select: knowledgeSourceSelect,
+  return finishWrite(instanceId, hydraId, {
+    bucketSlug,
+    title: params.title,
+    url: params.sourceUrl ?? null,
+    appType,
+    ...writeFields(result, now),
   });
 }
 
@@ -399,6 +537,15 @@ export async function deleteKnowledgeSourceRow(instanceId: string, id: string) {
         ids: [row.hydraId],
       });
     } catch (err) {
+      // HydraDB won't remove a source mid-indexing. Keep the row so the user
+      // can retry, rather than lose track of content that's still there.
+      if (err instanceof HydraError && err.status === 409) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "This source is still indexing - try removing it again in a moment.",
+        });
+      }
       // Already gone from HydraDB is fine; anything else keeps the row so the
       // user can retry instead of orphaning indexed content.
       if (!(err instanceof HydraError && err.status === 404)) {
@@ -411,46 +558,78 @@ export async function deleteKnowledgeSourceRow(instanceId: string, id: string) {
 }
 
 // Poll HydraDB for sources still indexing so the list converges without a
-// webhook. Bounded per call; failures leave the row as-is for the next poll.
+// webhook. Bounded per call, and every row polled moves to the back of the
+// queue (updatedAt) so a stuck one can never monopolise the slots. Updates are
+// conditional on the row being unchanged since it was read: a write that
+// finished in the meantime always wins over a stale poll.
 export async function refreshPendingStatuses(
   instanceId: string,
 ): Promise<void> {
   if (!isHydraConfigured()) return;
   const pending = await db.knowledgeSource.findMany({
     where: { instanceId, status: { in: ["queued", "processing"] } },
-    select: { id: true, hydraId: true, status: true },
+    select: {
+      id: true,
+      hydraId: true,
+      status: true,
+      createdAt: true,
+      updatedAt: true,
+    },
     orderBy: { updatedAt: "asc" },
     take: MAX_STATUS_REFRESH,
   });
+  const now = Date.now();
 
   await Promise.all(
     pending.map(async (row) => {
+      const ifUnchanged = (
+        data: Prisma.KnowledgeSourceUpdateManyMutationInput,
+      ) =>
+        db.knowledgeSource.updateMany({
+          where: { id: row.id, updatedAt: row.updatedAt },
+          data,
+        });
       try {
         const next = await hydraKnowledgeStatus({
           collection: hydraCollectionFor(instanceId),
           id: row.hydraId,
         });
-        if (next.status !== row.status) {
-          await db.knowledgeSource.update({
-            where: { id: row.id },
-            data: { status: next.status, error: next.error ?? null },
-          });
+        if (!next.found) {
+          // Not in HydraDB (yet). Normal while the upload is still in flight;
+          // only give up once it clearly never landed.
+          await ifUnchanged(
+            now - row.createdAt.getTime() > NEVER_LANDED_AFTER_MS
+              ? {
+                  status: "failed",
+                  error:
+                    "HydraDB has no record of this source - remove it and add it again.",
+                }
+              : { updatedAt: new Date() },
+          );
+        } else if (next.status !== row.status) {
+          await ifUnchanged({ status: next.status, error: next.error ?? null });
+        } else {
+          await ifUnchanged({ updatedAt: new Date() });
         }
       } catch (err) {
         console.error(
           `[knowledge] status refresh failed for ${row.id}:`,
           err instanceof Error ? err.message : err,
         );
+        await ifUnchanged({ updatedAt: new Date() }).catch(() => undefined);
       }
     }),
   );
 }
 
 // Daily re-fetch of URL sources marked "keep in sync". Never throws: one bad
-// page records its error on its own row and the rest carry on.
+// page records its error on its own row and the rest carry on. Oldest-synced
+// first, so anything left over when the budget runs out goes first next run.
 export async function syncDueUrlSources(
   now: Date,
-  limit = 25,
+  // Absolute time (ms) after which no new sync may start. The sweeper passes
+  // one measured from its own start, since it runs this after dispatching.
+  startBy: number = Date.now() + SYNC_BUDGET_MS,
 ): Promise<number> {
   if (!isHydraConfigured()) return 0;
   const due = await db.knowledgeSource.findMany({
@@ -463,32 +642,55 @@ export async function syncDueUrlSources(
       ],
     },
     select: { id: true, instanceId: true, url: true, bucketSlug: true },
-    orderBy: { lastSyncedAt: "asc" },
-    take: limit,
+    orderBy: { lastSyncedAt: { sort: "asc", nulls: "first" } },
+    // One extra row tells us whether this run can't cover everything.
+    take: SYNC_BATCH + 1,
   });
+  if (due.length > SYNC_BATCH) {
+    console.warn(
+      `[knowledge] more than ${SYNC_BATCH} links due for sync; the rest go first next run`,
+    );
+  }
+  const batch = due.slice(0, SYNC_BATCH);
 
   let synced = 0;
-  for (const row of due) {
-    if (!row.url) continue;
-    try {
-      await ingestUrl({
-        instanceId: row.instanceId,
-        bucketSlug: row.bucketSlug,
-        url: row.url,
-        syncDaily: true,
-      });
-      synced++;
-    } catch (err) {
-      await db.knowledgeSource.update({
-        where: { id: row.id },
-        data: {
-          status: "failed",
-          error: err instanceof Error ? err.message : "Sync failed",
-          // Counts as attempted, so a dead page isn't retried every tick.
-          lastSyncedAt: now,
-        },
-      });
+  let deferred = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < batch.length) {
+      const row = batch[next++]!;
+      if (Date.now() > startBy) {
+        deferred++;
+        continue;
+      }
+      if (!row.url) continue;
+      try {
+        await ingestUrl({
+          instanceId: row.instanceId,
+          bucketSlug: row.bucketSlug,
+          url: row.url,
+          syncDaily: true,
+        });
+        synced++;
+      } catch (err) {
+        await db.knowledgeSource.update({
+          where: { id: row.id },
+          data: {
+            status: "failed",
+            error: err instanceof Error ? err.message : "Sync failed",
+            // Counts as attempted, so a dead page isn't retried every tick.
+            lastSyncedAt: now,
+          },
+        });
+      }
     }
+  };
+  await Promise.all(Array.from({ length: SYNC_CONCURRENCY }, worker));
+
+  if (deferred > 0) {
+    console.warn(
+      `[knowledge] sync budget reached; ${deferred} link(s) deferred to the next run`,
+    );
   }
   return synced;
 }

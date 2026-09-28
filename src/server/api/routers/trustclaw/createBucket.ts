@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { Prisma } from "~/generated/prisma/client";
 import { protectedProcedure } from "~/server/api/trpc";
@@ -5,6 +6,54 @@ import { db } from "~/server/clients/db";
 import { ensureBucketsSeeded } from "./bucket-service";
 import { slugifyBucket } from "./memory-buckets";
 import { createBucketInput } from "./createBucket.schema";
+import {
+  hydraCollectionFor,
+  hydraListMemories,
+  isHydraConfigured,
+} from "~/server/clients/hydradb";
+
+// Deleting a bucket leaves its tag on the memories in HydraDB (they read as
+// General). Re-using that slug for a new bucket would silently pull them all
+// back in, so a slug HydraDB still carries gets a numeric suffix instead.
+async function freshBucketSlug(
+  instanceId: string,
+  slug: string,
+): Promise<string> {
+  if (!isHydraConfigured()) return slug;
+  const collection = hydraCollectionFor(instanceId);
+  for (let n = 1; n <= 20; n++) {
+    const candidate = n === 1 ? slug : `${slug.slice(0, 36)}-${n}`;
+    try {
+      const { items } = await hydraListMemories({
+        collection,
+        page: 1,
+        pageSize: 1,
+        bucket: candidate,
+      });
+      const taken = items.some((m) => m.bucket === candidate);
+      const inNeon =
+        n > 1 &&
+        (await db.memoryBucket.findUnique({
+          where: { instanceId_slug: { instanceId, slug: candidate } },
+          select: { id: true },
+        }));
+      if (!taken && !inNeon) return candidate;
+    } catch (err) {
+      // Can't tell whether old memories carry this slug. Don't block bucket
+      // creation on HydraDB - use a slug nothing can already be tagged with.
+      console.error(
+        "[createBucket] slug check failed",
+        err instanceof Error ? err.message : err,
+      );
+      return uniqueSlug(slug);
+    }
+  }
+  return uniqueSlug(slug);
+}
+
+function uniqueSlug(slug: string): string {
+  return `${slug.slice(0, 32)}-${randomBytes(3).toString("hex")}`;
+}
 
 export const createBucket = protectedProcedure
   .input(createBucketInput)
@@ -18,16 +67,24 @@ export const createBucket = protectedProcedure
     }
     await ensureBucketsSeeded(instance.id);
 
-    const slug = slugifyBucket(input.label);
-    if (!slug) {
+    const baseSlug = slugifyBucket(input.label);
+    if (!baseSlug) {
       throw new TRPCError({
         code: "BAD_REQUEST",
         message: "Give the bucket a name with at least one letter or number.",
       });
     }
 
-    const existing = await db.memoryBucket.findUnique({
-      where: { instanceId_slug: { instanceId: instance.id, slug } },
+    // The slug can differ from the name (a re-created bucket gets a suffix),
+    // so check the visible name too - two buckets called "Work" is a bug.
+    const existing = await db.memoryBucket.findFirst({
+      where: {
+        instanceId: instance.id,
+        OR: [
+          { slug: baseSlug },
+          { label: { equals: input.label.trim(), mode: "insensitive" } },
+        ],
+      },
       select: { id: true },
     });
     if (existing) {
@@ -36,6 +93,8 @@ export const createBucket = protectedProcedure
         message: `A bucket named "${input.label}" already exists.`,
       });
     }
+
+    const slug = await freshBucketSlug(instance.id, baseSlug);
 
     try {
       return await db.memoryBucket.create({

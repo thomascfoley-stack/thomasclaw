@@ -3,15 +3,21 @@
 // The server fetches on the user's behalf, so this is an SSRF surface: every
 // hop (including redirects) must resolve only to public addresses, only
 // http(s) on the default ports is allowed, and the body is size- and
-// time-capped. Residual risk: DNS can change between our lookup and fetch's
-// own (rebinding). Closing that fully needs a pinned-IP dispatcher; the
-// checks here stop the ordinary cases (localhost, RFC 1918, link-local
-// metadata endpoints, redirects into them).
+// time-capped. The address check runs inside the socket's own DNS lookup
+// (safeLookup), so the address that was validated is the address connected
+// to - a DNS answer that flips to an internal IP between check and connect
+// (rebinding) is refused at connect time.
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
 const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT_MS = 15_000;
+// Total across every redirect hop, so the slowest chain still leaves room for
+// the HydraDB write inside the request's time limit.
+const FETCH_TOTAL_MS = 25_000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 // Plenty for a long article; keeps one page from dominating the index.
 const MAX_TEXT_CHARS = 300_000;
@@ -110,37 +116,153 @@ async function assertPublicUrl(url: URL): Promise<void> {
   }
 }
 
-async function readCapped(res: Response): Promise<Uint8Array<ArrayBuffer>> {
-  const declared = Number(res.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) {
-    throw new WebFetchError("That page is too large to ingest (over 8 MB).");
-  }
-  if (!res.body) return new Uint8Array();
+const TOO_LARGE = "That page is too large to ingest (over 8 MB).";
 
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
-      await reader.cancel();
-      throw new WebFetchError("That page is too large to ingest (over 8 MB).");
-    }
-    chunks.push(value);
-  }
+// DNS for the socket itself: refuse to hand back any private address, so the
+// connection can only go where the check allowed.
+export const safeLookup: LookupFunction = (hostname, options, callback) => {
+  lookup(hostname, { all: true, verbatim: true }).then(
+    (addresses) => {
+      if (
+        addresses.length === 0 ||
+        addresses.some((a) => isPrivateAddress(a.address))
+      ) {
+        callback(
+          new WebFetchError("That address isn't publicly reachable."),
+          "",
+          4,
+        );
+        return;
+      }
+      if (options.all) {
+        callback(null, addresses);
+      } else {
+        const [first] = addresses;
+        callback(null, first!.address, first!.family);
+      }
+    },
+    () => callback(new WebFetchError(`Couldn't resolve ${hostname}.`), "", 4),
+  );
+};
 
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+export interface RawResponse {
+  status: number;
+  headers: Headers;
+  body: Uint8Array<ArrayBuffer>;
 }
 
-export async function fetchPublicPage(rawUrl: string): Promise<FetchedPage> {
+// One HTTP hop. Injectable so tests don't open sockets.
+export type Transport = (
+  url: URL,
+  headers: Record<string, string>,
+  timeoutMs: number,
+) => Promise<RawResponse>;
+
+function toHeaders(raw: IncomingHttpHeaders): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined) continue;
+    headers.set(key, Array.isArray(value) ? value.join(", ") : value);
+  }
+  return headers;
+}
+
+function decode(body: Buffer, encoding: string | null): Buffer {
+  // Redirects and empty responses can still carry a Content-Encoding header.
+  if (body.length === 0) return body;
+  // We ask for identity, but some servers compress anyway. Cap the inflated
+  // size too, or a small compressed body could expand without limit.
+  const opts = { maxOutputLength: MAX_BODY_BYTES };
+  try {
+    switch (encoding?.toLowerCase()) {
+      case "gzip":
+      case "x-gzip":
+        return gunzipSync(body, opts);
+      case "deflate":
+        return inflateSync(body, opts);
+      case "br":
+        return brotliDecompressSync(body, opts);
+      default:
+        return body;
+    }
+  } catch (err) {
+    if (err instanceof RangeError) throw new WebFetchError(TOO_LARGE);
+    throw new WebFetchError("Couldn't decode that page.");
+  }
+}
+
+export const nodeTransport: Transport = (url, headers, timeoutMs) =>
+  new Promise<RawResponse>((resolve, reject) => {
+    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const req = send(
+      url,
+      { method: "GET", headers, lookup: safeLookup },
+      (res) => {
+        const declared = Number(res.headers["content-length"] ?? "0");
+        if (declared > MAX_BODY_BYTES) {
+          res.destroy();
+          reject(new WebFetchError(TOO_LARGE));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > MAX_BODY_BYTES) {
+            res.destroy();
+            reject(new WebFetchError(TOO_LARGE));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("end", () => {
+          clearTimeout(timer);
+          try {
+            const headersOut = toHeaders(res.headers);
+            const body = decode(
+              Buffer.concat(chunks),
+              headersOut.get("content-encoding"),
+            );
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: headersOut,
+              body: new Uint8Array(body),
+            });
+          } catch (err) {
+            reject(
+              err instanceof WebFetchError
+                ? err
+                : new WebFetchError("Couldn't read that page."),
+            );
+          }
+        });
+        res.on("error", () =>
+          reject(new WebFetchError(`Couldn't read ${url.hostname}.`)),
+        );
+      },
+    );
+    const timer = setTimeout(
+      () =>
+        req.destroy(
+          new WebFetchError(`${url.hostname} took too long to answer.`),
+        ),
+      timeoutMs,
+    );
+    req.on("error", (err) => {
+      clearTimeout(timer);
+      reject(
+        err instanceof WebFetchError
+          ? err
+          : new WebFetchError(`Couldn't reach ${url.hostname}.`),
+      );
+    });
+    req.end();
+  });
+
+export async function fetchPublicPage(
+  rawUrl: string,
+  transport: Transport = nodeTransport,
+): Promise<FetchedPage> {
   let url: URL;
   try {
     url = new URL(rawUrl.trim());
@@ -148,24 +270,26 @@ export async function fetchPublicPage(rawUrl: string): Promise<FetchedPage> {
     throw new WebFetchError("That doesn't look like a valid link.");
   }
 
+  const deadline = Date.now() + FETCH_TOTAL_MS;
   for (let hop = 0; ; hop++) {
     await assertPublicUrl(url);
-
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        // Manual so every redirect target is re-checked before we follow it.
-        redirect: "manual",
-        headers: {
-          "User-Agent": USER_AGENT,
-          Accept:
-            "text/html,application/xhtml+xml,text/plain,text/markdown,application/pdf;q=0.9,*/*;q=0.5",
-        },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-    } catch {
-      throw new WebFetchError(`Couldn't reach ${url.hostname}.`);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new WebFetchError(`${url.hostname} took too long to answer.`);
     }
+
+    // Every hop goes through the pinned transport; redirects are followed by
+    // this loop, never automatically, so each target is re-checked first.
+    const res = await transport(
+      url,
+      {
+        "User-Agent": USER_AGENT,
+        Accept:
+          "text/html,application/xhtml+xml,text/plain,text/markdown,application/pdf;q=0.9,*/*;q=0.5",
+        "Accept-Encoding": "identity",
+      },
+      Math.min(FETCH_TIMEOUT_MS, remaining),
+    );
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
@@ -175,7 +299,7 @@ export async function fetchPublicPage(rawUrl: string): Promise<FetchedPage> {
       continue;
     }
 
-    if (!res.ok) {
+    if (res.status < 200 || res.status >= 300) {
       throw new WebFetchError(`${url.hostname} answered ${res.status}.`);
     }
 
@@ -183,7 +307,7 @@ export async function fetchPublicPage(rawUrl: string): Promise<FetchedPage> {
       .split(";")[0]!
       .trim()
       .toLowerCase();
-    const bytes = await readCapped(res);
+    const bytes = res.body;
     const finalUrl = url.toString();
     // "" for a trailing slash, which must fall back too.
     const lastSegment = url.pathname.split("/").pop() ?? "";

@@ -60,7 +60,8 @@ export async function storeMemory(
   requireMemoryLayer();
   const text = content.trim().slice(0, MAX_MEMORY_CHARS);
   if (!text) throw new Error("Nothing to remember - the memory was empty.");
-  await migrateLegacyMemories(instanceId);
+  // No migration here: saving a new memory doesn't depend on the old ones,
+  // and a migration problem must never block a save.
   return hydraSaveMemory({
     collection: hydraCollectionFor(instanceId),
     id: `mem_${randomUUID()}`,
@@ -69,10 +70,16 @@ export async function storeMemory(
   });
 }
 
-export async function removeMemory(instanceId: string, id: string): Promise<void> {
+export async function removeMemory(
+  instanceId: string,
+  id: string,
+): Promise<void> {
   requireMemoryLayer();
   try {
-    await hydraDeleteMemories({ collection: hydraCollectionFor(instanceId), ids: [id] });
+    await hydraDeleteMemories({
+      collection: hydraCollectionFor(instanceId),
+      ids: [id],
+    });
   } catch (err) {
     // Already gone is the outcome the caller wanted.
     if (err instanceof HydraError && err.status === 404) return;
@@ -87,8 +94,8 @@ export interface RecalledMemory {
   relevance?: number;
 }
 
-// How many extra candidates to pull when bucket filtering happens here rather
-// than in HydraDB, so filtering doesn't starve the result.
+// How many extra candidates to pull when filtering happens here rather than
+// in HydraDB, so the filter doesn't starve the result.
 const OVERSAMPLE = 3;
 const MAX_CANDIDATES = 50;
 
@@ -98,43 +105,90 @@ export async function searchMemories(params: {
   buckets: string[];
   limit: number;
   mode?: "fast" | "thinking";
+  // Drop hits scoring below this fraction of the best one. Relative on
+  // purpose: HydraDB's hybrid relevance isn't on the old cosine scale, so an
+  // absolute cutoff would be a guess.
+  relativeFloor?: number;
 }): Promise<RecalledMemory[]> {
   requireMemoryLayer();
-  const { instanceId, query, limit, mode } = params;
+  const { instanceId, query, limit, mode, relativeFloor } = params;
   const buckets = [...new Set(params.buckets)];
   const known = await knownBucketSlugs(instanceId);
   const collection = hydraCollectionFor(instanceId);
 
-  const onlyBucket = buckets.length === 1 ? buckets[0] : undefined;
-  // One tagged bucket: let HydraDB filter exactly. General also has to catch
-  // untagged/orphaned items (see effectiveBucket), which no exact filter can
-  // express - so General, or a mix, is filtered here after oversampling.
-  const serverFilter =
-    onlyBucket && onlyBucket !== DEFAULT_MEMORY_BUCKET ? onlyBucket : undefined;
-
-  const run = (filter: string | undefined) =>
+  const oversampled = Math.min(limit * OVERSAMPLE, MAX_CANDIDATES);
+  const runQuery = (filter: string | undefined, maxResults: number) =>
     hydraQuery({
       query,
       type: "memory",
       collection,
       mode,
-      maxResults: filter ? limit : Math.min(limit * OVERSAMPLE, MAX_CANDIDATES),
+      maxResults,
       ...(filter ? { additionalMetadataFilter: { bucket: filter } } : {}),
+    }).then((r) => r.hits);
+
+  // Each wanted bucket is filtered exactly in HydraDB, so a busy bucket can't
+  // crowd a quiet one out of a shared top-N. If HydraDB refuses the filter
+  // (400), fall back to oversampling and filtering here.
+  const exact = (bucket: string) =>
+    runQuery(bucket, limit).catch((err: Error) => {
+      if (!(err instanceof HydraError && err.status === 400)) throw err;
+      return runQuery(undefined, oversampled).then((hits) =>
+        hits.filter((h) => effectiveBucket(h.bucket, known) === bucket),
+      );
     });
 
-  let hits;
-  try {
-    ({ hits } = await run(serverFilter));
-  } catch (err) {
-    // A 400 means the filter itself was refused - fall back to filtering here.
-    if (!(serverFilter && err instanceof HydraError && err.status === 400)) throw err;
-    ({ hits } = await run(undefined));
+  const settled = await Promise.allSettled([
+    ...buckets.map(exact),
+    // General also owns untagged and orphaned items (see effectiveBucket),
+    // which no exact filter matches - sweep for those separately.
+    ...(buckets.includes(DEFAULT_MEMORY_BUCKET)
+      ? [
+          runQuery(undefined, oversampled).then((hits) =>
+            hits.filter((h) => !h.bucket || !known.has(h.bucket)),
+          ),
+        ]
+      : []),
+  ]);
+
+  // One bucket's query failing shouldn't cost the others: use what came back,
+  // and only fail when every query did.
+  const lists = settled.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+  // Rejection reasons are untyped; keep only real Errors.
+  const failures: Error[] = settled.flatMap((r) =>
+    r.status === "rejected"
+      ? [r.reason instanceof Error ? r.reason : new Error("memory search failed")]
+      : [],
+  );
+  if (lists.length === 0) {
+    throw failures[0] ?? new Error("memory search failed");
   }
+  if (failures.length > 0) {
+    console.error(
+      `[hydra-memory] ${failures.length} of ${settled.length} recall queries failed for ${instanceId}`,
+    );
+  }
+
+  const hits = lists
+    .flat()
+    .sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0));
+  const best = hits[0]?.relevance;
 
   const wanted = new Set(buckets);
   const seen = new Set<string>();
   const out: RecalledMemory[] = [];
   for (const hit of hits) {
+    if (
+      relativeFloor !== undefined &&
+      best !== undefined &&
+      best > 0 &&
+      hit.relevance !== undefined &&
+      hit.relevance < best * relativeFloor
+    ) {
+      continue;
+    }
     const bucket = effectiveBucket(hit.bucket, known);
     if (!wanted.has(bucket)) continue;
     const key = normalize(hit.content);
@@ -177,20 +231,49 @@ export async function rememberInHydra(
 }
 
 // One-time copy of an instance's pre-HydraDB memories (the old pgvector rows
-// in Neon) into HydraDB, so switching stores loses nothing. Stable ids
-// (mem_<row id>) make it idempotent: a crash or a concurrent run just upserts
-// the same items again. The Neon rows are left in place, untouched.
-export async function migrateLegacyMemories(instanceId: string): Promise<void> {
+// in Neon) into HydraDB, so switching stores loses nothing. The Neon rows are
+// left in place, untouched.
+//
+// Resumable: progress is saved after every batch (hydraMemoryMigrationCursor),
+// and each call stops starting batches after `budgetMs`, so a large history is
+// copied across several calls without re-sending what's done or stalling a
+// chat turn. Stable ids (mem_<row id>) make any overlap an idempotent upsert.
+// Items HydraDB didn't confirm stop the run so that batch is retried; items it
+// explicitly rejected are logged and skipped (resending can't fix them).
+const inFlight = new Map<string, Promise<void>>();
+
+export function migrateLegacyMemories(
+  instanceId: string,
+  budgetMs = 20_000,
+): Promise<void> {
+  // One run per instance per process at a time.
+  const running = inFlight.get(instanceId);
+  if (running) return running;
+  const run = copyLegacyMemories(instanceId, budgetMs).finally(() => {
+    inFlight.delete(instanceId);
+  });
+  inFlight.set(instanceId, run);
+  return run;
+}
+
+async function copyLegacyMemories(
+  instanceId: string,
+  budgetMs: number,
+): Promise<void> {
   if (!isHydraConfigured()) return;
   const instance = await db.composioClawInstance.findUnique({
     where: { id: instanceId },
-    select: { hydraMemoryMigratedAt: true },
+    select: { hydraMemoryMigratedAt: true, hydraMemoryMigrationCursor: true },
   });
   if (!instance || instance.hydraMemoryMigratedAt) return;
 
   const collection = hydraCollectionFor(instanceId);
-  let cursor: string | undefined;
+  const stopAt = Date.now() + budgetMs;
+  let cursor = instance.hydraMemoryMigrationCursor ?? undefined;
   for (;;) {
+    // Out of budget: the saved cursor picks up here next time.
+    if (Date.now() > stopAt) return;
+
     const rows = await db.memory.findMany({
       where: { instanceId },
       select: { id: true, content: true, category: true },
@@ -200,7 +283,7 @@ export async function migrateLegacyMemories(instanceId: string): Promise<void> {
     });
     if (rows.length === 0) break;
 
-    const { errors } = await hydraSaveMemories({
+    const { errors, unacknowledged } = await hydraSaveMemories({
       collection,
       items: rows
         .filter((r) => r.content.trim().length > 0)
@@ -210,17 +293,31 @@ export async function migrateLegacyMemories(instanceId: string): Promise<void> {
           bucket: r.category,
         })),
     });
-    // Leave the flag unset so the next call retries the whole (idempotent) copy.
-    if (errors.length > 0) {
-      throw new HydraError(`Memory migration: ${errors[0]}`);
+    if (unacknowledged > 0) {
+      throw new HydraError(
+        `Memory migration: ${unacknowledged} item(s) not confirmed by HydraDB`,
+      );
     }
+    if (errors.length > 0) {
+      console.error(
+        `[hydra-memory] migration skipped ${errors.length} row(s) HydraDB rejected for ${instanceId}: ${errors[0]}`,
+      );
+    }
+
     cursor = rows[rows.length - 1]!.id;
+    await db.composioClawInstance.update({
+      where: { id: instanceId },
+      data: { hydraMemoryMigrationCursor: cursor },
+    });
     if (rows.length < HYDRA_MAX_MEMORY_BATCH) break;
   }
 
   await db.composioClawInstance.update({
     where: { id: instanceId },
-    data: { hydraMemoryMigratedAt: new Date() },
+    data: {
+      hydraMemoryMigratedAt: new Date(),
+      hydraMemoryMigrationCursor: null,
+    },
   });
 }
 

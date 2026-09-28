@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { HydraError } from "~/server/clients/hydradb";
 import { removeMemory } from "./agent/tools/hydra-memory";
 
 const LEGACY_PREFIX = "mem_";
@@ -25,6 +26,12 @@ export const deleteMemory = protectedProcedure
     try {
       await removeMemory(instance.id, input.id);
     } catch (err) {
+      if (err instanceof HydraError && err.status === 409) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "That memory is still being saved - try again in a moment.",
+        });
+      }
       throw new TRPCError({
         code: "BAD_GATEWAY",
         message: `HydraDB couldn't delete that memory: ${
@@ -37,7 +44,10 @@ export const deleteMemory = protectedProcedure
     // that leftover row too so no stale copy of a deleted memory remains.
     if (input.id.startsWith(LEGACY_PREFIX)) {
       await db.memory.deleteMany({
-        where: { id: input.id.slice(LEGACY_PREFIX.length), instanceId: instance.id },
+        where: {
+          id: input.id.slice(LEGACY_PREFIX.length),
+          instanceId: instance.id,
+        },
       });
     }
     return { ok: true as const };
