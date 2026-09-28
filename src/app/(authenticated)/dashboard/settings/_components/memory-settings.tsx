@@ -17,7 +17,9 @@ import { Button } from "~/components/ui/button";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { AlertDialog } from "~/components/core/confirm-dialog";
+import { ErrorBoundary } from "~/components/core/error-boundary";
 import { Spinner } from "~/components/ui/spinner";
+import { MemoryGraph } from "./memory-graph";
 
 export function MemorySettings() {
   const utils = trpc.useUtils();
@@ -52,7 +54,17 @@ export function MemorySettings() {
           don&apos;t want it to keep.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-6">
+        <ErrorBoundary
+          fallback={
+            <p className="text-muted-foreground text-sm">
+              The context graph couldn&apos;t be drawn.
+            </p>
+          }
+        >
+          <MemoryGraph />
+        </ErrorBoundary>
+
         {isLoading ? (
           <MemorySettingsSkeleton />
         ) : error ? (

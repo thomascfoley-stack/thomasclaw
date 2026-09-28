@@ -33,6 +33,13 @@ export function hydraCollectionFor(instanceId: string): string {
   return `${prefix}${instanceId}`;
 }
 
+// Skills live in their own collection, never the memory one: a skill's
+// "when to use" text would otherwise surface as a recalled memory on every
+// turn and pollute what the agent thinks it knows about the user.
+export function hydraSkillCollectionFor(instanceId: string): string {
+  return `${hydraCollectionFor(instanceId)}_skills`;
+}
+
 // --- Wire schemas ---------------------------------------------------------
 
 const envelopeError = z

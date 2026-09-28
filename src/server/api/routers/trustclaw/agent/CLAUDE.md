@@ -128,6 +128,16 @@ When real LLM usage is available (from `result.usage` after `streamText()`), tho
 - **hydra_search / hydra_relations / hydra_remember**: only when `HYDRADB_API_KEY` + `HYDRADB_DATABASE` are set; all scoped to `hydraCollectionFor(instanceId)`
 - **schedule**: Create/list/delete cron jobs (see `../../../app/api/cron/trustclaw/CLAUDE.md`)
 
+## Skill selection
+
+`setup.ts` no longer injects every enabled skill unconditionally. `getEnabledSkills()` still reads the rows, then `selectSkillsForTurn()` (`../skill-retrieval.ts`) narrows them:
+
+- At or below `SKILL_SELECTION_THRESHOLD` (8) skills, every skill is sent - a HydraDB round-trip would only add latency.
+- Above it, the turn's user message is matched against the instance's **skill** collection (`hydraSkillCollectionFor(instanceId)` = `<memory collection>_skills`, kept separate so a skill's trigger text never surfaces as a recalled memory) and only the matching skills are injected.
+- It **fails open** in every direction - not configured, empty message, HydraDB down, or zero matches all return the full list. A context-layer problem must never silently strip the agent's abilities.
+
+Skills are indexed on create/update (`indexSkillInHydra`) as a verbatim `Skill: <name>\nWhen to use: <text>` document (`infer: false` - fact extraction would shred the marker line). There is no delete in the HydraDB client, so renamed/deleted skills leave stale entries behind; that is safe because selection only ever *filters* live Postgres rows, so a stale hit matches nothing.
+
 ### Composio tools (dynamic)
 Created per-session via `getComposioForInstance(instanceId)` → `{ client, composioUserId }`, then `client.create(composioUserId, {...}).tools()`. Key resolution: a per-user BYO key (`ComposioClawInstance.composioApiKey`) wins; otherwise the owner's shared `COMPOSIO_API_KEY` env is used with a NAMESPACED tenant id (`trustclaw_<appUserId>`) so users' OAuth connections stay isolated. With neither, the helper throws `PRECONDITION_FAILED`.
 

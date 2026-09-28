@@ -4,6 +4,7 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { requiredInputsSchema } from "./skills";
 import { updateSkillInput } from "./updateSkill.schema";
+import { indexSkillInHydra } from "./skill-retrieval";
 
 export const updateSkill = protectedProcedure
   .input(updateSkillInput)
@@ -81,8 +82,20 @@ export const updateSkill = protectedProcedure
       }
       throw err;
     }
+    // Re-index whenever the trigger text or the name changed - the old
+    // entry stays behind in HydraDB, but selection filters against live rows
+    // so a stale hit matches nothing.
+    if (input.name !== undefined || input.whenToUse !== undefined) {
+      await indexSkillInHydra(instance.id, {
+        name: updated.name,
+        whenToUse: updated.whenToUse,
+      });
+    }
+
     return {
       ...updated,
-      requiredInputs: requiredInputsSchema.catch([]).parse(updated.requiredInputs),
+      requiredInputs: requiredInputsSchema
+        .catch([])
+        .parse(updated.requiredInputs),
     };
   });
