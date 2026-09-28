@@ -13,6 +13,7 @@ import {
 } from "./tools";
 import { getAlwaysInjectBucketSlugs } from "../bucket-service";
 import { getEnabledSkills } from "../skill-service";
+import { selectSkillsForTurn } from "../skill-retrieval";
 import { getContextWindow } from "./context/context-window";
 import { pruneContext } from "./context/context-pruning";
 import {
@@ -284,7 +285,11 @@ export async function prepareAgentRun(
             buckets.map((bucket) => getBucketMemories(instanceId, bucket)),
           ).then((lists) => lists.flat()),
         ),
-    incognito ? Promise.resolve([]) : getEnabledSkills(instanceId),
+    incognito
+      ? Promise.resolve([])
+      : getEnabledSkills(instanceId).then((enabled) =>
+          selectSkillsForTurn(enabled, instanceId, userMessage),
+        ),
   ]);
 
   const systemPrompt = sanitizeString(
@@ -425,10 +430,7 @@ export async function prepareAgentRun(
         instanceId,
         conversationId,
         role: "user",
-        content: [
-          { type: "text", text: userMessage },
-          ...attachmentMarkers,
-        ],
+        content: [{ type: "text", text: userMessage }, ...attachmentMarkers],
         source,
         ...(effectiveMessageType && { messageType: effectiveMessageType }),
       },
@@ -642,9 +644,11 @@ export async function prepareAgentRun(
         // (which owns the streamId) - clearing it here clobbered a live web
         // stream's pointer whenever a telegram/cron run on the same instance
         // finished first.
-        await mcp.close().catch((error) =>
-          console.error("[agent/onFinish] mcp close failed:", error),
-        );
+        await mcp
+          .close()
+          .catch((error) =>
+            console.error("[agent/onFinish] mcp close failed:", error),
+          );
       }
     },
   });

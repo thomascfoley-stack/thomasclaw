@@ -4,6 +4,7 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { requiredInputsSchema } from "./skills";
 import { createSkillInput } from "./createSkill.schema";
+import { indexSkillInHydra } from "./skill-retrieval";
 
 export const createSkill = protectedProcedure
   .input(createSkillInput)
@@ -62,8 +63,17 @@ export const createSkill = protectedProcedure
       }
       throw err;
     }
+    // Mirror the trigger text into the skill collection so semantic
+    // selection can find it. Never throws.
+    await indexSkillInHydra(instance.id, {
+      name: created.name,
+      whenToUse: created.whenToUse,
+    });
+
     return {
       ...created,
-      requiredInputs: requiredInputsSchema.catch([]).parse(created.requiredInputs),
+      requiredInputs: requiredInputsSchema
+        .catch([])
+        .parse(created.requiredInputs),
     };
   });

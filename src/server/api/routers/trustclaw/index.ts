@@ -15,6 +15,7 @@ import { getHistory } from "./getHistory";
 import { getStreamingMessage } from "./getStreamingMessage";
 import { getMemories } from "./getMemories";
 import { deleteMemory } from "./deleteMemory";
+import { getHydraGraph } from "./getHydraGraph";
 import { getPersonalities } from "./getPersonalities";
 import { createPersonality } from "./createPersonality";
 import { updatePersonality } from "./updatePersonality";
@@ -74,6 +75,7 @@ export const trustclawRouter = router({
   getStreamingMessage,
   getMemories,
   deleteMemory,
+  getHydraGraph,
   getPersonalities,
   createPersonality,
   updatePersonality,
