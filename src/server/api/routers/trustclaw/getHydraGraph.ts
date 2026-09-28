@@ -43,16 +43,19 @@ export const getHydraGraph = protectedProcedure
       return { status: "ok", ...EMPTY };
     }
 
+    // Memories and ingested knowledge share the instance's collection but are
+    // separate corpora in HydraDB - draw both as one graph. Either call
+    // failing is reported: a half-drawn graph would hide a broken layer.
     let relations;
     let truncated: boolean;
     try {
-      const result = await hydraRelations({
-        collection: hydraCollectionFor(instance.id),
-        type: "memory",
-        limit: input.limit,
-      });
-      relations = result.relations;
-      truncated = result.truncated;
+      const collection = hydraCollectionFor(instance.id);
+      const [memory, knowledge] = await Promise.all([
+        hydraRelations({ collection, type: "memory", limit: input.limit }),
+        hydraRelations({ collection, type: "knowledge", limit: input.limit }),
+      ]);
+      relations = [...memory.relations, ...knowledge.relations];
+      truncated = memory.truncated || knowledge.truncated;
     } catch (err) {
       return {
         status: "error",

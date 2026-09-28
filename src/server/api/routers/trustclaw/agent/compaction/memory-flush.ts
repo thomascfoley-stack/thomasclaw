@@ -1,5 +1,6 @@
 import { generateText, stepCountIs } from "ai";
 import { db } from "~/server/clients/db";
+import { isHydraConfigured } from "~/server/clients/hydradb";
 import { createMemorySaveTool } from "../tools/memory-save";
 import { createMemorySearchTool } from "../tools/memory-search";
 import { resolveAgentModel } from "../resolve-model";
@@ -36,6 +37,12 @@ export async function runMemoryFlush(
 ): Promise<MemoryFlushResult> {
   const { instanceId, conversationId, anthropicModel, messages, compactionCount } =
     params;
+
+  // Memory lives in HydraDB; with no memory layer there is nothing to flush
+  // into, so don't spend an LLM call (or burn the cycle's claim) on it.
+  if (!isHydraConfigured()) {
+    return { memoriesSaved: 0 };
+  }
 
   try {
     // Atomically claim this flush cycle BEFORE invoking the LLM. Two

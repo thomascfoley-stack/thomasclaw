@@ -23,7 +23,7 @@ User message (web / telegram / cron)
 │  6. Init Composio session + tools               │
 │  7. Create ToolLoopAgent (house/Claude)   ◄─── Vercel AI SDK
 │     (memory_save / memory_search tools           │
-│      backed by pgvector + OpenAI embeddings)     │
+│      backed by HydraDB, the memory layer)        │
 │  8. Return agent + messages to caller           │
 │     (caller runs agent.stream() or .generate()) │
 │  9. Update assistant message in DB (onFinish)   │
@@ -56,10 +56,11 @@ agent/
 │
 └── tools/                      # Agent tool definitions (one tool per file + sibling .schema.ts)
     ├── index.ts                # createCustomTools()
-    ├── memory-save.ts / .schema.ts    # Save a memory (pgvector + OpenAI embeddings)
+    ├── memory-save.ts / .schema.ts    # Save a memory (to HydraDB)
     ├── memory-search.ts / .schema.ts  # Cosine-similarity search over memories (+ HydraDB recall, merged)
-    ├── hydra-memory.ts                # HydraDB as the memory layer: mirror on save, per-turn recall, merge
-    ├── hydra-search.ts / hydra-relations.ts / hydra-remember.ts  # Explicit HydraDB tools (per-instance collection)
+    ├── hydra-memory.ts                # The memory layer: store/search/remove in HydraDB, bucket rules, legacy migration
+    ├── hydra-search.ts / hydra-relations.ts  # Explicit HydraDB read tools (per-instance collection)
+    ├── knowledge-ingest.ts / knowledge-add-url.ts  # Knowledge write tools (HydraDB), dropped in incognito
     ├── schedule.ts / .schema.ts       # Create/list/delete cron jobs
     └── cron-utils.ts           # computeNextRunAt(), validateCronExpression()
 ```
@@ -81,9 +82,9 @@ Protected zone: last 3 assistant turns are never pruned.
 
 ### Layer 2: Memory Flush (`compaction/memory-flush.ts`)
 
-Runs **before** compaction when context is approaching the compaction threshold (`contextWindow - reserveTokens - FLUSH_SOFT_TOKENS`) and the flush hasn't yet run for the current compaction cycle. Performs a single non-streaming LLM call with only `memory_save` / `memory_search` tools and the recent conversation, prompting the model to persist any durable facts (user preferences, key decisions, ongoing task state) to the pgvector memory store before the conversation is summarized away.
+Runs **before** compaction when context is approaching the compaction threshold (`contextWindow - reserveTokens - FLUSH_SOFT_TOKENS`) and the flush hasn't yet run for the current compaction cycle. Performs a single non-streaming LLM call with only `memory_save` / `memory_search` tools and the recent conversation, prompting the model to persist any durable facts (user preferences, key decisions, ongoing task state) to HydraDB (the memory layer) before the conversation is summarized away. Skipped entirely when HydraDB isn't configured.
 
-Memories are stored in the `composio_claw_memory` table with 1024-dim vectors from OpenAI's `text-embedding-3-large` model. Flush failure is non-fatal - the next compaction cycle will retry.
+Memories are HydraDB memory items in the instance's collection, tagged with their bucket. Flush failure is non-fatal - the next compaction cycle will retry.
 
 ### Layer 3: Compaction (`compaction/run-compaction.ts`)
 
@@ -123,9 +124,9 @@ When real LLM usage is available (from `result.usage` after `streamText()`), tho
 ## Tools
 
 ### Custom tools (always available)
-- **memory_save**: Persist a durable fact to the pgvector memory store; when HydraDB is configured it is mirrored into the instance's HydraDB collection (`tools/hydra-memory.ts`)
-- **memory_search**: Cosine-similarity search over memories. Per-turn recall (`searchMemoriesForContext`) merges pgvector with HydraDB, capped at 5
-- **hydra_search / hydra_relations / hydra_remember**: only when `HYDRADB_API_KEY` + `HYDRADB_DATABASE` are set; all scoped to `hydraCollectionFor(instanceId)`
+- **memory_save / memory_search**: only when HydraDB is configured (memory has no other store) and not incognito. They write/search HydraDB memory items via `tools/hydra-memory.ts`; a failure is returned to the model with an `error` so it can't claim success. Per-turn recall (`searchMemoriesForContext`) covers the active bucket plus General, capped at 5, and never throws
+- **hydra_search / hydra_relations**: only when `HYDRADB_API_KEY` + `HYDRADB_DATABASE` are set; scoped to `hydraCollectionFor(instanceId)`. There is no separate `hydra_remember` - `memory_save` is the HydraDB write path
+- **knowledge_ingest / knowledge_add_url**: write paths into the HydraDB knowledge layer (dropped in incognito, like `memory_save`). `knowledge_ingest` takes content the agent already read through a Composio app tool plus a stable `sourceKey`; `knowledge_add_url` fetches a public page/PDF. Both go through `../knowledge-service.ts`, which records a `KnowledgeSource` row in Neon and never stores the content there. The system prompt restricts ingestion to explicit user requests (or user-created schedules) because the content is untrusted.
 - **schedule**: Create/list/delete cron jobs (see `../../../app/api/cron/trustclaw/CLAUDE.md`)
 
 ## Skill selection

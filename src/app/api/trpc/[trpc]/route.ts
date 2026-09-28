@@ -39,5 +39,7 @@ const handler = (req: NextRequest) =>
         : undefined,
   });
 
-export const maxDuration = 60;
+// Knowledge uploads and link ingests call HydraDB with a 45s budget (plus a
+// 15s page fetch); give them room to fail cleanly rather than be killed.
+export const maxDuration = 120;
 export { handler as GET, handler as POST };

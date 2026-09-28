@@ -87,6 +87,9 @@ export function KnowledgeBucketsSettings() {
     void utils.trustclaw.getBuckets.invalidate();
     void utils.trustclaw.getInstance.invalidate();
     void utils.trustclaw.getMemories.invalidate();
+    // Deleting a bucket also moves its knowledge sources to General.
+    void utils.trustclaw.getKnowledgeSources.invalidate();
+    void utils.trustclaw.getHydraGraph.invalidate();
   };
 
   const createMutation = trpc.trustclaw.createBucket.useMutation({

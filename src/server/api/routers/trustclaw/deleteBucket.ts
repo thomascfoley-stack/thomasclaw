@@ -29,12 +29,16 @@ export const deleteBucket = protectedProcedure
       });
     }
 
-    // Reassign this bucket's memories to General so nothing is orphaned, and
-    // reset the active bucket if it was pointing here.
+    // Reassign this bucket's memories and knowledge sources to General so
+    // nothing is orphaned, and reset the active bucket if it was pointing here.
     await db.$transaction([
       db.memory.updateMany({
         where: { instanceId: instance.id, category: bucket.slug },
         data: { category: DEFAULT_MEMORY_BUCKET },
+      }),
+      db.knowledgeSource.updateMany({
+        where: { instanceId: instance.id, bucketSlug: bucket.slug },
+        data: { bucketSlug: DEFAULT_MEMORY_BUCKET },
       }),
       ...(instance.activeMemoryBucket === bucket.slug
         ? [

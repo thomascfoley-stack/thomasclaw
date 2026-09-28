@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { isHydraConfigured } from "~/server/clients/hydradb";
 import { reconstructMessages } from "./agent/context/build-context";
 import { distillMemoriesFromConversation } from "./agent/compaction/distill-memories";
 import { saveMemory } from "./agent/tools/memory-save";
@@ -16,6 +17,15 @@ export const saveConversationToBucket = protectedProcedure
     });
     if (!instance) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
+    }
+    // Memories only live in HydraDB - fail before spending an LLM call
+    // distilling statements there's nowhere to keep.
+    if (!isHydraConfigured()) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message:
+          "Memory needs HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE.",
+      });
     }
 
     const conversation = await db.conversation.findFirst({

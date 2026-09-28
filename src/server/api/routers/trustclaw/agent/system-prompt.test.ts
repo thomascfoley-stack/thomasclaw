@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildPersonaPrompt } from "../personalities";
 import { buildSystemPrompt } from "./system-prompt";
 
 // The prompt ends with "## Current Time" rendered via moment().tz(timezone),
@@ -57,11 +58,46 @@ describe("buildSystemPrompt", () => {
       expect(prompt).not.toContain("### memory_search");
     });
 
-    it("advertises both memory tools when not incognito", () => {
-      const prompt = buildSystemPrompt(baseParams);
+    it("advertises both memory tools when HydraDB is configured", () => {
+      const prompt = buildSystemPrompt({ ...baseParams, hydra: true });
       expect(prompt).toContain("### memory_save");
       expect(prompt).toContain("### memory_search");
       expect(prompt).not.toContain("Memory is OFF");
+      expect(prompt).not.toContain("Memory is unavailable");
+    });
+
+    it("never tells the model to use memory tools it doesn't have", () => {
+      const persona = buildPersonaPrompt("You are terse.");
+      for (const params of [
+        { ...baseParams },
+        { ...baseParams, hydra: true, incognito: true },
+        { ...baseParams, soulPrompt: persona },
+      ]) {
+        const prompt = buildSystemPrompt(params);
+        expect(prompt).not.toContain("### Continuity");
+        expect(prompt).not.toContain("**memory_save**");
+      }
+      expect(buildSystemPrompt({ ...baseParams, hydra: true })).toContain(
+        "### Continuity",
+      );
+      expect(
+        buildSystemPrompt({ ...baseParams, hydra: true, soulPrompt: persona }),
+      ).toContain("### Continuity");
+    });
+
+    it("keeps a user's own persona text when stripping the memory block", () => {
+      const custom = `${buildPersonaPrompt("You are terse.")}\n\nAlways sign off with "Cheers."`;
+      const prompt = buildSystemPrompt({ ...baseParams, soulPrompt: custom });
+      expect(prompt).not.toContain("### Continuity");
+      expect(prompt).toContain('Always sign off with "Cheers."');
+      expect(prompt).toContain("You are terse.");
+    });
+
+    it("says memory is unavailable without HydraDB, the only memory store", () => {
+      const prompt = buildSystemPrompt(baseParams);
+      expect(prompt).toContain("Memory is unavailable");
+      expect(prompt).not.toContain("### memory_save");
+      expect(prompt).not.toContain("### memory_search");
     });
   });
 
@@ -70,17 +106,20 @@ describe("buildSystemPrompt", () => {
       const prompt = buildSystemPrompt(baseParams);
       expect(prompt).not.toContain("### hydra_search");
       expect(prompt).not.toContain("### hydra_relations");
-      expect(prompt).not.toContain("### hydra_remember");
+      expect(prompt).not.toContain("### knowledge_ingest");
     });
 
-    it("advertises all three hydra tools when configured", () => {
+    it("advertises search, relations and the knowledge tools when configured", () => {
       const prompt = buildSystemPrompt({ ...baseParams, hydra: true });
       expect(prompt).toContain("### hydra_search");
       expect(prompt).toContain("### hydra_relations");
-      expect(prompt).toContain("### hydra_remember");
+      expect(prompt).toContain("### knowledge_ingest");
+      expect(prompt).toContain("### knowledge_add_url");
+      // memory_save is the HydraDB write path now; no separate remember tool.
+      expect(prompt).not.toContain("### hydra_remember");
     });
 
-    it("keeps read tools but drops hydra_remember in incognito", () => {
+    it("keeps read tools but drops the knowledge write tools in incognito", () => {
       const prompt = buildSystemPrompt({
         ...baseParams,
         hydra: true,
@@ -88,7 +127,8 @@ describe("buildSystemPrompt", () => {
       });
       expect(prompt).toContain("### hydra_search");
       expect(prompt).toContain("### hydra_relations");
-      expect(prompt).not.toContain("### hydra_remember");
+      expect(prompt).not.toContain("### knowledge_ingest");
+      expect(prompt).not.toContain("### knowledge_add_url");
     });
   });
 

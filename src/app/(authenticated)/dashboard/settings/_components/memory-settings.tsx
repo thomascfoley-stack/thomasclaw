@@ -39,6 +39,7 @@ export function MemorySettings() {
   );
 
   const memories = data?.pages.flatMap((page) => page.items) ?? [];
+  const configured = data?.pages[0]?.configured ?? true;
 
   const deleteMemory = trpc.trustclaw.deleteMemory.useMutation({
     onSuccess: () => void utils.trustclaw.getMemories.invalidate(),
@@ -69,9 +70,15 @@ export function MemorySettings() {
           <MemorySettingsSkeleton />
         ) : error ? (
           <ErrorDisplay
-            message="Failed to load memories"
+            message={error.message || "Failed to load memories"}
             retryText="Try again"
             onRetry={() => void refetch()}
+          />
+        ) : !configured ? (
+          <EmptyState
+            icon={Brain}
+            title="Memory is off"
+            description="Memory is stored in HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE to turn it on."
           />
         ) : memories.length === 0 ? (
           <EmptyState
@@ -93,9 +100,11 @@ export function MemorySettings() {
                       <Badge variant="secondary" className="capitalize">
                         {memory.category}
                       </Badge>
-                      <span className="text-muted-foreground text-xs">
-                        {dayjs(memory.createdAt).fromNow()}
-                      </span>
+                      {memory.createdAt && (
+                        <span className="text-muted-foreground text-xs">
+                          {dayjs(memory.createdAt).fromNow()}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <AlertDialog
