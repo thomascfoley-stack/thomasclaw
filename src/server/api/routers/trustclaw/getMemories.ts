@@ -1,40 +1,74 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import {
+  hydraCollectionFor,
+  hydraListMemories,
+  isHydraConfigured,
+} from "~/server/clients/hydradb";
+import { ensureBucketsSeeded } from "./bucket-service";
+import {
+  effectiveBucket,
+  migrateLegacyMemories,
+} from "./agent/tools/hydra-memory";
 import { getMemoriesInput, memoryRow } from "./getMemories.schema";
 
+// Memories live in HydraDB. Failures are reported (BAD_GATEWAY), not hidden:
+// this list is where a broken memory layer should be visible.
 export const getMemories = protectedProcedure
   .input(getMemoriesInput)
   .query(async ({ ctx, input }) => {
-    const userId = ctx.session.user.id;
+    if (!isHydraConfigured()) {
+      return { configured: false, items: [], nextCursor: undefined };
+    }
 
     const instance = await db.composioClawInstance.findUnique({
-      where: { userId },
+      where: { userId: ctx.session.user.id },
       select: { id: true },
     });
-
     if (!instance) {
-      return { items: [], nextCursor: undefined };
+      return { configured: true, items: [], nextCursor: undefined };
     }
 
-    const rows = await db.memory.findMany({
+    const page = input.cursor ? Number(input.cursor) : 1;
+    let result;
+    try {
+      // First visit after the switch: bring any old Neon memories across.
+      await migrateLegacyMemories(instance.id);
+      result = await hydraListMemories({
+        collection: hydraCollectionFor(instance.id),
+        page,
+        pageSize: input.limit,
+      });
+    } catch (err) {
+      throw new TRPCError({
+        code: "BAD_GATEWAY",
+        message: `HydraDB couldn't list memories: ${
+          err instanceof Error ? err.message : "unknown error"
+        }`,
+      });
+    }
+
+    await ensureBucketsSeeded(instance.id);
+    const buckets = await db.memoryBucket.findMany({
       where: { instanceId: instance.id },
-      select: { id: true, content: true, category: true, createdAt: true },
-      // id tiebreak: createdAt is not unique, and cursor paging over a
-      // non-unique sort key can skip or duplicate rows.
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: input.limit + 1,
-      ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
+      select: { slug: true },
     });
+    const known = new Set(buckets.map((b) => b.slug));
 
-    let nextCursor: string | undefined;
-    if (rows.length > input.limit) {
-      const nextItem = rows.pop();
-      nextCursor = nextItem?.id;
-    }
+    const items = z.array(memoryRow).parse(
+      result.items.map((item) => ({
+        id: item.id,
+        content: item.text.length > 0 ? item.text : "(untitled memory)",
+        category: effectiveBucket(item.bucket, known),
+        createdAt: item.timestamp ?? null,
+      })),
+    );
 
     return {
-      items: z.array(memoryRow).parse(rows),
-      nextCursor,
+      configured: true,
+      items,
+      nextCursor: result.hasNext ? String(page + 1) : undefined,
     };
   });

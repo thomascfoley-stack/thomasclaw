@@ -1,9 +1,18 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { purgeInstanceFromHydra } from "./hydra-purge";
 
 export const deleteInstance = protectedProcedure.mutation(async ({ ctx }) => {
   const userId = ctx.session.user.id;
+
+  // Memories and knowledge live in HydraDB, not Neon - erase them there first
+  // (while the knowledge rows that name them still exist). Best-effort.
+  const existing = await db.composioClawInstance.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (existing) await purgeInstanceFromHydra(existing.id);
 
   return db.$transaction(async (tx) => {
     const instance = await tx.composioClawInstance.findUnique({

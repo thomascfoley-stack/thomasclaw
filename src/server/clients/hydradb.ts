@@ -55,6 +55,11 @@ const hydraChunk = z.object({
   source_title: z.string().optional(),
   source_last_updated_time: z.string().optional(),
   relevancy_score: z.number().optional(),
+  // Only the key we write is read back; everything else is stripped.
+  additional_metadata: z
+    .object({ bucket: z.string().optional() })
+    .nullable()
+    .optional(),
 });
 
 const hydraSource = z.object({
@@ -117,8 +122,9 @@ const ingestEnvelope = z.object({
         .array(
           z.object({
             id: z.string().nullable().optional(),
-            status: z.string().optional(),
+            status: z.string().nullable().optional(),
             error: z.string().nullable().optional(),
+            error_code: z.string().nullable().optional(),
           }),
         )
         .default([]),
@@ -137,6 +143,8 @@ export interface HydraSearchHit {
   sourceType?: string;
   relevance?: number;
   updatedAt?: string;
+  // The memory bucket we tagged it with; absent on untagged items.
+  bucket?: string;
 }
 
 export interface HydraRelation {
@@ -150,7 +158,7 @@ export interface HydraRelation {
 
 // --- Transport ------------------------------------------------------------
 
-class HydraError extends Error {
+export class HydraError extends Error {
   constructor(
     message: string,
     readonly status?: number,
@@ -186,7 +194,10 @@ async function hydraFetch<T>(
   // `.default()` fields the input and output shapes differ, and inferring from
   // both made every defaulted field optional at the call sites.
   schema: z.ZodType<T, z.ZodTypeDef, unknown>,
-  init: RequestInit & { query?: Record<string, string | undefined> },
+  init: RequestInit & {
+    query?: Record<string, string | undefined>;
+    timeoutMs?: number;
+  },
 ): Promise<T> {
   const { apiKey, baseUrl } = requireConfig();
   const url = new URL(baseUrl + path);
@@ -202,7 +213,7 @@ async function hydraFetch<T>(
   const res = await fetch(url, {
     ...init,
     headers,
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS),
   });
 
   const text = await res.text();
@@ -247,6 +258,8 @@ export async function hydraQuery(params: {
   // "fast" for per-turn recall; omit for HydraDB's default (reranking +
   // deeper graph traversal) on explicit tool calls.
   mode?: "fast" | "thinking";
+  // Exact-match filter on our own free-form tags, e.g. { bucket: "sales" }.
+  additionalMetadataFilter?: Record<string, string>;
 }): Promise<{ hits: HydraSearchHit[] }> {
   const { database } = requireConfig();
   const maxResults = Math.min(
@@ -265,7 +278,17 @@ export async function hydraQuery(params: {
       query_by: "hybrid",
       max_results: maxResults,
       graph_context: true,
+      // App-sourced knowledge (web pages, connected apps) is only returned by
+      // app-aware retrieval; memories never live there.
+      ...(params.type === "memory" ? {} : { query_apps: true }),
       ...(params.mode ? { mode: params.mode } : {}),
+      ...(params.additionalMetadataFilter
+        ? {
+            metadata_filters: {
+              additional_metadata: params.additionalMetadataFilter,
+            },
+          }
+        : {}),
     }),
   });
 
@@ -287,6 +310,7 @@ export async function hydraQuery(params: {
           ? undefined
           : Math.round(c.relevancy_score * 100) / 100,
       updatedAt: c.source_last_updated_time,
+      bucket: c.additional_metadata?.bucket,
     }));
 
   return { hits };
@@ -352,6 +376,8 @@ export async function hydraIngestMemories(params: {
   // true: HydraDB extracts the durable fact from raw signal (summaries,
   // transcripts); false/undefined: store the text verbatim.
   infer?: boolean;
+  // Applied to every item, e.g. { bucket: "general" }. HydraDB caps it at 1 KiB.
+  additionalMetadata?: Record<string, string>;
 }): Promise<{ saved: number; ids: string[]; errors: string[] }> {
   const { database } = requireConfig();
   const texts = params.texts.map((t) => t.trim()).filter(Boolean);
@@ -367,9 +393,13 @@ export async function hydraIngestMemories(params: {
   form.set(
     "memories",
     JSON.stringify(
-      texts.map((text) =>
-        params.infer === undefined ? { text } : { text, infer: params.infer },
-      ),
+      texts.map((text) => ({
+        text,
+        ...(params.infer === undefined ? {} : { infer: params.infer }),
+        ...(params.additionalMetadata
+          ? { additional_metadata: params.additionalMetadata }
+          : {}),
+      })),
     ),
   );
 
@@ -385,4 +415,384 @@ export async function hydraIngestMemories(params: {
     .filter((e): e is string => typeof e === "string" && e.length > 0);
 
   return { saved: ids.length, ids, errors };
+}
+
+// --- Knowledge: documents and app sources ---------------------------------
+//
+// HydraDB is the knowledge layer: it parses and keeps the content, Neon only
+// tracks it (KnowledgeSource). Every write passes a stable source id with
+// upsert=true, so re-ingesting the same source replaces it in place.
+
+// Uploads of a few MB need longer than the 15s query budget.
+const UPLOAD_TIMEOUT_MS = 60_000;
+
+export type HydraIndexingStatus =
+  | "queued"
+  | "processing"
+  | "completed"
+  | "failed";
+
+export interface HydraKnowledgeWriteResult {
+  id: string;
+  status: HydraIndexingStatus;
+  error?: string;
+}
+
+function toIndexingStatus(
+  value: string | null | undefined,
+): HydraIndexingStatus {
+  switch (value) {
+    case "processing":
+    case "completed":
+    case "failed":
+      return value;
+    default:
+      return "queued";
+  }
+}
+
+type IngestEnvelope = z.infer<typeof ingestEnvelope>;
+
+function knowledgeWriteResult(
+  parsed: IngestEnvelope,
+  id: string,
+): HydraKnowledgeWriteResult {
+  const item = parsed.data?.results[0];
+  if (!item) {
+    throw new HydraError("HydraDB accepted the request but returned no result");
+  }
+  if (item.error) {
+    return { id: item.id ?? id, status: "failed", error: item.error };
+  }
+  return { id: item.id ?? id, status: toIndexingStatus(item.status) };
+}
+
+export async function hydraIngestKnowledgeFile(params: {
+  id: string;
+  collection: string;
+  file: Blob;
+  fileName: string;
+}): Promise<HydraKnowledgeWriteResult> {
+  const { database } = requireConfig();
+  const form = new FormData();
+  form.set("type", "knowledge");
+  form.set("database", database);
+  form.set("collection", params.collection);
+  form.set("upsert", "true");
+  form.append("documents", params.file, params.fileName);
+  // The only way to bind our stable id to an uploaded file.
+  form.set("document_metadata", JSON.stringify([{ id: params.id }]));
+
+  const parsed = await hydraFetch("/context/ingest", ingestEnvelope, {
+    method: "POST",
+    body: form,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  });
+  return knowledgeWriteResult(parsed, params.id);
+}
+
+export interface HydraAppSource {
+  id: string;
+  title: string;
+  // Source category, e.g. "webpage", "notion", "gmail".
+  type: string;
+  text: string;
+  url?: string;
+  timestamp: string;
+  // HydraDB caps this at 1 KiB per item - keep it to a few short tags.
+  additionalMetadata?: Record<string, string>;
+}
+
+// Text a connector (or our URL fetcher) already extracted. HydraDB indexes it
+// like a document but keeps the url/type for citations.
+export async function hydraIngestAppKnowledge(params: {
+  collection: string;
+  source: HydraAppSource;
+}): Promise<HydraKnowledgeWriteResult> {
+  const { database } = requireConfig();
+  const { source } = params;
+  const form = new FormData();
+  form.set("type", "knowledge");
+  form.set("database", database);
+  form.set("collection", params.collection);
+  form.set("upsert", "true");
+  form.set(
+    "app_knowledge",
+    JSON.stringify([
+      {
+        id: source.id,
+        database,
+        collection: params.collection,
+        title: source.title,
+        type: source.type,
+        ...(source.url ? { url: source.url } : {}),
+        timestamp: source.timestamp,
+        content: { text: source.text },
+        ...(source.additionalMetadata
+          ? { additional_metadata: source.additionalMetadata }
+          : {}),
+      },
+    ]),
+  );
+
+  const parsed = await hydraFetch("/context/ingest", ingestEnvelope, {
+    method: "POST",
+    body: form,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  });
+  return knowledgeWriteResult(parsed, source.id);
+}
+
+const statusEnvelope = z.object({
+  data: z
+    .object({
+      statuses: z
+        .array(
+          z.object({
+            id: z.string().optional(),
+            indexing_status: z.string().nullable().optional(),
+            error_message: z.string().nullable().optional(),
+          }),
+        )
+        .default([]),
+    })
+    .nullable()
+    .optional(),
+  error: envelopeError,
+});
+
+export async function hydraKnowledgeStatus(params: {
+  collection: string;
+  id: string;
+}): Promise<{ status: HydraIndexingStatus; error?: string }> {
+  const { database } = requireConfig();
+  const parsed = await hydraFetch("/context/status", statusEnvelope, {
+    method: "GET",
+    query: { database, collection: params.collection, ids: params.id },
+  });
+  const entry =
+    parsed.data?.statuses.find((s) => s.id === params.id) ??
+    parsed.data?.statuses[0];
+  const status = toIndexingStatus(entry?.indexing_status);
+  const error = entry?.error_message ?? undefined;
+  return status === "failed" && error ? { status, error } : { status };
+}
+
+const deleteEnvelope = z.object({
+  data: z
+    .object({ deleted_count: z.number().optional() })
+    .nullable()
+    .optional(),
+  error: envelopeError,
+});
+
+async function deleteContext(params: {
+  collection: string;
+  ids: string[];
+  type: Exclude<HydraCorpus, "all">;
+}): Promise<number> {
+  const { database } = requireConfig();
+  if (params.ids.length === 0) return 0;
+  const parsed = await hydraFetch("/context", deleteEnvelope, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      database,
+      collection: params.collection,
+      ids: params.ids,
+      type: params.type,
+    }),
+  });
+  return parsed.data?.deleted_count ?? 0;
+}
+
+export function hydraDeleteKnowledge(params: {
+  collection: string;
+  ids: string[];
+}): Promise<number> {
+  return deleteContext({ ...params, type: "knowledge" });
+}
+
+export function hydraDeleteMemories(params: {
+  collection: string;
+  ids: string[];
+}): Promise<number> {
+  return deleteContext({ ...params, type: "memory" });
+}
+
+const inspectEnvelope = z.object({
+  data: z
+    .object({ presigned_url: z.string().nullable().optional() })
+    .nullable()
+    .optional(),
+  error: envelopeError,
+});
+
+// Time-limited link to the original uploaded file, or null when HydraDB kept
+// no original (app sources are text-only).
+export async function hydraKnowledgeDownloadUrl(params: {
+  collection: string;
+  id: string;
+}): Promise<string | null> {
+  const { database } = requireConfig();
+  const parsed = await hydraFetch("/context/inspect", inspectEnvelope, {
+    method: "GET",
+    query: {
+      database,
+      collection: params.collection,
+      id: params.id,
+      expiry_seconds: "600",
+    },
+  });
+  const url = parsed.data?.presigned_url;
+  return url && url.length > 0 ? url : null;
+}
+
+// --- Memories as the system of record -------------------------------------
+//
+// HydraDB is the only memory store: each memory is one item with a stable id
+// (so a retried save upserts instead of duplicating), its bucket in
+// additional_metadata, and its opening text as the title - the list endpoint
+// returns titles, not bodies, so the title is what Settings displays.
+
+export const HYDRA_MEMORY_TITLE_CHARS = 200;
+
+export interface HydraMemoryWrite {
+  id: string;
+  text: string;
+  bucket: string;
+}
+
+// Up to HYDRA_MAX_MEMORY_BATCH memories in one request. Returns the ids that
+// landed; a per-item rejection is reported, not thrown.
+export const HYDRA_MAX_MEMORY_BATCH = 50;
+
+export async function hydraSaveMemories(params: {
+  collection: string;
+  items: HydraMemoryWrite[];
+}): Promise<{ ids: string[]; errors: string[] }> {
+  const { database } = requireConfig();
+  if (params.items.length === 0) return { ids: [], errors: [] };
+  const form = new FormData();
+  form.set("type", "memory");
+  form.set("database", database);
+  form.set("collection", params.collection);
+  form.set("upsert", "true");
+  form.set(
+    "memories",
+    JSON.stringify(
+      params.items.slice(0, HYDRA_MAX_MEMORY_BATCH).map((item) => ({
+        id: item.id,
+        title: item.text.slice(0, HYDRA_MEMORY_TITLE_CHARS),
+        text: item.text,
+        // Saved memories are already distilled facts - store them verbatim.
+        infer: false,
+        additional_metadata: { bucket: item.bucket },
+      })),
+    ),
+  );
+
+  const parsed = await hydraFetch("/context/ingest", ingestEnvelope, {
+    method: "POST",
+    body: form,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  });
+  const results = parsed.data?.results ?? [];
+  const ids: string[] = [];
+  const errors: string[] = [];
+  for (const r of results) {
+    if (r.error) errors.push(r.error);
+    else if (r.id) ids.push(r.id);
+  }
+  return { ids, errors };
+}
+
+export async function hydraSaveMemory(params: {
+  collection: string;
+} & HydraMemoryWrite): Promise<string> {
+  const { collection, ...item } = params;
+  const { ids, errors } = await hydraSaveMemories({ collection, items: [item] });
+  const [first] = ids;
+  if (first) return first;
+  throw new HydraError(errors[0] ?? "HydraDB returned no result for the memory");
+}
+
+const memoryListEnvelope = z.object({
+  data: z
+    .object({
+      user_memories: z
+        .array(
+          z.object({
+            memory_id: z.string().nullable().optional(),
+            id: z.string().nullable().optional(),
+            title: z.string().nullable().optional(),
+            description: z.string().nullable().optional(),
+            timestamp: z.string().nullable().optional(),
+            additional_metadata: z
+              .object({ bucket: z.string().optional() })
+              .nullable()
+              .optional(),
+          }),
+        )
+        .nullable()
+        .optional(),
+      total: z.number().optional(),
+      pagination: z
+        .object({ has_next: z.boolean().optional() })
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
+  error: envelopeError,
+});
+
+export interface HydraMemoryItem {
+  id: string;
+  text: string;
+  bucket?: string;
+  timestamp?: string;
+}
+
+export const HYDRA_MAX_LIST_PAGE_SIZE = 100;
+
+export async function hydraListMemories(params: {
+  collection: string;
+  page: number;
+  pageSize: number;
+  bucket?: string;
+}): Promise<{ items: HydraMemoryItem[]; hasNext: boolean; total?: number }> {
+  const { database } = requireConfig();
+  const parsed = await hydraFetch("/context/list", memoryListEnvelope, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      database,
+      collection: params.collection,
+      type: "memory",
+      page: Math.max(1, params.page),
+      page_size: Math.min(Math.max(1, params.pageSize), HYDRA_MAX_LIST_PAGE_SIZE),
+      ...(params.bucket
+        ? { filters: { additional_metadata: { bucket: params.bucket } } }
+        : {}),
+    }),
+  });
+
+  const rows = parsed.data?.user_memories ?? [];
+  const items: HydraMemoryItem[] = [];
+  for (const row of rows) {
+    const id = row.memory_id ?? row.id;
+    if (!id) continue;
+    items.push({
+      id,
+      text: row.title ?? row.description ?? "",
+      bucket: row.additional_metadata?.bucket,
+      timestamp: row.timestamp ?? undefined,
+    });
+  }
+  return {
+    items,
+    hasNext: parsed.data?.pagination?.has_next ?? false,
+    total: parsed.data?.total,
+  };
 }
