@@ -159,6 +159,9 @@ model ComposioClawInstance {
   // Set once the instance's legacy Neon memories have been copied into HydraDB,
   // which is now the only memory store.
   hydraMemoryMigratedAt DateTime?
+  // Last legacy row id copied so far, so an interrupted copy resumes instead
+  // of starting over.
+  hydraMemoryMigrationCursor String?
 
   messages        Message[]
   memories        Memory[]

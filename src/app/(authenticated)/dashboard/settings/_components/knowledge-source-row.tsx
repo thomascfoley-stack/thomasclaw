@@ -96,11 +96,33 @@ export function KnowledgeSourceRow({
   };
 
   const onDownload = async () => {
+    // Open the tab synchronously, inside the click: Safari/iOS block a
+    // window.open that only happens after an await. Point it at the
+    // time-limited link once it arrives.
+    const popup = window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
     try {
       const { url } = await download.mutateAsync({ id: source.id });
-      window.open(url, "_blank", "noopener,noreferrer");
+      if (popup) {
+        popup.location.href = url;
+      } else {
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.click();
+      }
     } catch (error) {
+      popup?.close();
       showTrpcErrorToast(error);
+    }
+  };
+
+  const onToggleSync = async (syncDaily: boolean) => {
+    try {
+      await setSync.mutateAsync({ id: source.id, syncDaily });
+    } catch {
+      // trpcToastOnError on the mutation already told the user.
     }
   };
 
@@ -152,12 +174,7 @@ export function KnowledgeSourceRow({
               <Switch
                 checked={source.syncDaily}
                 disabled={setSync.isPending}
-                onCheckedChange={(checked) =>
-                  void setSync.mutateAsync({
-                    id: source.id,
-                    syncDaily: checked,
-                  })
-                }
+                onCheckedChange={(checked) => void onToggleSync(checked)}
                 aria-label="Re-fetch daily"
               />
               Daily

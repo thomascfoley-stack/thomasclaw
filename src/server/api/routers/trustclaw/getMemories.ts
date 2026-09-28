@@ -32,10 +32,17 @@ export const getMemories = protectedProcedure
     }
 
     const page = input.cursor ? Number(input.cursor) : 1;
+    // First visit after the switch brings any old Neon memories across. A
+    // failure is logged and retried later; the list still shows what HydraDB has.
+    await migrateLegacyMemories(instance.id).catch((err: Error) => {
+      console.error(
+        `[memory] legacy migration failed for ${instance.id}:`,
+        err.message,
+      );
+    });
+
     let result;
     try {
-      // First visit after the switch: bring any old Neon memories across.
-      await migrateLegacyMemories(instance.id);
       result = await hydraListMemories({
         collection: hydraCollectionFor(instance.id),
         page,

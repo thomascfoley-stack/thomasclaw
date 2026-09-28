@@ -12,10 +12,9 @@ type AppSourceArg = {
     additionalMetadata?: Record<string, string>;
   };
 };
-type UpsertArg = {
-  where: { instanceId_hydraId: { instanceId: string; hydraId: string } };
-  create: Row;
-  update: Row;
+type Where = {
+  id?: string;
+  instanceId_hydraId?: { instanceId: string; hydraId: string };
 };
 
 const m = vi.hoisted(() => {
@@ -28,9 +27,18 @@ const m = vi.hoisted(() => {
     }
   }
   class WebFetchError extends Error {}
+  class PrismaClientKnownRequestError extends Error {
+    constructor(
+      message: string,
+      readonly code: string,
+    ) {
+      super(message);
+    }
+  }
   return {
     HydraError,
     WebFetchError,
+    PrismaClientKnownRequestError,
     configured: true,
     ingestFile:
       vi.fn<
@@ -43,16 +51,29 @@ const m = vi.hoisted(() => {
     ingestApp: vi.fn<(args: AppSourceArg) => Promise<WriteResult>>(),
     deleteKnowledge:
       vi.fn<(args: { collection: string; ids: string[] }) => Promise<number>>(),
-    status: vi.fn(),
+    status: vi.fn<
+      (args: { collection: string; id: string }) => Promise<{
+        status: string;
+        found: boolean;
+        error?: string;
+      }>
+    >(),
     fetchPage: vi.fn(),
     db: {
       knowledgeSource: {
-        create: vi.fn<(args: { data: Row }) => Promise<Row>>(),
-        upsert: vi.fn<(args: UpsertArg) => Promise<Row>>(),
+        create: vi.fn<(args: { data: Row }) => Promise<{ id: string }>>(),
+        findUnique: vi.fn(),
         findFirst: vi.fn(),
         findMany: vi.fn(),
-        update: vi.fn(),
-        delete: vi.fn(),
+        update: vi.fn<(args: { where: Where; data: Row }) => Promise<Row>>(),
+        updateMany:
+          vi.fn<
+            (args: {
+              where: { id: string; updatedAt: Date };
+              data: Row;
+            }) => Promise<{ count: number }>
+          >(),
+        delete: vi.fn<(args: { where: { id: string } }) => Promise<Row>>(),
       },
       memoryBucket: { findUnique: vi.fn(), findMany: vi.fn() },
     },
@@ -73,6 +94,9 @@ vi.mock("~/server/clients/web-fetch", () => ({
   WebFetchError: m.WebFetchError,
 }));
 vi.mock("~/server/clients/db", () => ({ db: m.db }));
+vi.mock("~/generated/prisma/client", () => ({
+  Prisma: { PrismaClientKnownRequestError: m.PrismaClientKnownRequestError },
+}));
 vi.mock("./bucket-service", () => ({ ensureBucketsSeeded: vi.fn() }));
 
 import {
@@ -82,6 +106,7 @@ import {
   ingestUploadedFile,
   ingestUrl,
   normalizeSourceUrl,
+  refreshPendingStatuses,
   syncDueUrlSources,
   urlHydraId,
 } from "./knowledge-service";
@@ -90,18 +115,26 @@ function file(name: string, bytes: number): File {
   return new File([new Uint8Array(bytes)], name, { type: "application/pdf" });
 }
 
+const TEXT_PAGE = {
+  kind: "text",
+  finalUrl: "https://example.com/pricing",
+  title: "Pricing",
+  text: "Three tiers",
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   m.configured = true;
   m.db.memoryBucket.findUnique.mockResolvedValue({ slug: "sales" });
-  m.db.knowledgeSource.create.mockImplementation(({ data }: { data: object }) =>
+  m.db.knowledgeSource.findUnique.mockResolvedValue(null);
+  m.db.knowledgeSource.create.mockResolvedValue({ id: "row1" });
+  m.db.knowledgeSource.update.mockImplementation(({ data }) =>
     Promise.resolve({ id: "row1", ...data }),
   );
-  m.db.knowledgeSource.upsert.mockImplementation(
-    ({ create }: { create: object }) =>
-      Promise.resolve({ id: "row1", ...create }),
-  );
+  m.db.knowledgeSource.delete.mockResolvedValue({ id: "row1" });
+  m.db.knowledgeSource.updateMany.mockResolvedValue({ count: 1 });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 describe("stable ids", () => {
@@ -148,31 +181,29 @@ describe("ingestUploadedFile", () => {
       ingestUploadedFile({ instanceId: "i1", file: file(name, size) }),
     ).rejects.toMatchObject({ code });
     expect(m.ingestFile).not.toHaveBeenCalled();
-  });
-
-  it("records nothing when HydraDB refuses the upload", async () => {
-    m.ingestFile.mockRejectedValueOnce(new Error("hydra down"));
-    await expect(
-      ingestUploadedFile({ instanceId: "i1", file: file("a.pdf", 10) }),
-    ).rejects.toMatchObject({ code: "BAD_GATEWAY" });
     expect(m.db.knowledgeSource.create).not.toHaveBeenCalled();
   });
 
-  it("stores the file in HydraDB and only bookkeeping in Neon", async () => {
-    m.ingestFile.mockImplementationOnce(({ id }) =>
-      Promise.resolve({ id, status: "queued" }),
-    );
+  it("records the row before calling HydraDB, so a killed function can't orphan content", async () => {
+    const order: string[] = [];
+    m.db.knowledgeSource.create.mockImplementationOnce(() => {
+      order.push("neon");
+      return Promise.resolve({ id: "row1" });
+    });
+    m.ingestFile.mockImplementationOnce(({ id }) => {
+      order.push("hydra");
+      return Promise.resolve({ id, status: "queued" });
+    });
+
     await ingestUploadedFile({
       instanceId: "i1",
       bucketSlug: "sales",
       file: file("deck.pdf", 10),
     });
 
-    expect(m.ingestFile).toHaveBeenCalledWith(
-      expect.objectContaining({ collection: "col_i1", fileName: "deck.pdf" }),
-    );
-    const data = m.db.knowledgeSource.create.mock.calls[0]![0].data;
-    expect(data).toMatchObject({
+    expect(order).toEqual(["neon", "hydra"]);
+    const created = m.db.knowledgeSource.create.mock.calls[0]![0].data;
+    expect(created).toMatchObject({
       instanceId: "i1",
       bucketSlug: "sales",
       kind: "file",
@@ -180,7 +211,57 @@ describe("ingestUploadedFile", () => {
       sizeBytes: 10,
     });
     // No file bytes or extracted content in the operational store.
-    expect(Object.values(data).some((v) => v instanceof Blob)).toBe(false);
+    expect(Object.values(created).some((v) => v instanceof Blob)).toBe(false);
+    expect(m.db.knowledgeSource.update.mock.calls[0]![0].data).toMatchObject({
+      status: "queued",
+    });
+  });
+
+  it("drops the pending row when HydraDB definitely refuses the upload", async () => {
+    m.ingestFile.mockRejectedValueOnce(
+      new m.HydraError("unsupported file", 415),
+    );
+    await expect(
+      ingestUploadedFile({ instanceId: "i1", file: file("a.pdf", 10) }),
+    ).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+    expect(m.db.knowledgeSource.delete).toHaveBeenCalledWith({
+      where: { id: "row1" },
+    });
+  });
+
+  it.each([
+    ["a timeout", new Error("The operation was aborted due to timeout")],
+    ["a 5xx", new m.HydraError("upstream", 502)],
+    ["a rate limit", new m.HydraError("slow down", 429)],
+  ])(
+    "keeps a removable failed row after %s (it may have landed)",
+    async (_, err) => {
+      m.ingestFile.mockRejectedValueOnce(err);
+      await expect(
+        ingestUploadedFile({ instanceId: "i1", file: file("a.pdf", 10) }),
+      ).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+      expect(m.db.knowledgeSource.delete).not.toHaveBeenCalled();
+      expect(m.db.knowledgeSource.update.mock.calls[0]![0]).toMatchObject({
+        where: { id: "row1" },
+        data: { status: "failed" },
+      });
+    },
+  );
+
+  it("takes the content back out of HydraDB when the row was removed mid-upload", async () => {
+    m.ingestFile.mockImplementationOnce(({ id }) =>
+      Promise.resolve({ id, status: "queued" }),
+    );
+    m.db.knowledgeSource.update.mockRejectedValueOnce(
+      new m.PrismaClientKnownRequestError("gone", "P2025"),
+    );
+    m.deleteKnowledge.mockResolvedValueOnce(1);
+    await expect(
+      ingestUploadedFile({ instanceId: "i1", file: file("a.pdf", 10) }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(m.deleteKnowledge).toHaveBeenCalledWith(
+      expect.objectContaining({ collection: "col_i1" }),
+    );
   });
 
   it("rejects an unknown bucket", async () => {
@@ -211,15 +292,11 @@ describe("ingestUrl", () => {
       code: "BAD_REQUEST",
       message: "That address isn't publicly reachable.",
     });
+    expect(m.db.knowledgeSource.create).not.toHaveBeenCalled();
   });
 
   it("refuses pages with no readable text", async () => {
-    m.fetchPage.mockResolvedValueOnce({
-      kind: "text",
-      finalUrl: "https://example.com/",
-      title: "App",
-      text: "   ",
-    });
+    m.fetchPage.mockResolvedValueOnce({ ...TEXT_PAGE, text: "   " });
     await expect(
       ingestUrl({
         instanceId: "i1",
@@ -230,13 +307,8 @@ describe("ingestUrl", () => {
     expect(m.ingestApp).not.toHaveBeenCalled();
   });
 
-  it("ingests page text as a webpage source and upserts on the stable id", async () => {
-    m.fetchPage.mockResolvedValueOnce({
-      kind: "text",
-      finalUrl: "https://example.com/pricing",
-      title: "Pricing",
-      text: "Three tiers",
-    });
+  it("ingests page text as a webpage source under the stable id", async () => {
+    m.fetchPage.mockResolvedValueOnce(TEXT_PAGE);
     m.ingestApp.mockResolvedValueOnce({ id: "x", status: "processing" });
 
     await ingestUrl({
@@ -255,15 +327,61 @@ describe("ingestUrl", () => {
       text: "Three tiers",
       additionalMetadata: { bucket: "sales" },
     });
-    const call = m.db.knowledgeSource.upsert.mock.calls[0]![0];
-    expect(call.where).toEqual({
+    expect(m.db.knowledgeSource.create.mock.calls[0]![0].data).toMatchObject({
+      kind: "url",
+      hydraId,
+      syncDaily: true,
+      status: "queued",
+    });
+    const update = m.db.knowledgeSource.update.mock.calls[0]![0];
+    expect(update.where).toEqual({
       instanceId_hydraId: { instanceId: "i1", hydraId },
     });
-    expect(call.create).toMatchObject({
-      kind: "url",
-      syncDaily: true,
+    expect(update.data).toMatchObject({
       status: "processing",
+      syncDaily: true,
     });
+  });
+
+  it("re-adding keeps the existing bucket and daily sync unless the caller chose them", async () => {
+    m.db.knowledgeSource.findUnique.mockResolvedValueOnce({
+      bucketSlug: "product",
+      syncDaily: true,
+    });
+    m.fetchPage.mockResolvedValueOnce(TEXT_PAGE);
+    m.ingestApp.mockResolvedValueOnce({ id: "x", status: "queued" });
+
+    await ingestUrl({
+      instanceId: "i1",
+      url: "https://example.com/pricing",
+      syncDaily: false,
+    });
+
+    // Existing row: no pending create, and nothing silently reset.
+    expect(m.db.knowledgeSource.create).not.toHaveBeenCalled();
+    expect(m.db.knowledgeSource.update.mock.calls[0]![0].data).toMatchObject({
+      bucketSlug: "product",
+      syncDaily: true,
+    });
+    expect(m.ingestApp.mock.calls[0]![0].source.additionalMetadata).toEqual({
+      bucket: "product",
+    });
+  });
+
+  it("writes into the row a concurrent add created first", async () => {
+    m.db.knowledgeSource.create.mockRejectedValueOnce(
+      new m.PrismaClientKnownRequestError("unique", "P2002"),
+    );
+    m.fetchPage.mockResolvedValueOnce(TEXT_PAGE);
+    m.ingestApp.mockResolvedValueOnce({ id: "x", status: "queued" });
+    await expect(
+      ingestUrl({
+        instanceId: "i1",
+        url: "https://example.com/pricing",
+        syncDaily: false,
+      }),
+    ).resolves.toBeDefined();
+    expect(m.db.knowledgeSource.update).toHaveBeenCalled();
   });
 });
 
@@ -281,10 +399,27 @@ describe("ingestAppContent", () => {
       id: appHydraId("i1", "notion:page-1"),
       type: "notion",
     });
-    expect(m.db.knowledgeSource.upsert.mock.calls[0]![0].create).toMatchObject({
+    expect(m.db.knowledgeSource.create.mock.calls[0]![0].data).toMatchObject({
       kind: "app",
       appType: "notion",
       bucketSlug: "general",
+    });
+  });
+
+  it("a scheduled re-ingest without a bucket keeps the item where it was", async () => {
+    m.db.knowledgeSource.findUnique.mockResolvedValueOnce({
+      bucketSlug: "product",
+    });
+    m.ingestApp.mockResolvedValueOnce({ id: "x", status: "queued" });
+    await ingestAppContent({
+      instanceId: "i1",
+      title: "Roadmap",
+      content: "Q4 goals v2",
+      sourceKey: "notion:page-1",
+      appType: "notion",
+    });
+    expect(m.db.knowledgeSource.update.mock.calls[0]![0].data).toMatchObject({
+      bucketSlug: "product",
     });
   });
 });
@@ -315,6 +450,14 @@ describe("deleteKnowledgeSourceRow", () => {
     expect(m.db.knowledgeSource.delete).toHaveBeenCalled();
   });
 
+  it("keeps the row and says retry when HydraDB is still indexing it", async () => {
+    m.deleteKnowledge.mockRejectedValueOnce(new m.HydraError("indexing", 409));
+    await expect(deleteKnowledgeSourceRow("i1", "row1")).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(m.db.knowledgeSource.delete).not.toHaveBeenCalled();
+  });
+
   it("keeps the row when HydraDB fails, so nothing is orphaned", async () => {
     m.deleteKnowledge.mockRejectedValueOnce(new m.HydraError("boom", 500));
     await expect(deleteKnowledgeSourceRow("i1", "row1")).rejects.toMatchObject({
@@ -330,6 +473,99 @@ describe("deleteKnowledgeSourceRow", () => {
         code: "NOT_FOUND",
       },
     );
+  });
+});
+
+describe("refreshPendingStatuses", () => {
+  const fresh = new Date();
+  const old = new Date(Date.now() - 60 * 60 * 1000);
+  const readAt = new Date("2026-09-28T10:00:00Z");
+
+  function updatesById() {
+    return new Map(
+      m.db.knowledgeSource.updateMany.mock.calls.map((c) => [
+        c[0].where.id,
+        c[0],
+      ]),
+    );
+  }
+
+  it("applies changes only if the row is unchanged since it was read", async () => {
+    m.db.knowledgeSource.findMany.mockResolvedValueOnce([
+      {
+        id: "a",
+        hydraId: "ha",
+        status: "queued",
+        createdAt: fresh,
+        updatedAt: readAt,
+      },
+      {
+        id: "b",
+        hydraId: "hb",
+        status: "processing",
+        createdAt: fresh,
+        updatedAt: readAt,
+      },
+    ]);
+    m.status.mockImplementation(({ id }) =>
+      Promise.resolve(
+        id === "ha"
+          ? { status: "failed", found: true, error: "PARSE_ERROR" }
+          : { status: "processing", found: true },
+      ),
+    );
+
+    await refreshPendingStatuses("i1");
+
+    const updates = updatesById();
+    // Optimistic: a write that landed after the read makes this a no-op.
+    expect(updates.get("a")).toEqual({
+      where: { id: "a", updatedAt: readAt },
+      data: { status: "failed", error: "PARSE_ERROR" },
+    });
+    // Unchanged still rotates to the back of the queue.
+    expect(updates.get("b")!.data.updatedAt).toBeInstanceOf(Date);
+  });
+
+  it("leaves a not-yet-landed upload alone, and fails it once it clearly never will", async () => {
+    m.db.knowledgeSource.findMany.mockResolvedValueOnce([
+      {
+        id: "inflight",
+        hydraId: "h1",
+        status: "queued",
+        createdAt: fresh,
+        updatedAt: readAt,
+      },
+      {
+        id: "lost",
+        hydraId: "h2",
+        status: "queued",
+        createdAt: old,
+        updatedAt: readAt,
+      },
+    ]);
+    m.status.mockResolvedValue({ status: "queued", found: false });
+
+    await refreshPendingStatuses("i1");
+
+    const updates = updatesById();
+    expect(updates.get("inflight")!.data.status).toBeUndefined();
+    expect(updates.get("lost")!.data).toMatchObject({ status: "failed" });
+  });
+
+  it("rotates a row whose status check failed", async () => {
+    m.db.knowledgeSource.findMany.mockResolvedValueOnce([
+      {
+        id: "a",
+        hydraId: "ha",
+        status: "queued",
+        createdAt: fresh,
+        updatedAt: readAt,
+      },
+    ]);
+    m.status.mockRejectedValueOnce(new Error("hydra down"));
+    await refreshPendingStatuses("i1");
+    expect(updatesById().get("a")!.data.updatedAt).toBeInstanceOf(Date);
   });
 });
 
@@ -350,17 +586,23 @@ describe("syncDueUrlSources", () => {
         bucketSlug: "general",
       },
     ]);
-    m.fetchPage
-      .mockRejectedValueOnce(new m.WebFetchError("dead.example answered 500."))
-      .mockResolvedValueOnce({
-        kind: "text",
-        finalUrl: "https://ok.example/",
-        title: "OK",
-        text: "fine",
-      });
-    m.ingestApp.mockResolvedValueOnce({ id: "b", status: "queued" });
+    m.fetchPage.mockImplementation((url: string) =>
+      url.includes("dead")
+        ? Promise.reject(new m.WebFetchError("dead.example answered 500."))
+        : Promise.resolve({
+            ...TEXT_PAGE,
+            finalUrl: url,
+            title: "OK",
+            text: "fine",
+          }),
+    );
+    m.db.knowledgeSource.findUnique.mockResolvedValue({
+      bucketSlug: "general",
+      syncDaily: true,
+    });
+    m.ingestApp.mockResolvedValue({ id: "b", status: "queued" });
 
-    await expect(syncDueUrlSources(now)).resolves.toBe(1);
+    await expect(syncDueUrlSources(now, Date.now() + 60_000)).resolves.toBe(1);
     expect(m.db.knowledgeSource.update).toHaveBeenCalledWith({
       where: { id: "a" },
       data: {
@@ -369,6 +611,38 @@ describe("syncDueUrlSources", () => {
         lastSyncedAt: now,
       },
     });
+  });
+
+  it("warns instead of silently dropping links beyond one run's batch", async () => {
+    const rows = Array.from({ length: 201 }, (_, i) => ({
+      id: `r${i}`,
+      instanceId: "i1",
+      url: null,
+      bucketSlug: "general",
+    }));
+    m.db.knowledgeSource.findMany.mockResolvedValueOnce(rows);
+    await syncDueUrlSources(new Date());
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("more than 200"),
+    );
+  });
+
+  it("starts nothing once the caller's deadline has passed", async () => {
+    m.db.knowledgeSource.findMany.mockResolvedValueOnce([
+      {
+        id: "a",
+        instanceId: "i1",
+        url: "https://ok.example/",
+        bucketSlug: "general",
+      },
+    ]);
+    await expect(syncDueUrlSources(new Date(), Date.now() - 1)).resolves.toBe(
+      0,
+    );
+    expect(m.fetchPage).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("deferred"),
+    );
   });
 
   it("does nothing without HydraDB", async () => {

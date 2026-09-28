@@ -44,6 +44,12 @@ export function KnowledgeSourcesSettings() {
           : false,
     });
 
+  // A bucket deleted elsewhere (or by another tab) must not stay selected -
+  // the next upload would fail against a slug that no longer exists.
+  const activeBucket = buckets.data?.buckets.some((b) => b.slug === bucket)
+    ? bucket
+    : DEFAULT_BUCKET;
+
   const labelFor = (slug: string) =>
     buckets.data?.buckets.find((b) => b.slug === slug)?.label ?? slug;
 
@@ -79,7 +85,7 @@ export function KnowledgeSourcesSettings() {
               <p className="text-foreground text-sm font-medium">
                 Add to bucket
               </p>
-              <Select value={bucket} onValueChange={setBucket}>
+              <Select value={activeBucket} onValueChange={setBucket}>
                 <SelectTrigger className="h-11 w-full sm:h-9 sm:w-64">
                   <SelectValue placeholder="Choose a bucket" />
                 </SelectTrigger>
@@ -97,8 +103,14 @@ export function KnowledgeSourcesSettings() {
               </Select>
             </div>
 
-            <KnowledgeUploadZone bucket={bucket} disabled={!data.configured} />
-            <KnowledgeUrlForm bucket={bucket} disabled={!data.configured} />
+            <KnowledgeUploadZone
+              bucket={activeBucket}
+              disabled={!data.configured}
+            />
+            <KnowledgeUrlForm
+              bucket={activeBucket}
+              disabled={!data.configured}
+            />
 
             <div className="border-border bg-muted/20 flex items-start gap-2 rounded-md border p-3">
               <MessageSquareText

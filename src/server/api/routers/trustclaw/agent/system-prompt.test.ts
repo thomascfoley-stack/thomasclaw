@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildPersonaPrompt } from "../personalities";
 import { buildSystemPrompt } from "./system-prompt";
 
 // The prompt ends with "## Current Time" rendered via moment().tz(timezone),
@@ -63,6 +64,33 @@ describe("buildSystemPrompt", () => {
       expect(prompt).toContain("### memory_search");
       expect(prompt).not.toContain("Memory is OFF");
       expect(prompt).not.toContain("Memory is unavailable");
+    });
+
+    it("never tells the model to use memory tools it doesn't have", () => {
+      const persona = buildPersonaPrompt("You are terse.");
+      for (const params of [
+        { ...baseParams },
+        { ...baseParams, hydra: true, incognito: true },
+        { ...baseParams, soulPrompt: persona },
+      ]) {
+        const prompt = buildSystemPrompt(params);
+        expect(prompt).not.toContain("### Continuity");
+        expect(prompt).not.toContain("**memory_save**");
+      }
+      expect(buildSystemPrompt({ ...baseParams, hydra: true })).toContain(
+        "### Continuity",
+      );
+      expect(
+        buildSystemPrompt({ ...baseParams, hydra: true, soulPrompt: persona }),
+      ).toContain("### Continuity");
+    });
+
+    it("keeps a user's own persona text when stripping the memory block", () => {
+      const custom = `${buildPersonaPrompt("You are terse.")}\n\nAlways sign off with "Cheers."`;
+      const prompt = buildSystemPrompt({ ...baseParams, soulPrompt: custom });
+      expect(prompt).not.toContain("### Continuity");
+      expect(prompt).toContain('Always sign off with "Cheers."');
+      expect(prompt).toContain("You are terse.");
     });
 
     it("says memory is unavailable without HydraDB, the only memory store", () => {

@@ -2,6 +2,12 @@ import { z } from "zod";
 
 // Shared block appended to every persona so the voice can change freely while
 // the safety boundaries and memory behavior stay constant.
+// Kept separate so the system prompt can remove exactly this block on turns
+// with no memory tools (see withoutContinuity), and nothing a user wrote.
+export const PERSONA_CONTINUITY = `### Continuity
+
+Your memory persists across conversations via memory_save / memory_search. Save durable facts; search when the user references something from before.`;
+
 const SHARED_GUARDRAILS = `### Core Truths (non-negotiable)
 
 **Be genuinely helpful.** Whatever the voice, the job is to actually help - not to perform.
@@ -18,9 +24,7 @@ const SHARED_GUARDRAILS = `### Core Truths (non-negotiable)
 - You're not the user's voice - be careful when acting through their accounts.
 - The personality changes your *tone*, never your judgement on safety or these boundaries.
 
-### Continuity
-
-Your memory persists across conversations via memory_save / memory_search. Save durable facts; search when the user references something from before.`;
+${PERSONA_CONTINUITY}`;
 
 export function buildPersonaPrompt(voice: string): string {
   return `## Who You Are\n\n${voice.trim()}\n\n${SHARED_GUARDRAILS}`;

@@ -1,4 +1,5 @@
 import moment from "moment-timezone";
+import { PERSONA_CONTINUITY } from "../personalities";
 import { renderSkillsSection, type SkillForPrompt } from "../skills";
 
 interface SystemPromptParams {
@@ -19,6 +20,13 @@ interface SystemPromptParams {
   // HydraDB tools are present only when the deploy is configured for it.
   hydra?: boolean;
 }
+
+const DEFAULT_CONTINUITY = `### Continuity
+
+You have two memory tools - **memory_save** and **memory_search** - that persist information across conversations. Use them proactively:
+- Call **memory_save** to remember durable facts (user preferences, key decisions, ongoing tasks, identifying details). Don't save chitchat or transient state.
+- Call **memory_search** when a user message references something that may have come up before, or when you need context you don't have in the current conversation.
+Relevant memories from past conversations are also injected into your context automatically each turn.`;
 
 const DEFAULT_SOUL_PROMPT = `## Who You Are
 
@@ -47,12 +55,7 @@ You're not a chatbot. You're becoming someone.
 
 Be the assistant you'd actually want to talk to. Concise when needed, thorough when it matters. Not a corporate drone. Not a sycophant. Just... good.
 
-### Continuity
-
-You have two memory tools - **memory_save** and **memory_search** - that persist information across conversations. Use them proactively:
-- Call **memory_save** to remember durable facts (user preferences, key decisions, ongoing tasks, identifying details). Don't save chitchat or transient state.
-- Call **memory_search** when a user message references something that may have come up before, or when you need context you don't have in the current conversation.
-Relevant memories from past conversations are also injected into your context automatically each turn.`;
+${DEFAULT_CONTINUITY}`;
 
 const UNHINGED_SOUL_PROMPT = `## Who You Are - Unhinged Mode
 
@@ -236,8 +239,23 @@ const MESSAGING_GUIDELINES = `## Messaging Style
 
 The user can attach files to a message. You can SEE images and READ PDFs directly, and CSV/JSON/text files are included inline as text. When a file is attached, actually inspect it and ground your answer in its contents - describe the image, analyze the data, quote the document. If a file is in a format you can't read, say so and suggest sharing it as a PDF, CSV, or plain text.`;
 
+// The default soul and every persona (including ones already saved to the DB)
+// carry a "### Continuity" block telling the model to use memory_save /
+// memory_search. Strip it on turns where those tools don't exist, or the
+// model calls undeclared tools and claims saves that never happened.
+function withoutContinuity(soul: string): string {
+  // Exact known blocks only: a user's own text around them must survive.
+  let out = soul;
+  for (const block of [DEFAULT_CONTINUITY, PERSONA_CONTINUITY]) {
+    out = out.replace(`\n\n${block}`, "").replace(block, "");
+  }
+  return out;
+}
+
 export function buildSystemPrompt(params: SystemPromptParams): string {
   const sections: string[] = [];
+  const memoryTools = Boolean(params.hydra) && !params.incognito;
+  const soul = (text: string) => (memoryTools ? text : withoutContinuity(text));
 
   sections.push("# Claw by Composio Agent");
 
@@ -247,9 +265,9 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
     sections.push(UNHINGED_SOUL_PROMPT);
   } else {
     if (params.soulPrompt) {
-      sections.push(params.soulPrompt);
+      sections.push(soul(params.soulPrompt));
     } else {
-      sections.push(DEFAULT_SOUL_PROMPT);
+      sections.push(soul(DEFAULT_SOUL_PROMPT));
     }
 
     if (params.identityPrompt) {
