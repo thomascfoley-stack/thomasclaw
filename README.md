@@ -50,7 +50,7 @@ Chat defaults to the **free house model** (`house/kimi-k3`, owner-funded via `MO
 ### What it can do
 
 - Chat with Claude in a Next.js dashboard or via a Telegram bot
-- Long-term memory backed by Postgres + pgvector
+- Long-term memory and knowledge (uploads, links, connected apps) stored in [HydraDB](https://hydradb.com), the context memory graph layer; Postgres holds the operational data
 - 3-layer context management (pruning, memory flush, summarization compaction) so conversations can run indefinitely
 - 1000+ Composio tool integrations (Gmail, GitHub, Slack, Notion, Linear, Calendar, Drive, Stripe, HubSpot, …) gated by the user's connected accounts
 - Cron-scheduled agent runs for recurring tasks
@@ -158,7 +158,7 @@ For Telegram, point your bot's webhook at `<NEXT_PUBLIC_APP_URL>/api/telegram-we
 | `DEEPSEEK_API_KEY` _(optional)_ | Native key for the DeepSeek house models |
 | `ENCRYPTION_KEY` _(optional)_ | Encrypts per-user Composio keys at rest (32 bytes, hex/base64). Plaintext when unset - set it in any shared deploy |
 | `REDIS_URL` _(optional)_ | Resumable streams + abort flags |
-| `HYDRADB_API_KEY` _(optional)_ | Turns on the [HydraDB](https://hydradb.com) memory layer: every `memory_save` is mirrored into HydraDB, per-turn recall merges HydraDB with pgvector, compaction summaries are kept there, and the `hydra_search` / `hydra_relations` / `hydra_remember` tools appear. Needs `HYDRADB_DATABASE` too |
+| `HYDRADB_API_KEY` _(recommended)_ | Turns on memory and knowledge. [HydraDB](https://hydradb.com) is the only memory store: memories, conversation summaries, uploaded files, links and connected-app content all live there, and the `hydra_search` / `hydra_relations` / `knowledge_*` tools appear. **Without it, memory is off.** Needs `HYDRADB_DATABASE` too |
 | `HYDRADB_DATABASE` _(optional)_ | HydraDB database (workspace) the agent reads and writes |
 | `HYDRADB_COLLECTION` _(optional)_ | Prefix for the per-user collections (`<prefix>_<instanceId>`), e.g. to separate prod and staging in one database |
 | `HYDRADB_BASE_URL` _(optional)_ | Override the HydraDB API host (default `https://api.hydradb.com`) |

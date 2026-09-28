@@ -156,6 +156,13 @@ model ComposioClawInstance {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  // Set once the instance's legacy Neon memories have been copied into HydraDB,
+  // which is now the only memory store.
+  hydraMemoryMigratedAt DateTime?
+  // Last legacy row id copied so far, so an interrupted copy resumes instead
+  // of starting over.
+  hydraMemoryMigrationCursor String?
+
   messages        Message[]
   memories        Memory[]
   cronJobs        CronJob[]
@@ -166,6 +173,7 @@ model ComposioClawInstance {
   skills          Skill[]
   mcpServers      McpServer[]
   generatedImages GeneratedImage[]
+  knowledgeSources KnowledgeSource[]
 
   @@index([userId])
   @@map("composio_claw_instance")
@@ -266,6 +274,43 @@ model MemoryBucket {
   @@unique([instanceId, slug])
   @@index([instanceId])
   @@map("composio_claw_memory_bucket")
+}
+
+// Operational record of one piece of ingested knowledge. Neon holds only the
+// bookkeeping (which bucket, where it came from, indexing state, sync
+// schedule); the content itself lives in HydraDB, the knowledge layer, under
+// `hydraId`. Ingest upserts on that id, so a re-sync replaces the source
+// instead of duplicating it.
+model KnowledgeSource {
+  id           String    @id @default(cuid())
+  instanceId   String
+  bucketSlug   String
+  // "file" (uploaded), "url" (fetched web page), "app" (content the agent
+  // pulled from a connected app and ingested).
+  kind         String
+  title        String
+  hydraId      String
+  fileName     String?
+  mimeType     String?
+  sizeBytes    Int?
+  url          String?
+  // Connected-app origin for kind "app", e.g. "notion" or "googledrive".
+  appType      String?
+  // HydraDB indexing state: queued | processing | completed | failed.
+  status       String    @default("queued")
+  error        String?
+  // Re-fetch daily (kind "url" only); app sources re-sync via agent schedules.
+  syncDaily    Boolean   @default(false)
+  lastSyncedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@unique([instanceId, hydraId])
+  @@index([instanceId, createdAt(sort: Desc)])
+  @@index([syncDaily, lastSyncedAt])
+  @@map("composio_claw_knowledge_source")
 }
 
 model Conversation {

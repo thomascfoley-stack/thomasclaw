@@ -282,7 +282,9 @@ export async function prepareAgentRun(
       ? Promise.resolve<string[]>([])
       : getAlwaysInjectBucketSlugs(instanceId).then((buckets) =>
           Promise.all(
-            buckets.map((bucket) => getBucketMemories(instanceId, bucket)),
+            buckets.map((bucket) =>
+              getBucketMemories(instanceId, bucket, userMessage),
+            ),
           ).then((lists) => lists.flat()),
         ),
     incognito

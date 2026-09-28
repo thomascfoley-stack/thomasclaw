@@ -1,11 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { Prisma } from "~/generated/prisma/client";
 import { z } from "zod";
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
 import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
 import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
+import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
 
 // Constant-time compare so the bearer check can't leak CRON_SECRET via timing.
 function safeEqual(a: string, b: string): boolean {
@@ -48,7 +49,13 @@ function parseNowOverride(request: Request): Date {
   return parsed;
 }
 
+// Knowledge re-sync runs after dispatch, in the same 300s function. Each
+// sync can take ~70s (25s fetch + 45s HydraDB write), so stop starting new
+// ones well before the function's end, counted from its start.
+const KNOWLEDGE_SYNC_START_BY_MS = 215_000;
+
 export async function GET(request: Request) {
+  const startedAt = Date.now();
   // Vercel auto-injects CRON_SECRET when crons are declared in vercel.json and
   // sends `Authorization: Bearer <CRON_SECRET>` on cron-triggered requests.
   // In dev we allow unauthenticated calls so the local trigger script works.
@@ -210,6 +217,11 @@ export async function GET(request: Request) {
       await scheduleNextFire(orphan.id, orphan.nextRunAt);
     }
   }
+
+  // Daily re-fetch of "keep in sync" knowledge links. After the response, so
+  // slow or dead pages can never delay job dispatch; syncDueUrlSources records
+  // per-source failures itself and never throws.
+  after(() => syncDueUrlSources(now, startedAt + KNOWLEDGE_SYNC_START_BY_MS));
 
   return NextResponse.json({
     dispatched: claimedJobs.length,
