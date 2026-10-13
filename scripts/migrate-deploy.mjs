@@ -5,6 +5,18 @@
 // POSTGRES_URL_NON_POOLING); a hand-set DIRECT_DATABASE_URL wins if present.
 import { spawnSync } from "node:child_process";
 
+// Preview builds would otherwise migrate whatever database the Preview env
+// points at (the live Neon DB unless per-preview branching is set up).
+if (
+  process.env.VERCEL_ENV === "preview" &&
+  process.env.RUN_MIGRATIONS !== "true"
+) {
+  console.log(
+    "migrate-deploy: skipped on a preview build (set RUN_MIGRATIONS=true in the Preview env when it uses a Neon branch per preview)",
+  );
+  process.exit(0);
+}
+
 const url =
   process.env.DIRECT_DATABASE_URL ??
   process.env.DATABASE_URL_UNPOOLED ??

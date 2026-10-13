@@ -479,3 +479,463 @@ model OnboardingState {
 
   @@map("onboarding_state")
 }
+
+// ─── Competitor Deal Radar ──────────────────────────────────────────────────
+// Operational tables for the sales team's competitor radar
+// (docs/competitor-radar.md). Entirely separate from the TrustClaw tables:
+// no relation leaves the radar_* set (RadarSettings.slackSenderUserId is a
+// plain string, not a relation to User). Every kind/status column is a String;
+// the allowed values are listed inline and exported as const tuples from
+// src/server/radar/types.ts. Ids are cuids that never change, so a later
+// HydraDB sync can use "radar_<table>_<id>" as stable source ids.
+
+// Singleton (id = "singleton") holding everything the team tunes from the
+// Radar UI: the Slack sender and channel, monitored roles and cost knobs.
+// Read with getRadarSettings() (src/server/radar/settings.ts), which creates
+// the row with these defaults on first use.
+model RadarSettings {
+  id                         String    @id @default("singleton")
+  slackSenderUserId          String? // app User.id whose Composio Slack connection posts; null = publishing paused
+  slackSenderEmail           String? // display only
+  slackSenderSetAt           DateTime?
+  slackChannelId             String    @default("C0C8Y2MECM8") // #competitor-radar
+  slackChannelLabel          String    @default("#competitor-radar")
+  monitoredRoles             String[]  @default(["ae", "sdr_bdr", "sales_leader", "account_manager", "partnerships", "solutions_engineer", "ceo_founder"]) // TrackedRole[]
+  activityMaxItemsPerProfile Int       @default(10) // reactions/comments actor maxItems (per profile)
+  activityBatchSize          Int       @default(50) // profiles per activity run
+  scanBudgetUsd              Float     @default(8) // worst-case spend per activity scan
+  monthlyBudgetUsd           Float     @default(400) // month-to-date Apify spend ceiling
+  enrichMaxPersonsPerScan    Int       @default(300)
+  publishMaxAgeHours         Int       @default(72) // older publishable signals are skipped, not posted
+  corroborationWindowDays    Int       @default(90) // CEO lead: a non-CEO rep of the same competitor engaged with someone at the company within this many days
+  digMaxItemsPerProfile      Int       @default(50) // CEO lead dig: reactions/comments maxItems per rep
+  digCooldownDays            Int       @default(30) // CEO lead dig: at most one dig per (competitor, company) in this many days
+  maxDigsPerScan             Int       @default(5) // CEO lead digs (one competitor's reps each) per activity scan
+  digBudgetUsd               Float     @default(3) // worst-case CEO lead dig spend per activity scan (also inside monthlyBudgetUsd)
+  lastSlackOkAt              DateTime?
+  lastSlackError             String? // e.g. "not_in_channel", "sender_unavailable", "unknown: timeout"
+  lastSlackErrorAt           DateTime?
+  updatedByEmail             String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  @@map("radar_settings")
+}
+
+// A tracked competitor. Upserted by slug from src/server/radar/config.ts at
+// the start of every scan. linkedinCompanyId is learned from roster results
+// (currentPositions[].companyId) and is used to recognise competitor authors.
+model RadarCompetitor {
+  id                    String   @id @default(cuid())
+  slug                  String   @unique // "onyx" | "pinecone" | "qdrant" | "weaviate" | "turbopuffer" | "zilliz" | "chroma" | "tigergraph" | "neo4j" | "memgraph"
+  name                  String // display name, e.g. "Zilliz (Milvus)"
+  linkedinUrl           String
+  linkedinUniversalName String   @unique // company slug, e.g. "pinecone-io"
+  linkedinCompanyId     String?  @unique // numeric LinkedIn company id, learned
+  aliases               String[] // lower-case name aliases
+  active                Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  reps      RadarRep[]
+  signals   RadarSignal[]
+  repEvents RadarRepEvent[]
+  ceoLeads  RadarCeoLead[]
+
+  @@map("radar_competitor")
+}
+
+// A sales-facing person at a competitor. Created by the weekly roster refresh
+// (status "active") or by "Add rep by LinkedIn URL" (active + pinned). Never
+// deleted by lifecycle changes: they flip status and write a RadarRepEvent,
+// and signals made while the rep was active stay valid after they leave. The
+// one exception is an identity merge: a roster duplicate of a manually added
+// rep is folded into the manual row (signals and events re-pointed).
+// Only status "active" reps (pinned, or role in RadarSettings.monitoredRoles)
+// are monitored by activity scans.
+model RadarRep {
+  id                 String    @id @default(cuid())
+  competitorId       String
+  linkedinUrl        String    @unique // EXACT url sent in profiles[]; echoed back as item.query.profile
+  vanityUrl          String?   @unique // https://www.linkedin.com/in/<slug>, from item.actor.linkedinUrl (query stripped)
+  linkedinProfileId  String?   @unique // employees item.id / activity item.actor.id
+  name               String
+  title              String? // current title at the competitor
+  role               String? // TrackedRole: "ae" | "sdr_bdr" | "sales_leader" | "account_manager" | "partnerships" | "solutions_engineer" | "ceo_founder"; null only for pinned reps with an untracked title
+  isCeo              Boolean   @default(false) // recomputed from title on every refresh
+  status             String    @default("active") // "active" | "departed" | "out_of_scope" | "excluded"
+  statusChangedAt    DateTime  @default(now())
+  pinned             Boolean   @default(false) // manual add or restore: never auto-removed except "departed"
+  location           String?
+  firstSeenAt        DateTime  @default(now())
+  lastSeenInRosterAt DateTime?
+  recheckRequestedAt DateTime? // missing from this week's roster; profile re-check pending
+  recheckMisses      Int       @default(0) // re-check runs that did not return the profile
+  departedAt         DateTime?
+  departedToCompany  String?
+  signalsFromAt      DateTime? // set when the roster re-activates a rep (rejoined or moved competitor): earlier activity belongs to another employer or role and is excluded at ingest
+  lastScannedAt      DateTime?
+  lastSignalAt       DateTime? // newest ready signal (maintained by recomputeTiers)
+  addedByEmail       String? // manual adds
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  competitor RadarCompetitor   @relation(fields: [competitorId], references: [id], onDelete: Restrict)
+  signals    RadarSignal[]
+  monitors   RadarRepMonitor[]
+  events     RadarRepEvent[]
+  ceoLeads   RadarCeoLead[]
+
+  @@index([competitorId, status])
+  @@index([status, role])
+  @@map("radar_rep")
+}
+
+// Audit trail of every rep lifecycle change, automatic or manual. Roster
+// changes are posted to Slack in the roster digest (section 7.3).
+model RadarRepEvent {
+  id         String   @id @default(cuid())
+  repId      String
+  type       String // RepEventType: "joined" | "departed" | "role_changed" | "out_of_scope" | "excluded" | "restored" | "ceo_changed"
+  fromValue  String? // previous status / role / title / "ceo" ...
+  toValue    String? // new status / role / title / company joined ...
+  at         DateTime @default(now())
+  source     String // "auto" | "manual"
+  actorEmail String? // manual changes
+  scanId       String? // roster scan that produced an automatic change
+  competitorId String? // the competitor the change is about, at the time (a move writes departed under the old one, joined under the new one)
+  createdAt    DateTime @default(now())
+
+  rep        RadarRep         @relation(fields: [repId], references: [id], onDelete: Restrict)
+  competitor RadarCompetitor? @relation(fields: [competitorId], references: [id], onDelete: SetNull)
+
+  @@index([repId, at(sort: Desc)])
+  @@index([scanId])
+  @@index([source, at])
+  @@map("radar_rep_event")
+}
+
+// Baseline and freshness state per (rep, kind). A missing row, or a row with
+// monitoredSince null, means the rep's next run of that kind is its baseline
+// (stored and tiered, never posted one by one). Written only by
+// finalizeActivityScan, from runs that SUCCEEDED.
+model RadarRepMonitor {
+  id             String    @id @default(cuid())
+  repId          String
+  kind           String // SignalKind: "reaction" | "comment"
+  monitoredSince DateTime? // scan.startedAt of the first successful run (baseline done); reset to null whenever the rep becomes monitored again
+  lastSuccessAt  DateTime? // scan.startedAt of the latest successful run
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  rep RadarRep @relation(fields: [repId], references: [id], onDelete: Cascade)
+
+  @@unique([repId, kind])
+  @@map("radar_rep_monitor")
+}
+
+// A post author (the prospect person). Classified from the post's author
+// headline at first sight, then enriched once with the profile scraper
+// (current company + title + location) and re-classified; re-enriched only
+// after RADAR_ENRICH.ttlDays.
+model RadarPerson {
+  id                String    @id @default(cuid())
+  personKey         String    @unique // "id:<post.author.id>" when present, else "pub:<publicIdentifier>"
+  linkedinProfileId String?   @unique // post.author.id ("ACoAA...")
+  publicIdentifier  String?
+  linkedinUrl       String? // canonical https://www.linkedin.com/in/<publicIdentifier>
+  name              String?
+  headline          String? // post.author.info at first sight, refreshed by enrichment
+  title             String? // current title from enrichment
+  companyId         String?
+  companyName       String? // raw current company name, kept even when unresolved
+  location          String? // location.linkedinText
+  website           String? // post.author.website at first sight, or the profile's website; classifyAuthorPersona founder rule
+  isUsLocation      Boolean   @default(false)
+  isTechnical       Boolean   @default(false) // signal eligibility (any seniority), classifyAuthorPersona
+  personaReason     String? // e.g. "include:data engineer", "exclude:marketing", "founder_tech", "no_match"
+  isIcpBuyer        Boolean   @default(false) // isTechnical && senior buyer title && US location
+  icpLevel          String? // IcpBuyerLevel: "c_level" | "founder" | "vp" | "head" | "senior_ic" | "architect"
+  enrichStatus      String    @default("pending") // "pending" | "enriched" | "no_company" | "not_found" | "failed" | "skipped"
+  enrichAttempts    Int       @default(0)
+  enrichRequestedAt DateTime?
+  enrichedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company RadarCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  signals RadarSignal[]
+
+  @@index([enrichStatus, enrichAttempts])
+  @@index([companyId])
+  @@index([publicIdentifier])
+  @@map("radar_person")
+}
+
+// A prospect company (the post author's current employer, or the company page
+// that authored the post). Tier columns are a materialised view written by
+// recomputeTiers at the end of every activity scan.
+model RadarCompany {
+  id                String    @id @default(cuid())
+  name              String
+  universalName     String?   @unique // LinkedIn company slug
+  linkedinCompanyId String?   @unique // numeric LinkedIn company id
+  nameKey           String?   @unique // normalised name, ONLY for companies known by name alone (search-URL companies)
+  linkedinUrl       String?
+  domain            String? // later from the GTM/CRM platform
+  excludedAs        String? // "competitor" | "self" | "investor" - never tiered, signals excluded
+  competitorId      String? // set when excludedAs = "competitor" (colleague detection)
+  icpFit            Int? // 0-100, null = unknown (later sourced from the CRM)
+  icpFitSource      String? // "manual" | "crm"
+  icpFitUpdatedAt   DateTime?
+  tier              String? // "super" | "hot" | "warm" | "cooled"; null = never had a ready signal
+  previousTier      String?
+  tierReason        String?
+  tierComputedAt    DateTime?
+  tierChangedAt     DateTime?
+  signals30d        Int       @default(0)
+  people30d         Int       @default(0)
+  competitors30d    String[] // competitor display names, most active first
+  icpBuyers30d      Int       @default(0)
+  hasIcpBuyer       Boolean   @default(false) // any ready signal ever on an ICP buyer's post
+  firstSignalAt     DateTime?
+  lastSignalAt      DateTime? // max actedAt of ready signals
+  alertedTier       String? // "hot" | "super" | null - highest tier CONFIRMED alerted (section 4.7)
+  alertedAt         DateTime?
+  alertPendingTier  String? // tier being alerted by the open claim
+  alertClaimToken   String? // "esc_<cuid>" of the open escalation message; null = no open claim
+  alertClaimedAt    DateTime? // lease start
+  alertSendingAt    DateTime? // written immediately before the Composio call
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  persons  RadarPerson[]
+  signals  RadarSignal[]
+  ceoLeads RadarCeoLead[]
+
+  @@index([tier, lastSignalAt(sort: Desc)])
+  @@index([lastSignalAt(sort: Desc)])
+  @@index([alertClaimToken])
+  @@map("radar_company")
+}
+
+// One rep action on one LinkedIn post: a reaction (to the post or to a comment
+// on it) or a comment. Identity is (repId, kind, externalId) where externalId
+// is the Apify item's own id (the reaction's activity id / the comment id).
+// Inserted with createManyAndReturn({ skipDuplicates: true }): the rows that
+// come back are exactly this scan's NEW signals.
+model RadarSignal {
+  id                String    @id @default(cuid())
+  repId             String
+  competitorId      String
+  kind              String // "reaction" | "comment"
+  externalId        String // item.id
+  reactionType      String? // "like" | "celebrate" | "support" | "love" | "insightful" | "funny" | "unknown"
+  reactionTarget    String? // "post" | "comment" (reactions only: "found X's comment on this funny" = comment)
+  repIsCeo          Boolean   @default(false) // snapshot of rep.isCeo when ingested (CEO leads use this)
+  postId            String? // item.postId, informational
+  postUrl           String // sanitised post.linkedinUrl ?? post.shareLinkedinUrl ?? item.linkedinUrl
+  actionUrl         String // sanitised item.linkedinUrl (comment permalink / reaction activity), else postUrl
+  postText          String? // clamped to RADAR_TEXT_MAX
+  commentText       String?
+  postedAt          DateTime? // post.postedAt.date
+  actedAt           DateTime // item.createdAt = when the rep acted; firstSeenAt when the item has no time
+  actedAtExact      Boolean   @default(true) // false = actedAt fell back to firstSeenAt
+  isBaseline        Boolean   @default(false) // from the (rep, kind) baseline run: stored, never posted individually
+  authorType        String // "person" | "company"
+  authorPersonId    String?
+  authorName        String?
+  authorHeadline    String?
+  authorLinkedinUrl String? // sanitised
+  companyId         String?
+  status            String // "pending_enrichment" | "ready" | "excluded"
+  excludedReason    String? // "non_technical_author" | "author_at_competitor" | "author_at_hydradb" | "unresolved_company" | "self_post" | "colleague" | "before_rep_joined" | "company_page_post"
+  readyAt           DateTime?
+  publishableAt     DateTime? // = tiersAsOf of the finalize that first saw it ready; null = not yet publishable
+  firstSeenScanId   String
+  firstSeenRunId    String?
+  firstSeenAt       DateTime  @default(now())
+  publishClaimToken String? // per-message claim "pub_<cuid>", or "skipped:stale"
+  publishClaimedAt  DateTime? // lease start
+  publishSendingAt  DateTime? // written immediately before the Composio call; set + unconfirmed = unknown outcome, never resent
+  publishedAt       DateTime? // Composio answered successful:true
+  publishSlackTs    String? // Slack message ts from the Composio response, when present
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  rep           RadarRep        @relation(fields: [repId], references: [id], onDelete: Restrict)
+  competitor    RadarCompetitor @relation(fields: [competitorId], references: [id], onDelete: Restrict)
+  author        RadarPerson?    @relation(fields: [authorPersonId], references: [id], onDelete: SetNull)
+  company       RadarCompany?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  firstSeenScan RadarScan       @relation(fields: [firstSeenScanId], references: [id], onDelete: Restrict)
+  ceoLeads      RadarCeoLead[]
+
+  @@unique([repId, kind, externalId])
+  @@index([status, actedAt(sort: Desc)])
+  @@index([companyId, actedAt(sort: Desc)])
+  @@index([repId, actedAt(sort: Desc)])
+  @@index([competitorId, actedAt(sort: Desc)])
+  @@index([publishClaimToken, publishableAt])
+  @@index([authorPersonId])
+  @@index([firstSeenScanId])
+  @@map("radar_signal")
+}
+
+// One scan: kind "activity" (twice daily) or "roster" (weekly).
+// A hand-written partial unique index (see the migration) allows at most one
+// active scan per kind.
+model RadarScan {
+  id               String    @id @default(cuid())
+  kind             String // "activity" | "roster"
+  trigger          String // "cron" | "qstash" | "manual" | "catchup"
+  slotKey          String    @unique // "activity:2026-10-13:am" | "roster:2026-W42" | "<kind>:manual:<iso>"
+  status           String    @default("starting") // "starting" | "running" | "enriching" | "finalizing" | "completed" | "partial" | "failed"
+  statusChangedAt  DateTime  @default(now())
+  requestedBy      String? // email for manual scans
+  lockedBy         String? // finalize fencing token
+  lockedAt         DateTime?
+  startedAt        DateTime  @default(now())
+  completedAt      DateTime? // when the scan reached a terminal status
+  tiersAsOf        DateTime? // asOf used by recomputeTiers in this scan's finalize; getAsOf = latest of these
+  repsPlanned      Int       @default(0)
+  repsSkipped      Int       @default(0)
+  runsTotal        Int       @default(0)
+  runsFailed       Int       @default(0)
+  itemsFetched     Int       @default(0)
+  signalsInserted  Int       @default(0) // NEW signals (rows returned by createManyAndReturn)
+  baselineSignals  Int       @default(0)
+  signalsReady     Int       @default(0)
+  signalsExcluded  Int       @default(0)
+  personsEnriched  Int       @default(0)
+  digsStarted      Int       @default(0) // CEO lead digs (one competitor's reps each) planned in this scan
+  digSignals       Int       @default(0) // NEW signals found by CEO lead dig runs (stored like baseline rows, not in signalsInserted)
+  digPlannedAt     DateTime? // CEO lead dig phase claimed (set once, even when nothing was dug)
+  digEnrichAt      DateTime? // enrichment of the dig runs' new authors claimed (set once)
+  signalsPublished Int       @default(0)
+  escalations      Int       @default(0)
+  repsJoined       Int       @default(0)
+  repsDeparted     Int       @default(0)
+  repsOutOfScope   Int       @default(0)
+  costUsd          Float     @default(0)
+  error            String? // e.g. "budget_exceeded", "no_reps", "apify_plan_limit", "start_failed: <msg>"
+  noticeClaimToken String? // open claim for the scan notice ("ntc_<cuid>")
+  noticeClaimedAt  DateTime? // lease start
+  noticeSendingAt  DateTime? // written immediately before sending part noticeParts
+  noticeParts      Int       @default(0) // notice parts confirmed sent (resume point)
+  noticeSentAt     DateTime? // every part sent (or nothing to say): the notice is done
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  runs    RadarApifyRun[]
+  signals RadarSignal[]
+
+  @@index([kind, status])
+  @@index([kind, completedAt(sort: Desc)])
+  @@index([kind, tiersAsOf(sort: Desc)])
+  @@map("radar_scan")
+}
+
+// One Apify actor run. The row is inserted BEFORE the run is started, so a
+// lost start response or a crashed starter can be reconciled; the webhook
+// payload carries this row's id.
+model RadarApifyRun {
+  id              String    @id @default(cuid())
+  scanId          String
+  purpose         String // "reactions" | "comments" | "enrich_authors" | "roster_sales" | "roster_leaders" | "roster_solutions" | "roster_account_mgmt" | "roster_recheck" | "dig_reactions" | "dig_comments"
+  batchNo         Int
+  actorName       String // "harvestapi~linkedin-profile-reactions", ... (a RADAR_ACTORS value)
+  input           Json // exact actor input sent (also used to reconcile an unknown start)
+  repIds          String[] // reps covered (activity, roster_recheck)
+  personIds       String[] // persons covered (enrich_authors)
+  isBaseline      Boolean   @default(false)
+  competitorId    String? // dig_* runs: the competitor whose reps are dug
+  maxItems        Int?
+  maxChargeUsd    Float?
+  apifyRunId      String?   @unique
+  apifyActId      String? // run.actId from the start response; processApifyRun checks it
+  datasetId       String? // informational; processing always reads getActorRun().defaultDatasetId
+  status          String    @default("pending") // "pending" | "starting" | "running" | "processing" | "processed" | "failed"
+  apifyStatus     String? // "READY" | "RUNNING" | "SUCCEEDED" | "FAILED" | "TIMING-OUT" | "TIMED-OUT" | "ABORTING" | "ABORTED"
+  attempts        Int       @default(0)
+  lockedBy        String?
+  lockedAt        DateTime?
+  lastPolledAt    DateTime?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  processedAt     DateTime?
+  processedOffset Int       @default(0) // dataset offset already ingested (resume point)
+  itemCount       Int       @default(0)
+  insertedCount   Int       @default(0)
+  costUsd         Float?
+  error           String? // "apify <STATUS>", "start_unknown", "apify_plan_limit", "actor_mismatch", "reaped", ...
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  scan RadarScan @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@unique([scanId, purpose, batchNo])
+  @@index([status, updatedAt])
+  @@index([scanId, status])
+  @@map("radar_apify_run")
+}
+
+// A CEO lead (docs/competitor-radar.md 4.8): a competitor's CEO reacted to or
+// commented on a PERSON's post, and that person's company resolved to a
+// prospect (not a competitor, HydraDB or an investor; not the CEO's own post
+// or a colleague's). One row per (competitor, company), refreshed by later
+// CEO engagements. A CEO engagement alone never makes the company Super: the
+// lead is CORROBORATED when a non-CEO rep of the same competitor engaged with
+// any person at the company within corroborationWindowDays (already-stored
+// signals first, then a "dig": a deeper Apify pull of that competitor's
+// reps). Every transition is a conditional update on the status read, so
+// duplicate webhooks, ticks and concurrent advancers are safe.
+//   queued -> digging -> corroborated | none_found      (dig in this scan)
+//   queued -> corroborated                               (stored signal)
+//   queued -> none_found                                 (cooldown, no reps)
+//   none_found -> corroborated                           (a later scan)
+//   queued | none_found | corroborated -> expired        (expiresAt passed)
+//   expired -> queued                                    (a newer CEO engagement)
+model RadarCeoLead {
+  id                     String    @id @default(cuid())
+  competitorId           String
+  companyId              String
+  ceoRepId               String // the CEO rep of the newest triggering engagement
+  triggeringSignalId     String? // newest CEO signal that opened or refreshed the lead
+  ceoActedAt             DateTime // actedAt of that signal; Super counts while it is inside the 30-day tier window
+  status                 String    @default("queued") // CeoLeadStatus: "queued" | "digging" | "corroborated" | "none_found" | "expired"
+  statusChangedAt        DateTime  @default(now())
+  firstSeenAt            DateTime  @default(now()) // when this lead (or its latest reopening) was opened
+  firstSeenScanId        String?
+  lastEvaluatedAt        DateTime?
+  expiresAt              DateTime // end of the watch: firstSeenAt (or the latest refresh) + RADAR_CEO_LEADS.watchDays
+  digScanId              String? // activity scan whose dig phase claimed this lead
+  digRunIds              String[] // radar_apify_run ids of that dig (dig_reactions / dig_comments)
+  digStartedAt           DateTime?
+  digCompletedAt         DateTime?
+  lastDigAt              DateTime? // survives reopening: digCooldownDays is measured from it
+  digAttempts            Int       @default(0)
+  digSkipReason          String? // DigSkipReason: "cooldown" | "max_digs" | "budget" | "monthly_budget" | "no_reps" | "dig_failed"
+  repsChecked            Int       @default(0) // non-CEO reps whose activity was checked (stored signals cover every monitored rep; a dig covers the reps it pulled)
+  corroboratingSignalIds String[] // radar_signal ids, newest first (max RADAR_CEO_LEADS.maxCorroboratingSignals)
+  corroboratedAt         DateTime?
+  tierReason             String? // e.g. "Pinecone CEO + AE Jane D. engaged here" (the Super reason)
+  announcedStatus        String? // last status CONFIRMED posted to Slack ("digging" | "corroborated" | "none_found")
+  announcePendingStatus  String? // status being announced by the open claim
+  announceClaimToken     String? // "led_<cuid>" of the open Slack claim; null = no open claim
+  announceClaimedAt      DateTime? // lease start
+  announceSendingAt      DateTime? // written immediately before the Composio call
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  competitor       RadarCompetitor @relation(fields: [competitorId], references: [id], onDelete: Restrict)
+  company          RadarCompany    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ceoRep           RadarRep        @relation(fields: [ceoRepId], references: [id], onDelete: Restrict)
+  triggeringSignal RadarSignal?    @relation(fields: [triggeringSignalId], references: [id], onDelete: SetNull)
+
+  @@unique([competitorId, companyId])
+  @@index([status, expiresAt])
+  @@index([companyId])
+  @@index([digScanId])
+  @@index([announceClaimToken])
+  @@map("radar_ceo_lead")
+}

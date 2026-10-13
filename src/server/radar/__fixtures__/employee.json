@@ -1,0 +1,60 @@
+{
+  "id": "ACoAAExampleRosterSam00001",
+  "linkedinUrl": "https://www.linkedin.com/in/ACwAAExampleRosterUrnSam01?trk=roster",
+  "firstName": "Sam",
+  "lastName": "Example",
+  "openProfile": false,
+  "premium": true,
+  "currentPositions": [
+    {
+      "tenureAtPosition": {
+        "numMonths": 4
+      },
+      "companyName": "ExampleVector",
+      "title": "Senior Enterprise Account Executive",
+      "current": true,
+      "tenureAtCompany": {
+        "numMonths": 22
+      },
+      "startedOn": {
+        "month": 6,
+        "year": 2026
+      },
+      "companyId": "90000001",
+      "companyLinkedinUrl": "https://www.linkedin.com/company/90000001"
+    },
+    {
+      "tenureAtPosition": {
+        "numMonths": 18
+      },
+      "companyName": "ExampleVector",
+      "title": "Account Executive",
+      "current": true,
+      "startedOn": {
+        "month": 12,
+        "year": 2024
+      },
+      "companyId": "90000001",
+      "companyLinkedinUrl": "https://www.linkedin.com/company/90000001",
+      "tenureAtCompany": {
+        "numMonths": 22
+      }
+    }
+  ],
+  "location": {
+    "linkedinText": "San Francisco Bay Area"
+  },
+  "_meta": {
+    "pagination": {
+      "totalElements": 10,
+      "totalPages": 1,
+      "pageNumber": 1,
+      "previousElements": 0,
+      "pageSize": 25
+    },
+    "query": {
+      "functionIds": ["25"],
+      "currentCompanies": ["https://www.linkedin.com/company/example-vector"]
+    }
+  }
+}

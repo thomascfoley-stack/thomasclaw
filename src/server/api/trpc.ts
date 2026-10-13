@@ -2,6 +2,7 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import { ZodError } from "zod";
 import { auth } from "~/server/auth";
+import { isRadarUser } from "~/server/radar/access";
 
 // Context creation
 export const createTRPCContext = async (opts: { headers: Headers }) => {
@@ -59,3 +60,18 @@ export const publicProcedure = t.procedure;
 
 /** Protected procedure - session guaranteed. Throws UNAUTHORIZED if no session. */
 export const protectedProcedure = t.procedure.use(authMiddleware);
+
+/**
+ * Competitor Radar procedure (docs/competitor-radar.md, D12). Protected, plus
+ * the Radar gate: a verified email on the Radar allow-list (and, in
+ * production, the app-wide auth lock). Throws FORBIDDEN otherwise.
+ */
+export const radarProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (!isRadarUser(ctx.session.user)) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Radar is limited to verified HydraDB accounts.",
+    });
+  }
+  return next({ ctx });
+});
