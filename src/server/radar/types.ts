@@ -179,6 +179,20 @@ export const TRACKED_ROLES = [
 export type TrackedRole = (typeof TRACKED_ROLES)[number];
 export const trackedRoleSchema = z.enum(TRACKED_ROLES);
 
+// Weekdays (America/Los_Angeles) on which the scheduled activity scan runs
+// (RadarSettings.scanDays). ISO order: index + 1 is moment's isoWeekday().
+export const SCAN_DAYS = [
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+] as const;
+export type ScanDay = (typeof SCAN_DAYS)[number];
+export const scanDaySchema = z.enum(SCAN_DAYS);
+
 export const REP_STATUSES = [
   "active",
   "departed",

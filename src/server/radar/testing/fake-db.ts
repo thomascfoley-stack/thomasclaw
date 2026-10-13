@@ -79,6 +79,7 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         slackChannelId: "C0C8Y2MECM8",
         slackChannelLabel: "#competitor-radar",
         monitoredRoles: [...ALL_ROLES],
+        scanDays: ["mon", "wed", "fri"],
         activityMaxItemsPerProfile: 10,
         activityBatchSize: 50,
         scanBudgetUsd: 8,
@@ -276,6 +277,7 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         processedOffset: 0,
         itemCount: 0,
         insertedCount: 0,
+        totalAvailable: null,
         costUsd: null,
         error: null,
       };

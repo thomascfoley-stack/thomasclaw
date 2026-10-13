@@ -586,6 +586,126 @@ describe("selectRecheckCandidates", () => {
     });
   });
 
+  it("a truncated roster query never feeds missing-rep re-checks for the competitors it searched", async () => {
+    m.db.radarApifyRun.findMany.mockResolvedValue([
+      {
+        purpose: "roster_sales",
+        status: "processed",
+        apifyStatus: "SUCCEEDED",
+        error: "apify_plan_limit",
+        input: {
+          companies: ["https://www.linkedin.com/company/alphavec-io"],
+          maxItems: 600,
+        },
+      },
+      {
+        purpose: "roster_leaders",
+        status: "processed",
+        apifyStatus: "SUCCEEDED",
+        error: null,
+        input: {
+          companies: ["https://www.linkedin.com/company/betagraph"],
+          maxItems: 150,
+        },
+      },
+    ]);
+    m.db.radarCompetitor.findMany.mockResolvedValue([
+      {
+        id: "cmp_alpha",
+        linkedinUrl: "https://www.linkedin.com/company/alphavec-io",
+        linkedinUniversalName: "alphavec-io",
+      },
+      {
+        id: "cmp_beta",
+        linkedinUrl: "https://www.linkedin.com/company/betagraph",
+        linkedinUniversalName: "betagraph",
+      },
+    ]);
+    m.db.radarRep.findMany
+      .mockResolvedValueOnce([
+        { competitorId: "cmp_alpha" },
+        { competitorId: "cmp_beta" },
+      ])
+      .mockResolvedValueOnce([{ id: "rep_9", linkedinUrl: urlOf(9) }]);
+    const out = await selectRecheckCandidates("scan_roster_1", NOW);
+    expect(out.map((r) => r.id)).toEqual(["rep_9"]);
+    const q = m.db.radarRep.findMany.mock.calls[1]?.[0];
+    // Alphavec's reps missing from the capped search are not candidates
+    // (pinned ones neither); Betagraph's complete search still is.
+    expect(q).toMatchObject({
+      where: { status: "active", competitorId: { notIn: ["cmp_alpha"] } },
+    });
+  });
+
+  it("a truncated query over every competitor skips missing-rep handling entirely", async () => {
+    m.db.radarApifyRun.findMany.mockResolvedValue([
+      {
+        purpose: "roster_sales",
+        status: "processed",
+        apifyStatus: "SUCCEEDED",
+        error: "apify_plan_limit",
+        input: {
+          companies: [
+            "https://www.linkedin.com/company/alphavec-io",
+            "https://www.linkedin.com/company/betagraph",
+          ],
+        },
+      },
+      {
+        purpose: "roster_leaders",
+        status: "processed",
+        apifyStatus: "SUCCEEDED",
+        error: "roster_truncated",
+        input: {}, // companies unknown: every competitor counts as affected
+      },
+    ]);
+    m.db.radarCompetitor.findMany.mockResolvedValue([
+      {
+        id: "cmp_alpha",
+        linkedinUrl: "https://www.linkedin.com/company/alphavec-io",
+        linkedinUniversalName: "alphavec-io",
+      },
+      {
+        id: "cmp_beta",
+        linkedinUrl: "https://www.linkedin.com/company/betagraph",
+        linkedinUniversalName: "betagraph",
+      },
+    ]);
+    await expect(
+      selectRecheckCandidates("scan_roster_1", NOW),
+    ).resolves.toEqual([]);
+    expect(m.db.radarRep.findMany).not.toHaveBeenCalled();
+    expect(m.db.radarRep.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a complete (not truncated) roster still re-checks missing reps for departures", async () => {
+    m.db.radarApifyRun.findMany.mockResolvedValue([
+      {
+        purpose: "roster_sales",
+        status: "processed",
+        apifyStatus: "SUCCEEDED",
+        error: null,
+        input: {
+          companies: ["https://www.linkedin.com/company/alphavec-io"],
+        },
+      },
+    ]);
+    m.db.radarRep.findMany
+      .mockResolvedValueOnce([{ competitorId: "cmp_alpha" }])
+      .mockResolvedValueOnce([{ id: "rep_7", linkedinUrl: urlOf(7) }]);
+    const out = await selectRecheckCandidates("scan_roster_1", NOW);
+    expect(out.map((r) => r.id)).toEqual(["rep_7"]);
+    const q = m.db.radarRep.findMany.mock.calls[1]?.[0] as {
+      where: object;
+    };
+    expect(q.where).not.toHaveProperty("competitorId");
+    expect(m.db.radarCompetitor.findMany).not.toHaveBeenCalled();
+    expect(m.db.radarRep.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["rep_7"] } },
+      data: { recheckRequestedAt: NOW },
+    });
+  });
+
   it("only pinned reps qualify when no competitor had a rep seen", async () => {
     m.db.radarRep.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     await selectRecheckCandidates("scan_roster_1", NOW);
@@ -1018,6 +1138,7 @@ describe("buildRosterDigestParts", () => {
       { name: "Betagraph", _count: { reps: 2 } },
     ]);
     m.db.radarApifyRun.count.mockResolvedValue(1);
+    m.db.radarApifyRun.findMany.mockResolvedValue([]);
     m.buildRosterMessages.mockReturnValue([
       { fallbackText: "Roster refresh", blocks: [] },
     ]);
@@ -1086,6 +1207,7 @@ describe("buildRosterDigestParts", () => {
         { name: "Betagraph", active: 2 },
       ],
       runsFailed: 1,
+      truncation: null,
       scanLabel: rosterSlot(SCAN_STARTED).label,
       dashboardUrl: "https://radar.example.com/dashboard/radar?view=reps",
     });
@@ -1143,6 +1265,49 @@ describe("buildRosterDigestParts", () => {
       ["departed", "Alphavec", "Sales leader"],
       ["joined", "Betagraph", "AE"],
     ]);
+  });
+
+  it("passes a truncated roster run's counts to the builder", async () => {
+    m.db.radarScan.findUnique.mockResolvedValue({
+      id: "scan_roster_1",
+      kind: "roster",
+      startedAt: SCAN_STARTED,
+      completedAt: NOW,
+    });
+    m.db.radarScan.findFirst.mockResolvedValue(null);
+    m.db.radarRepEvent.findMany.mockResolvedValue([]);
+    m.db.radarCompetitor.findMany.mockResolvedValue([]);
+    m.db.radarApifyRun.count.mockResolvedValue(0);
+    m.db.radarApifyRun.findMany.mockResolvedValue([
+      {
+        purpose: "roster_sales",
+        status: "processed",
+        error: "apify_plan_limit",
+        itemCount: 25,
+        maxItems: 600,
+        totalAvailable: 365,
+      },
+      {
+        purpose: "roster_solutions",
+        status: "processed",
+        error: null,
+        itemCount: 3,
+        maxItems: 200,
+        totalAvailable: 3,
+      },
+    ]);
+    m.buildRosterMessages.mockReturnValue([]);
+    await buildRosterDigestParts("scan_roster_1");
+    const arg = m.buildRosterMessages.mock.calls[0]?.[0] as {
+      truncation: object | null;
+    };
+    expect(arg.truncation).toMatchObject({
+      returned: 25,
+      available: 365,
+      availableExact: true,
+      planCapped: 1,
+      queries: [{ purpose: "roster_sales", returned: 25, available: 365 }],
+    });
   });
 
   it("returns no parts for a non-roster scan", async () => {

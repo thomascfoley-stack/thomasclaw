@@ -35,7 +35,10 @@ import { fakeDb } from "./testing/fake-db";
 import { repUrl, seedCompetitors, seedRep, str } from "./testing/fixtures";
 import { apifyMock, apifySim, resetEnv } from "./testing/harness";
 
-const AM = new Date("2026-10-13T14:20:00Z"); // 07:20 PDT
+// Wed 07:20 PDT: a default scan day (Mon, Wed, Fri).
+const AM = new Date("2026-10-14T14:20:00Z");
+// Tue 07:20 PDT: not a default scan day.
+const TUE = new Date("2026-10-13T14:20:00Z");
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -70,7 +73,7 @@ describe("startActivityScan", () => {
     expect(res).toMatchObject({ status: "started", runsPlanned: 2 });
     const scan = fakeDb.tables.radarScan[0];
     expect(scan).toMatchObject({
-      slotKey: "activity:2026-10-13:am",
+      slotKey: "activity:2026-10-14",
       status: "starting",
       trigger: "cron",
       repsPlanned: 2,
@@ -99,7 +102,7 @@ describe("startActivityScan", () => {
     // Same slot (Hobby fired late / QStash also fired), past the 90-min guard.
     const dup = await startActivityScan({
       trigger: "qstash",
-      now: new Date("2026-10-13T16:00:00Z"),
+      now: new Date("2026-10-14T16:00:00Z"),
     });
     expect(dup).toMatchObject({
       status: "skipped",
@@ -110,7 +113,7 @@ describe("startActivityScan", () => {
     // A manual scan while the first is still active.
     const manual = await startActivityScan({
       trigger: "manual",
-      now: new Date("2026-10-13T16:00:00Z"),
+      now: new Date("2026-10-14T16:00:00Z"),
     });
     expect(manual).toMatchObject({ status: "skipped", reason: "scan_active" });
     expect(fakeDb.tables.radarScan).toHaveLength(1);
@@ -170,8 +173,8 @@ describe("startActivityScan", () => {
     fakeDb.tables.radarScan[0]!.startedAt = new Date(
       AM.getTime() - 5 * 3_600_000,
     );
-    const pm = new Date("2026-10-13T22:10:00Z");
-    const budget = await startActivityScan({ trigger: "cron", now: pm });
+    const friday = new Date("2026-10-16T14:10:00Z");
+    const budget = await startActivityScan({ trigger: "cron", now: friday });
     expect(budget).toMatchObject({
       status: "skipped",
       reason: "budget_exceeded",
@@ -182,6 +185,90 @@ describe("startActivityScan", () => {
       /^budget_exceeded: Apify spend this month \$401\.00 ≥ budget \$400\.00$/,
     );
     expect(fakeDb.tables.radarApifyRun).toHaveLength(0);
+  });
+});
+
+describe("scan days", () => {
+  it.each(["cron", "qstash", "catchup"] as const)(
+    "a %s scan on a non-scan day skips cleanly: no scan row, no Apify run",
+    async (trigger) => {
+      seedRep({ n: 1, competitorSlug: "pinecone" });
+      const res = await startActivityScan({ trigger, now: TUE });
+      expect(res).toEqual({
+        status: "skipped",
+        reason: "not_scan_day",
+        message:
+          "skipped: not a scan day (Tuesday in PT; scheduled scans run Mon, Wed, Fri).",
+      });
+      expect(fakeDb.tables.radarScan).toHaveLength(0);
+      expect(fakeDb.tables.radarApifyRun).toHaveLength(0);
+      expect(apifyMock.startActorRun).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses the PT weekday: Wed 23:30 PDT is still Wednesday", async () => {
+    seedRep({ n: 1, competitorSlug: "pinecone" });
+    const res = await startActivityScan({
+      trigger: "qstash",
+      now: new Date("2026-10-15T06:30:00Z"),
+    });
+    expect(res).toMatchObject({ status: "started" });
+    expect(fakeDb.tables.radarScan[0]?.slotKey).toBe("activity:2026-10-14");
+  });
+
+  it("a manual scan runs on any day", async () => {
+    seedRep({ n: 1, competitorSlug: "pinecone" });
+    const res = await startActivityScan({ trigger: "manual", now: TUE });
+    expect(res).toMatchObject({ status: "started" });
+  });
+
+  it("all seven days on: Tuesday scans too", async () => {
+    fakeDb.seed("radarSettings", {
+      scanDays: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    });
+    seedRep({ n: 1, competitorSlug: "pinecone" });
+    const res = await startActivityScan({ trigger: "cron", now: TUE });
+    expect(res).toMatchObject({ status: "started" });
+    expect(fakeDb.tables.radarScan[0]?.slotKey).toBe("activity:2026-10-13");
+  });
+
+  it("a scan day runs once: later cron, QStash and catch-up calls that day are duplicate_slot", async () => {
+    seedRep({ n: 1, competitorSlug: "pinecone" });
+    const first = await startActivityScan({ trigger: "cron", now: AM });
+    expect(first.status).toBe("started");
+    fakeDb.tables.radarScan[0]!.status = "completed";
+    const scanId = str(fakeDb.tables.radarScan[0]?.id);
+
+    // Past the 90-minute guard, still the same PT date.
+    for (const [trigger, at] of [
+      ["qstash", "2026-10-14T16:00:00Z"],
+      ["catchup", "2026-10-14T19:00:00Z"],
+      ["cron", "2026-10-14T22:30:00Z"],
+    ] as const) {
+      expect(
+        await startActivityScan({ trigger, now: new Date(at) }),
+      ).toMatchObject({ status: "skipped", reason: "duplicate_slot", scanId });
+    }
+    expect(fakeDb.tables.radarScan).toHaveLength(1);
+  });
+
+  it("a scan under the old am/pm slot key today counts as today's scan", async () => {
+    const legacy = fakeDb.seed("radarScan", {
+      kind: "activity",
+      trigger: "cron",
+      slotKey: "activity:2026-10-14:am",
+      status: "completed",
+      startedAt: new Date(AM.getTime() - 3 * 3_600_000),
+    });
+    seedRep({ n: 1, competitorSlug: "pinecone" });
+    expect(
+      await startActivityScan({ trigger: "catchup", now: AM }),
+    ).toMatchObject({
+      status: "skipped",
+      reason: "duplicate_slot",
+      scanId: str(legacy.id),
+    });
+    expect(fakeDb.tables.radarScan).toHaveLength(1);
   });
 });
 

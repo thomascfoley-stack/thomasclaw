@@ -501,6 +501,7 @@ model RadarSettings {
   slackChannelId             String    @default("C0C8Y2MECM8") // #competitor-radar
   slackChannelLabel          String    @default("#competitor-radar")
   monitoredRoles             String[]  @default(["ae", "sdr_bdr", "sales_leader", "account_manager", "partnerships", "solutions_engineer", "ceo_founder"]) // TrackedRole[]
+  scanDays                   String[]  @default(["mon", "wed", "fri"]) // ScanDay[] (PT weekdays): scheduled activity scans (07:00 PT) run on these days only; manual scans run any day
   activityMaxItemsPerProfile Int       @default(10) // reactions/comments actor maxItems (per profile)
   activityBatchSize          Int       @default(50) // profiles per activity run
   scanBudgetUsd              Float     @default(8) // worst-case spend per activity scan
@@ -781,14 +782,14 @@ model RadarSignal {
   @@map("radar_signal")
 }
 
-// One scan: kind "activity" (twice daily) or "roster" (weekly).
+// One scan: kind "activity" (once a day on RadarSettings.scanDays, or manual) or "roster" (weekly).
 // A hand-written partial unique index (see the migration) allows at most one
 // active scan per kind.
 model RadarScan {
   id               String    @id @default(cuid())
   kind             String // "activity" | "roster"
   trigger          String // "cron" | "qstash" | "manual" | "catchup"
-  slotKey          String    @unique // "activity:2026-10-13:am" | "roster:2026-W42" | "<kind>:manual:<iso>"
+  slotKey          String    @unique // "activity:2026-10-14" (one per PT date; older rows "activity:<date>:am|pm") | "roster:2026-W42" | "<kind>:manual:<iso>"
   status           String    @default("starting") // "starting" | "running" | "enriching" | "finalizing" | "completed" | "partial" | "failed"
   statusChangedAt  DateTime  @default(now())
   requestedBy      String? // email for manual scans
@@ -866,8 +867,9 @@ model RadarApifyRun {
   processedOffset Int       @default(0) // dataset offset already ingested (resume point)
   itemCount       Int       @default(0)
   insertedCount   Int       @default(0)
+  totalAvailable  Int? // roster runs: the search's total matches as the actor reported it (max item._meta.pagination.totalElements seen); null = not reported
   costUsd         Float?
-  error           String? // "apify <STATUS>", "start_unknown", "apify_plan_limit", "actor_mismatch", "reaped", ...
+  error           String? // "apify <STATUS>", "start_unknown", "apify_plan_limit", "actor_mismatch", "reaped", ...; on a PROCESSED roster run "apify_plan_limit" | "roster_truncated" = the search returned fewer people than it has (see roster-truncation.ts)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

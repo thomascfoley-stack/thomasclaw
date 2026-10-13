@@ -16,7 +16,8 @@ import {
   getRadarScheduleHealth,
   type RadarScheduleHealth,
 } from "~/server/radar/schedules";
-import { getRadarSettings } from "~/server/radar/settings";
+import { nextScanLabel, nextScheduledScanAt } from "~/server/radar/scan-slots";
+import { getRadarSettings, scanDaysOf } from "~/server/radar/settings";
 import {
   RADAR_VERCEL_CRONS,
   monthStartPt,
@@ -39,8 +40,8 @@ async function scheduleHealthOrNull(): Promise<RadarScheduleHealth[] | null> {
 }
 
 // Settings view: tunables, the Slack sender (and the caller's own Slack
-// connection), scheduling health, configuration flags and month-to-date
-// Apify spend.
+// connection), scheduling health and the next scheduled scan, configuration
+// flags and month-to-date Apify spend.
 export const getSettings = radarProcedure.query(async ({ ctx }) => {
   const now = new Date();
   const [
@@ -69,6 +70,9 @@ export const getSettings = radarProcedure.query(async ({ ctx }) => {
     }),
   ]);
 
+  const qstash = radarQstashEnabled();
+  const schedule = { qstash, scanDays: scanDaysOf(row) };
+
   return {
     settings: settingsView(row),
     slack: {
@@ -88,13 +92,15 @@ export const getSettings = radarProcedure.query(async ({ ctx }) => {
     scheduling: {
       vercelCrons: [...RADAR_VERCEL_CRONS],
       qstash: qstashHealth,
+      nextScanAt: nextScheduledScanAt(now, schedule),
+      nextScanLabel: nextScanLabel(now, schedule),
     },
     configured: {
       apify: isRadarConfigured(),
       webhookSecret: !!env.RADAR_APIFY_WEBHOOK_SECRET,
       webhooks: radarWebhooksEnabled(),
       baseUrl: radarBaseUrl(),
-      qstash: radarQstashEnabled(),
+      qstash,
     },
     monthToDateUsd: Math.round((spend._sum.costUsd ?? 0) * 100) / 100,
   };

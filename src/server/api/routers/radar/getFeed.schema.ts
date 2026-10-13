@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { RADAR_DEFAULT_WINDOW } from "~/server/radar/config";
 import { radarWindowSchema } from "~/server/radar/types";
 
 export const getFeedInput = z.object({
-  window: radarWindowSchema.default("24h"),
+  window: radarWindowSchema.default(RADAR_DEFAULT_WINDOW),
   icpOnly: z.boolean().default(false),
   includeExcluded: z.boolean().default(false),
   companyId: z.string().optional(),

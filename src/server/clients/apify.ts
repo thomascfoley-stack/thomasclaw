@@ -54,7 +54,8 @@ export function isApifyPlanLimitError(e: ApifyError): boolean {
 // the profile scraper on the free plan finished SUCCEEDED with statusMessage
 // "free user item limit exceeded" and one item
 // { error: "Free users are limited to 10 items per run. ..." } instead of
-// the 15 profiles requested.
+// the 15 profiles requested. The employees actor only logs
+// "Free users are limited up to 25 items per run" (empty statusMessage).
 const ITEM_LIMIT_PATTERN =
   /free users? (are )?limited|item limit exceeded|upgrade to a paid plan/i;
 
@@ -271,12 +272,13 @@ async function sendOnce(
     query?: Record<string, QueryValue>;
     body?: string;
     timeoutMs: number;
+    accept?: string;
   },
 ): Promise<Response> {
   const token = requireToken();
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
-    Accept: "application/json",
+    Accept: o.accept ?? "application/json",
   };
   if (o.body !== undefined) headers["Content-Type"] = "application/json";
   try {
@@ -307,6 +309,7 @@ async function getWithRetry(
     query?: Record<string, QueryValue>;
     timeoutMs?: number;
     allow?: readonly number[];
+    accept?: string;
   } = {},
 ): Promise<Response> {
   let lastError: ApifyError | null = null;
@@ -320,6 +323,7 @@ async function getWithRetry(
       res = await sendOnce("GET", path, {
         query: o.query,
         timeoutMs: o.timeoutMs ?? GET_TIMEOUT_MS,
+        accept: o.accept,
       });
     } catch (e) {
       if (e instanceof ApifyError && e.retryable) {
@@ -445,6 +449,26 @@ export async function getRunInput(runId: string): Promise<JsonValue | null> {
   const res = await getWithRetry(path, { allow: [404] });
   if (res.status === 404) return null;
   return readJson("GET", path, res);
+}
+
+// The run's log as plain text (at most maxChars, the head of the log), or
+// null when Apify has none. Used only for short roster runs: the employees
+// actor reports the free-plan item cap in its log, not in statusMessage.
+export async function getRunLog(
+  runId: string,
+  o: { maxChars: number },
+): Promise<string | null> {
+  const path = `/actor-runs/${encodeURIComponent(runId)}/log`;
+  const res = await getWithRetry(path, {
+    allow: [404],
+    accept: "text/plain",
+  });
+  if (res.status === 404) return null;
+  try {
+    return (await res.text()).slice(0, o.maxChars);
+  } catch {
+    throw invalidResponse("GET", path, res.status);
+  }
 }
 
 const actorIdCache = new Map<RadarActorName, string>();

@@ -4,13 +4,15 @@ import {
   getRadarSettings,
   monitoredRolesOf,
   rebaselineNewlyMonitoredRoles,
+  scanDaysOf,
 } from "~/server/radar/settings";
 import { updateSettingsInput } from "./updateSettings.schema";
 import { RADAR_SETTINGS_ID, settingsView } from "./query-helpers";
 
 // Partial update of the RadarSettings singleton (created with the schema
 // defaults on first write). Records who changed it. Roles switched back on
-// re-baseline their reps, so the backlog is not posted one by one.
+// re-baseline their reps, so the backlog is not posted one by one. Scan days
+// are stored in week order (Mon..Sun).
 export const updateSettings = radarProcedure
   .input(updateSettingsInput)
   .mutation(async ({ ctx, input }) => {
@@ -19,6 +21,9 @@ export const updateSettings = radarProcedure
       ...input,
       monitoredRoles: input.monitoredRoles
         ? [...new Set(input.monitoredRoles)]
+        : undefined,
+      scanDays: input.scanDays
+        ? scanDaysOf({ scanDays: input.scanDays })
         : undefined,
       updatedByEmail: ctx.session.user.email,
     };

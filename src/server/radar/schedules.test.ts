@@ -73,7 +73,7 @@ describe("ensureRadarSchedules", () => {
       {
         scheduleId: "radar-activity-scan",
         destination: `${BASE}/api/radar/scan`,
-        cron: "CRON_TZ=America/Los_Angeles 0 7,15 * * *",
+        cron: "CRON_TZ=America/Los_Angeles 0 7 * * *",
       },
       {
         scheduleId: "radar-roster-weekly",
@@ -115,6 +115,61 @@ describe("ensureRadarSchedules", () => {
   });
 });
 
+describe("ensureRadarSchedules: one daily 07:00 PT activity scan", () => {
+  it("without QStash it writes nothing (Vercel Cron alone)", async () => {
+    installed.set("radar-activity-scan", {
+      scheduleId: "radar-activity-scan",
+      destination: `${BASE}/api/radar/scan`,
+      cron: "CRON_TZ=America/Los_Angeles 0 7,15 * * *",
+      isPaused: false,
+    });
+    expect(await ensureRadarSchedules()).toEqual({
+      enabled: false,
+      schedules: [],
+    });
+    expect(qstashMock.getQstashSchedule).not.toHaveBeenCalled();
+    expect(qstashMock.upsertQstashSchedule).not.toHaveBeenCalled();
+  });
+
+  it("with QStash it replaces the old 07:00 + 15:00 schedule in place, once", async () => {
+    enableQstash();
+    installed.set("radar-activity-scan", {
+      scheduleId: "radar-activity-scan",
+      destination: `${BASE}/api/radar/scan`,
+      cron: "CRON_TZ=America/Los_Angeles 0 7,15 * * *",
+      isPaused: false,
+    });
+
+    const first = await ensureRadarSchedules();
+
+    const activity = first.schedules.filter((x) =>
+      x.destination.endsWith("/api/radar/scan"),
+    );
+    expect(activity).toEqual([
+      {
+        scheduleId: "radar-activity-scan",
+        destination: `${BASE}/api/radar/scan`,
+        cron: "CRON_TZ=America/Los_Angeles 0 7 * * *",
+      },
+    ]);
+    expect(installed.get("radar-activity-scan")?.cron).toBe(
+      "CRON_TZ=America/Los_Angeles 0 7 * * *",
+    );
+    expect([...installed.values()].some((x) => x.cron.includes("15"))).toBe(
+      false,
+    );
+    const activityUpserts = () =>
+      qstashMock.upsertQstashSchedule.mock.calls.filter(
+        ([a]) => a.scheduleId === "radar-activity-scan",
+      ).length;
+    expect(activityUpserts()).toBe(1);
+
+    // Idempotent: nothing to change on the next call.
+    await ensureRadarSchedules();
+    expect(activityUpserts()).toBe(1);
+  });
+});
+
 describe("getRadarScheduleHealth", () => {
   it("is null when QStash is off", async () => {
     expect(await getRadarScheduleHealth()).toBeNull();
@@ -125,7 +180,7 @@ describe("getRadarScheduleHealth", () => {
     installed.set("radar-activity-scan", {
       scheduleId: "radar-activity-scan",
       destination: "https://old.example.com/api/radar/scan",
-      cron: "CRON_TZ=America/Los_Angeles 0 7,15 * * *",
+      cron: "CRON_TZ=America/Los_Angeles 0 7 * * *",
       isPaused: false,
     });
     const health = await getRadarScheduleHealth();

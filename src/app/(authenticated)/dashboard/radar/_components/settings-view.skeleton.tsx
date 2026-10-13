@@ -4,7 +4,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 export function SettingsViewSkeleton() {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6">
-      {Array.from({ length: 5 }, (_, i) => (
+      {Array.from({ length: 6 }, (_, i) => (
         <Card key={i} className="gap-4">
           <CardHeader className="space-y-2">
             <Skeleton className="h-5 w-40" />

@@ -27,6 +27,7 @@ import {
   type RosterChangeItem,
   type ScanNotice,
 } from "./slack-format";
+import { summarizeRosterTruncation } from "./roster-truncation";
 import type { Tier } from "./types";
 
 const DASH = "https://app.example.com/dashboard/radar";
@@ -95,7 +96,7 @@ function company(
 }
 
 const META: DigestMeta = {
-  scanLabel: "Oct 13 morning scan",
+  scanLabel: "Oct 14 scan",
   dashboardUrl: DASH,
   totalSignals: 3,
   tierCounts: { super: 1, hot: 0, warm: 1 },
@@ -172,7 +173,7 @@ describe("buildDigestMessages", () => {
       "Competitor Radar · 3 new signals",
     );
     expect(blockText(blocks[1] ?? { type: "divider" })).toBe(
-      `Oct 13 morning scan · 1 Super · 0 Hot · 1 Warm · <${DASH}|Open Radar>`,
+      `Oct 14 scan · 1 Super · 0 Hot · 1 Warm · <${DASH}|Open Radar>`,
     );
     const sections = blocks.slice(2).map(blockText);
     expect(sections[0]).toContain(":red_circle:");
@@ -420,6 +421,7 @@ const ROSTER_BASE = {
     { name: "ExampleGraph", active: 41 },
   ],
   runsFailed: 0,
+  truncation: null,
   scanLabel: "Roster week 42",
   dashboardUrl: `${DASH}?view=reps`,
 };
@@ -570,6 +572,57 @@ describe("buildRosterMessages", () => {
     }
   });
 
+  it("a truncated roster says so, with the per-search breakdown", () => {
+    const truncation = summarizeRosterTruncation([
+      {
+        purpose: "roster_sales",
+        status: "processed",
+        error: "apify_plan_limit",
+        itemCount: 25,
+        maxItems: 600,
+        totalAvailable: 365,
+      },
+      {
+        purpose: "roster_leaders",
+        status: "processed",
+        error: "apify_plan_limit",
+        itemCount: 25,
+        maxItems: 150,
+        totalAvailable: null,
+      },
+    ]);
+    const [m, ...rest] = buildRosterMessages({
+      ...ROSTER_BASE,
+      truncation,
+      changes: [change(2)],
+    });
+    expect(rest).toHaveLength(0);
+    if (!m) throw new Error("no message");
+    expectValid(m);
+    expect(blockText(m.blocks[0] ?? { type: "divider" })).toBe(
+      "Roster refresh (incomplete) · +1 · −0 · 0 out of scope",
+    );
+    expect(m.fallbackText).toBe(
+      "Roster refresh (incomplete): +1 joined, −0 departed, 0 out of scope",
+    );
+    const text = allText(m);
+    expect(text).toContain(
+      ":warning: Roster incomplete: Apify returned 50 of up to 515 people (free plan caps these searches at 25 per run). Upgrade Apify to load the full roster.",
+    );
+    expect(text).toContain(
+      "Sales &amp; BD 25 of 365 · Leaders 25 of up to 150. Departure checks were skipped for the affected competitors; new people it did return were added.",
+    );
+  });
+
+  it("a complete roster has no truncation warning", () => {
+    const [m] = buildRosterMessages({ ...ROSTER_BASE, changes: [change(2)] });
+    if (!m) throw new Error("no message");
+    expect(allText(m)).not.toContain("Roster incomplete");
+    expect(blockText(m.blocks[0] ?? { type: "divider" })).toBe(
+      "Roster refresh · +1 · −0 · 0 out of scope",
+    );
+  });
+
   it("no changes still reports", () => {
     const [m, ...rest] = buildRosterMessages({ ...ROSTER_BASE, changes: [] });
     expect(rest).toHaveLength(0);
@@ -586,7 +639,7 @@ function notice(over: Partial<ScanNotice> = {}): ScanNotice {
   return {
     kind: "activity",
     status: "completed",
-    scanLabel: "Oct 13 morning scan",
+    scanLabel: "Oct 14 scan",
     runsTotal: 6,
     runsFailed: 0,
     failedRuns: [],
@@ -595,7 +648,7 @@ function notice(over: Partial<ScanNotice> = {}): ScanNotice {
     baselineReps: 0,
     signalsExcluded: 412,
     error: null,
-    nextScanLabel: "3 PM PT",
+    nextScanLabel: "Fri, Oct 16, 7 AM PT",
     dashboardUrl: DASH,
     costUsd: 1.234,
     ...over,
@@ -616,7 +669,7 @@ describe("buildScanNoticeMessage", () => {
     expectValid(m);
     const text = allText(m);
     expect(text).toContain(
-      ":x: Radar scan failed (Oct 13 morning scan): all 6 Apify runs failed. Next scan about 3 PM PT.",
+      ":x: Radar scan failed (Oct 14 scan): all 6 Apify runs failed. Next scan about Fri, Oct 16, 7 AM PT.",
     );
     expect(text).toContain("Cost $1.23");
     expect(text).toContain(
@@ -660,6 +713,32 @@ describe("buildScanNoticeMessage", () => {
     const text = allText(both ?? { fallbackText: "", blocks: [] });
     expect(text).toContain(":x: Radar scan failed");
     expect(text).toContain(":no_entry: 1 Apify run was refused");
+  });
+
+  it("a roster notice carries the truncation warning", () => {
+    const truncation = summarizeRosterTruncation([
+      {
+        purpose: "roster_sales",
+        status: "processed",
+        error: "apify_plan_limit",
+        itemCount: 25,
+        maxItems: 600,
+        totalAvailable: 365,
+      },
+    ]);
+    const m = buildScanNoticeMessage(
+      notice({ kind: "roster", status: "partial", runsFailed: 1, truncation }),
+    );
+    if (!m) throw new Error("no message");
+    expectValid(m);
+    const text = allText(m);
+    expect(text).toContain(
+      ":warning: Roster incomplete: Apify returned 25 of 365 people (free plan caps this search at 25 per run). Upgrade Apify to load the full roster.",
+    );
+    expect(text).toContain("Sales &amp; BD 25 of 365.");
+    expect(
+      buildScanNoticeMessage(notice({ kind: "roster", truncation: null })),
+    ).toBeNull();
   });
 
   it("budget exceeded", () => {

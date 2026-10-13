@@ -553,6 +553,43 @@ describe("publishScanNotice", () => {
     );
   });
 
+  it("a reaped roster scan: a truncated run is not a plan refusal, and is reported", async () => {
+    const reaped = fakeDb.seed("radarScan", {
+      kind: "roster",
+      trigger: "cron",
+      slotKey: "roster:2026-W45",
+      status: "partial",
+      completedAt: new Date(),
+      runsTotal: 2,
+      error: "reaped",
+    });
+    for (const [purpose, status, apifyStatus, error, itemCount] of [
+      ["roster_sales", "processed", "SUCCEEDED", "apify_plan_limit", 25],
+      ["roster_leaders", "failed", "TIMED-OUT", "apify TIMED-OUT", 0],
+    ] as const) {
+      fakeDb.seed("radarApifyRun", {
+        scanId: reaped.id,
+        purpose,
+        batchNo: 1,
+        actorName: "harvestapi~linkedin-company-employees",
+        input: {},
+        status,
+        apifyStatus,
+        error,
+        itemCount,
+        maxItems: 600,
+        totalAvailable: purpose === "roster_sales" ? 365 : null,
+      });
+    }
+    expect(await publishScanNotice(str(reaped.id), deadline())).toBe("sent");
+    expect(roster.buildRosterDigestParts).not.toHaveBeenCalled();
+    const text = JSON.stringify(sent()[0]?.blocks);
+    expect(text).not.toContain("refused by the Apify plan");
+    expect(text).toContain(
+      "Roster incomplete: Apify returned 25 of 365 people (free plan caps this search at 25 per run). Upgrade Apify to load the full roster.",
+    );
+  });
+
   it("does not claim an active scan's notice", async () => {
     const active = fakeDb.seed("radarScan", {
       kind: "roster",
