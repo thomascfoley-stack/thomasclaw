@@ -32,10 +32,12 @@ vi.mock("./config", async (orig) => {
 });
 
 import { corroborationReason, countsForCeoLead } from "./ceo-leads";
+import { RADAR_CEO_LEADS } from "./config";
 import { publishCeoLeadUpdates, publishEscalations } from "./publish";
 import { handleApifyWebhook, processApifyRun } from "./runs";
 import { fakeDb, type FakeRow } from "./testing/fake-db";
 import {
+  commentItem,
   competitorId,
   personAuthor,
   reactionItem,
@@ -62,6 +64,7 @@ import {
   scanRow,
   startScan,
 } from "./testing/scan-driver";
+import type { JsonValue } from "./types";
 
 // CEO lead + dig (docs/competitor-radar.md 4.8), end to end over the
 // in-memory db and the simulated Apify. Pinecone's CEO (rep 1) and an AE
@@ -99,6 +102,80 @@ function ceoLikes(author = AUTHOR_1, id = "7100000000000000001") {
   world.setActivity(repUrl(1), "reactions", [
     reactionItem({ id, profile: repUrl(1), author }),
   ]);
+}
+
+function seedAcme(): FakeRow {
+  return fakeDb.seed("radarCompany", {
+    name: "Acme Example",
+    universalName: "acme-example",
+  });
+}
+
+// A stored AE engagement with a non-technical person at the company.
+function seedAeEngagement(company: FakeRow, actedAt: Date): FakeRow {
+  const person = fakeDb.seed("radarPerson", {
+    personKey: "id:ACoAAExampleMarketer0002",
+    name: "Morgan Example",
+    title: "Head of Marketing",
+    companyId: company.id,
+    enrichStatus: "enriched",
+    isTechnical: false,
+  });
+  return fakeDb.seed("radarSignal", {
+    repId: ae.id,
+    competitorId: competitorId("pinecone"),
+    kind: "comment",
+    externalId: "7200000000000000902",
+    postUrl: "https://www.linkedin.com/posts/example-post-902",
+    actionUrl: "https://www.linkedin.com/posts/example-post-902",
+    actedAt,
+    authorType: "person",
+    authorPersonId: person.id,
+    companyId: company.id,
+    status: "excluded",
+    excludedReason: "non_technical_author",
+    isBaseline: true,
+    firstSeenScanId: "scan_earlier",
+    firstSeenAt: actedAt,
+  });
+}
+
+// driveScan with a chosen Apify outcome per run: (status, items) for each
+// RUNNING simulated run, from its input.
+async function driveScanWith(
+  scanId: string,
+  outcome: (run: { actorName: string; input: Record<string, JsonValue> }) => {
+    status: "SUCCEEDED" | "FAILED" | "TIMED-OUT";
+    items: JsonValue[];
+  },
+): Promise<void> {
+  for (let round = 0; round < 12; round++) {
+    for (const run of apifySim.runs.values()) {
+      if (run.status !== "RUNNING") continue;
+      const o = outcome(run);
+      apifySim.complete(run.id, o.items, o.status);
+    }
+    const live = runsOf(scanId).filter(
+      (r) =>
+        r.apifyRunId && (r.status === "running" || r.status === "starting"),
+    );
+    if (live.length === 0) return;
+    for (const row of live) {
+      await handleApifyWebhook({
+        radarRunId: str(row.id),
+        apifyRunId: str(row.apifyRunId),
+        status: "SUCCEEDED",
+        datasetId: null,
+        eventType: "ACTOR.RUN.SUCCEEDED",
+      });
+      await processApifyRun(str(row.id), { source: "webhook", ...deadline() });
+    }
+  }
+  throw new Error(`scan ${scanId} did not settle`);
+}
+
+function isDigInput(input: Record<string, JsonValue>): boolean {
+  return input.postedLimit === RADAR_CEO_LEADS.digPostedLimit;
 }
 
 beforeEach(() => {
@@ -567,5 +644,199 @@ describe("CEO lead + dig", () => {
       announcedStatus: "none_found",
     });
     expect(sends("CEO leads")).toHaveLength(2);
+  });
+});
+
+describe("CEO lead review fixes", () => {
+  it("a corroborated lead lapses once its rep engagements leave the window, even while the CEO keeps engaging", async () => {
+    const acme = seedAcme();
+    // The only AE engagement is 155 days old (corroborated the lead at
+    // T0 when it was 85 days old).
+    const old = seedAeEngagement(acme, new Date(Date.now() - 155 * DAY));
+    acme.tier = "super";
+    acme.tierReason = "Pinecone CEO + AE Rep E. engaged here";
+    fakeDb.seed("radarCeoLead", {
+      competitorId: competitorId("pinecone"),
+      companyId: acme.id,
+      ceoRepId: ceo.id,
+      ceoActedAt: new Date(Date.now() - 25 * DAY),
+      status: "corroborated",
+      expiresAt: new Date(Date.now() + 5 * DAY),
+      lastDigAt: new Date(Date.now() - 70 * DAY),
+      digAttempts: 1,
+      corroboratingSignalIds: [old.id],
+      corroboratedAt: new Date(Date.now() - 70 * DAY),
+      tierReason: "Pinecone CEO + AE Rep E. engaged here",
+      announcedStatus: "corroborated",
+    });
+    // T+70: the CEO likes another Acme post.
+    ceoLikes();
+
+    const scanId = await runScan(world);
+
+    expect(runsOf(scanId).filter((r) => isDig(r))).toHaveLength(0);
+    expect(leads()[0]).toMatchObject({
+      status: "none_found",
+      tierReason: null,
+      corroboratingSignalIds: [],
+      corroboratedAt: null,
+    });
+    expect(acme.tier).toBe("warm");
+    expect(acme.tierReason).not.toContain("CEO");
+    expect(sends("Escalation")).toHaveLength(0);
+  });
+
+  it("a lead is watched only while its CEO engagement can make the account Super (new lead: expiresAt capped)", async () => {
+    const actedAt = new Date(Date.now() - 29 * DAY);
+    world.setActivity(repUrl(1), "reactions", [
+      reactionItem({
+        id: "7100000000000000011",
+        profile: repUrl(1),
+        author: AUTHOR_1,
+        actedAt,
+      }),
+    ]);
+
+    await runScan(world);
+
+    const [lead] = leads();
+    expect(lead?.ceoActedAt).toEqual(actedAt);
+    expect(lead?.status).toBe("none_found");
+    const expiresAt = lead?.expiresAt;
+    if (!(expiresAt instanceof Date)) throw new Error("no expiresAt");
+    expect(expiresAt.getTime()).toBe(actedAt.getTime() + 30 * DAY);
+  });
+
+  it("a legacy lead watched past its CEO window is expired, never announced as Super", async () => {
+    const acme = seedAcme();
+    fakeDb.seed("radarCeoLead", {
+      competitorId: competitorId("pinecone"),
+      companyId: acme.id,
+      ceoRepId: ceo.id,
+      ceoActedAt: new Date(Date.now() - 31 * DAY),
+      status: "none_found",
+      expiresAt: new Date(Date.now() + 2 * DAY),
+      lastDigAt: new Date(Date.now() - 28 * DAY),
+      digAttempts: 1,
+      announcedStatus: "none_found",
+    });
+    // Day 31: an AE engagement with an Acme engineer.
+    world.setActivity(repUrl(2), "reactions", [
+      reactionItem({
+        id: "7100000000000000211",
+        profile: repUrl(2),
+        author: AUTHOR_2,
+      }),
+    ]);
+
+    await runScan(world);
+
+    expect(leads()[0]?.status).toBe("expired");
+    expect(acme.tier).toBe("warm");
+    expect(sends("CEO leads")).toHaveLength(0);
+    expect(sends("Escalation")).toHaveLength(0);
+  });
+
+  it("a second lead of the same competitor soon after a dig does not re-dig the same reps", async () => {
+    ceoLikes();
+    const first = await runScan(world);
+    expect(runsOf(first).filter((r) => isDig(r))).toHaveLength(2);
+
+    ageScans(60);
+    ceoLikes(AUTHOR_3, "7100000000000000003");
+    const second = await runScan(world);
+
+    expect(runsOf(second).filter((r) => isDig(r))).toHaveLength(0);
+    expect(scanRow(second).digsStarted).toBe(0);
+    const other = leads().find(
+      (l) => l.companyId === company("other-example")?.id,
+    );
+    expect(other).toMatchObject({
+      status: "none_found",
+      digSkipReason: "competitor_recently_dug",
+      repsChecked: 1,
+      digAttempts: 0,
+    });
+  });
+
+  it("dig runs that fail after storing their items complete the dig: none_found, no retry dig", async () => {
+    ceoLikes();
+    world.setActivity(
+      repUrl(2),
+      "reactions",
+      [
+        reactionItem({
+          id: "7100000000000000501",
+          profile: repUrl(2),
+          author: AUTHOR_3,
+        }),
+      ],
+      { dig: true },
+    );
+    const scanId = await startScan();
+    await driveScanWith(scanId, (run) => ({
+      status: isDigInput(run.input) ? "TIMED-OUT" : "SUCCEEDED",
+      items: world.itemsFor(run),
+    }));
+
+    const digRuns = runsOf(scanId).filter((r) => isDig(r));
+    expect(digRuns.map((r) => r.status)).toEqual(["failed", "failed"]);
+    expect(
+      fakeDb.tables.radarSignal.some(
+        (s) => s.externalId === "7100000000000000501",
+      ),
+    ).toBe(true);
+    expect(leads()[0]).toMatchObject({
+      status: "none_found",
+      digSkipReason: null,
+      digAttempts: 1,
+      repsChecked: 1,
+    });
+    expect(leads()[0]?.lastDigAt).toBeInstanceOf(Date);
+
+    ageScans(60);
+    const next = await runScan(world);
+    expect(runsOf(next).filter((r) => isDig(r))).toHaveLength(0);
+    expect(leads()[0]?.status).toBe("none_found");
+  });
+
+  it("a dig never stores an engagement newer than the rep's last regular run: the next regular run posts it", async () => {
+    ceoLikes();
+    const comment = commentItem({
+      id: "7300000000000000001",
+      profile: repUrl(2),
+      author: AUTHOR_2,
+    });
+    world.setActivity(repUrl(2), "comments", [comment], { dig: true });
+    world.setActivity(repUrl(2), "comments", [comment]);
+
+    // Scan N: the regular comments run fails (no items); the dig runs.
+    const scanId = await startScan();
+    await driveScanWith(scanId, (run) =>
+      !isDigInput(run.input) && run.actorName.includes("comments")
+        ? { status: "FAILED", items: [] }
+        : { status: "SUCCEEDED", items: world.itemsFor(run) },
+    );
+    expect(runsOf(scanId).filter((r) => isDig(r))).toHaveLength(2);
+    expect(
+      fakeDb.tables.radarSignal.filter(
+        (s) => s.externalId === "7300000000000000001",
+      ),
+    ).toHaveLength(0);
+    expect(leads()[0]?.status).toBe("none_found");
+
+    // Scan N+1: the regular run brings it as new activity: posted, and the
+    // lead is corroborated.
+    ageScans(60);
+    await runScan(world);
+
+    const row = fakeDb.tables.radarSignal.find(
+      (s) => s.externalId === "7300000000000000001",
+    );
+    expect(row).toMatchObject({ isBaseline: false, status: "ready" });
+    expect(row?.publishedAt).toBeInstanceOf(Date);
+    expect(leads()[0]?.status).toBe("corroborated");
+    expect(company("acme-example")?.tier).toBe("super");
+    expect(sends("Escalation: Acme Example is now Super")).toHaveLength(1);
   });
 });

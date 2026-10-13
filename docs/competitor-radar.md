@@ -609,6 +609,7 @@ model RadarApifyRun {
 //   queued -> corroborated                               (stored signal)
 //   queued -> none_found                                 (cooldown, no reps)
 //   none_found -> corroborated                           (a later scan)
+//   corroborated -> none_found                           (rep engagements left the window)
 //   queued | none_found | corroborated -> expired        (expiresAt passed)
 //   expired -> queued                                    (a newer CEO engagement)
 model RadarCeoLead {
@@ -623,14 +624,14 @@ model RadarCeoLead {
   firstSeenAt            DateTime  @default(now()) // when this lead (or its latest reopening) was opened
   firstSeenScanId        String?
   lastEvaluatedAt        DateTime?
-  expiresAt              DateTime // end of the watch: firstSeenAt (or the latest refresh) + RADAR_CEO_LEADS.watchDays
+  expiresAt              DateTime // end of the watch: min(now + RADAR_CEO_LEADS.watchDays, ceoActedAt + 30 d), set on open/refresh/dig completion
   digScanId              String? // activity scan whose dig phase claimed this lead
   digRunIds              String[] // radar_apify_run ids of that dig (dig_reactions / dig_comments)
   digStartedAt           DateTime?
   digCompletedAt         DateTime?
   lastDigAt              DateTime? // survives reopening: digCooldownDays is measured from it
   digAttempts            Int       @default(0)
-  digSkipReason          String? // DigSkipReason: "cooldown" | "max_digs" | "budget" | "monthly_budget" | "no_reps" | "dig_failed"
+  digSkipReason          String? // DigSkipReason: "cooldown" | "max_digs" | "budget" | "monthly_budget" | "no_reps" | "dig_failed" | "competitor_recently_dug"
   repsChecked            Int       @default(0) // non-CEO reps whose activity was checked (stored signals cover every monitored rep; a dig covers the reps it pulled)
   corroboratingSignalIds String[] // radar_signal ids, newest first (max RADAR_CEO_LEADS.maxCorroboratingSignals)
   corroboratedAt         DateTime?
@@ -797,10 +798,11 @@ radar_ceo_lead.status (section 4.8)
                             │                                         (all dig runs failed: queued
                             │                                          again, at most 2 attempts)
                             ├── stored rep engagement ──────────────► corroborated
-                            ├── cooldown / no reps ─────────────────► none_found
+                            ├── cooldown / reps dug recently / no reps ► none_found
                             └── budget / per-scan limit: stays queued (digSkipReason) for the next scan
   none_found ── a later scan stores a rep engagement ──► corroborated
-  queued | none_found | corroborated ── expiresAt passed ──► expired ── newer CEO engagement ──► queued
+  corroborated ── every rep engagement older than corroborationWindowDays ──► none_found
+  queued | none_found | corroborated ── expiresAt passed (≤ ceoActedAt + 30 d) ──► expired ── newer CEO engagement ──► queued
 
 Every transition is an `updateMany` or `updateManyAndReturn` whose `where` includes the expected current status, plus the fencing token for locks. `count === 0` means another actor won, and the loser returns quietly. Active scan statuses are `starting|running|enriching|finalizing`. Terminal run statuses are `processed|failed`.
 
@@ -1165,8 +1167,9 @@ publishPendingSignals({ now, deadlineAt })
 - `reactionType` and `reactionTarget` are null.
 
 **Author** (both kinds, `post.author`):
-- `type === "company"`: a company author, with `CompanyRef = { name: author.name, universalName: author.universalName ?? companySlugFromUrl(author.linkedinUrl), linkedinCompanyId: null, linkedinUrl: canonicalCompanyUrl(slug) }`. There is no person.
-- `type === "profile"` (or anything else that has `publicIdentifier`): a person, with:
+- `type === "company"`, or any other or missing type whose `universalName`/`linkedinUrl` names a company page: a company (page) author, with `CompanyRef = { name: author.name, universalName: author.universalName ?? companySlugFromUrl(author.linkedinUrl), linkedinCompanyId: null, linkedinUrl: canonicalCompanyUrl(slug) }`. There is no person; the signal is excluded as `company_page_post` (D7).
+- Any other non-`profile` type (showcase page, group, missing type without a company page) is skipped as `no_author`, even when it has a `publicIdentifier`: only `type === "profile"` is a person.
+- `type === "profile"`: a person, with:
   - `linkedinProfileId = author.id ?? author.profileId`;
   - `publicIdentifier`;
   - `name`;
@@ -1410,7 +1413,9 @@ alertedTierAfterRecompute({ tier, alertedTier, alertedAt, asOf }) =
 - the author is a **person** (`authorType = "person"`, `authorPersonId` set) and the company is resolved (`companyId` set);
 - the status is `ready`, or `excluded` with reason `non_technical_author` only (so a CEO like on a marketer's post at a real prospect still opens a lead). Every other reason (self post, colleague, competitor or HydraDB author, unresolved, company page, before the rep joined) and `pending_enrichment` never count;
 - the company's `excludedAs` is null (not a competitor, HydraDB or an investor; investors are excluded as `non_technical_author`, so the company is checked too);
-- `actedAt` is within the last `RADAR_CEO_LEADS.watchDays` (30).
+- `actedAt` is inside the 30-day tier window (`RADAR_TIER_RULES.windowDays`): an older CEO engagement can no longer make the company Super.
+
+**Watch** (`leadExpiresAt`). A lead is watched until `expiresAt = min(now + RADAR_CEO_LEADS.watchDays, ceoActedAt + 30 d)`, i.e. never past the end of the CEO engagement's tier window. `recomputeTiers` counts a corroborated lead only while `ceoActedAt` is inside that window, so a lead is evaluated, corroborated and announced exactly while it can make the company Super. `liveLeadWhere` (`expiresAt > now` and `ceoActedAt` inside the window) is the one filter used by evaluation, the dig phase and Slack; `expireCeoLeads` expires anything outside it.
 
 **Corroboration** (`countsForCeoLead`, then per lead). Any signal with `competitorId = lead.competitorId`, `companyId = lead.companyId`, `repIsCeo = false`, `repId ≠ lead.ceoRepId`, a person author, `actedAt` in `(now − corroborationWindowDays, now]` (90 days), and status `ready` or `excluded / non_technical_author` ("any content from people at that company"). Self posts, colleagues, unresolved authors and company pages never corroborate.
 
@@ -1420,26 +1425,33 @@ alertedTierAfterRecompute({ tier, alertedTier, alertedAt, asOf }) =
 syncCeoLeads(now, scanId):                                   // dig phase AND finalize
   for each (competitor, company) → newest trigger t:
     no lead            → createMany skipDuplicates { status: queued, ceoRepId, triggeringSignalId: t.id,
-                          ceoActedAt: t.actedAt, firstSeenAt: now, expiresAt: now + 30 d }
+                          ceoActedAt: t.actedAt, firstSeenAt: now, expiresAt: leadExpiresAt(t.actedAt, now) }
     lead.expired && t newer → reopen as queued (fresh watch, dig fields cleared, lastDigAt KEPT)
-    t newer             → refresh trigger + ceoActedAt; expiresAt = max(expiresAt, now + 30 d); status unchanged
+    t newer             → refresh trigger + ceoActedAt; expiresAt = leadExpiresAt(t.actedAt, now); status unchanged
 
 evaluateCeoLeads(now, settings, finalizingScanId?):
-  leads = queued|none_found with expiresAt > now, plus digging whose dig scan is finalizing or terminal
+  leads = queued|none_found|corroborated matching liveLeadWhere(now), plus digging whose dig scan is finalizing or terminal
   for each lead:
-    matches = corroborating signals (above), newest first
-    matches → corroborated { corroboratingSignalIds (≤ 20), tierReason "<Comp> CEO + <Role> <First L.> engaged here",
+    matches = corroborating signals (above, window counted back from now), newest first
+    matches, not yet corroborated → corroborated { corroboratingSignalIds (≤ 20), tierReason "<Comp> CEO + <Role> <First L.> engaged here",
                               repsChecked, corroboratedAt; digCompletedAt when digging }
-    digging, a dig run processed → none_found { repsChecked = reps the dig pulled, digCompletedAt, expiresAt ≥ now + 30 d }
-    digging, every dig run failed → queued again (digSkipReason dig_failed, lastDigAt cleared) while digAttempts < 2,
-                                    else none_found / dig_failed
+    matches, corroborated → refresh corroboratingSignalIds and tierReason (status unchanged)
+    no matches, corroborated → none_found (lapsed: every rep engagement left the window; tierReason, corroboratingSignalIds,
+                              corroboratedAt cleared) — no longer Super, watched like any none_found lead
+    digging, a dig run completed (processed, or failed AFTER storing items: itemCount > 0, e.g. timed out or
+              plan-limited mid-read) → none_found { repsChecked = reps those runs pulled, digCompletedAt,
+              expiresAt = leadExpiresAt(ceoActedAt, now); lastDigAt kept }
+    digging, every dig run failed before producing any item → queued again (digSkipReason dig_failed, lastDigAt cleared)
+                                    while digAttempts < 2, else none_found / dig_failed
     otherwise → lastEvaluatedAt = now (none_found stays watched, no further dig spend)
 
 planCeoLeadDigs(scanId):                                     // activity scan, enriching, all runs terminal
   resolvePendingSignals; syncCeoLeads; evaluateCeoLeads       // (a) stored signals first, no spend
-  queued = queued leads inside their watch, oldest first
+  queued = queued leads matching liveLeadWhere, oldest first
   lastDigAt within digCooldownDays → none_found / cooldown (stored check only)
   group the rest by competitor (oldest lead first)
+  drop reps covered by a dig run that produced data within min(RADAR_CEO_LEADS.competitorDigCooldownDays (14),
+    digCooldownDays), for ANY lead of the competitor; no rep left → none_found / competitor_recently_dug
   plan = planDigRuns(groups, budget = min(digBudgetUsd, monthlyBudgetUsd − month-to-date),
                      perProfile = digMaxItemsPerProfile, maxDigs = maxDigsPerScan, batchSize = activityBatchSize)
   $transaction: claim scan.digPlannedAt; leads of dug competitors queued → digging
@@ -1447,17 +1459,20 @@ planCeoLeadDigs(scanId):                                     // activity scan, e
   skipped: no_reps → none_found; max_digs | budget | monthly_budget → stay queued with digSkipReason
   startPendingRuns                                            // (b) the dig
 
-finalizeCeoLeads(scanId, asOf): syncCeoLeads; evaluateCeoLeads(finalizingScanId = scanId); expire leads past expiresAt
-recomputeTiers(asOf): corroborated leads with ceoActedAt in the window → Super (section 4.6)
+finalizeCeoLeads(scanId, asOf): syncCeoLeads; evaluateCeoLeads(finalizingScanId = scanId); expire leads outside liveLeadWhere
+recomputeTiers(asOf): corroborated leads with ceoActedAt in the window → Super (section 4.6); the lead's CEO and
+  corroborating actedAt also count toward the company's firstSignalAt/lastSignalAt, so an account that is Super only
+  through a lead (all its engagements excluded as non_technical_author) is still listed in the dashboard windows
 ```
 
-**The dig.** `planDigRuns` (pure) plans one dig per competitor: its **active, monitored (pinned or role in `monitoredRoles`), non-CEO reps** of an active competitor, in `compareRepPriority` order, kept while `reps × digMaxItemsPerProfile × ($0.002 + $0.002)` fits the budget that all digs of the scan share. Runs are `dig_reactions` / `dig_comments` on the normal reactions/comments actors with `{ profiles, maxItems: digMaxItemsPerProfile, postedLimit: "3months" }`, `isBaseline: true`, `competitorId` set, `maxItems`/`maxTotalChargeUsd` as for activity runs, and batch numbers per purpose across the scan. One dig covers every queued lead of that competitor. `processApifyRun` ingests them through `ingestActivityItems` (same dedupe on `(repId, kind, externalId)`): new rows are **baseline rows**, stored and tiered but never posted one by one, and counted in `radar_scan.digSignals` (not `signalsInserted`/`baselineSignals`). Dig runs never touch `radar_rep_monitor` or `lastScannedAt`. The dig's new authors are enriched by the scan's second enrichment step (the remaining `enrichMaxPersonsPerScan`, batches of 10), and finalize re-evaluates.
+**The dig.** `planDigRuns` (pure) plans one dig per competitor: its **active, monitored (pinned or role in `monitoredRoles`), non-CEO reps** of an active competitor, in `compareRepPriority` order, kept while the sum of the dig runs' Apify charge caps (`maxChargeUsd`: items × price × 1.1 headroom, rounded up to the cent per run) fits the budget that all digs of the scan share, so `digBudgetUsd` (and the monthly remainder) is a true worst case. Batches grow by 10 (like activity runs) until the whole dig phase fits `RADAR_ACTIVITY.maxConcurrentRuns` (20); digs that still do not fit wait as `max_digs`. Runs are `dig_reactions` / `dig_comments` on the normal reactions/comments actors with `{ profiles, maxItems: digMaxItemsPerProfile, postedLimit: "3months" }`, `isBaseline: true`, `competitorId` set, `maxItems`/`maxTotalChargeUsd` as for activity runs, and batch numbers per purpose across the scan. One dig covers every queued lead of that competitor. `processApifyRun` ingests them through `ingestActivityItems` (same dedupe on `(repId, kind, externalId)`): new rows are **baseline rows**, stored and tiered but never posted one by one, and counted in `radar_scan.digSignals` (not `signalsInserted`/`baselineSignals`). A dig item acted **after** the rep's last successful regular run for that kind (this scan's start when this scan's regular run succeeded, else the monitor's `lastSuccessAt`) is skipped (`digIngestCutoffs`): it is new activity that the next regular run posts normally, and storing it first as baseline would make that run drop it as a duplicate. Reps still baselining get no cutoff. Dig runs never touch `radar_rep_monitor` or `lastScannedAt`. The dig's new authors are enriched by the scan's second enrichment step (the remaining `enrichMaxPersonsPerScan`, batches of 10), and finalize re-evaluates.
 
-**Limits** (`RadarSettings`, editable in Settings → CEO leads and digs): `corroborationWindowDays` 90, `digMaxItemsPerProfile` 50, `digCooldownDays` 30 per (competitor, company), `maxDigsPerScan` 5 (competitor pulls), `digBudgetUsd` $3 per scan (worst case, inside `monthlyBudgetUsd`; dig runs bill to the scan's `costUsd`). Fixed parts are `RADAR_CEO_LEADS` in `config.ts` (`watchDays` 30, `digPostedLimit`, `maxDigAttempts` 2, `maxCorroboratingSignals` 20).
+**Limits** (`RadarSettings`, editable in Settings → CEO leads and digs): `corroborationWindowDays` 90, `digMaxItemsPerProfile` 50, `digCooldownDays` 30 per (competitor, company), `maxDigsPerScan` 5 (competitor pulls), `digBudgetUsd` $3 per scan (worst case of the runs' charge caps, inside `monthlyBudgetUsd`; dig runs bill to the scan's `costUsd`). Fixed parts are `RADAR_CEO_LEADS` in `config.ts` (`watchDays` 30, `digPostedLimit`, `maxDigAttempts` 2, `maxCorroboratingSignals` 20, `competitorDigCooldownDays` 14: a rep dug for one lead is not dug again for another lead of the same competitor within 14 days, or `digCooldownDays` if shorter).
 
 **Outcomes.**
 - Corroborated → the company is Super on this finalize, with the lead's reason; the escalation alert goes out through `publishEscalations` (deduped by `alertedTier`).
-- Not corroborated → `none_found`. It stays a lead, is re-checked against new stored signals on every scan until `expiresAt` (30 days, extended by a newer CEO engagement) without further dig spend, and flips to corroborated → Super as soon as a rep engagement appears.
+- Not corroborated → `none_found`. It stays a lead, is re-checked against new stored signals on every scan until `expiresAt` (at most 30 days after the CEO engagement, moved by a newer CEO engagement) without further dig spend, and flips to corroborated → Super as soon as a rep engagement appears.
+- A corroborated lead is re-checked on every scan too: once its newest rep engagement is older than `corroborationWindowDays`, it goes back to `none_found` and the company is no longer Super through it (a newer CEO engagement alone does not keep it Super).
 - Super through 2+ competitors and Hot are unchanged.
 
 **Idempotency.** Leads are unique on `(competitorId, companyId)` and created with `skipDuplicates`; every transition is conditional on the status (or `ceoActedAt`) read; the dig phase and the dig enrichment are claimed once per scan (`digPlannedAt`, `digEnrichAt`) in the same transaction as their run rows; dig runs go through the normal run claims, so a duplicate webhook is processed once; Slack announcements use the claim/lease protocol (section 7.6).
@@ -1755,7 +1770,7 @@ export const RADAR_TIER_RULES = { windowDays: 30, superMinCompetitors: 2, hotMin
 export const TIER_RANK: Record<Tier, number> = { cooled: 0, warm: 1, hot: 2, super: 3 };
 export const TIER_LABELS: Record<Tier, string> = { super: "Super", hot: "Hot", warm: "Warm", cooled: "Cooled" };
 export const TIER_RULE_TEXT: Record<Tier, string> = {
-  super: "Reps from 2 or more competitors engaged with technical people at the company, or a competitor's CEO engaged with someone there AND another rep from that competitor engaged with someone there recently (90 days by default).",
+  super: "Reps from 2 or more competitors engaged with technical people at the company, or a competitor's CEO engaged with someone there in the last 30 days AND another rep from that competitor engaged with someone there recently (90 days by default).",
   hot: "Reps from one competitor engaged with 2 or more technical people at the company.",
   warm: "One competitor engaged with one technical person.",
   cooled: "No competitor activity in 30 days. Listed under All time only." };
@@ -2720,7 +2735,7 @@ Every notice ends with a context block containing the scan cost, the number of e
 |---|---|
 | `digging` ("lead found") | `:mag: *<link\|Acme>* · Pinecone CEO Edo L. <url\|Liked> → Priya S., Staff ML Engineer` / `Lead found: digging into Pinecone's reps for engagement there.` |
 | `corroborated` | `:red_circle: *<link\|Acme>* · *Super* · Pinecone CEO + AE Jane D. engaged here` / the CEO line / up to 3 `• <url\|Commented> · Jane D. (Pinecone AE) → Sam S.` |
-| `none_found` | the CEO line / `No Pinecone rep engagement there in 90 days (14 reps checked). Watching until Nov 12.` (`; dug recently, stored engagement only` on a cooldown) |
+| `none_found` | the CEO line / `No Pinecone rep engagement there in 90 days (14 reps checked). Watching until Nov 12.` (`; dug recently, stored engagement only` on a cooldown; `; Pinecone's reps were dug recently, stored engagement only` when the competitor's reps were dug for another lead) |
 
 Header `:mag: CEO leads`; context "A competitor CEO engaged with someone at these accounts. Super needs another rep of the same competitor there too." A dig usually finishes before the next publish, so the first message is often already the outcome; a tick that publishes while the dig runs posts "digging" first. The Super escalation for a corroborated lead is the normal section 7.2 alert.
 
@@ -2743,7 +2758,7 @@ Prices were verified live on 2026-10-13: reactions and comments cost $0.002 per 
 | Per month | `settings.monthlyBudgetUsd` (default $400), checked against `Σ radar_scan.costUsd` (Apify's real `usageTotalUsd`). Over budget, scans are skipped and a notice goes out. |
 | Enrichment | Once per person, cached for 180 days, at most 3 attempts, at most `settings.enrichMaxPersonsPerScan` (300) per scan. **Authors whose headline already fails the persona rule are never enriched.** |
 | Roster | Weekly, 3 runs with `maxItems` 600/150/200. Re-checks: at most 200 profiles a week. |
-| CEO lead digs | Only for a **new** lead with no stored rep engagement. `settings.digBudgetUsd` ($3) per scan, shared by all digs and also capped by what is left of the monthly budget; `maxDigsPerScan` (5) competitor pulls per scan; `digCooldownDays` (30) per (competitor, company); `digMaxItemsPerProfile` (50) × 2 kinds × $0.002 = $0.20 per rep, so $3 covers 15 reps. Leads that do not fit wait (queued) for the next scan. Dig runs carry `maxItems`/`maxTotalChargeUsd` like activity runs. |
+| CEO lead digs | Only for a **new** lead with no stored rep engagement. `settings.digBudgetUsd` ($3) per scan, shared by all digs and also capped by what is left of the monthly budget; `maxDigsPerScan` (5) competitor pulls per scan; `digCooldownDays` (30) per (competitor, company), and a rep dug for one lead is not dug again for another lead of the same competitor within 14 days (`RADAR_CEO_LEADS.competitorDigCooldownDays`); `digMaxItemsPerProfile` (50) × 2 kinds × $0.002 = $0.20 per rep, and the budget is checked against the runs' charge caps (+10% headroom, rounded up per run), so $3 covers 13 reps. At most 20 dig runs start at once. Leads that do not fit wait (queued) for the next scan. Dig runs carry `maxItems`/`maxTotalChargeUsd` like activity runs. |
 | Operator | Switch roles off (`monitoredRoles`), remove reps, lower the per-profile items. |
 
 **Estimate for 150 monitored reps** (rosters are small, so this is generous):
@@ -2808,7 +2823,7 @@ The $400 monthly budget sits just above that worst case. Duplicates are billed (
     - Route auth is skipped in development (the same as `/api/cron/trustclaw`), and the catch-up never runs outside production, so nothing starts a billed scan by itself.
     - Smoke test: sign in on localhost (no verification is needed in development) → Settings → set yourself as sender (with a Slack test channel id) → Reps → Add rep by URL (one test profile) → Run scan now → click **Sync now** every minute until the scan completes → check the feed and Slack.
     - Scripted live smoke test without the UI or Slack: `scripts/radar-smoke.ts` (header has the command). It refuses any non-local `DATABASE_URL` (use `npx prisma dev`), runs a capped Pinecone roster refresh, two activity scans for 4 reps in polling mode, prints the Slack Block Kit payloads instead of sending them, and checks dedupe. About $0.25 of Apify credit.
-13. **CEO leads.** Signals tab → **CEO leads** lists every open lead: the competitor CEO and the post they engaged with, the account, the status (Queued, Digging, Confirmed, No rep found), reps checked, and the confirming rep engagements with links. Tune the limits in Settings → **CEO leads and digs** (`maxDigsPerScan = 0` turns digs off; leads are still confirmed from stored signals). A lead stuck in **Digging** belongs to a scan that has not finalized; it completes when that scan finalizes or is reaped. To re-dig a pair before its cooldown ends, lower `digCooldownDays`. Company-page posts show as "Company page post" under "Show excluded"; set `RADAR_SIGNAL_RULES.countCompanyPagePosts = true` in `config.ts` only if they should count again.
+13. **CEO leads.** Signals tab → **CEO leads** lists every open lead: the competitor CEO and the post they engaged with, the account, the status (Queued, Digging, Confirmed, No rep found), reps checked, and the confirming rep engagements with links. Tune the limits in Settings → **CEO leads and digs** (`maxDigsPerScan = 0` turns digs off; leads are still confirmed from stored signals). A lead stuck in **Digging** belongs to a scan that has not finalized; it completes when that scan finalizes or is reaped. To re-dig a pair before its cooldown ends, lower `digCooldownDays` (it also shortens the 14-day per-rep re-dig guard). A lead whose rep engagements all aged out of `corroborationWindowDays` goes back to "No rep found" and its account stops being Super through it. Company-page posts show as "Company page post" under "Show excluded"; set `RADAR_SIGNAL_RULES.countCompanyPagePosts = true` in `config.ts` only if they should count again.
 14. **Troubleshooting:**
 
     | Symptom | Where to look |

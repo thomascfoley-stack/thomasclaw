@@ -893,6 +893,7 @@ model RadarApifyRun {
 //   queued -> corroborated                               (stored signal)
 //   queued -> none_found                                 (cooldown, no reps)
 //   none_found -> corroborated                           (a later scan)
+//   corroborated -> none_found                           (rep engagements left the window)
 //   queued | none_found | corroborated -> expired        (expiresAt passed)
 //   expired -> queued                                    (a newer CEO engagement)
 model RadarCeoLead {
@@ -907,14 +908,14 @@ model RadarCeoLead {
   firstSeenAt            DateTime  @default(now()) // when this lead (or its latest reopening) was opened
   firstSeenScanId        String?
   lastEvaluatedAt        DateTime?
-  expiresAt              DateTime // end of the watch: firstSeenAt (or the latest refresh) + RADAR_CEO_LEADS.watchDays
+  expiresAt              DateTime // end of the watch: min(now + RADAR_CEO_LEADS.watchDays, ceoActedAt + 30 d), set on open/refresh/dig completion
   digScanId              String? // activity scan whose dig phase claimed this lead
   digRunIds              String[] // radar_apify_run ids of that dig (dig_reactions / dig_comments)
   digStartedAt           DateTime?
   digCompletedAt         DateTime?
   lastDigAt              DateTime? // survives reopening: digCooldownDays is measured from it
   digAttempts            Int       @default(0)
-  digSkipReason          String? // DigSkipReason: "cooldown" | "max_digs" | "budget" | "monthly_budget" | "no_reps" | "dig_failed"
+  digSkipReason          String? // DigSkipReason: "cooldown" | "max_digs" | "budget" | "monthly_budget" | "no_reps" | "dig_failed" | "competitor_recently_dug"
   repsChecked            Int       @default(0) // non-CEO reps whose activity was checked (stored signals cover every monitored rep; a dig covers the reps it pulled)
   corroboratingSignalIds String[] // radar_signal ids, newest first (max RADAR_CEO_LEADS.maxCorroboratingSignals)
   corroboratedAt         DateTime?
