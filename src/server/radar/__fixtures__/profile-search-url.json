@@ -1,0 +1,32 @@
+{
+  "id": "ACoAAExampleAuthorAlex003",
+  "linkedinUrl": "https://www.linkedin.com/in/alex-sample-0004",
+  "firstName": "Alex",
+  "lastName": "Sample",
+  "headline": "Founder & CEO, building agents for robotics",
+  "location": {
+    "linkedinText": "Austin, Texas, United States"
+  },
+  "currentPosition": [],
+  "experience": [
+    {
+      "position": "Advisor",
+      "companyName": "Example Studio LLC",
+      "companyLinkedinUrl": "https://www.linkedin.com/company/example-studio/",
+      "endDate": {
+        "text": "Jan 2025"
+      },
+      "companyId": null
+    },
+    {
+      "position": "Founder & CEO",
+      "companyName": "Example Robotics Labs, Inc.",
+      "companyLinkedinUrl": "https://www.linkedin.com/search/results/all/?keywords=Example%20Robotics%20Labs",
+      "companyId": null,
+      "endDate": null
+    }
+  ],
+  "originalQuery": {
+    "url": "https://www.linkedin.com/in/alex-sample-0004"
+  }
+}

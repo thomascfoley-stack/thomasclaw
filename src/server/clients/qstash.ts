@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
 
@@ -151,4 +152,140 @@ export async function verifyQstashSignature(
     }
   }
   return false;
+}
+
+// ---- Competitor Radar additions (docs/competitor-radar.md) ----------------
+// Used only when QStash is configured; Radar works fully without them.
+
+const scheduleCreated = z.object({ scheduleId: z.string() }).passthrough();
+const scheduleRow = z
+  .object({
+    scheduleId: z.string(),
+    destination: z.string(),
+    cron: z.string(),
+    isPaused: z.boolean().nullish(),
+  })
+  .passthrough();
+const publishResult = z.object({ messageId: z.string() }).passthrough();
+
+/**
+ * Create or update a QStash schedule. Upstash-Schedule-Id makes the call an
+ * upsert, so repeated calls with the same id converge. Throws on failure.
+ */
+export async function upsertQstashSchedule(a: {
+  scheduleId: string;
+  destination: string;
+  cron: string;
+  body?: string;
+  retries?: number;
+}): Promise<{ scheduleId: string }> {
+  if (!env.QSTASH_TOKEN) throw new Error("[qstash] QSTASH_TOKEN is not set");
+  const res = await fetch(
+    `${QSTASH_BASE}/schedules/${encodeURIComponent(a.destination)}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.QSTASH_TOKEN}`,
+        "Content-Type": "application/json",
+        "Upstash-Cron": a.cron,
+        "Upstash-Schedule-Id": a.scheduleId,
+        "Upstash-Retries": String(a.retries ?? 3),
+      },
+      body: a.body ?? "{}",
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(
+      `[qstash] schedule upsert failed for ${a.scheduleId}: ${res.status}`,
+    );
+  }
+  const parsed = scheduleCreated.safeParse(await res.json().catch(() => null));
+  return { scheduleId: parsed.success ? parsed.data.scheduleId : a.scheduleId };
+}
+
+/** Read a QStash schedule; null when it does not exist. */
+export async function getQstashSchedule(scheduleId: string): Promise<{
+  scheduleId: string;
+  destination: string;
+  cron: string;
+  isPaused: boolean;
+} | null> {
+  if (!env.QSTASH_TOKEN) throw new Error("[qstash] QSTASH_TOKEN is not set");
+  const res = await fetch(
+    `${QSTASH_BASE}/schedules/${encodeURIComponent(scheduleId)}`,
+    {
+      headers: { Authorization: `Bearer ${env.QSTASH_TOKEN}` },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(
+      `[qstash] schedule read failed for ${scheduleId}: ${res.status}`,
+    );
+  }
+  const parsed = scheduleRow.safeParse(await res.json().catch(() => null));
+  if (!parsed.success) {
+    throw new Error(`[qstash] unexpected schedule response for ${scheduleId}`);
+  }
+  return {
+    scheduleId: parsed.data.scheduleId,
+    destination: parsed.data.destination,
+    cron: parsed.data.cron,
+    isPaused: parsed.data.isPaused ?? false,
+  };
+}
+
+/**
+ * Publish one (optionally delayed) message. Best-effort: returns null (and
+ * logs) on failure or when QStash is not enabled.
+ */
+export async function publishQstashMessage(a: {
+  destination: string;
+  body: string;
+  notBefore?: Date;
+  deduplicationId?: string;
+  retries?: number;
+}): Promise<{ messageId: string } | null> {
+  if (!isQstashEnabled()) return null;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${env.QSTASH_TOKEN}`,
+    "Content-Type": "application/json",
+    "Upstash-Retries": String(a.retries ?? 3),
+  };
+  if (a.notBefore) {
+    headers["Upstash-Not-Before"] = String(
+      Math.floor(a.notBefore.getTime() / 1000),
+    );
+  }
+  if (a.deduplicationId) {
+    headers["Upstash-Deduplication-Id"] = a.deduplicationId;
+  }
+  try {
+    const res = await fetch(
+      `${QSTASH_BASE}/publish/${encodeURIComponent(a.destination)}`,
+      {
+        method: "POST",
+        headers,
+        body: a.body,
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!res.ok) {
+      console.error(`[qstash] publish failed: ${res.status}`);
+      return null;
+    }
+    const parsed = publishResult.safeParse(await res.json().catch(() => null));
+    if (!parsed.success) {
+      console.error("[qstash] publish returned an unexpected response");
+      return null;
+    }
+    return { messageId: parsed.data.messageId };
+  } catch (error) {
+    console.error(
+      `[qstash] publish failed: ${error instanceof Error ? error.name : "error"}`,
+    );
+    return null;
+  }
 }

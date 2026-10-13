@@ -1,14 +1,25 @@
+import { headers } from "next/headers";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { TooltipProvider } from "~/components/ui/tooltip";
 import { DashboardNavbar } from "./_components/dashboard-navbar";
 import { ComposioKeyBanner } from "./_components/composio-key-banner";
 import { AnthropicKeyBanner } from "./_components/anthropic-key-banner";
+import { auth } from "~/server/auth";
+import { isRadarUser } from "~/server/radar/access";
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // The Radar tab is shown only to Radar users (D12). Decided on the server so
+  // the gate's env lists never reach the client; a failed lookup hides the tab
+  // (the parent layout already handles a missing session).
+  const session = await auth.api
+    .getSession({ headers: await headers() })
+    .catch(() => null);
+  const canSeeRadar = isRadarUser(session?.user ?? null);
+
   return (
     <TooltipProvider>
       {/* h-dvh (not h-screen/100vh): iOS Safari's 100vh includes the browser
@@ -22,7 +33,7 @@ export default function DashboardLayout({
           Skip to content
         </a>
         <ErrorBoundary>
-          <DashboardNavbar />
+          <DashboardNavbar canSeeRadar={canSeeRadar} />
         </ErrorBoundary>
         <ErrorBoundary>
           <AnthropicKeyBanner />

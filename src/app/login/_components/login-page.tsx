@@ -16,10 +16,19 @@ import {
   USERNAME_MAX_LENGTH,
   validateUsername,
 } from "~/lib/username";
+import { VercelIcon } from "./vercel-icon";
 
 interface LoginPageProps {
   firstTime?: boolean;
   googleEnabled?: boolean;
+  // "Sign in with Vercel" (SSO_VERCEL_CLIENT_ID / SSO_VERCEL_CLIENT_SECRET).
+  vercelEnabled?: boolean;
+  // AUTH_SSO_ONLY: password sign-in and sign-up are off; only SSO buttons.
+  ssoOnly?: boolean;
+  // AUTH_SSO_ONLY or AUTH_DOMAIN_LOCK: the Register tab is hidden.
+  passwordSignUpDisabled?: boolean;
+  // "@a.com, @b.com" when ALLOWED_EMAIL_DOMAINS gates sign-in.
+  allowedDomainsLabel?: string;
   // When false (SIGNUP_RESTRICTED), the invite-code field is shown. Open by default.
   signupOpen?: boolean;
   // Which tab opens first. The landing "Get started" CTAs deep-link with
@@ -35,7 +44,11 @@ interface LoginPageProps {
   next?: string;
 }
 
-function authErrorMessage(code: string, restrictionMessage?: string): string {
+function authErrorMessage(
+  code: string,
+  restrictionMessage?: string,
+  allowedDomainsLabel?: string,
+): string {
   const normalized = code.trim().toLowerCase();
   // "unable_to_create_user" is what better-auth emits when the signup gate
   // (user.create.before hook) rejects an OAuth sign-up.
@@ -46,6 +59,19 @@ function authErrorMessage(code: string, restrictionMessage?: string): string {
     return `Sign-in was refused. ${
       restrictionMessage ?? "Sign-up is restricted on this instance."
     }`;
+  }
+  // The sign-in gate (session hook), the domain lock (unverified Google
+  // account, blocked link) and SSO-only all land here from the OAuth callback.
+  if (
+    allowedDomainsLabel &&
+    (normalized.includes("domain") ||
+      normalized.includes("sso") ||
+      normalized.includes("restricted") ||
+      normalized.includes("unverified") ||
+      normalized === "unable_to_create_session" ||
+      normalized === "unable_to_link_account")
+  ) {
+    return `Sign-in is limited to ${allowedDomainsLabel} accounts.`;
   }
   return `Sign-in was refused: ${normalized.replace(/_/g, " ")}.`;
 }
@@ -64,6 +90,10 @@ function GoogleIcon() {
 export function LoginPage({
   firstTime = false,
   googleEnabled = false,
+  vercelEnabled = false,
+  ssoOnly = false,
+  passwordSignUpDisabled = false,
+  allowedDomainsLabel,
   signupOpen = true,
   defaultTab,
   errorCode,
@@ -75,11 +105,12 @@ export function LoginPage({
   // Where sign-in lands: the (sanitized) deep link, or the dashboard.
   const destination = safeNextPath(next);
 
-  const handleGoogle = async () => {
+  const handleSocial = async (provider: "google" | "vercel") => {
+    const label = provider === "google" ? "Google" : "Vercel";
     setPending(true);
     try {
       const result = await authClient.signIn.social({
-        provider: "google",
+        provider,
         callbackURL: destination,
         // Gate-rejected OAuth users land back here (with ?error=<code>)
         // instead of better-auth's bare error page. Keep the deep link so a
@@ -89,14 +120,14 @@ export function LoginPage({
           : "/login",
       });
       if (result.error) {
-        showErrorToast(result.error.message ?? "Google sign-in failed - try again");
+        showErrorToast(result.error.message ?? `${label} sign-in failed - try again`);
         setPending(false);
         return;
       }
-      // Success resolves with the Google redirect URL and the browser is about
-      // to navigate away - stay pending (see handleLogin).
+      // Success resolves with the provider redirect URL and the browser is
+      // about to navigate away - stay pending (see handleLogin).
     } catch {
-      showErrorToast("Google sign-in failed - try again");
+      showErrorToast(`${label} sign-in failed - try again`);
       setPending(false);
     }
   };
@@ -176,6 +207,38 @@ export function LoginPage({
     }
   };
 
+  const hasSso = googleEnabled || vercelEnabled;
+
+  const loginForm = (
+    <form className="space-y-4" onSubmit={handleLogin}>
+      <div className="space-y-2">
+        <Label htmlFor="login-username">Username</Label>
+        <Input
+          id="login-username"
+          type="text"
+          autoComplete="username"
+          required
+          value={loginUsername}
+          onChange={(e) => setLoginUsername(e.target.value)}
+        />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="login-password">Password</Label>
+        <Input
+          id="login-password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={loginPassword}
+          onChange={(e) => setLoginPassword(e.target.value)}
+        />
+      </div>
+      <Button type="submit" className="w-full" disabled={pending}>
+        {pending ? "Signing in..." : "Sign in"}
+      </Button>
+    </form>
+  );
+
   return (
     <div className="bg-background relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4">
       <div
@@ -189,141 +252,135 @@ export function LoginPage({
 
         {errorCode && (
           <div className="bg-destructive/10 text-destructive mb-4 rounded-xl px-4 py-3 text-sm">
-            {authErrorMessage(errorCode, restrictionMessage)}
+            {authErrorMessage(errorCode, restrictionMessage, allowedDomainsLabel)}
           </div>
         )}
 
         <div className="glass elevated rounded-2xl p-6 sm:p-7">
-          {googleEnabled && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 w-full gap-2 rounded-xl"
-                onClick={() => void handleGoogle()}
-                disabled={pending}
-              >
-                <GoogleIcon />
-                Continue with Google
-              </Button>
-              <div className="text-muted-foreground my-4 flex items-center gap-3 text-xs">
-                <span className="bg-border h-px flex-1" />
-                or
-                <span className="bg-border h-px flex-1" />
-              </div>
-            </>
-          )}
-          <Tabs defaultValue={defaultTab ?? (firstTime ? "register" : "login")}>
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="login">Login</TabsTrigger>
-              <TabsTrigger value="register">Register</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="login" className="mt-4">
-              <form className="space-y-4" onSubmit={handleLogin}>
-                <div className="space-y-2">
-                  <Label htmlFor="login-username">Username</Label>
-                  <Input
-                    id="login-username"
-                    type="text"
-                    autoComplete="username"
-                    required
-                    value={loginUsername}
-                    onChange={(e) => setLoginUsername(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="login-password">Password</Label>
-                  <Input
-                    id="login-password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" className="w-full" disabled={pending}>
-                  {pending ? "Signing in..." : "Sign in"}
+          {hasSso && (
+            <div className="space-y-2">
+              {googleEnabled && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full gap-2 rounded-xl"
+                  onClick={() => void handleSocial("google")}
+                  disabled={pending}
+                >
+                  <GoogleIcon />
+                  Continue with Google
                 </Button>
-              </form>
-            </TabsContent>
+              )}
+              {vercelEnabled && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full gap-2 rounded-xl"
+                  onClick={() => void handleSocial("vercel")}
+                  disabled={pending}
+                >
+                  <VercelIcon />
+                  Continue with Vercel
+                </Button>
+              )}
+            </div>
+          )}
+          {hasSso && !ssoOnly && (
+            <div className="text-muted-foreground my-4 flex items-center gap-3 text-xs">
+              <span className="bg-border h-px flex-1" />
+              or
+              <span className="bg-border h-px flex-1" />
+            </div>
+          )}
+          {ssoOnly ? null : passwordSignUpDisabled ? (
+            loginForm
+          ) : (
+            <Tabs defaultValue={defaultTab ?? (firstTime ? "register" : "login")}>
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="login">Login</TabsTrigger>
+                <TabsTrigger value="register">Register</TabsTrigger>
+              </TabsList>
 
-            <TabsContent value="register" className="mt-4">
-              <form className="space-y-4" onSubmit={handleRegister}>
-                <div className="space-y-2">
-                  <Label htmlFor="reg-name">Name</Label>
-                  <Input
-                    id="reg-name"
-                    type="text"
-                    autoComplete="name"
-                    required
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="reg-email">Email</Label>
-                  <Input
-                    id="reg-email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="reg-username">Username</Label>
-                  <Input
-                    id="reg-username"
-                    type="text"
-                    autoComplete="username"
-                    required
-                    minLength={USERNAME_MIN_LENGTH}
-                    maxLength={USERNAME_MAX_LENGTH}
-                    value={regUsername}
-                    onChange={(e) => setRegUsername(e.target.value)}
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    {USERNAME_HINT}
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="reg-password">Password</Label>
-                  <Input
-                    id="reg-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={8}
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                  />
-                </div>
-                {!signupOpen && (
+              <TabsContent value="login" className="mt-4">
+                {loginForm}
+              </TabsContent>
+
+              <TabsContent value="register" className="mt-4">
+                <form className="space-y-4" onSubmit={handleRegister}>
                   <div className="space-y-2">
-                    <Label htmlFor="reg-invite">
-                      Invite code{" "}
-                      <span className="text-muted-foreground font-normal">
-                        (if you have one)
-                      </span>
-                    </Label>
+                    <Label htmlFor="reg-name">Name</Label>
                     <Input
-                      id="reg-invite"
+                      id="reg-name"
                       type="text"
-                      autoComplete="off"
-                      value={regInviteCode}
-                      onChange={(e) => setRegInviteCode(e.target.value)}
+                      autoComplete="name"
+                      required
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
                     />
                   </div>
-                )}
-                <Button type="submit" className="w-full" disabled={pending}>
-                  {pending ? "Creating account..." : "Create account"}
-                </Button>
-              </form>
-            </TabsContent>
-          </Tabs>
+                  <div className="space-y-2">
+                    <Label htmlFor="reg-email">Email</Label>
+                    <Input
+                      id="reg-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="reg-username">Username</Label>
+                    <Input
+                      id="reg-username"
+                      type="text"
+                      autoComplete="username"
+                      required
+                      minLength={USERNAME_MIN_LENGTH}
+                      maxLength={USERNAME_MAX_LENGTH}
+                      value={regUsername}
+                      onChange={(e) => setRegUsername(e.target.value)}
+                    />
+                    <p className="text-muted-foreground text-xs">
+                      {USERNAME_HINT}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="reg-password">Password</Label>
+                    <Input
+                      id="reg-password"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      minLength={8}
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                    />
+                  </div>
+                  {!signupOpen && (
+                    <div className="space-y-2">
+                      <Label htmlFor="reg-invite">
+                        Invite code{" "}
+                        <span className="text-muted-foreground font-normal">
+                          (if you have one)
+                        </span>
+                      </Label>
+                      <Input
+                        id="reg-invite"
+                        type="text"
+                        autoComplete="off"
+                        value={regInviteCode}
+                        onChange={(e) => setRegInviteCode(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  <Button type="submit" className="w-full" disabled={pending}>
+                    {pending ? "Creating account..." : "Create account"}
+                  </Button>
+                </form>
+              </TabsContent>
+            </Tabs>
+          )}
         </div>
       </div>
     </div>

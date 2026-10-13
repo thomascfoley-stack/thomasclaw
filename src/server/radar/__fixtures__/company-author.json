@@ -1,0 +1,31 @@
+{
+  "id": "7300000000000000301",
+  "action": "Morgan Example celebrates this",
+  "linkedinUrl": "https://www.linkedin.com/feed/update/urn:li:activity:7300000000000000301",
+  "createdAt": "2026-10-10T15:30:00.000Z",
+  "createdAtTimestamp": 1791646200000,
+  "postId": "7300000000000000003",
+  "actor": {
+    "id": "ACoAAExampleRepMorgan002",
+    "linkedinUrl": "https://www.linkedin.com/in/morgan-example-0003/"
+  },
+  "post": {
+    "id": "7300000000000000003",
+    "linkedinUrl": "https://www.linkedin.com/posts/example-ai_launch-week",
+    "content": "Launch week: our agent platform is now generally available.",
+    "author": {
+      "universalName": "example-ai",
+      "type": "company",
+      "name": "Example AI",
+      "linkedinUrl": "https://www.linkedin.com/company/example-ai/posts",
+      "info": "12,345 followers"
+    },
+    "postedAt": {
+      "timestamp": 1791600000000,
+      "date": "2026-10-10T02:40:00.000Z"
+    }
+  },
+  "query": {
+    "profile": "https://www.linkedin.com/in/ACwAAExampleRepUrnMorgan02"
+  }
+}

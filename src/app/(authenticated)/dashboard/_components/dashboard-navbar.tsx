@@ -8,6 +8,7 @@ import {
   MessageCircle,
   PanelRight,
   Puzzle,
+  Radar,
   Settings,
 } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -27,11 +28,12 @@ import { useChatDrawerStore } from "./chat-drawer-store";
 import { MemoryBucketControl } from "./memory-bucket-control";
 import { PersonalityControl } from "./personality-control";
 
-export function DashboardNavbar() {
+export function DashboardNavbar({ canSeeRadar }: { canSeeRadar: boolean }) {
   const pathname = usePathname();
   const isChat = pathname === "/dashboard";
   const isSettings = pathname.startsWith("/dashboard/settings");
   const isToolkits = pathname.startsWith("/dashboard/toolkits");
+  const isRadar = pathname.startsWith("/dashboard/radar");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
@@ -81,10 +83,15 @@ export function DashboardNavbar() {
             <Menu className="h-5 w-5" />
           </Button>
         )}
-        <TrustClawBrand size="sm" logoLink="/dashboard" />
+        {/* The Radar tab needs the room on phones: only then is the brand
+            hidden below sm (Chat still links home). The theme toggle always
+            stays visible. */}
+        <div className={canSeeRadar ? "hidden sm:flex" : "flex"}>
+          <TrustClawBrand size="sm" logoLink="/dashboard" />
+        </div>
       </div>
 
-      <nav aria-label="Primary" className="flex items-center gap-1">
+      <nav aria-label="Primary" className="flex items-center gap-0.5 sm:gap-1">
         {isChat && (
           <div className="hidden items-center gap-1 md:flex">
             <PersonalityControl />
@@ -126,6 +133,25 @@ export function DashboardNavbar() {
           <TooltipContent>Toolkits</TooltipContent>
         </Tooltip>
 
+        {canSeeRadar && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                aria-label="Radar"
+                className={`h-10 w-10 ${isRadar ? "bg-primary/15 text-primary" : ""}`}
+              >
+                <Link href="/dashboard/radar">
+                  <Radar className="h-4 w-4" />
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Radar</TooltipContent>
+          </Tooltip>
+        )}
+
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -149,7 +175,9 @@ export function DashboardNavbar() {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={activityOpen ? "Hide activity panel" : "Show activity panel"}
+                aria-label={
+                  activityOpen ? "Hide activity panel" : "Show activity panel"
+                }
                 className={`h-10 w-10 ${activityOpen ? "bg-primary/15 text-primary" : ""}`}
                 onClick={handleToggleTerminal}
               >

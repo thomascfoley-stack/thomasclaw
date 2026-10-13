@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { LoginPage } from "./_components/login-page";
-import { auth, signupRestrictionMessage } from "~/server/auth";
+import { auth, loginGateConfig, signupRestrictionMessage } from "~/server/auth";
 import { db } from "~/server/clients/db";
 import { env } from "~/env";
 import { safeNextPath } from "~/lib/login-redirect";
@@ -13,7 +13,9 @@ export default async function Page({
   searchParams: Promise<{ tab?: string; error?: string; next?: string }>;
 }) {
   const { tab, error, next } = await searchParams;
-  const defaultTab = tab === "register" ? "register" : undefined;
+  const gate = loginGateConfig();
+  const defaultTab =
+    tab === "register" && !gate.passwordSignUpDisabled ? "register" : undefined;
   let session;
   try {
     session = await auth.api.getSession({ headers: await headers() });
@@ -41,13 +43,16 @@ export default async function Page({
     // Non-fatal: if we can't count users, default to login tab.
   }
 
-  const googleEnabled = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
   const signupOpen = env.SIGNUP_RESTRICTED !== "true";
 
   return (
     <LoginPage
-      firstTime={firstTime}
-      googleEnabled={googleEnabled}
+      firstTime={firstTime && !gate.passwordSignUpDisabled}
+      googleEnabled={gate.googleEnabled}
+      vercelEnabled={gate.vercelEnabled}
+      ssoOnly={gate.ssoOnly}
+      passwordSignUpDisabled={gate.passwordSignUpDisabled}
+      allowedDomainsLabel={gate.allowedDomainsLabel || undefined}
       signupOpen={signupOpen}
       defaultTab={defaultTab}
       errorCode={error}
