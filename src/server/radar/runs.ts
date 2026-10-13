@@ -12,6 +12,7 @@ import {
   getActorRun,
   getDatasetItems,
   getRunInput,
+  getRunLog,
   apifyErrorItemText,
   isApifyItemLimitText,
   isApifyPlanLimitError,
@@ -26,6 +27,7 @@ import { advanceScan } from "./advance";
 import {
   RADAR_ACTIVITY,
   RADAR_ACTORS,
+  RADAR_ROSTER,
   RADAR_TIMING,
   RADAR_WEBHOOK_SECRET_TRANSPORT,
   type RadarActorName,
@@ -40,12 +42,19 @@ import {
 import { runTimeoutSecsFor, type PlannedRun } from "./plan";
 import { applyRepRechecks, ingestRosterItems } from "./roster";
 import {
+  detectRosterTruncation,
+  maxTotal,
+  rosterItemTotal,
+  type RosterTruncationError,
+} from "./roster-truncation";
+import {
   isRadarConfigured,
   radarRouteUrl,
   radarWebhooksEnabled,
 } from "./runtime";
 import {
   DIG_PURPOSE_ACTIVITY,
+  ROSTER_PURPOSES,
   RUN_PURPOSES,
   jsonValueSchema,
   type ApifyWebhookPayload,
@@ -107,6 +116,10 @@ const runPurposeSchema = z.enum(RUN_PURPOSES);
 export function runPurposeOf(purpose: string): RunPurpose | null {
   const parsed = runPurposeSchema.safeParse(purpose);
   return parsed.success ? parsed.data : null;
+}
+
+function isRosterPurpose(purpose: RunPurpose | null): boolean {
+  return ROSTER_PURPOSES.some((p) => p === purpose);
 }
 
 function parseJson(value: Prisma.JsonValue): JsonValue | null {
@@ -521,6 +534,9 @@ type PageCounts = {
   // New rows from CEO lead dig runs (counted apart from signalsInserted and
   // baselineSignals: they are neither this scan's activity nor a baseline).
   dig?: number;
+  // Roster runs: the search total reported so far (running max), persisted
+  // per page so a resumed run still knows it.
+  totalAvailable?: number | null;
 };
 
 async function commitPage(
@@ -536,6 +552,9 @@ async function commitPage(
         processedOffset: nextOffset,
         itemCount: { increment: counts.items },
         insertedCount: { increment: counts.inserted },
+        ...(counts.totalAvailable != null
+          ? { totalAvailable: counts.totalAvailable }
+          : {}),
       },
     });
     if (res.count !== 1) throw new LeaseLostError();
@@ -615,9 +634,12 @@ async function ingestPage(
     case "roster_leaders":
     case "roster_solutions":
     case "roster_account_mgmt": {
-      const r = await ingestRosterItems(ctx, { items });
+      // Error rows (e.g. a plan-limit message) are not people: itemCount of a
+      // roster run counts people, which truncation detection compares.
+      const people = items.filter((item) => apifyErrorItemText(item) === null);
+      const r = await ingestRosterItems(ctx, { items: people });
       return {
-        items: items.length,
+        items: people.length,
         inserted: r.joined,
         signals: 0,
         baseline: 0,
@@ -629,18 +651,64 @@ async function ingestPage(
   }
 }
 
+// Truncation of a SUCCEEDED roster run (roster-truncation.ts). Only a short
+// run with no other evidence reads the run log (best effort, a few short
+// runs a week): the employees actor reports the free-plan cap only there.
+async function rosterTruncationOf(
+  row: RadarApifyRun,
+  run: ApifyRun,
+  a: {
+    itemsReturned: number;
+    totalAvailable: number | null;
+    limitText: boolean;
+  },
+): Promise<RosterTruncationError | null> {
+  const base = {
+    itemsReturned: a.itemsReturned,
+    maxItems: row.maxItems,
+    totalAvailable: a.totalAvailable,
+  };
+  const found = detectRosterTruncation({ ...base, limitText: a.limitText });
+  if (found !== null || row.maxItems === null) return found;
+  if (a.itemsReturned >= row.maxItems) return null;
+  // The actor's total says the run is complete: no log read needed.
+  if (a.totalAvailable !== null && a.totalAvailable <= a.itemsReturned) {
+    return null;
+  }
+  let log: string | null = null;
+  try {
+    log = await getRunLog(run.id, { maxChars: RADAR_ROSTER.logMaxChars });
+  } catch (error) {
+    console.warn(
+      `[radar] roster run ${row.id}: run log unavailable (${errorMessage(error instanceof Error ? error : null)})`,
+    );
+  }
+  return detectRosterTruncation({
+    ...base,
+    limitText: isApifyItemLimitText(log),
+  });
+}
+
 // Reads the dataset (page by page for ingest purposes; whole for the small
 // profile-scraper runs, whose "not returned" logic needs every item).
 // planLimited: the actor stopped early on an Apify plan limit (statusMessage
 // or an error row), so what it did not return proves nothing.
+// truncation: a SUCCEEDED roster run returned fewer people than its search
+// has (it stays processed, but must not feed missing-rep re-checks).
 async function readAndIngest(
   row: RadarApifyRun,
   purpose: RunPurpose,
   token: string,
   run: ApifyRun,
   o: Deadline,
-): Promise<{ planLimited: boolean } | "deadline"> {
+): Promise<
+  | { planLimited: boolean; truncation: RosterTruncationError | null }
+  | "deadline"
+> {
   let planLimited = isApifyItemLimitText(run.statusMessage);
+  const roster = isRosterPurpose(purpose);
+  let totalAvailable = row.totalAvailable;
+  let peopleRead = 0;
   const ctx: IngestCtx = { scanId: row.scanId, runId: row.id, now: new Date() };
   const limit = RADAR_ACTIVITY.datasetPageSize;
   const collectAll =
@@ -661,6 +729,8 @@ async function readAndIngest(
     if (page.items.length === 0) break;
     for (const item of page.items) {
       if (isApifyItemLimitText(apifyErrorItemText(item))) planLimited = true;
+      if (roster)
+        totalAvailable = maxTotal(totalAvailable, rosterItemTotal(item));
     }
     if (collectAll) {
       collected.push(
@@ -668,6 +738,10 @@ async function readAndIngest(
       );
     } else {
       const counts = await ingestPage(purpose, ctx, row, page.items);
+      if (roster) {
+        counts.totalAvailable = totalAvailable;
+        peopleRead += counts.items;
+      }
       await commitPage(row, token, offset + limit, counts);
     }
     offset += limit;
@@ -708,7 +782,16 @@ async function readAndIngest(
       baseline: 0,
     });
   }
-  return { planLimited };
+  const truncation =
+    roster && run.status === "SUCCEEDED"
+      ? await rosterTruncationOf(row, run, {
+          // row.itemCount: people committed by earlier (resumed) claims.
+          itemsReturned: row.itemCount + peopleRead,
+          totalAvailable,
+          limitText: planLimited,
+        })
+      : null;
+  return { planLimited, truncation };
 }
 
 async function finishRun(
@@ -716,10 +799,14 @@ async function finishRun(
   purpose: RunPurpose | null,
   token: string,
   run: ApifyRun,
-  override?: { error: string; countCost: boolean },
+  // keepProcessed: a SUCCEEDED run that is recorded with an error but is not
+  // a failure (a truncated roster run: its items are real and ingested).
+  override?: { error: string; countCost: boolean; keepProcessed?: boolean },
 ): Promise<"processed" | "failed" | null> {
   const now = new Date();
-  const succeeded = !override && run.status === "SUCCEEDED";
+  const succeeded =
+    run.status === "SUCCEEDED" &&
+    (!override || override.keepProcessed === true);
   const status = succeeded ? "processed" : "failed";
   const error = override?.error ?? (succeeded ? null : `apify ${run.status}`);
   const cost = override && !override.countCost ? 0 : (run.usageTotalUsd ?? 0);
@@ -836,15 +923,25 @@ export async function processApifyRun(
         `[radar] run ${row.id} stopped on an Apify plan limit (${run.statusMessage ?? "error item"})`,
       );
     }
+    if (read.truncation) {
+      console.warn(
+        `[radar] roster run ${row.id} (${row.purpose}) is truncated: ${read.truncation}`,
+      );
+    }
 
+    // A SUCCEEDED roster run's plan limit is judged by truncation detection
+    // (a run that returned everything it asked for is complete).
+    const rosterJudged = isRosterPurpose(purpose) && run.status === "SUCCEEDED";
     const outcome = await finishRun(
       row,
       purpose,
       token,
       run,
-      read.planLimited
-        ? { error: "apify_plan_limit", countCost: true }
-        : undefined,
+      read.truncation
+        ? { error: read.truncation, countCost: true, keepProcessed: true }
+        : read.planLimited && !rosterJudged
+          ? { error: "apify_plan_limit", countCost: true }
+          : undefined,
     );
     if (outcome === null) return "not_claimable";
     await advanceSafely(row.scanId, o);

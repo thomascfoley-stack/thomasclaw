@@ -2,82 +2,92 @@ import { describe, expect, it } from "vitest";
 import {
   activitySlot,
   activitySlotCronAt,
+  isScanDay,
+  legacyActivitySlotKeys,
   nextScanLabel,
   nextScanShortLabel,
   nextScheduledScanAt,
   rosterSlot,
+  scanDayOf,
+  scanDaysLabel,
 } from "./scan-slots";
+import { SCAN_DAYS, type ScanDay } from "./types";
 
 const utc = (iso: string) => new Date(iso);
+const MWF: ScanDay[] = ["mon", "wed", "fri"];
+const iso = (d: Date) => d.toISOString();
+
+// 2026-10-12 is a Monday. US DST ends 2026-11-01 and starts 2027-03-14
+// (both Sundays).
 
 describe("activitySlot", () => {
   it.each([
-    // PDT (UTC-7): 14:00 UTC = 07:00, 22:00 UTC = 15:00
-    ["2026-10-13T14:00:00Z", "activity:2026-10-13:am"],
-    ["2026-10-13T14:59:59Z", "activity:2026-10-13:am"],
-    ["2026-10-13T22:00:00Z", "activity:2026-10-13:pm"],
-    ["2026-10-13T22:59:59Z", "activity:2026-10-13:pm"],
-    // PST (UTC-8): 14:00 UTC = 06:00, 22:00 UTC = 14:00
-    ["2026-12-01T14:00:00Z", "activity:2026-12-01:am"],
-    ["2026-12-01T14:59:00Z", "activity:2026-12-01:am"],
-    ["2026-12-01T22:00:00Z", "activity:2026-12-01:pm"],
-    ["2026-12-01T22:59:00Z", "activity:2026-12-01:pm"],
-  ])("%s → %s (Hobby drift within the hour)", (iso, key) => {
-    expect(activitySlot(utc(iso)).slotKey).toBe(key);
-  });
-
-  it("QStash 07:00 / 15:00 PT give the same keys as the Vercel crons", () => {
-    // 07:00 PDT = 14:00 UTC; 15:00 PST = 23:00 UTC
-    expect(activitySlot(utc("2026-10-13T14:00:00Z")).slotKey).toBe(
-      activitySlot(utc("2026-10-13T14:37:00Z")).slotKey,
-    );
-    expect(activitySlot(utc("2026-12-01T23:00:00Z")).slotKey).toBe(
-      activitySlot(utc("2026-12-01T22:10:00Z")).slotKey,
-    );
-    expect(activitySlot(utc("2026-12-01T15:00:00Z")).slotKey).toBe(
-      "activity:2026-12-01:am",
-    );
+    // PDT (UTC-7): 14:00 UTC = 07:00
+    ["2026-10-14T14:00:00Z", "activity:2026-10-14"],
+    ["2026-10-14T14:59:59Z", "activity:2026-10-14"],
+    // PST (UTC-8): 14:00 UTC = 06:00, QStash 07:00 PST = 15:00 UTC
+    ["2026-12-02T14:00:00Z", "activity:2026-12-02"],
+    ["2026-12-02T14:59:00Z", "activity:2026-12-02"],
+    ["2026-12-02T15:00:00Z", "activity:2026-12-02"],
+    // 23:30 PDT is still the PT date, though UTC is the next day
+    ["2026-10-15T06:30:00Z", "activity:2026-10-14"],
+  ])("%s → %s (one slot per PT date)", (at, key) => {
+    expect(activitySlot(utc(at)).slotKey).toBe(key);
   });
 
   it("is stable across both DST changes", () => {
-    // DST ends 2026-11-01, starts 2027-03-14 (US).
-    expect(activitySlot(utc("2026-10-31T14:30:00Z")).slotKey).toBe(
-      "activity:2026-10-31:am",
-    );
-    expect(activitySlot(utc("2026-11-01T14:30:00Z")).slotKey).toBe(
-      "activity:2026-11-01:am",
-    );
-    expect(activitySlot(utc("2026-11-02T22:30:00Z")).slotKey).toBe(
-      "activity:2026-11-02:pm",
-    );
-    expect(activitySlot(utc("2027-03-13T22:30:00Z")).slotKey).toBe(
-      "activity:2027-03-13:pm",
-    );
-    expect(activitySlot(utc("2027-03-14T14:30:00Z")).slotKey).toBe(
-      "activity:2027-03-14:am",
-    );
-    expect(activitySlot(utc("2027-03-15T22:30:00Z")).slotKey).toBe(
-      "activity:2027-03-15:pm",
-    );
+    for (const [at, key] of [
+      ["2026-10-31T14:30:00Z", "activity:2026-10-31"],
+      ["2026-11-01T14:30:00Z", "activity:2026-11-01"],
+      ["2026-11-02T15:30:00Z", "activity:2026-11-02"],
+      ["2027-03-13T14:30:00Z", "activity:2027-03-13"],
+      ["2027-03-14T14:30:00Z", "activity:2027-03-14"],
+      ["2027-03-15T14:30:00Z", "activity:2027-03-15"],
+    ] as const) {
+      expect(activitySlot(utc(at)).slotKey).toBe(key);
+    }
   });
 
   it("labels the slot", () => {
-    expect(activitySlot(utc("2026-10-13T14:00:00Z")).label).toBe(
-      "Oct 13 morning scan",
-    );
-    expect(activitySlot(utc("2026-10-13T22:00:00Z")).label).toBe(
-      "Oct 13 afternoon scan",
-    );
+    expect(activitySlot(utc("2026-10-14T14:00:00Z")).label).toBe("Oct 14 scan");
+  });
+
+  it("names the old am/pm keys of the same PT date", () => {
+    expect(legacyActivitySlotKeys(utc("2026-10-15T06:30:00Z"))).toEqual([
+      "activity:2026-10-14:am",
+      "activity:2026-10-14:pm",
+    ]);
+  });
+});
+
+describe("scan days", () => {
+  it("uses the PT weekday, not the UTC one", () => {
+    expect(scanDayOf(utc("2026-10-14T14:00:00Z"))).toBe("wed");
+    // Wed 22:00 PDT = Thu 05:00 UTC
+    expect(scanDayOf(utc("2026-10-15T05:00:00Z"))).toBe("wed");
+    expect(scanDayOf(utc("2026-10-18T20:00:00Z"))).toBe("sun");
+    expect(isScanDay(utc("2026-10-15T05:00:00Z"), MWF)).toBe(true);
+    expect(isScanDay(utc("2026-10-13T14:30:00Z"), MWF)).toBe(false);
+    expect(isScanDay(utc("2026-10-13T14:30:00Z"), [...SCAN_DAYS])).toBe(true);
+  });
+
+  it("labels the days in week order", () => {
+    expect(scanDaysLabel(["fri", "mon", "wed"])).toBe("Mon, Wed, Fri");
+    expect(scanDaysLabel([...SCAN_DAYS])).toBe("every day");
   });
 });
 
 describe("activitySlotCronAt", () => {
-  it("returns the UTC cron instant of the slot", () => {
-    expect(activitySlotCronAt(utc("2026-10-13T15:40:00Z")).toISOString()).toBe(
-      "2026-10-13T14:00:00.000Z",
+  it("returns the 14:00 UTC cron instant of the PT date", () => {
+    expect(iso(activitySlotCronAt(utc("2026-10-14T15:40:00Z")))).toBe(
+      "2026-10-14T14:00:00.000Z",
     );
-    expect(activitySlotCronAt(utc("2026-12-01T23:59:00Z")).toISOString()).toBe(
-      "2026-12-01T22:00:00.000Z",
+    expect(iso(activitySlotCronAt(utc("2026-12-01T23:59:00Z")))).toBe(
+      "2026-12-01T14:00:00.000Z",
+    );
+    // Wed 23:30 PDT: still Wednesday's cron
+    expect(iso(activitySlotCronAt(utc("2026-10-15T06:30:00Z")))).toBe(
+      "2026-10-14T14:00:00.000Z",
     );
   });
 });
@@ -98,39 +108,108 @@ describe("rosterSlot", () => {
 });
 
 describe("next scan", () => {
-  it("without QStash: the next 14:00 / 22:00 UTC cron", () => {
-    expect(
-      nextScheduledScanAt(utc("2026-10-13T15:00:00Z"), {
-        qstash: false,
-      }).toISOString(),
-    ).toBe("2026-10-13T22:00:00.000Z");
-    expect(
-      nextScheduledScanAt(utc("2026-10-13T23:00:00Z"), {
-        qstash: false,
-      }).toISOString(),
-    ).toBe("2026-10-14T14:00:00.000Z");
-    expect(nextScanLabel(utc("2026-10-13T15:00:00Z"), { qstash: false })).toBe(
-      "about 3 PM PT (may start up to an hour late)",
+  const vercel = { qstash: false, scanDays: MWF };
+  const qstash = { qstash: true, scanDays: MWF };
+
+  it("without QStash: the next 14:00 UTC cron on a scan day", () => {
+    // Tue → Wed
+    expect(iso(nextScheduledScanAt(utc("2026-10-13T15:00:00Z"), vercel))).toBe(
+      "2026-10-14T14:00:00.000Z",
+    );
+    // Wed before the cron → today
+    expect(iso(nextScheduledScanAt(utc("2026-10-14T13:00:00Z"), vercel))).toBe(
+      "2026-10-14T14:00:00.000Z",
+    );
+    // Wed after the cron → Fri
+    expect(iso(nextScheduledScanAt(utc("2026-10-14T14:30:00Z"), vercel))).toBe(
+      "2026-10-16T14:00:00.000Z",
+    );
+    // Fri after the cron → Mon
+    expect(iso(nextScheduledScanAt(utc("2026-10-16T20:00:00Z"), vercel))).toBe(
+      "2026-10-19T14:00:00.000Z",
+    );
+    expect(nextScanLabel(utc("2026-10-13T15:00:00Z"), vercel)).toBe(
+      "about Wed, Oct 14, 7 AM PT (may start up to an hour late)",
+    );
+    expect(nextScanShortLabel(utc("2026-10-14T13:00:00Z"), vercel)).toBe(
+      "7 AM PT",
     );
   });
 
-  it("with QStash: exact 07:00 / 15:00 PT", () => {
-    expect(
-      nextScheduledScanAt(utc("2026-12-01T16:00:00Z"), {
-        qstash: true,
-      }).toISOString(),
-    ).toBe("2026-12-01T23:00:00.000Z");
-    expect(nextScanLabel(utc("2026-12-01T16:00:00Z"), { qstash: true })).toBe(
-      "3 PM PT",
+  it("with QStash in PDT: exactly 07:00 PT on a scan day", () => {
+    // 07:00 PDT is 14:00 UTC, so QStash's exact call is first.
+    expect(iso(nextScheduledScanAt(utc("2026-10-13T15:00:00Z"), qstash))).toBe(
+      "2026-10-14T14:00:00.000Z",
     );
-    expect(
-      nextScanShortLabel(utc("2026-12-02T00:30:00Z"), { qstash: true }),
-    ).toBe("Dec 2, 7 AM PT");
+    expect(nextScanLabel(utc("2026-10-13T15:00:00Z"), qstash)).toBe(
+      "Wed, Oct 14, 7 AM PT",
+    );
   });
 
-  it("names the day when the next scan is on another PT day", () => {
-    expect(
-      nextScanShortLabel(utc("2026-10-14T06:00:00Z"), { qstash: false }),
-    ).toBe("Oct 14, 7 AM PT");
+  it("with QStash in PST: the 14:00 UTC cron (about 6 AM PT) runs first", () => {
+    // 14:00 UTC is 06:00 PST, an hour before QStash's 07:00 PST call, which
+    // then gets duplicate_slot.
+    expect(iso(nextScheduledScanAt(utc("2026-12-01T16:00:00Z"), qstash))).toBe(
+      "2026-12-02T14:00:00.000Z",
+    );
+    expect(nextScanLabel(utc("2026-12-01T16:00:00Z"), qstash)).toBe(
+      "about Wed, Dec 2, 6 AM PT (may start up to an hour late)",
+    );
+    // Between the cron hour and the 07:00 call on a scan day: next scan day.
+    expect(iso(nextScheduledScanAt(utc("2026-12-02T14:30:00Z"), qstash))).toBe(
+      "2026-12-04T14:00:00.000Z",
+    );
+  });
+
+  it("every day when all seven days are on", () => {
+    const daily = { qstash: false, scanDays: [...SCAN_DAYS] };
+    expect(iso(nextScheduledScanAt(utc("2026-10-13T15:00:00Z"), daily))).toBe(
+      "2026-10-14T14:00:00.000Z",
+    );
+    expect(iso(nextScheduledScanAt(utc("2026-10-13T13:00:00Z"), daily))).toBe(
+      "2026-10-13T14:00:00.000Z",
+    );
+  });
+
+  it("across the fall DST change (PDT → PST)", () => {
+    // Fri Oct 30 13:00 PDT → Mon Nov 2, now PST
+    const now = utc("2026-10-30T20:00:00Z");
+    // With QStash the 14:00 UTC cron (6 AM PST) now beats the 07:00 PST call.
+    expect(iso(nextScheduledScanAt(now, qstash))).toBe(
+      "2026-11-02T14:00:00.000Z",
+    );
+    expect(nextScanShortLabel(now, qstash)).toBe("Mon, Nov 2, 6 AM PT");
+    expect(nextScanLabel(now, qstash)).toBe(
+      "about Mon, Nov 2, 6 AM PT (may start up to an hour late)",
+    );
+    // Vercel's 14:00 UTC is 6 AM PST
+    expect(iso(nextScheduledScanAt(now, vercel))).toBe(
+      "2026-11-02T14:00:00.000Z",
+    );
+    expect(nextScanShortLabel(now, vercel)).toBe("Mon, Nov 2, 6 AM PT");
+    // A Sunday scan day on the change day itself: already PST, so the
+    // 14:00 UTC cron (06:00 PST) is first.
+    const sunday = { qstash: true, scanDays: ["sun"] as ScanDay[] };
+    expect(iso(nextScheduledScanAt(utc("2026-10-31T20:00:00Z"), sunday))).toBe(
+      "2026-11-01T14:00:00.000Z",
+    );
+  });
+
+  it("across the spring DST change (PST → PDT)", () => {
+    // Fri Mar 12 12:00 PST → Mon Mar 15, now PDT
+    const now = utc("2027-03-12T20:00:00Z");
+    expect(iso(nextScheduledScanAt(now, qstash))).toBe(
+      "2027-03-15T14:00:00.000Z",
+    );
+    expect(iso(nextScheduledScanAt(now, vercel))).toBe(
+      "2027-03-15T14:00:00.000Z",
+    );
+    expect(nextScanShortLabel(now, vercel)).toBe("Mon, Mar 15, 7 AM PT");
+    // Back in PDT, QStash's 07:00 call is exact again.
+    expect(nextScanLabel(now, qstash)).toBe("Mon, Mar 15, 7 AM PT");
+    const sunday = { qstash: true, scanDays: ["sun"] as ScanDay[] };
+    expect(iso(nextScheduledScanAt(utc("2027-03-13T20:00:00Z"), sunday))).toBe(
+      "2027-03-14T14:00:00.000Z",
+    );
   });
 });

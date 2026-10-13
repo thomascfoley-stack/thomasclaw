@@ -20,7 +20,7 @@ describe("parseRadarParams", () => {
   it("falls back to defaults for missing or invalid values", () => {
     expect(parseRadarParams(getter(""))).toEqual({
       view: "accounts",
-      window: "24h",
+      window: "7d",
       icpOnly: false,
       companyId: null,
       showExcluded: false,
@@ -29,7 +29,7 @@ describe("parseRadarParams", () => {
       parseRadarParams(getter("view=admin&window=90d&icp=yes&excluded=true")),
     ).toEqual({
       view: "accounts",
-      window: "24h",
+      window: "7d",
       icpOnly: false,
       companyId: null,
       showExcluded: false,
@@ -39,11 +39,11 @@ describe("parseRadarParams", () => {
   it("reads every supported key", () => {
     expect(
       parseRadarParams(
-        getter("view=reps&window=7d&icp=1&company=cmp_example01&excluded=1"),
+        getter("view=reps&window=24h&icp=1&company=cmp_example01&excluded=1"),
       ),
     ).toEqual({
       view: "reps",
-      window: "7d",
+      window: "24h",
       icpOnly: true,
       companyId: "cmp_example01",
       showExcluded: true,
@@ -75,6 +75,10 @@ describe("parseRadarParams", () => {
     expect(radarParamsToQuery(parseRadarParams(getter("window=30d")))).toBe(
       "window=30d",
     );
+    expect(radarParamsToQuery(parseRadarParams(getter("window=24h")))).toBe(
+      "window=24h",
+    );
+    expect(radarParamsToQuery(parseRadarParams(getter("window=7d")))).toBe("");
   });
 });
 

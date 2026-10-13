@@ -241,8 +241,16 @@ describe("effectiveMonitorState", () => {
     expect(effectiveMonitorState(state, now)).toEqual(state);
   });
 
-  it("re-baselines a (rep, kind) not scanned for a week (role off, competitor paused)", () => {
-    const stale = new Date(now.getTime() - 8 * DAY);
+  it("keeps a weekly scan day steady (7 days plus Hobby drift)", () => {
+    const state = {
+      monitoredSince: since,
+      lastSuccessAt: new Date(now.getTime() - 7 * DAY - 2 * 3_600_000),
+    };
+    expect(effectiveMonitorState(state, now)).toEqual(state);
+  });
+
+  it("re-baselines a (rep, kind) not scanned for over a week (role off, competitor paused)", () => {
+    const stale = new Date(now.getTime() - 11 * DAY);
     expect(
       effectiveMonitorState(
         { monitoredSince: since, lastSuccessAt: stale },

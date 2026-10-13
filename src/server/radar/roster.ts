@@ -22,6 +22,11 @@ import {
   sameProfileUrl,
 } from "./linkedin";
 import { normalizeProfileItem, normalizeRosterItem } from "./normalize";
+import {
+  isTruncatedRosterRun,
+  summarizeRosterTruncation,
+  truncatedCompetitorIds,
+} from "./roster-truncation";
 import { radarDashboardUrl } from "./runtime";
 import { isUniqueViolation } from "./runs";
 import { rosterSlot } from "./scan-slots";
@@ -30,6 +35,7 @@ import {
   REP_EVENT_TYPES,
   REP_STATUSES,
   ROSTER_PURPOSES,
+  jsonValueSchema,
   trackedRoleSchema,
   type CompanyRef,
   type JsonValue,
@@ -546,10 +552,33 @@ export async function ingestRosterItems(
 
 // ---- Re-checks ----
 
+// Competitors searched by a truncated roster run of this scan: their reps'
+// absence proves nothing ("all" when a run's companies cannot be resolved).
+async function truncatedRosterCompetitors(
+  runs: ReadonlyArray<{
+    purpose: string;
+    status: string;
+    error: string | null;
+    input: Prisma.JsonValue;
+  }>,
+): Promise<string[] | "all"> {
+  const inputs = runs.filter(isTruncatedRosterRun).map((r) => {
+    const parsed = jsonValueSchema.safeParse(r.input);
+    return parsed.success ? parsed.data : null;
+  });
+  if (inputs.length === 0) return [];
+  const competitors = await db.radarCompetitor.findMany({
+    select: { id: true, linkedinUrl: true, linkedinUniversalName: true },
+  });
+  return truncatedCompetitorIds(inputs, competitors);
+}
+
 // Active reps missing from this roster scan, re-checked with the profile
 // scraper. Only when EVERY roster run SUCCEEDED (a failed run must never cause
-// removals), and only for competitors that had at least one rep seen this
-// scan (guards an empty search result) or for pinned reps.
+// removals), never for competitors a TRUNCATED roster run searched (the Apify
+// free plan caps the employees search at 25 per run: the people it did not
+// return are not missing), and only for competitors that had at least one rep
+// seen this scan (guards an empty search result) or for pinned reps.
 export async function selectRecheckCandidates(
   scanId: string,
   now: Date,
@@ -562,7 +591,13 @@ export async function selectRecheckCandidates(
 
   const runs = await db.radarApifyRun.findMany({
     where: { scanId, purpose: { in: [...ROSTER_PURPOSES] } },
-    select: { status: true, apifyStatus: true },
+    select: {
+      purpose: true,
+      status: true,
+      apifyStatus: true,
+      error: true,
+      input: true,
+    },
   });
   const allSucceeded =
     runs.length > 0 &&
@@ -574,6 +609,18 @@ export async function selectRecheckCandidates(
       `[radar] roster scan ${scanId}: not every roster run succeeded, no re-checks this week`,
     );
     return [];
+  }
+  const truncated = await truncatedRosterCompetitors(runs);
+  if (truncated === "all") {
+    console.warn(
+      `[radar] roster scan ${scanId}: a roster run was truncated, no re-checks this week`,
+    );
+    return [];
+  }
+  if (truncated.length > 0) {
+    console.warn(
+      `[radar] roster scan ${scanId}: truncated roster, no re-checks for ${truncated.length} competitors`,
+    );
   }
 
   const seen = await db.radarRep.findMany({
@@ -587,6 +634,7 @@ export async function selectRecheckCandidates(
     where: {
       status: "active",
       competitor: { active: true },
+      ...(truncated.length > 0 ? { competitorId: { notIn: truncated } } : {}),
       OR: [
         { lastSeenInRosterAt: null },
         { lastSeenInRosterAt: { lt: scan.startedAt } },
@@ -1011,7 +1059,7 @@ export async function buildRosterDigestParts(
     ];
   });
 
-  const [competitorCounts, runsFailed] = await Promise.all([
+  const [competitorCounts, runsFailed, rosterRuns] = await Promise.all([
     db.radarCompetitor.findMany({
       where: { active: true },
       orderBy: { name: "asc" },
@@ -1027,6 +1075,17 @@ export async function buildRosterDigestParts(
         NOT: { status: "processed", apifyStatus: "SUCCEEDED" },
       },
     }),
+    db.radarApifyRun.findMany({
+      where: { scanId: scan.id, purpose: { in: [...ROSTER_PURPOSES] } },
+      select: {
+        purpose: true,
+        status: true,
+        error: true,
+        itemCount: true,
+        maxItems: true,
+        totalAvailable: true,
+      },
+    }),
   ]);
 
   return buildRosterMessages({
@@ -1036,6 +1095,7 @@ export async function buildRosterDigestParts(
       active: c._count.reps,
     })),
     runsFailed,
+    truncation: summarizeRosterTruncation(rosterRuns),
     scanLabel: rosterSlot(scan.startedAt).label,
     dashboardUrl: radarDashboardUrl({ view: "reps" }),
   });

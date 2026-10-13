@@ -12,6 +12,7 @@ import {
 import type { ManualRepResult } from "~/server/radar/rep-actions";
 import {
   monitoredRolesOf,
+  scanDaysOf,
   type RadarSettingsRow,
 } from "~/server/radar/settings";
 import type {
@@ -34,6 +35,8 @@ export const TERMINAL_SCAN_STATUSES = [
 export const FEED_TEXT_MAX = 280;
 
 // Mirrors vercel.json (UTC schedules). Hobby fires anywhere within the hour.
+// The activity cron fires daily; the route scans on RadarSettings.scanDays
+// only and skips other days.
 export const RADAR_VERCEL_CRONS: ReadonlyArray<{
   path: string;
   schedule: string;
@@ -43,13 +46,7 @@ export const RADAR_VERCEL_CRONS: ReadonlyArray<{
     path: "/api/radar/scan",
     schedule: "0 14 * * *",
     label:
-      "Activity scan, 7 AM PDT / 6 AM PST (Hobby: may start up to an hour late)",
-  },
-  {
-    path: "/api/radar/scan",
-    schedule: "0 22 * * *",
-    label:
-      "Activity scan, 3 PM PDT / 2 PM PST (Hobby: may start up to an hour late)",
+      "Activity scan on scan days, 7 AM PDT / 6 AM PST (Hobby: may start up to an hour late)",
   },
   {
     path: "/api/radar/roster",
@@ -188,6 +185,7 @@ export function settingsView(row: RadarSettingsRow) {
     slackChannelId: row.slackChannelId,
     slackChannelLabel: row.slackChannelLabel,
     monitoredRoles: monitoredRolesOf(row),
+    scanDays: scanDaysOf(row),
     activityMaxItemsPerProfile: row.activityMaxItemsPerProfile,
     activityBatchSize: row.activityBatchSize,
     scanBudgetUsd: row.scanBudgetUsd,

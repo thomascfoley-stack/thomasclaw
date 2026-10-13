@@ -3,8 +3,14 @@ import "server-only";
 import moment from "moment-timezone";
 import type { RadarSettings } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import { RADAR_TIMING } from "./config";
-import { trackedRoleSchema, type TrackedRole } from "./types";
+import { RADAR_DEFAULT_SCAN_DAYS, RADAR_TIMING } from "./config";
+import {
+  SCAN_DAYS,
+  scanDaySchema,
+  trackedRoleSchema,
+  type ScanDay,
+  type TrackedRole,
+} from "./types";
 
 export type RadarSettingsRow = RadarSettings;
 
@@ -26,6 +32,18 @@ export function monitoredRolesOf(s: RadarSettingsRow): TrackedRole[] {
     if (parsed.success && !roles.includes(parsed.data)) roles.push(parsed.data);
   }
   return roles;
+}
+
+// Valid scan days in week order (Mon..Sun). Never empty: a row with no valid
+// day falls back to the default days rather than silently never scanning.
+export function scanDaysOf(s: Pick<RadarSettingsRow, "scanDays">): ScanDay[] {
+  const valid = new Set<ScanDay>();
+  for (const value of s.scanDays) {
+    const parsed = scanDaySchema.safeParse(value);
+    if (parsed.success) valid.add(parsed.data);
+  }
+  const ordered = SCAN_DAYS.filter((d) => valid.has(d));
+  return ordered.length > 0 ? ordered : [...RADAR_DEFAULT_SCAN_DAYS];
 }
 
 // Roles switched back on in monitoredRoles: their unpinned active reps become

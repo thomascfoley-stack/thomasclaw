@@ -6,9 +6,16 @@ import {
   REP_ROLE_PRIORITY,
   TRACKED_ROLE_LABELS,
 } from "~/server/radar/config";
+import {
+  ROSTER_TRUNCATION_IMPACT,
+  rosterTruncationBreakdown,
+  rosterTruncationNotice,
+  summarizeRosterTruncation,
+} from "~/server/radar/roster-truncation";
 import { getRadarSettings, monitoredRolesOf } from "~/server/radar/settings";
 import {
   REP_STATUSES,
+  ROSTER_PURPOSES,
   SCAN_STATUSES,
   TRACKED_ROLES,
   type TrackedRole,
@@ -50,11 +57,25 @@ export const getReps = radarProcedure
           repsJoined: true,
           repsDeparted: true,
           repsOutOfScope: true,
+          runs: {
+            where: { purpose: { in: [...ROSTER_PURPOSES] } },
+            select: {
+              purpose: true,
+              status: true,
+              error: true,
+              itemCount: true,
+              maxItems: true,
+              totalAvailable: true,
+            },
+          },
         },
       }),
       getAsOf(),
     ]);
     const monitoredRoles = monitoredRolesOf(settings);
+    const truncation = lastRosterRow
+      ? summarizeRosterTruncation(lastRosterRow.runs)
+      : null;
 
     const competitorIds = competitors.map((c) => c.id);
     // Rosters are small (tens of reps per competitor): load every rep of the
@@ -170,6 +191,14 @@ export const getReps = radarProcedure
             repsJoined: lastRosterRow.repsJoined,
             repsDeparted: lastRosterRow.repsDeparted,
             repsOutOfScope: lastRosterRow.repsOutOfScope,
+            // "Roster incomplete: Apify returned N of M people (...)" when a
+            // roster run was truncated (Apify free-plan cap); null otherwise.
+            truncationNotice: truncation
+              ? rosterTruncationNotice(truncation)
+              : null,
+            truncationDetail: truncation
+              ? `${rosterTruncationBreakdown(truncation)}. ${ROSTER_TRUNCATION_IMPACT}`
+              : null,
           }
         : null,
     };

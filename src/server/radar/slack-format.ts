@@ -23,6 +23,12 @@ import {
 } from "./config";
 import { shortPersonName } from "./linkedin";
 import {
+  ROSTER_TRUNCATION_IMPACT,
+  rosterTruncationBreakdown,
+  rosterTruncationNotice,
+  type RosterTruncationSummary,
+} from "./roster-truncation";
+import {
   ROSTER_PURPOSES,
   TRACKED_ROLES,
   type AnnouncedCeoLeadStatus,
@@ -738,6 +744,9 @@ export function buildRosterMessages(i: {
   changes: readonly RosterChangeItem[];
   activeByCompetitor: ReadonlyArray<{ name: string; active: number }>;
   runsFailed: number;
+  // Roster runs that returned fewer people than their search has (Apify
+  // free plan cap): null when every run was complete.
+  truncation: RosterTruncationSummary | null;
   scanLabel: string;
   dashboardUrl: string;
 }): SlackMessage[] {
@@ -757,6 +766,23 @@ export function buildRosterMessages(i: {
       },
       contHead: null,
       lines: [],
+    });
+  }
+  if (i.truncation) {
+    groups.push({
+      head: {
+        text: `:warning: ${escapeMrkdwn(rosterTruncationNotice(i.truncation))}`,
+        ids: [],
+      },
+      contHead: null,
+      lines: [
+        {
+          text: escapeMrkdwn(
+            `${rosterTruncationBreakdown(i.truncation)}. ${ROSTER_TRUNCATION_IMPACT}`,
+          ),
+          ids: [],
+        },
+      ],
     });
   }
   if (bulk) {
@@ -813,9 +839,10 @@ export function buildRosterMessages(i: {
     joinedN + departedN + outN === 0
       ? ["no changes"]
       : [`+${joinedN}`, `−${departedN}`, `${outN} out of scope`];
-  const baseHeader = `Roster refresh · ${headerParts.join(" · ")}`;
+  const title = i.truncation ? "Roster refresh (incomplete)" : "Roster refresh";
+  const baseHeader = `${title} · ${headerParts.join(" · ")}`;
   const fallbackText = plainFallback(
-    `Roster refresh: +${joinedN} joined, −${departedN} departed, ${outN} out of scope`,
+    `${title}: +${joinedN} joined, −${departedN} departed, ${outN} out of scope`,
   );
 
   const active = [...i.activeByCompetitor]
@@ -866,6 +893,9 @@ export type ScanNotice = {
   nextScanLabel: string | null;
   dashboardUrl: string;
   costUsd: number;
+  // Roster scans: runs that succeeded but returned fewer people than their
+  // search has (roster-truncation.ts); null / absent when none was.
+  truncation?: RosterTruncationSummary | null;
 };
 
 // error "budget_exceeded" or "budget_exceeded: <detail>" (WP2 fills the
@@ -924,6 +954,14 @@ export function buildScanNoticeMessage(n: ScanNotice): SlackMessage | null {
       `:no_entry: ${plural(n.planLimitRuns, "Apify run was", "Apify runs were")} refused by the Apify plan (402 / usage or run limit). Upgrade the Apify plan; this is not a scraper failure.`,
     );
     fallback ??= `${scanName}: Apify plan limit reached`;
+  }
+
+  if (n.truncation) {
+    const notice = rosterTruncationNotice(n.truncation);
+    parts.push(
+      `:warning: ${esc(notice, 400)}\n${esc(`${rosterTruncationBreakdown(n.truncation)}. ${ROSTER_TRUNCATION_IMPACT}`, 600)}`,
+    );
+    fallback ??= notice;
   }
 
   if (parts.length === 0 || fallback == null) return null;

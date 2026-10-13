@@ -37,8 +37,14 @@ import {
 } from "./runs";
 import { isRadarConfigured, radarCatchUpAllowed } from "./runtime";
 import { reapStaleScans, startActivityScan, startRosterScan } from "./scan";
-import { activitySlot, activitySlotCronAt, rosterSlot } from "./scan-slots";
-import { getRadarSettings } from "./settings";
+import {
+  activitySlot,
+  activitySlotCronAt,
+  isScanDay,
+  legacyActivitySlotKeys,
+  rosterSlot,
+} from "./scan-slots";
+import { getRadarSettings, scanDaysOf } from "./settings";
 import { ACTIVE_SCAN_STATUSES, type TickSource } from "./types";
 
 // The tick: idempotent reconcile / backstop / publish pass
@@ -238,15 +244,21 @@ async function catchUp(
   report: TickReport,
   o: Deadline,
 ): Promise<void> {
+  // Activity: only on a scan day (PT), once per PT date (the day's slot, or
+  // a legacy am/pm slot from the old twice-a-day schedule), 75 min to 6 h
+  // after the 14:00 UTC cron.
   const cronAt = activitySlotCronAt(now).getTime();
   const sinceCron = now.getTime() - cronAt;
   if (
     sinceCron >= RADAR_TIMING.catchUpAfterMin * MINUTE_MS &&
-    sinceCron <= RADAR_TIMING.catchUpWithinHours * HOUR_MS
+    sinceCron <= RADAR_TIMING.catchUpWithinHours * HOUR_MS &&
+    isScanDay(now, scanDaysOf(await getRadarSettings()))
   ) {
     const slot = activitySlot(now);
-    const existing = await db.radarScan.findUnique({
-      where: { slotKey: slot.slotKey },
+    const existing = await db.radarScan.findFirst({
+      where: {
+        slotKey: { in: [slot.slotKey, ...legacyActivitySlotKeys(now)] },
+      },
       select: { id: true },
     });
     if (!existing) {

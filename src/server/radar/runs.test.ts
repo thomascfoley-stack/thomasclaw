@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApifyModule from "~/server/clients/apify";
 import type * as IngestModule from "./ingest";
+import type * as RosterModule from "./roster";
 
 vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
@@ -17,12 +18,17 @@ vi.mock(
 
 const m = vi.hoisted(() => ({
   ingestActivityItems: vi.fn(),
+  ingestRosterItems: vi.fn(),
   advanceScan: vi.fn(),
   requestRadarTick: vi.fn(),
 }));
 vi.mock("./ingest", async (orig) => ({
   ...(await orig<typeof IngestModule>()),
   ingestActivityItems: m.ingestActivityItems,
+}));
+vi.mock("./roster", async (orig) => ({
+  ...(await orig<typeof RosterModule>()),
+  ingestRosterItems: m.ingestRosterItems,
 }));
 vi.mock("./advance", () => ({ advanceScan: m.advanceScan }));
 vi.mock("./dispatch", () => ({ requestRadarTick: m.requestRadarTick }));
@@ -107,6 +113,17 @@ beforeEach(() => {
         ready: a.items.length,
         excluded: 0,
       },
+    }),
+  );
+  m.ingestRosterItems.mockImplementation(
+    async (_ctx: IngestCtx, a: { items: JsonValue[] }) => ({
+      upserted: a.items.length,
+      joined: a.items.length,
+      outOfScope: 0,
+      roleChanged: 0,
+      skippedNotTracked: 0,
+      skippedNoCompetitor: 0,
+      skippedInvalid: 0,
     }),
   );
   m.advanceScan.mockResolvedValue("running");
@@ -615,5 +632,143 @@ describe("processApifyRun", () => {
     expect(
       await processApifyRun(str(r.id), { source: "tick", ...deadline() }),
     ).toBe("processed");
+  });
+});
+
+describe("processApifyRun: roster truncation", () => {
+  const EMPLOYEES = "harvestapi~linkedin-company-employees";
+
+  function seedRosterScan(): FakeRow {
+    return fakeDb.seed("radarScan", {
+      kind: "roster",
+      trigger: "cron",
+      slotKey: `roster:test:${Math.random()}`,
+      status: "running",
+    });
+  }
+
+  async function startRosterRun(maxItems: number): Promise<FakeRow> {
+    const r = seedRun(seedRosterScan(), {
+      purpose: "roster_sales",
+      actorName: EMPLOYEES,
+      input: {
+        companies: ["https://www.linkedin.com/company/pinecone-io"],
+        functionIds: ["25", "4"],
+        maxItems,
+      },
+      repIds: [],
+      maxItems,
+    });
+    await startRun(str(r.id));
+    return r;
+  }
+
+  // Production shape (2026-10-13): every item carries the search total.
+  function employees(n: number, totalElements: number): JsonValue[] {
+    return Array.from({ length: n }, (_, i) => ({
+      id: `ACoAAExampleId${String(i).padStart(4, "0")}`,
+      firstName: "Jordan",
+      lastName: `Example${i}`,
+      _meta: { pagination: { pageNumber: 1, totalElements } },
+    }));
+  }
+
+  it("a SUCCEEDED run capped at 25 of 365 (empty statusMessage) is processed but truncated", async () => {
+    const r = await startRosterRun(600);
+    apifySim.complete("apifyRun0001", employees(25, 365));
+    expect(
+      await processApifyRun(str(r.id), { source: "webhook", ...deadline() }),
+    ).toBe("processed");
+    expect(row(r.id)).toMatchObject({
+      status: "processed",
+      apifyStatus: "SUCCEEDED",
+      error: "apify_plan_limit",
+      itemCount: 25,
+      totalAvailable: 365,
+      costUsd: 0.01,
+    });
+    // Everyone it returned is still ingested; it is not a failed run.
+    expect(m.ingestRosterItems).toHaveBeenCalledTimes(1);
+    expect(fakeDb.tables.radarScan[0]).toMatchObject({ runsFailed: 0 });
+    // totalElements was evidence enough: the run log is not read.
+    expect(apifyMock.getRunLog).not.toHaveBeenCalled();
+  });
+
+  it("detects truncation from totalElements even when the count is not the cap", async () => {
+    const r = await startRosterRun(600);
+    apifySim.complete("apifyRun0001", employees(40, 365));
+    await processApifyRun(str(r.id), { source: "tick", ...deadline() });
+    expect(row(r.id)).toMatchObject({
+      status: "processed",
+      error: "roster_truncated",
+      itemCount: 40,
+      totalAvailable: 365,
+    });
+  });
+
+  it("a short run with no total reads the run log for the free-plan message", async () => {
+    const r = await startRosterRun(200);
+    apifySim.complete("apifyRun0001", []);
+    apifyMock.getRunLog.mockResolvedValue(
+      "2026-10-13T14:00:01.000Z WARN Free users are limited up to 25 items per run.",
+    );
+    await processApifyRun(str(r.id), { source: "tick", ...deadline() });
+    expect(apifyMock.getRunLog).toHaveBeenCalledWith("apifyRun0001", {
+      maxChars: 200_000,
+    });
+    expect(row(r.id)).toMatchObject({
+      status: "processed",
+      error: "apify_plan_limit",
+      itemCount: 0,
+    });
+  });
+
+  it("a complete roster run is processed clean", async () => {
+    const r = await startRosterRun(150);
+    apifySim.complete("apifyRun0001", employees(12, 12));
+    await processApifyRun(str(r.id), { source: "tick", ...deadline() });
+    expect(row(r.id)).toMatchObject({
+      status: "processed",
+      error: null,
+      itemCount: 12,
+      totalAvailable: 12,
+    });
+    // The actor's total proves it complete: no run log read.
+    expect(apifyMock.getRunLog).not.toHaveBeenCalled();
+  });
+
+  it("25 of a search total of 25 is complete, not the free-plan cap", async () => {
+    const r = await startRosterRun(150);
+    apifySim.complete("apifyRun0001", employees(25, 25));
+    apifyMock.getRunLog.mockResolvedValue(
+      "WARN Free users are limited up to 25 items per run.",
+    );
+    await processApifyRun(str(r.id), { source: "tick", ...deadline() });
+    expect(row(r.id)).toMatchObject({
+      status: "processed",
+      error: null,
+      itemCount: 25,
+      totalAvailable: 25,
+    });
+    expect(apifyMock.getRunLog).not.toHaveBeenCalled();
+  });
+
+  it("a run that returned all it asked for is complete, log unread", async () => {
+    const r = await startRosterRun(25);
+    apifySim.complete("apifyRun0001", employees(25, 365));
+    await processApifyRun(str(r.id), { source: "tick", ...deadline() });
+    expect(row(r.id)).toMatchObject({ status: "processed", error: null });
+    expect(apifyMock.getRunLog).not.toHaveBeenCalled();
+  });
+
+  it("an unreadable run log leaves a short run without evidence complete", async () => {
+    const r = await startRosterRun(200);
+    // Items without _meta: no reported total.
+    apifySim.complete("apifyRun0001", [{ id: "a" }, { id: "b" }, { id: "c" }]);
+    apifyMock.getRunLog.mockRejectedValue(new Error("log down"));
+    expect(
+      await processApifyRun(str(r.id), { source: "tick", ...deadline() }),
+    ).toBe("processed");
+    expect(row(r.id)).toMatchObject({ status: "processed", error: null });
   });
 });
