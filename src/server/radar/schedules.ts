@@ -8,9 +8,11 @@ import { RADAR_QSTASH_SCHEDULES } from "./config";
 import { radarQstashEnabled, radarRouteUrl } from "./runtime";
 
 // Optional QStash schedules (docs/competitor-radar.md D2). Vercel Cron is the
-// baseline; when QStash is configured these add exact 07:00/15:00 PT scans,
-// the Monday roster and a 10-minute tick. Idempotent by scheduleId: a
-// schedule is only written when it is missing, paused or differs.
+// baseline; when QStash is configured these add an exact daily 07:00 PT scan
+// (the route skips days not in RadarSettings.scanDays), the Monday roster and
+// a 10-minute tick. Idempotent by scheduleId: a schedule is only written when
+// it is missing, paused or differs, so the old "0 7,15" activity cron is
+// replaced in place by "0 7" (no 15:00 scan remains).
 
 export type RadarScheduleStatus = {
   scheduleId: string;

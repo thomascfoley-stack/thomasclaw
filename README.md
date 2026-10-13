@@ -169,7 +169,7 @@ For Telegram, point your bot's webhook at `<NEXT_PUBLIC_APP_URL>/api/telegram-we
 | `AUTH_DOMAIN_LOCK` _(optional)_ | `true` (needs `ALLOWED_EMAIL_DOMAINS`): no password sign-up, unverified users can't sign in, no SSO linking onto unverified password accounts, and Google accounts count as verified only with a Workspace `hd` in the allowed domains. Required in production for Competitor Radar |
 | `AUTH_SSO_ONLY` _(optional)_ | `true` turns off password sign-in and sign-up (ignored unless Google or Vercel sign-in is configured) |
 | `SSO_VERCEL_CLIENT_ID` / `SSO_VERCEL_CLIENT_SECRET` _(optional)_ | Enable "Continue with Vercel" (redirect URI `/api/auth/callback/vercel`) |
-| `APIFY_TOKEN` _(optional)_ | Turns on Competitor Radar scans (`/dashboard/radar`); Radar fails closed without it |
+| `APIFY_TOKEN` _(optional)_ | Turns on Competitor Radar scans (`/dashboard/radar`); Radar fails closed without it. Scheduled scans run once a day in the morning (7am PDT / 6am PST) on the scan days picked in Radar Settings (default Mon/Wed/Fri); "Run scan now" works any day |
 | `RADAR_APIFY_WEBHOOK_SECRET` _(optional)_ | 32+ char secret for Apify run webhooks; without it Radar polls runs instead |
 | `RADAR_ALLOWED_EMAIL_DOMAINS` _(optional)_ | Domains whose **verified** users may open Radar (default `hydradb.com`) |
 | `RADAR_ALLOWED_EMAILS` _(optional)_ | Exact addresses that may open Radar (still need a verified email) |

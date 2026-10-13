@@ -6,6 +6,7 @@ import { ErrorDisplay } from "~/components/core/error-display";
 import { SettingsViewSkeleton } from "./settings-view.skeleton";
 import { SlackSenderCard } from "./slack-sender-card";
 import { MonitoredRolesCard } from "./monitored-roles-card";
+import { ScanDaysCard } from "./scan-days-card";
 import { ScanSettingsCard } from "./scan-settings-card";
 import { CeoLeadSettingsCard } from "./ceo-lead-settings-card";
 import { SchedulingCard } from "./scheduling-card";
@@ -39,6 +40,12 @@ export function SettingsView() {
       </ErrorBoundary>
       <ErrorBoundary>
         <MonitoredRolesCard monitoredRoles={data.settings.monitoredRoles} />
+      </ErrorBoundary>
+      <ErrorBoundary>
+        <ScanDaysCard
+          scanDays={data.settings.scanDays}
+          nextScanLabel={data.scheduling.nextScanLabel}
+        />
       </ErrorBoundary>
       <ErrorBoundary>
         <ScanSettingsCard

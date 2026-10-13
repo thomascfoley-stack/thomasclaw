@@ -2,7 +2,7 @@ import "server-only";
 
 import { abortActorRun } from "~/server/clients/apify";
 import { db } from "~/server/clients/db";
-import { RADAR_COMPETITORS, RADAR_TIMING } from "./config";
+import { RADAR_COMPETITORS, RADAR_TIMING, SCAN_DAY_LABELS } from "./config";
 import {
   finalizeActivityScan,
   finalizeRosterScan,
@@ -21,8 +21,20 @@ import {
   invocationDeadline,
   isRadarConfigured,
 } from "./runtime";
-import { activitySlot, rosterSlot } from "./scan-slots";
-import { getRadarSettings, monitoredRolesOf, monthToDateUsd } from "./settings";
+import {
+  activitySlot,
+  isScanDay,
+  legacyActivitySlotKeys,
+  rosterSlot,
+  scanDayOf,
+  scanDaysLabel,
+} from "./scan-slots";
+import {
+  getRadarSettings,
+  monitoredRolesOf,
+  monthToDateUsd,
+  scanDaysOf,
+} from "./settings";
 import {
   ACTIVE_SCAN_STATUSES,
   SIGNAL_KINDS,
@@ -40,6 +52,7 @@ import {
 
 export type StartSkipReason =
   | "not_configured"
+  | "not_scan_day"
   | "duplicate_slot"
   | "scan_active"
   | "recently_scanned"
@@ -62,6 +75,7 @@ const AUTOMATIC: readonly ScanTrigger[] = ["cron", "qstash", "catchup"];
 
 const SKIP_MESSAGES: Record<StartSkipReason, string> = {
   not_configured: RADAR_NOT_CONFIGURED_MESSAGE,
+  not_scan_day: "skipped: not a scan day",
   duplicate_slot: "A scan for this slot already exists.",
   scan_active: "Another scan is still running.",
   recently_scanned: "A scan ran less than 90 minutes ago.",
@@ -286,6 +300,28 @@ async function insertScan(a: {
   }
 }
 
+// Scheduled activity scans (cron, QStash, catch-up) run only on the PT
+// weekdays in RadarSettings.scanDays, and at most once per PT date. Checked
+// before anything is written or any Apify run starts. Manual scans skip this.
+async function scheduledActivityGate(
+  now: Date,
+): Promise<StartScanResult | null> {
+  const days = scanDaysOf(await getRadarSettings());
+  if (!isScanDay(now, days)) {
+    const today = SCAN_DAY_LABELS[scanDayOf(now)].long;
+    return skipped("not_scan_day", {
+      message: `skipped: not a scan day (${today} in PT; scheduled scans run ${scanDaysLabel(days)}).`,
+    });
+  }
+  // A scan under the old twice-a-day slot keys (deploy day) is today's scan.
+  const legacy = await db.radarScan.findFirst({
+    where: { slotKey: { in: legacyActivitySlotKeys(now) } },
+    select: { id: true },
+  });
+  if (legacy) return skipped("duplicate_slot", { scanId: legacy.id });
+  return null;
+}
+
 function parseKind(value: string): SignalKind | null {
   return SIGNAL_KINDS.find((k) => k === value) ?? null;
 }
@@ -296,6 +332,11 @@ export async function startActivityScan(o: {
   now?: Date;
 }): Promise<StartScanResult> {
   const now = o.now ?? new Date();
+  if (!isRadarConfigured()) return skipped("not_configured");
+  if (AUTOMATIC.includes(o.trigger)) {
+    const gate = await scheduledActivityGate(now);
+    if (gate) return gate;
+  }
   const pre = await preflight("activity", { trigger: o.trigger, now });
   if (pre) return pre;
 

@@ -73,6 +73,8 @@ export const apifyMock = {
     >
   >(),
   getRunInput: vi.fn<(runId: string) => Promise<JsonValue | null>>(),
+  getRunLog:
+    vi.fn<(runId: string, o: { maxChars: number }) => Promise<string | null>>(),
   resolveActorId: vi.fn<(actorName: RadarActorName) => Promise<string>>(),
   getDatasetItems:
     vi.fn<
@@ -187,6 +189,7 @@ export const apifySim = {
     apifyMock.abortActorRun.mockResolvedValue(undefined);
     apifyMock.listActorRuns.mockResolvedValue([]);
     apifyMock.getRunInput.mockResolvedValue(null);
+    apifyMock.getRunLog.mockResolvedValue(null);
   },
   complete(
     id: string,

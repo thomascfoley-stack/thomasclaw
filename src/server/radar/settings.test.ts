@@ -5,7 +5,7 @@ vi.mock("~/server/clients/db", async () => ({
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
 
-import { rebaselineNewlyMonitoredRoles } from "./settings";
+import { rebaselineNewlyMonitoredRoles, scanDaysOf } from "./settings";
 import { fakeDb, type FakeRow } from "./testing/fake-db";
 import { seedCompetitors, seedRep } from "./testing/fixtures";
 import { resetEnv } from "./testing/harness";
@@ -79,5 +79,26 @@ describe("rebaselineNewlyMonitoredRoles", () => {
     expect(monitors(sdr).every((m) => m.monitoredSince instanceof Date)).toBe(
       true,
     );
+  });
+});
+
+describe("scanDaysOf", () => {
+  it("returns valid days once each, in week order", () => {
+    expect(scanDaysOf({ scanDays: ["fri", "mon", "wed", "mon"] })).toEqual([
+      "mon",
+      "wed",
+      "fri",
+    ]);
+    expect(
+      scanDaysOf({
+        scanDays: ["sun", "sat", "fri", "thu", "wed", "tue", "mon"],
+      }),
+    ).toEqual(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+  });
+
+  it("drops unknown codes; falls back to Mon/Wed/Fri rather than never scanning", () => {
+    expect(scanDaysOf({ scanDays: ["tue", "funday"] })).toEqual(["tue"]);
+    expect(scanDaysOf({ scanDays: [] })).toEqual(["mon", "wed", "fri"]);
+    expect(scanDaysOf({ scanDays: ["nope"] })).toEqual(["mon", "wed", "fri"]);
   });
 });

@@ -27,6 +27,7 @@ import { CompetitorRepsTable } from "./competitor-reps-table";
 import { AddRepDialog } from "./add-rep-dialog";
 import { RefreshRosterButton } from "./refresh-roster-button";
 import { RepEventsCard } from "./rep-events-card";
+import { RosterTruncationBanner } from "./roster-truncation-banner";
 
 type StatusFilter = RepStatus | "all";
 const STATUS_FILTERS: readonly StatusFilter[] = [...REP_STATUSES, "all"];
@@ -100,6 +101,9 @@ export function RepsView() {
         />
       ) : (
         <>
+          {data.lastRoster && (
+            <RosterTruncationBanner lastRoster={data.lastRoster} />
+          )}
           <div className="text-muted-foreground space-y-1 text-xs">
             <p>
               {`Scanned roles: ${

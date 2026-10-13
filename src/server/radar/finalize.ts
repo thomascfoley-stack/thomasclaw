@@ -11,6 +11,7 @@ import {
   publishPendingSignals,
   publishScanNotice,
 } from "./publish";
+import { isTruncatedRosterRun } from "./roster-truncation";
 import { errorMessage, newToken, type Deadline } from "./runs";
 import { recomputeTiers, stampPublishable } from "./tiering";
 import {
@@ -164,7 +165,7 @@ export async function finalizeRosterScan(
   const [runs, events] = await Promise.all([
     db.radarApifyRun.findMany({
       where: { scanId },
-      select: { purpose: true, status: true },
+      select: { purpose: true, status: true, error: true },
     }),
     db.radarRepEvent.findMany({
       where: { scanId },
@@ -173,7 +174,13 @@ export async function finalizeRosterScan(
   ]);
   const rosterPurposes: readonly string[] = ROSTER_PURPOSES;
   const rosterRuns = runs.filter((r) => rosterPurposes.includes(r.purpose));
-  const status = terminalStatusFor(rosterRuns, runs);
+  const terminal = terminalStatusFor(rosterRuns, runs);
+  // A truncated roster run (Apify free-plan cap) succeeded, but the roster
+  // it loaded is incomplete: the scan is partial, never "completed".
+  const status =
+    terminal === "completed" && rosterRuns.some(isTruncatedRosterRun)
+      ? "partial"
+      : terminal;
   const count = (type: string) => events.filter((e) => e.type === type).length;
 
   const done = await db.radarScan.updateMany({

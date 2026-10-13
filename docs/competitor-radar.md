@@ -5,7 +5,7 @@ Design v2, 2026-10-13, branch `feat/competitor-radar`. v1 was revised after the 
 Radar is a separate tab at `/dashboard/radar` for HydraDB's sales team. It does four things:
 
 1. Finds the sales-facing people (reps) at ten competitors, and keeps that list current: it adds new reps, removes people who left or changed role, and accepts manual overrides.
-2. Watches what those reps like and comment on on LinkedIn, twice a day.
+2. Watches what those reps like and comment on on LinkedIn, once a day in the morning (7am PDT / 6am PST) on the configured scan days (default Monday, Wednesday, Friday).
 3. Turns each engagement on a post by a **technical** author into a signal against that author's company (the prospect). Posts by non-technical authors (marketing, sales, recruiting, investors, creators and similar) are stored as excluded and never counted.
 4. Tiers those companies and posts every new signal and every escalation to Slack `#competitor-radar`. The message is sent from a team member's Composio-connected Slack account.
 
@@ -18,10 +18,10 @@ It shares nothing with the TrustClaw tables. It is meant to become the base for 
 | # | Decision | Why |
 |---|---|---|
 | D1 | **All Apify work is asynchronous.** A scan inserts its scan row and run rows in one transaction, starts the Apify runs (`POST /v2/acts/{owner~name}/runs`) with ad-hoc webhooks, and returns. The webhook route acknowledges, then ingests in `after()`. A **tick** handles reconcile, backstop and publish. It runs on every Vercel cron hit, after every Apify webhook, from **Sync now**, and from `requestRadarTick()`, which is an authenticated self-dispatch POST to `/api/radar/tick` that gets a fresh 300 s function. When `NEXT_PUBLIC_APP_URL` is unset or not public (localhost), webhooks are skipped and polling does everything. Every long step carries a deadline and resumes in a fresh invocation. | Vercel caps a function at 300 s, and Apify runs take minutes. QStash is not configured in this deployment, so nothing may depend on it. |
-| D2 | **Scheduling: Vercel Cron is the baseline.** Activity scans run at `0 14 * * *` and `0 22 * * *` UTC, which is 7am/3pm PDT or 6am/2pm PST. The weekly roster refresh runs at `0 13 * * 1`. On Hobby a cron fires anywhere within its hour, so the scan slot key is the **PT date plus am/pm**, which tolerates that drift. When `QSTASH_TOKEN` and the signing keys are set, `ensureRadarSchedules()` also creates QStash schedules: exact 07:00/15:00 `America/Los_Angeles`, Monday 06:00, and a 10-minute tick. They are idempotent by scheduleId and map to the same slot keys. | Works correctly without QStash (the backstop is just slower) and gets more precise with it. |
+| D2 | **Scheduling: Vercel Cron is the baseline.** The activity scan cron runs daily at `0 14 * * *` UTC, which is 7am PDT or 6am PST, and scans only on the PT weekdays in `RadarSettings.scanDays` (default Mon/Wed/Fri, to keep Apify costs down); on other days it skips with `not_scan_day` (no scan row, no Apify spend). A manual "Run scan now" works on any day. The weekly roster refresh runs at `0 13 * * 1`. On Hobby a cron fires anywhere within its hour, so the scan slot key is the **PT date** (one scheduled activity scan per day), which tolerates that drift. When `QSTASH_TOKEN` and the signing keys are set, `ensureRadarSchedules()` also creates QStash schedules: exact daily 07:00 `America/Los_Angeles` (same scan-day skip), Monday 06:00, and a 10-minute tick. They are idempotent by scheduleId and map to the same slot keys. | Works correctly without QStash (the backstop is just slower) and gets more precise with it. |
 | D3 | **Every step is a conditional `UPDATE … WHERE status = …` claim, backed by unique keys.** Nothing relies on a message being delivered only once. Every claim that a crash could strand is a **lease**: it expires, and the tick recovers it. | Apify webhooks, cron hits, self-dispatched ticks and Sync now all overlap. Vercel kills functions at 300 s. |
 | D4 | **Signal identity is `@@unique([repId, kind, externalId])`.** `externalId` is the Apify item's own `id`: the reaction's activity id or the comment id. `kind` is `reaction` or `comment`. Items map to reps through `item.query.profile`, the exact echo of the URL we sent, which is stored as `RadarRep.linkedinUrl`. A **new signal** is a row inserted by this scan (`createManyAndReturn({ skipDuplicates: true })`). | The live test showed one rep can make two different reactions on one post (one on the post, one on a comment), so `postId` is not unique. |
-| D5 | **Time is `actedAt = item.createdAt`, the rep's action time.** `firstSeenAt` and `firstSeenScanId` record the scan that inserted the row. The dashboard windows (24h/7d/30d/all) and the 30-day tier window use `actedAt`, counted back from `asOf`, the `tiersAsOf` of the latest finalized activity scan. | Both actors return `createdAt`, and it is later than the post's own time. |
+| D5 | **Time is `actedAt = item.createdAt`, the rep's action time.** `firstSeenAt` and `firstSeenScanId` record the scan that inserted the row. The dashboard windows (24h/7d/30d/all; default 7d, because a scan on the default Mon/Wed/Fri covers 48-72h of activity) and the 30-day tier window use `actedAt`, counted back from `asOf`, the `tiersAsOf` of the latest finalized activity scan. | Both actors return `createdAt`, and it is later than the post's own time. |
 | D6 | **Slack goes through Composio, at most once per message.** The `SLACK_SEND_MESSAGE` tool runs as the sender stored in `RadarSettings` (`slackSenderUserId`, `slackChannelId`, default `C0C8Y2MECM8`). An allowed user sets the sender in the Radar UI ("Post to Slack from my connected Slack account"), and a "Send test message" button checks it. The call is **not idempotent**, so rows are claimed (token plus lease) before sending and get a durable `sendingAt` marker immediately before the call. They are marked published on `successful: true` and released on a definite failure. A thrown error, timeout or other unknown outcome is never re-sent automatically, and the same send is never retried within one run. With no sender set, or while Composio fails, signals stay unpublished, the dashboard shows a warning, and the next run publishes them. | No duplicates in Slack, and no signal silently lost. |
 | D7 | **Author relevance (owner rule).** A signal counts only when the **post author** is a technical persona, at any seniority. Marketing, growth, sales (including vendor solutions engineers), recruiting/HR, finance, investors/VCs, creators/influencers, coaches and assistants are excluded with status `excluded` and reason `non_technical_author`. Exclusion keywords beat inclusion keywords. `RadarPerson.isTechnical` controls eligibility. `isIcpBuyer` (senior buyer, US) controls ranking. **Only posts written by a person count** (`post.author.type = "profile"`): a company-page post is stored as `excluded` / `company_page_post` and counts toward no tier, lead or alert (`RADAR_SIGNAL_RULES.countCompanyPagePosts`, default `false`). All keyword lists are in `config.ts`. | Live data: most rep engagements were with VCs, influencers and peers. The live test also made every CEO like Super, e.g. a competitor CEO liking a viral company-page news post. |
 | D8 | **The rep lifecycle is configurable.** `config.ts` maps title patterns to tracked roles. `RadarSettings.monitoredRoles` chooses which roles are scanned. The weekly roster refresh adds new reps. A rep missing from the roster is re-checked with the profile scraper: a different current company makes them `departed`, and a non-tracked title makes them `out_of_scope`. `isCeo` is recomputed from the title. The Reps view offers Remove (`excluded`, never auto-reactivated), Restore, and Add by LinkedIn URL (`active`, pinned). Every change writes a `RadarRepEvent`, and roster changes go to Slack. Only `active` reps are monitored. | The owner asked for Radar to "know when to remove AEs or CEOs". |
@@ -64,13 +64,14 @@ It shares nothing with the TrustClaw tables. It is meant to become the base for 
 ### 1.2 Activity scan data flow
 
 ```
-Vercel Cron GET /api/radar/scan   "0 14 * * *", "0 22 * * *" (UTC; Hobby: fires within the hour)
-   [optional] QStash POST /api/radar/scan  CRON_TZ=America/Los_Angeles 0 7,15 * * *  (Upstash-Signature)
+Vercel Cron GET /api/radar/scan   "0 14 * * *" (UTC = 7am PDT / 6am PST; Hobby: fires within the hour)
+   [optional] QStash POST /api/radar/scan  CRON_TZ=America/Los_Angeles 0 7 * * *  (Upstash-Signature)
         │ Authorization: Bearer CRON_SECRET (exactly like /api/cron/trustclaw)
         ▼
 startActivityScan({ trigger: "cron" | "qstash" })
         │   isRadarConfigured()? (APIFY_TOKEN) else skip "not_configured"
-        │   reapStaleScans → slotKey "activity:2026-10-13:am" (PT date + am/pm: tolerant of Hobby drift)
+        │   PT weekday ∈ settings.scanDays? else skip "not_scan_day" ("skipped: not a scan day", nothing written)
+        │   reapStaleScans → slotKey "activity:2026-10-14" (PT date: one scheduled scan a day, tolerant of Hobby drift)
         │   syncCompetitors → load ACTIVE reps (pinned, or role ∈ settings.monitoredRoles) + radar_rep_monitor
         │   → planActivityRuns (budget; per kind: baseline vs steady batches of settings.activityBatchSize)
         │   $transaction: INSERT radar_scan (slotKey UNIQUE; partial-unique "one active per kind")
@@ -142,7 +143,8 @@ requestRadarTick: delaySec 0 → self-dispatch POST {NEXT_PUBLIC_APP_URL}/api/ra
                              step 4 ingests their partial datasets); rows without apifyRunId → failed;
                              active > 5 h: force every non-terminal run failed ("reaped"), scan → finalizing
    2 catch-up                production only, cron/qstash-triggered ticks only, never pollAll:
-                             no activity scan for the current am/pm slot and now ≥ slot cron hour + 75 min
+                             today (PT) is a scan day, no activity scan for today's slot (or a legacy
+                             am/pm slot of today) and now ≥ the 14:00 UTC cron + 75 min
                              (within 6 h) → startActivityScan(trigger "catchup"); same slot key, so a race
                              with a late Hobby cron is a harmless duplicate_slot
    3 startPendingRuns        scans with pending rows (crashed starter / 429 start retry)
@@ -161,7 +163,7 @@ requestRadarTick: delaySec 0 → self-dispatch POST {NEXT_PUBLIC_APP_URL}/api/ra
                              the next cron hit, webhook or Sync now continues)
 ```
 
-Without QStash, the worst case is that a lost webhook is picked up by the next cron hit (≤ 8 h later) or by Sync now. That is the "slower backstop" the owner accepted.
+Without QStash, the worst case is that a lost webhook is picked up by the next cron hit (up to a day later) or by Sync now. That is the "slower backstop" the owner accepted.
 
 ### 1.4 Weekly roster refresh and rep lifecycle
 
@@ -178,7 +180,8 @@ Vercel Cron GET /api/radar/roster  "0 13 * * 1" (Mon 6am PDT / 5am PST)  [QStash
        departed/out_of_scope, tracked     → active again               + joined
        excluded                           → refresh title only (never auto-reactivated)
    advanceScan running→enriching: only if EVERY roster run SUCCEEDED → re-check candidates =
-       active reps not seen this scan (competitor had ≥1 rep seen, or pinned) → roster_recheck runs
+       active reps not seen this scan (competitor had ≥1 rep seen, or pinned), never at a competitor
+       a TRUNCATED roster run searched (section 3.12) → roster_recheck runs
        (profile scraper { urls: [rep.linkedinUrl] }) → applyRepRechecks:
          current company ≠ competitor            → departed (departedAt, departedToCompany) + departed
          still there, title tracked              → stays active (search miss)
@@ -217,6 +220,7 @@ model RadarSettings {
   slackChannelId             String    @default("C0C8Y2MECM8") // #competitor-radar
   slackChannelLabel          String    @default("#competitor-radar")
   monitoredRoles             String[]  @default(["ae", "sdr_bdr", "sales_leader", "account_manager", "partnerships", "solutions_engineer", "ceo_founder"]) // TrackedRole[]
+  scanDays                   String[]  @default(["mon", "wed", "fri"]) // ScanDay[] (PT weekdays): scheduled activity scans (07:00 PT) run on these days only; manual scans run any day; migration 20261014090000
   activityMaxItemsPerProfile Int       @default(10) // reactions/comments actor maxItems (per profile)
   activityBatchSize          Int       @default(50) // profiles per activity run
   scanBudgetUsd              Float     @default(8) // worst-case spend per activity scan
@@ -497,14 +501,14 @@ model RadarSignal {
   @@map("radar_signal")
 }
 
-// One scan: kind "activity" (twice daily) or "roster" (weekly).
+// One scan: kind "activity" (once a day on RadarSettings.scanDays, or manual) or "roster" (weekly).
 // A hand-written partial unique index (see the migration) allows at most one
 // active scan per kind.
 model RadarScan {
   id               String    @id @default(cuid())
   kind             String // "activity" | "roster"
   trigger          String // "cron" | "qstash" | "manual" | "catchup"
-  slotKey          String    @unique // "activity:2026-10-13:am" | "roster:2026-W42" | "<kind>:manual:<iso>"
+  slotKey          String    @unique // "activity:2026-10-14" (one per PT date; older rows "activity:<date>:am|pm") | "roster:2026-W42" | "<kind>:manual:<iso>"
   status           String    @default("starting") // "starting" | "running" | "enriching" | "finalizing" | "completed" | "partial" | "failed"
   statusChangedAt  DateTime  @default(now())
   requestedBy      String? // email for manual scans
@@ -582,8 +586,9 @@ model RadarApifyRun {
   processedOffset Int       @default(0) // dataset offset already ingested (resume point)
   itemCount       Int       @default(0)
   insertedCount   Int       @default(0)
+  totalAvailable  Int? // roster runs: search total reported by the actor (item._meta.pagination.totalElements); migration 20261014090000
   costUsd         Float?
-  error           String? // "apify <STATUS>", "start_unknown", "apify_plan_limit", "actor_mismatch", "reaped", ...
+  error           String? // "apify <STATUS>", "start_unknown", "apify_plan_limit", "actor_mismatch", "reaped", ...; a PROCESSED roster run with "apify_plan_limit" | "roster_truncated" is truncated
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -688,7 +693,7 @@ model RadarCeoLead {
 
 | Key | Prevents |
 |---|---|
-| `radar_scan.slotKey` | A second scan for the same slot. The Vercel cron and the QStash schedule both fire, Hobby fires late, a retry follows a timeout, or the tick catch-up races the cron. All of them map to `activity:<PT date>:<am\|pm>` or `roster:<ISO week, PT>`. |
+| `radar_scan.slotKey` | A second scan for the same slot. The Vercel cron and the QStash schedule both fire, Hobby fires late, a retry follows a timeout, or the tick catch-up races the cron. All of them map to `activity:<PT date>` (one slot per PT date; rows from the old twice-a-day schedule used `activity:<PT date>:<am\|pm>`) or `roster:<ISO week, PT>`. |
 | Partial unique `radar_scan(kind) WHERE status IN (active)` | Two active scans of the same kind at once (overlapping triggers, a manual scan during a scheduled one). It also closes the race between the check and the insert. |
 | `radar_apify_run(scanId, purpose, batchNo)` | Duplicate run rows when planning is retried. The row is inserted before Apify is called (section 3.3). |
 | `radar_apify_run.apifyRunId` | Two rows adopting the same Apify run. |
@@ -810,15 +815,16 @@ Every transition is an `updateMany` or `updateManyAndReturn` whose `where` inclu
 
 | Trigger | `trigger` value | slotKey | Notes |
 |---|---|---|---|
-| Vercel cron `0 14 * * *` / `0 22 * * *` (GET `/api/radar/scan`) | `cron` | `activitySlot(now)` = `activity:<PT date YYYY-MM-DD>:<am\|pm>` (`am` when the PT hour is < 12) | 14:00 UTC is 07:00 PDT or 06:00 PST, so `am`. 22:00 UTC is 15:00 PDT or 14:00 PST, so `pm`. Hobby can fire up to 59 min late (07:59 PDT is still `am`; 15:59 PDT is still `pm`). |
-| QStash schedule `CRON_TZ=America/Los_Angeles 0 7,15 * * *` (POST) | `qstash` | same `activitySlot(now)` | When QStash and Vercel both fire for the same slot, the second gets `duplicate_slot` or `scan_active`, and a 200. |
-| Tick catch-up | `catchup` | `activitySlot(now)` | Production only, cron- or QStash-triggered ticks only. It starts when no activity scan exists for the slot, `now ≥` the slot's UTC cron hour + 75 min, and now is within 6 h of it. |
+| Vercel cron `0 14 * * *` (GET `/api/radar/scan`) | `cron` | `activitySlot(now)` = `activity:<PT date YYYY-MM-DD>` | 14:00 UTC is 07:00 PDT or 06:00 PST. Hobby can fire up to 59 min late; it is still the same PT date. Only on a PT weekday in `settings.scanDays`, otherwise `not_scan_day`. Rows from before this change used `activity:<date>:am\|pm`; a scheduled scan under either legacy key counts as that day's scan (`duplicate_slot`). |
+| QStash schedule `CRON_TZ=America/Los_Angeles 0 7 * * *` (POST) | `qstash` | same `activitySlot(now)` | When QStash and Vercel both fire on one day, the second gets `duplicate_slot` or `scan_active`, and a 200. Same scan-day rule. |
+| Tick catch-up | `catchup` | `activitySlot(now)` | Production only, cron- or QStash-triggered ticks only. It starts only on a scan day, when no activity scan exists for today's slot (or a legacy am/pm slot of today), `now ≥` the 14:00 UTC cron + 75 min, and now is within 6 h of it. |
 | Manual (tRPC `runScanNow`, or bearer POST) | `manual` | `activity:manual:<ISO ms>` | Refused when the latest activity scan started less than 30 min ago (`too_soon`). |
 | Roster cron `0 13 * * 1`, QStash `CRON_TZ=… 0 6 * * 1`, or catch-up | `cron` / `qstash` / `catchup` | `rosterSlot(now)` = `roster:<ISO week, PT>` | Catch-up only on Monday after 07:15 PT. |
 | Roster manual | `manual` | `roster:manual:<ISO ms>` | |
 
 `startActivityScan` checks, in order:
 1. `isRadarConfigured()` (`APIFY_TOKEN` set). If not, skip with `not_configured` and the message "APIFY_TOKEN is not set: Radar scans are disabled".
+1a. Automatic triggers (`cron`, `qstash`, `catchup`) only: if today's PT weekday is not in `settings.scanDays`, skip with `not_scan_day` and the message "skipped: not a scan day (Tuesday in PT; scheduled scans run Mon, Wed, Fri)." Nothing is written and no Apify run starts. If a scan already exists under today's legacy `activity:<date>:am|pm` key, skip with `duplicate_slot`. Manual scans skip this step.
 2. `reapStaleScans`.
 3. Automatic triggers (`cron`, `qstash`, `catchup`) only: skip with `recently_scanned` if any activity scan started within 90 min.
 4. If month-to-date `sum(costUsd)` is at least `settings.monthlyBudgetUsd`, insert the scan directly as `failed` with `error='budget_exceeded'` (terminal, so it never holds the partial index; exactly one notice goes out per slot) and return skip `budget_exceeded`.
@@ -1053,7 +1059,8 @@ publishPendingSignals({ now, deadlineAt })
 | Start POST times out or returns 5xx | The row stays `starting` and is never re-POSTed from `startRun`. A webhook adopts the run. After 2 min the tick reconciles it by matching the INPUT record. With no match after 10 min, the row is retried safely (or failed as `start_unknown`). |
 | Start returns 402 or a plan-limit error | The row is `failed` with `error='apify_plan_limit'`, and the scan notice says so (section 7.4). |
 | Vercel cron and QStash both fire for one slot | Same `slotKey`: `duplicate_slot` (or `scan_active`), and a 200. |
-| Hobby fires the cron 59 min late | It is still the same am/pm slot, so the scan starts normally. If the catch-up started it first, the cron gets `duplicate_slot`. |
+| Hobby fires the cron 59 min late | It is still the same PT date slot, so the scan starts normally. If the catch-up started it first, the cron gets `duplicate_slot`. |
+| The cron fires on a day that is not a scan day | `not_scan_day`, a 200 with "skipped: not a scan day …". No scan row, no Apify run, no Slack notice; the tick still reconciles and publishes. Catch-up does not start one either. |
 | Scan route dies after inserting | Impossible by construction: the scan row and its run rows are one transaction. If `after()` dies, the next tick starts the pending rows. |
 | Starter killed after its last POST | `advanceScan` treats `starting` with no pending rows as `running`. Tick step 7 also visits `starting` scans older than 15 min. |
 | Processor crashes or hits its deadline mid-ingest | Deadline: the row is released with `processedOffset` kept, and a self-dispatched tick resumes it. Crash: the row stays `processing`; after 10 min the stale claim is reclaimed and resumes at `processedOffset`. Re-read items are skipped by the unique key. |
@@ -1067,6 +1074,7 @@ publishPendingSignals({ now, deadlineAt })
 | Missed or failed scan | The next scan's actors return each rep's most recent `maxItems` items on posts from the last month (`postedLimit: "month"`). The unique key drops everything already stored. Anything beyond `maxItems` per rep in the gap is lost; this is documented and accepted. |
 | Stuck scan (Apify hangs) | After 4 h, `reapStaleScans` aborts the live runs, and the poll ingests whatever they produced. After 5 h, anything still non-terminal is failed as `reaped` and the scan is finalized. |
 | A roster run fails | No departure or out-of-scope re-checks happen that week, so nobody is falsely removed. Additions and title changes seen in the successful runs still apply. |
+| A roster run is truncated (Apify free plan: the employees actor returns at most 25 items per run, logs "Free users are limited up to 25 items per run" and still SUCCEEDS) | The run stays `processed` with `error='apify_plan_limit'` (or `roster_truncated` when the cause is unknown) and `totalAvailable`; the people it returned are added. Its competitors get no missing-rep re-checks that week, the scan ends `partial`, and the roster digest and the Reps view say "Roster incomplete: Apify returned N of M people (free plan caps this search at 25 per run). Upgrade Apify to load the full roster." |
 | Profile re-check does not return a rep | `recheckMisses += 1`. The rep stays active and the Reps view shows "unconfirmed". |
 | Deterministic ingest bug | Each tick logs the error on the run row until the 5 h ceiling fails the run. The scan goes `partial` and the notice includes the error. |
 
@@ -1124,7 +1132,8 @@ publishPendingSignals({ now, deadlineAt })
      New reps go in one `createMany({ skipDuplicates: true })`. Updates run in `$transaction` batches of 50. Events go in one `radarRepEvent.createMany` per page with `source: "auto"` and `scanId`.
 - **Re-check candidates.** These are computed when the scan leaves `running`, and only if every roster run is `processed` with `SUCCEEDED`; otherwise no removals happen that week. A candidate is an `active` rep where:
   - `lastSeenInRosterAt` is earlier than `scan.startedAt` or null; and
-  - its competitor had at least one rep seen in this scan (a guard against an empty search result), or the rep is `pinned` (pinned reps are usually not in the roster query, so they are re-checked every week).
+  - its competitor had at least one rep seen in this scan (a guard against an empty search result), or the rep is `pinned` (pinned reps are usually not in the roster query, so they are re-checked every week); and
+  - its competitor was not searched by a **truncated** roster run (`roster-truncation.ts`). A SUCCEEDED roster run is truncated when it returned fewer people than `maxItems` AND an item's `_meta.pagination.totalElements` is larger than what it returned, OR it returned exactly `RADAR_ROSTER.freePlanItemCap` (25), OR its statusMessage, an error row or (read only for a short run with no other evidence) its run log mentions the free-plan limit. People missing from a truncated search are not missing from the roster. When a truncated run's `input.companies` cannot be mapped to competitors, no re-checks happen that week.
 
   Take the oldest `recheckRequestedAt` first, up to `RADAR_ROSTER.recheckMaxPerScan` (200), set `recheckRequestedAt=now`, and plan `roster_recheck` runs of 50 URLs: `{ urls: [rep.linkedinUrl] }` (one field only).
 - **`applyRepRechecks(ctx, { repIds, items, runSucceeded })`.** Map items back by `originalQuery` (exact normalized URL equality, never a substring), then by `id` and `publicIdentifier`; one item is assigned to at most one rep. The rep learns `linkedinProfileId` and `vanityUrl` from its profile when they are free; when the member id is already held by an unpinned roster duplicate of a pinned manual rep, the duplicate is folded into the manual rep (signals and events re-pointed, the duplicate row deleted). For each rep, `decideRecheckOutcome(rep, profile)` (pure):
@@ -1555,7 +1564,6 @@ SSO_VERCEL_CLIENT_SECRET: z.string().optional(),
     { "path": "/api/cron/trustclaw", "schedule": "0 0 * * *" },
     { "path": "/api/voice/keepalive", "schedule": "0 0 * * *" },
     { "path": "/api/radar/scan", "schedule": "0 14 * * *" },
-    { "path": "/api/radar/scan", "schedule": "0 22 * * *" },
     { "path": "/api/radar/roster", "schedule": "0 13 * * 1" }
   ]
 }
@@ -1723,6 +1731,7 @@ export const RADAR_ACTIVITY = {
   postedLimit: "month",           // filters by the POST's date; bounds cost (FINDINGS)
   minPerProfile: 3, maxBatchSize: 100, maxConcurrentRuns: 20, runTimeoutSecs: 1800,
   chargeHeadroom: 1.1, datasetPageSize: 500,
+  rebaselineAfterDays: 10,        // > the longest gap between scan days (one scan day a week = 7 d) plus drift
   // per-profile maxItems and batch size come from RadarSettings (defaults 10 and 50)
 } as const;
 // Profile-scraper batches are capped at 10 URLs: on the free Apify plan the actor returns one
@@ -1741,11 +1750,12 @@ export const RADAR_ROSTER = {
                         "Solutions Consultant", "Customer Engineer", "Field Engineer", "Pre-Sales Engineer"], maxItems: 200 },
   },
   recheckMaxPerScan: 200, recheckBatchSize: RADAR_PROFILE_SCRAPER_BATCH, bulkNoticeThreshold: 40,
+  freePlanItemCap: 25, logMaxChars: 200_000,
 } as const;
 
 export const RADAR_TIMING = {
   timeZone: "America/Los_Angeles",
-  vercelScanCronHoursUtc: [14, 22], vercelRosterCron: { weekdayUtc: 1, hourUtc: 13 },
+  vercelScanCronHourUtc: 14, scanHourPt: 7, vercelRosterCron: { weekdayUtc: 1, hourUtc: 13 },
   catchUpAfterMin: 75, catchUpWithinHours: 6, recentScanSkipMin: 90, manualMinIntervalMin: 30,
   processingStaleMin: 10, finalizeStaleMin: 15, maxStartAttempts: 3,
   startReconcileAfterMin: 2, startReconcileGiveUpMin: 10, startingScanStaleMin: 15,
@@ -1755,7 +1765,7 @@ export const RADAR_TIMING = {
 } as const;
 // Created by ensureRadarSchedules() ONLY when QStash is configured (idempotent by scheduleId).
 export const RADAR_QSTASH_SCHEDULES = [
-  { scheduleId: "radar-activity-scan", route: "scan",   cron: "CRON_TZ=America/Los_Angeles 0 7,15 * * *" },
+  { scheduleId: "radar-activity-scan", route: "scan",   cron: "CRON_TZ=America/Los_Angeles 0 7 * * *" },   // daily; the route skips non-scan days
   { scheduleId: "radar-roster-weekly", route: "roster", cron: "CRON_TZ=America/Los_Angeles 0 6 * * 1" },
   { scheduleId: "radar-tick",          route: "tick",   cron: "*/10 * * * *" },
 ] as const;
@@ -1782,7 +1792,7 @@ export const RADAR_WINDOW_LABELS: Record<RadarWindow, { button: string; label: s
   "7d":  { button: "7 days",   label: "last 7 days",   lead: "In the last 7 days" },
   "30d": { button: "30 days",  label: "last 30 days",  lead: "In the last 30 days" },
   all:   { button: "All time", label: "all time",      lead: "Across all scans" } };
-export const RADAR_DEFAULT_WINDOW: RadarWindow = "24h";
+export const RADAR_DEFAULT_WINDOW: RadarWindow = "7d";   // not 24h: a Monday scan covers ~72h since Friday
 export const ICP_FIT_THRESHOLD = 60;
 export const RADAR_TEXT_MAX = 2000;
 
@@ -1871,6 +1881,7 @@ export type RadarSettingsRow = RadarSettings;
 export async function getRadarSettings(): Promise<RadarSettingsRow>;
 //  db.radarSettings.upsert({ where: { id: "singleton" }, create: {}, update: {} }); schema defaults apply
 export function monitoredRolesOf(s: RadarSettingsRow): TrackedRole[];   // filters unknown strings out via trackedRoleSchema
+export function scanDaysOf(s: Pick<RadarSettingsRow, "scanDays">): ScanDay[];   // valid, deduped, Mon..Sun order; empty → default Mon/Wed/Fri
 export async function recordSlackOutcome(o: { ok: true } | { ok: false; code: string }): Promise<void>;
 //  ok → lastSlackOkAt=now, lastSlackError=null; else lastSlackError=code, lastSlackErrorAt=now
 ```
@@ -2136,14 +2147,17 @@ All WP2 files are under `src/server/radar/` and are server-only. They use `db` f
 
 ```ts
 // scan-slots.ts (pure)
-export function activitySlot(now: Date): { slotKey: string; label: string };      // "activity:2026-10-13:am", "Oct 13 morning scan"
+export function activitySlot(now: Date): { slotKey: string; label: string };      // "activity:2026-10-14", "Oct 14 scan"
+export function legacyActivitySlotKeys(now: Date): string[];                        // ["activity:<PT date>:am", "activity:<PT date>:pm"]
+export function scanDayOf(now: Date): ScanDay;                                     // PT weekday code, "mon".."sun"
+export function isScanDay(now: Date, scanDays: readonly ScanDay[]): boolean;
 export function rosterSlot(now: Date): { slotKey: string; label: string };        // "roster:2026-W42" (ISO week in PT)
-export function activitySlotCronAt(now: Date): Date;     // the UTC cron instant (14:00 or 22:00 UTC) of now's am/pm slot
-export function nextScheduledScanAt(now: Date, o: { qstash: boolean }): Date;     // next 14:00/22:00 UTC, or 07:00/15:00 PT with QStash
-export function nextScanLabel(now: Date, o: { qstash: boolean }): string;         // "about 3 PM PT (may start up to an hour late)"
+export function activitySlotCronAt(now: Date): Date;     // the 14:00 UTC cron instant of now's PT date
+export function nextScheduledScanAt(now: Date, o: { qstash: boolean; scanDays: readonly ScanDay[] }): Date;  // next 14:00 UTC on a scan day; with QStash the earlier of 07:00 PT and 14:00 UTC (07:00 PDT exactly, about 06:00 PST)
+export function nextScanLabel(now: Date, o: { qstash: boolean; scanDays: readonly ScanDay[] }): string;      // "about Wed, Oct 14, 7 AM PT (may start up to an hour late)"; no "about" only for the exact QStash 07:00 PDT call
 
 // scan.ts
-export type StartSkipReason = "not_configured" | "duplicate_slot" | "scan_active" | "recently_scanned"
+export type StartSkipReason = "not_configured" | "not_scan_day" | "duplicate_slot" | "scan_active" | "recently_scanned"
   | "too_soon" | "no_reps" | "budget_exceeded";
 export type StartScanResult = { status: "started"; scanId: string; runsPlanned: number }
   | { status: "skipped"; reason: StartSkipReason; message: string; scanId?: string };
@@ -2377,7 +2391,7 @@ export function monitoredRepWhere(roles: readonly TrackedRole[]): Prisma.RadarRe
 
 | Procedure | Type | Input | Output / behaviour |
 |---|---|---|---|
-| `getSummary` | query | `{ window: radarWindowSchema.default("24h"), icpOnly: z.boolean().default(false) }` | See below |
+| `getSummary` | query | `{ window: radarWindowSchema.default(RADAR_DEFAULT_WINDOW), icpOnly: z.boolean().default(false) }` | See below |
 | `getAccounts` | query | same as `getSummary` | `{ asOf: Date \| null; groups: Record<Tier, AccountRow[]>; truncated: Record<Tier, boolean> }`. Accounts with `excludedAs` null, `tier` not null, `lastSignalAt > windowStart` and the ICP filter. `cooled` is empty unless the window is `all`. Sorted by `lastSignalAt` desc, then `icpFit` desc (nulls last), 200 per tier. |
 | `getFeed` | infinite query | `{ window, icpOnly, includeExcluded: z.boolean().default(false), companyId: z.string().optional(), competitorSlug: z.string().optional(), cursor: z.string().optional(), limit: z.number().int().min(1).max(100).default(50) }` | `{ asOf: Date \| null; items: FeedItem[]; nextCursor: string \| undefined }`. Ordered by `actedAt` desc, then `id` desc, with the cursor on `id` (`take limit+1`). |
 | `getReps` | query | `{ competitorSlug: z.string().optional(), status: z.enum(["active","departed","out_of_scope","excluded","all"]).default("active") }` | `{ competitors: Array<{ id; slug; name; linkedinUrl; activeReps: number; monitoredReps: number; reps: RepRow[] }>; monitoredRoles: TrackedRole[]; lastRoster: { completedAt: Date \| null; status: ScanStatus; repsJoined: number; repsDeparted: number; repsOutOfScope: number } \| null }`. Reps are sorted by `REP_ROLE_PRIORITY`, then name. |
@@ -2388,7 +2402,7 @@ export function monitoredRepWhere(roles: readonly TrackedRole[]): Prisma.RadarRe
 | `runRosterRefreshNow` | mutation | `z.object({})` | `StartScanResult` from `startRosterScan({ trigger: "manual" })`, then `requestRadarTick` |
 | `syncNow` | mutation | `z.object({})` | `{ dispatched: boolean }` from `requestRadarTick({ delaySec: 0, reason: "sync", pollAll: true })`. The UI says "Syncing: runs are being checked" or, when `false`, "Couldn't start a sync (NEXT_PUBLIC_APP_URL unreachable)". |
 | `setCompanyIcpFit` | mutation | `{ companyId: z.string(), icpFit: z.number().int().min(0).max(100).nullable() }` | `{ id; icpFit }`. Sets `icpFitSource="manual"` and `icpFitUpdatedAt`. `NOT_FOUND` for a missing company. |
-| `updateSettings` | mutation | `updateSettingsInput` = `z.object({ slackChannelId: z.string().regex(/^[CG][A-Z0-9]{8,12}$/), slackChannelLabel: z.string().min(1).max(80), monitoredRoles: z.array(trackedRoleSchema).min(1), activityMaxItemsPerProfile: z.number().int().min(1).max(50), activityBatchSize: z.number().int().min(10).max(100), scanBudgetUsd: z.number().min(0.5).max(100), monthlyBudgetUsd: z.number().min(1).max(2000), enrichMaxPersonsPerScan: z.number().int().min(0).max(1000), publishMaxAgeHours: z.number().int().min(1).max(336), corroborationWindowDays: z.number().int().min(7).max(365), digMaxItemsPerProfile: z.number().int().min(5).max(200), digCooldownDays: z.number().int().min(0).max(365), maxDigsPerScan: z.number().int().min(0).max(20), digBudgetUsd: z.number().min(0).max(50) }).partial()` | The updated settings row (same shape as `getSettings().settings`). Sets `updatedByEmail`. |
+| `updateSettings` | mutation | `updateSettingsInput` = `z.object({ slackChannelId: z.string().regex(/^[CG][A-Z0-9]{8,12}$/), slackChannelLabel: z.string().min(1).max(80), monitoredRoles: z.array(trackedRoleSchema).min(1), scanDays: z.array(scanDaySchema).min(1).max(7) (no duplicates; all 7 = daily), activityMaxItemsPerProfile: z.number().int().min(1).max(50), activityBatchSize: z.number().int().min(10).max(100), scanBudgetUsd: z.number().min(0.5).max(100), monthlyBudgetUsd: z.number().min(1).max(2000), enrichMaxPersonsPerScan: z.number().int().min(0).max(1000), publishMaxAgeHours: z.number().int().min(1).max(336), corroborationWindowDays: z.number().int().min(7).max(365), digMaxItemsPerProfile: z.number().int().min(5).max(200), digCooldownDays: z.number().int().min(0).max(365), maxDigsPerScan: z.number().int().min(0).max(20), digBudgetUsd: z.number().min(0).max(50) }).partial()` | The updated settings row (same shape as `getSettings().settings`). Sets `updatedByEmail`. |
 | `setSlackSender` | mutation | `{ enabled: z.boolean() }` | `enabled: true` calls `checkSlackConnection(ctx.session.user.id)`. If not connected, it throws `PRECONDITION_FAILED` "Connect Slack in Toolkits first". Otherwise it sets `slackSenderUserId = me`, `slackSenderEmail` and `slackSenderSetAt`, so a user can only make **themselves** the sender. `enabled: false` clears the sender (any Radar user may pause publishing). Returns `{ senderEmail: string \| null }`. |
 | `sendSlackTest` | mutation | `z.object({})` | `sendSlackTestMessage({ email })`. Throws `PRECONDITION_FAILED` "No Slack sender set" for `no_sender`, otherwise `BAD_REQUEST` with the Slack/Composio code (e.g. `not_in_channel`: "The sender isn't in #competitor-radar. Invite them to the channel."). Returns `{ ok: true }`. |
 | `excludeRep` | mutation | `{ repId: z.string(), reason: z.string().max(200).optional() }` | `applyManualRepAction({ kind: "exclude", … }, email)`, with `ok: false` mapped to the `TRPCError` code. Returns `{ repId; status }`. |
@@ -2417,7 +2431,7 @@ export function monitoredRepWhere(roles: readonly TrackedRole[]): Prisma.RadarRe
 `getSettings` output:
 
 ```ts
-{ settings: { slackChannelId: string; slackChannelLabel: string; monitoredRoles: TrackedRole[];
+{ settings: { slackChannelId: string; slackChannelLabel: string; monitoredRoles: TrackedRole[]; scanDays: ScanDay[];
               activityMaxItemsPerProfile: number; activityBatchSize: number; scanBudgetUsd: number;
               monthlyBudgetUsd: number; enrichMaxPersonsPerScan: number; publishMaxAgeHours: number;
               updatedByEmail: string | null; updatedAt: Date };
@@ -2426,7 +2440,8 @@ export function monitoredRepWhere(roles: readonly TrackedRole[]): Prisma.RadarRe
            lastOkAt: Date | null; lastError: string | null; lastErrorAt: Date | null;
            waitingSignals: number; unconfirmed: number; skippedStale30d: number };
   scheduling: { vercelCrons: Array<{ path: string; schedule: string; label: string }>;   // static, mirrors vercel.json
-                qstash: RadarScheduleHealth[] | null };                                  // null when QStash is off
+                qstash: RadarScheduleHealth[] | null;                                    // null when QStash is off
+                nextScanAt: Date; nextScanLabel: string };                               // next scheduled scan on a scan day, PT
   configured: { apify: boolean; webhookSecret: boolean; webhooks: boolean; baseUrl: string | null; qstash: boolean };
   monthToDateUsd: number }
 ```
@@ -2502,6 +2517,7 @@ All paths are under `src/app/(authenticated)/dashboard/`.
 | `_components/settings-view.tsx` (+ skeleton) | `getSettings`: `SlackSenderCard`, `MonitoredRolesCard`, `ScanSettingsCard`, `SchedulingCard` |
 | `_components/slack-sender-card.tsx` | Shows the sender ("Posting as {email}" or "No sender: publishing paused") and the channel label and id. A `Switch` "Post to Slack from my connected Slack account" calls `setSlackSender({ enabled })`; it is disabled with "Connect Slack in Toolkits first" (a link to `/dashboard/toolkits`) when `myConnection.connected` is false. "Send test message" calls `sendSlackTest`. Also shows the last success or error, the waiting, unconfirmed and stale-skipped counts, and a small form for `slackChannelId`/`slackChannelLabel` (`updateSettingsInput.pick`). |
 | `_components/monitored-roles-card.tsx` | One `Checkbox` per `TRACKED_ROLES` (`TRACKED_ROLE_LABELS`), saved with `updateSettings({ monitoredRoles })`, with the hint "Unchecked roles stay in the roster but are not scanned. Pinned reps are always scanned." |
+| `_components/scan-days-card.tsx` | "Scan days": Mon–Sun toggle buttons (`aria-pressed`) saved with `updateSettings({ scanDays })` (optimistic; the last day on cannot be switched off), "Next scheduled scan: {scheduling.nextScanLabel}" in PT, and the note "Run scan now works on any day." |
 | `_components/scan-settings-card.tsx` | Form (`updateSettingsInput.pick({...})`) for per-profile items, batch size, scan and monthly budgets, enrich cap and publish max age. Shows the month-to-date spend. |
 | `_components/scheduling-card.tsx` | Lists the Vercel crons with their PT meaning ("Hobby: may start up to an hour late") and the QStash schedule health when on, plus the webhook mode ("Webhooks on" or "Polling only: {reason}") |
 | `_components/radar-empty-state.tsx` | Before the first completed scan: `EmptyState` with the `Radar` icon, "No completed scan yet", plus hints "Set a Slack sender", "Refresh roster now" and "Run first scan" |
@@ -2672,7 +2688,7 @@ Signals are grouped by company. Companies are ordered by tier rank (descending),
 |---|---|
 | `fallback_text` | `Competitor Radar: 12 new signals across 7 accounts (2 Super, 1 Hot)` |
 | Block 1 (header) | `Competitor Radar · 12 new signals`, with ` (2/3)` appended on continuation messages |
-| Block 2 (context) | `Oct 13 morning scan · 2 Super · 1 Hot · 4 Warm · <dashboard\|Open Radar>` |
+| Block 2 (context) | `Oct 14 scan · 2 Super · 1 Hot · 4 Warm · <dashboard\|Open Radar>` |
 | Then | One section per company |
 
 Example section (synthetic):
@@ -2719,7 +2735,7 @@ At most 15 companies per message.
 
 | Case | Message |
 |---|---|
-| `failed` | `:x: Radar scan failed (Oct 13 morning scan): <error or "all 6 Apify runs failed">. Next scan about 3 PM PT.` |
+| `failed` | `:x: Radar scan failed (Oct 14 scan): <error or "all 6 Apify runs failed">. Next scan about Fri, Oct 16, 7 AM PT.` |
 | `partial` | `:warning: Radar scan partial: 2 of 6 Apify runs failed (comments #2 TIMED-OUT, reactions #1 FAILED). Signals from the other runs were published.` |
 | Baseline | `:information_source: Baseline loaded for 143 reps: 1,210 earlier signals stored on the dashboard (not posted individually).` |
 | `budget_exceeded` | `:money_with_wings: Radar scan skipped: Apify spend this month $402 ≥ budget $400 (Radar Settings).` |
@@ -2766,11 +2782,11 @@ Prices were verified live on 2026-10-13: reactions and comments cost $0.002 per 
 | Item | Worst case |
 |---|---|
 | Per activity scan | 150 × 2 kinds × 10 items × $0.002 = **$6.00** (within the $8 scan budget) |
-| Per month, activity | 2 × 30 × $6 = $360 |
+| Per month, activity | default Mon/Wed/Fri: 3 × 4.3 weeks × $6 ≈ $78 (all seven scan days: 30 × $6 = $180) |
 | Per month, roster | about (300 profiles + 50 re-checks) × $0.004 × 4.3 weeks ≈ $6 |
 | Per month, enrichment | about 100 new technical-looking authors a day × $0.004 × 30 ≈ $12 |
 
-The $400 monthly budget sits just above that worst case. Duplicates are billed (the actors return the latest `maxItems` per profile each run, and dedupe happens on our side), so lowering per-profile items is the main lever.
+That is about $100 a month on the default Mon/Wed/Fri and about $200 with all seven scan days, so the $400 monthly budget leaves ample headroom. Duplicates are billed (the actors return the latest `maxItems` per profile each run, and dedupe happens on our side), so lowering per-profile items is the main lever.
 
 ### 8.2 Runbook
 
@@ -2809,7 +2825,7 @@ The $400 monthly budget sits just above that worst case. Duplicates are billed (
    - In the Apify console, open the first run's webhook dispatch and confirm it returned 200. Radar logs `[radar] webhook accepted` for it.
    - If dispatches show 401, Apify did not send `headersTemplate`. In that case set `RADAR_WEBHOOK_SECRET_TRANSPORT = "query"` in `config.ts`, which sends the secret as `?s=` on the request URL (it is then visible in Apify's webhook log), and redeploy.
    - Until this is fixed, polling still processes every run.
-10. **Steady state.** Activity scans run at about 7am/3pm PT (Vercel may start them up to an hour late; with QStash they run on the hour). The roster refreshes on Mondays. Every cron hit, webhook and Sync now also reconciles and publishes.
+10. **Steady state.** Activity scans run once a day at about 7am PT on the scan days (default Mon/Wed/Fri, Settings → Scan days; the Vercel cron fires at 7am PDT / 6am PST and may start up to an hour late; with QStash they run at 7am exactly in summer, while in winter the 6am PST cron still runs first and the 7am QStash call is skipped as `duplicate_slot`). Run scan now works on any day. The roster refreshes on Mondays. Every cron hit, webhook and Sync now also reconciles and publishes.
 11. **Manual triggers without the UI:**
     ```bash
     curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<prod>/api/radar/scan
@@ -2856,7 +2872,7 @@ The $400 monthly budget sits just above that worst case. Duplicates are billed (
 | `exclusions.test.ts` (WP1) | `company_page_post` for every company author by default (`before_rep_joined` still first); with `countCompanyPagePosts` on, every `resolveSignalStatus` branch and the order between them: `self_post` beats everything; `colleague` (known rep of the same competitor, or the rep's own company page); `author_at_competitor`; `author_at_hydradb`; investor → `non_technical_author`; `unresolved_company` (no company, enrich failed or not found, no current company); a headline-excluded person → `non_technical_author` without enrichment; pending → `pending_enrichment`; a technical person at a normal company → `ready`. |
 | `tiers.test.ts` (WP1) | **No CEO rule**: a CEO signal alone is Warm; a corroborated CEO lead in the window makes Super with its reason (also with no ready signal), outside the window it does not. Two competitors → super. One competitor with 2 people → hot. One competitor with 2 signals on 1 person → warm. Company-page posts do not count as people. **30-day edge** on `actedAt`: exactly 30 d is excluded, 30 d − 1 ms is included. Cooled. `tierReason` strings. The escalation matrix and `alertedTierAfterRecompute`. |
 | `slack-format.test.ts` (WP1) | Every built message passes `validateSlackMessage` (≤ 45 blocks, ≤ 3800 chars, sections ≤ 3000, header ≤ 150, fallback ≤ 300), including a 300-signal digest and a 150-change roster digest. Chunking keeps `signalIds` per message, and a subset of a message's signals builds a single message. "+N more". Escaping. `slackLink` with `>` or `|` → bare label. Roster bulk mode, manual-changes section, failed-run warning. `buildScanNoticeMessage` is null for a clean completed scan and adds the plan-limit line. |
-| `scan-slots.test.ts` (WP2) | `activitySlot` at 14:00 and 14:59 UTC in PDT and PST → `:am` of the PT date; at 22:00 and 22:59 UTC → `:pm`; QStash 07:00 and 15:00 PT give the same keys as the Vercel crons; across both DST changes. `rosterSlot` ISO week in PT. `nextScanLabel` with and without QStash. |
+| `scan-slots.test.ts` (WP2) | `activitySlot` at 14:00 and 14:59 UTC in PDT and PST → the PT date; QStash 07:00 PT gives the same key as the Vercel cron; across both DST changes. PT weekday (not UTC) decides the scan day. `rosterSlot` ISO week in PT. `nextScheduledScanAt` / `nextScanLabel` with and without QStash, on scan days only, across both DST changes. |
 | `scan.test.ts` (WP2) | `not_configured` with the exact message. P2002 → `duplicate_slot` versus `scan_active`. Scan and run rows are written in one transaction: a failure in `createRunRows` leaves no scan row. `recently_scanned` for automatic triggers only. `too_soon`. `budget_exceeded` and `no_reps` write terminal `failed` rows. Only `active` reps with a pinned flag or a monitored role are planned. Reaper: 4 h aborts runs; 5 h fails non-terminal runs as `reaped`. |
 | `plan.test.ts` (WP2) | Budget scaling, then reps truncated by role priority (pinned first). Baseline and steady batches per kind. Exact actor inputs: reactions/comments `{ profiles, maxItems, postedLimit: "month" }`; enrich and recheck `{ urls }` **only** (no other key); employees `{ companies, functionIds | seniorityLevelIds | jobTitles, maxItems, profileScraperMode: "Short ($4 per 1k)", companyBatchMode: "all_at_once" }`. `maxItems`/`maxChargeUsd` math. |
 | `runs.test.ts` (WP2, mocked db and apify) | A claim count of 0 → `not_claimable` (duplicate webhook). Two concurrent `processApifyRun` → one processes. Non-terminal → released. Webhook adoption. Mismatch rejected. `actId` mismatch → `actor_mismatch`. Dataset read from `run.defaultDatasetId`. 4xx start → failed; 402 → `apify_plan_limit`. **502 or timeout on start → stays `starting`, no second POST.** 429 → pending. `reconcileStart` matching INPUT → adopted. Orphan run aborted and costed. **Deadline** → release with the offset kept, and `requestRadarTick` called with `delaySec: 0`. Webhooks omitted when `radarWebhooksEnabled()` is false. |
@@ -2870,7 +2886,7 @@ The $400 monthly budget sits just above that worst case. Duplicates are billed (
 | `dispatch.test.ts` (WP2) | `delaySec: 0` → POST to `/api/radar/tick` with the `Bearer CRON_SECRET`, `X-Radar-Tick-Depth` and `pollAll` body; refused at depth 4 and without a base URL; a 5 s timeout → false. `delaySec > 0` without QStash → false, with no fetch; with QStash → `publishQstashMessage` with `notBefore` and the 10-minute dedup id. |
 | `publish.test.ts` (WP2, mocked db and radar-slack) | **No sender → nothing is claimed (paused)**, and signals stay candidates. Two concurrent publishers claim disjoint sets. A ready signal from an active scan (no `publishableAt`) is not claimed. One claim per message; `publishSendingAt` is written before the call. **Lease**: a claim with no sending marker older than 5 min is reset and re-sent by a later run; one with a marker is never reset. A publisher that lost its lease does not send. **`unknown` (timeout or generic throw) → not released and never re-sent; the loop stops.** **`not_delivered` → released, the loop stops, and there is no second send in the same run; the next run sends it.** Success then a confirm DB error → confirm retried and ids never released. Each message is confirmed separately. Stale → `skipped:stale`. Baseline signals are never claimed. Escalations: `alertedTier` changes only on success. Notices: a multi-part roster digest failing on part 2 resumes at part 2. `recordSlackOutcome` is called. |
 | `tick.test.ts` (WP2) | Catch-up only for cron/qstash sources, only in production, only ≥ 75 min after the slot's cron hour and within 6 h, never with `pollAll`, and not when the slot already has a scan. `pollAll` polls every non-terminal run older than 2 min regardless of `lastPolledAt`. Stale processing and finalize are reclaimed. Lease recovery for all three. Publishing is skipped (`publishPaused`) without a sender. Re-arm uses QStash only. The deadline is respected. |
-| `schedules.test.ts` (WP2) | `ensureRadarSchedules` returns `{ enabled: false }` without QStash or signing keys or with a localhost base. It upserts only missing, paused or mismatched schedules (idempotent on the second call). The cron strings are exact. `getRadarScheduleHealth` flags a mismatch. |
+| `schedules.test.ts` (WP2) | `ensureRadarSchedules` returns `{ enabled: false }` without QStash or signing keys or with a localhost base. It upserts only missing, paused or mismatched schedules (idempotent on the second call). The cron strings are exact; an installed `0 7,15` activity schedule is replaced in place by `0 7`. `getRadarScheduleHealth` flags a mismatch. |
 | `route-auth.test.ts` (WP3) | `authorizeCronRequest` matches the trustclaw route: dev → ok, missing `CRON_SECRET` → 503, bad bearer → 401. QStash is verified with the exact route URL; a rejection logs the expected URL, never the signature. Webhook secret: 503 when unset, 401 when wrong, header versus `query` transport. |
 | `query-helpers.test.ts` (WP3) | `getAsOf` returns the latest `tiersAsOf`, including from a failed scan. `windowStart` for each window, counting back from `asOf`. `feedSignalWhere` uses `actedAt`, and `includeExcluded` widens the statuses. `monitoredRepWhere` shape. ICP where-clause shape. |
 | `ceo-leads.test.ts` (CEO lead + dig, end to end) | A person-post CEO like opens a lead, not Super; the dig (exact inputs, `isBaseline`, competitor) finds nothing → `none_found`, Warm, dig rows stored but never posted, dig author enriched; a later scan's regular rep engagement → corroborated → Super + exactly one alert, no new dig. A company-page post opens no lead and counts nowhere. A stored rep signal excluded as `non_technical_author` corroborates without a dig → Super + one alert. The cooldown blocks a second dig. `maxDigsPerScan` leaves the second competitor's lead queued for the next scan; the dig budget trims reps. A dig run's duplicate webhook is processed once, and "digging" is announced while the dig runs. |

@@ -13,10 +13,6 @@
       "schedule": "0 14 * * *"
     },
     {
-      "path": "/api/radar/scan",
-      "schedule": "0 22 * * *"
-    },
-    {
       "path": "/api/radar/roster",
       "schedule": "0 13 * * 1"
     }

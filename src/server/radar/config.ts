@@ -7,6 +7,7 @@ import type {
   ReactionType,
   RepEventType,
   RepStatus,
+  ScanDay,
   SignalKind,
   Tier,
   TrackedRole,
@@ -140,10 +141,11 @@ export const RADAR_ACTIVITY = {
   chargeHeadroom: 1.1,
   datasetPageSize: 500,
   // A (rep, kind) whose last successful run is older than this re-baselines:
-  // scans run twice a day, so a gap this long means the rep was not monitored
-  // (role switched off, competitor paused, budget truncation) and its backlog
-  // must not be posted one by one.
-  rebaselineAfterDays: 7,
+  // scheduled scans run on RadarSettings.scanDays, at least once a week, so a
+  // gap longer than a week plus margin (Hobby drift, catch-up) means the rep
+  // was not monitored (role switched off, competitor paused, budget
+  // truncation) and its backlog must not be posted one by one.
+  rebaselineAfterDays: 10,
 } as const;
 
 // Profile-scraper runs (enrichment and rep re-checks) take at most 10 URLs:
@@ -197,15 +199,26 @@ export const RADAR_ROSTER = {
   recheckMaxPerScan: 200,
   recheckBatchSize: RADAR_PROFILE_SCRAPER_BATCH,
   bulkNoticeThreshold: 40,
+  // harvestapi~linkedin-company-employees on Apify's FREE plan stops at 25
+  // items per run, logs "Free users are limited up to 25 items per run" and
+  // still SUCCEEDS with an empty statusMessage (seen in production
+  // 2026-10-13: maxItems 600/150/200/150 returned 25/25/0/25). A short run
+  // of exactly this size is treated as truncated (roster-truncation.ts).
+  freePlanItemCap: 25,
+  // Run-log characters read when a short roster run has no other evidence.
+  logMaxChars: 200_000,
 } as const;
 
-// Vercel cron schedules are UTC: scans at 14:00 and 22:00 (7am/3pm PDT,
-// 6am/2pm PST), roster Monday 13:00. On Hobby a cron fires anywhere within its
-// hour, so slot keys use the PT date + am/pm (activity) or the PT ISO week
-// (roster), which absorbs the drift.
+// Vercel cron schedules are UTC: the activity scan cron fires daily at 14:00
+// (7am PDT / 6am PST) and scans only on RadarSettings.scanDays (PT weekday;
+// other days skip with "not_scan_day"); roster Monday 13:00. On Hobby a cron
+// fires anywhere within its hour, so slot keys use the PT date (activity, one
+// slot per day) or the PT ISO week (roster), which absorbs the drift.
 export const RADAR_TIMING = {
   timeZone: "America/Los_Angeles",
-  vercelScanCronHoursUtc: [14, 22],
+  vercelScanCronHourUtc: 14,
+  // The QStash activity schedule's exact local hour (America/Los_Angeles).
+  scanHourPt: 7,
   vercelRosterCron: { weekdayUtc: 1, hourUtc: 13 },
   catchUpAfterMin: 75,
   catchUpWithinHours: 6,
@@ -231,12 +244,14 @@ export const RADAR_TIMING = {
 } as const;
 
 // Created by ensureRadarSchedules() ONLY when QStash is configured
-// (idempotent by scheduleId).
+// (idempotent by scheduleId). The activity schedule fires daily at 07:00 PT;
+// the scan route skips days not in RadarSettings.scanDays, so changing the
+// days needs no schedule change. It replaces the old "0 7,15" cron in place.
 export const RADAR_QSTASH_SCHEDULES = [
   {
     scheduleId: "radar-activity-scan",
     route: "scan",
-    cron: "CRON_TZ=America/Los_Angeles 0 7,15 * * *",
+    cron: "CRON_TZ=America/Los_Angeles 0 7 * * *",
   },
   {
     scheduleId: "radar-roster-weekly",
@@ -362,7 +377,10 @@ export const RADAR_WINDOW_LABELS: Record<
   all: { button: "All time", label: "all time", lead: "Across all scans" },
 };
 
-export const RADAR_DEFAULT_WINDOW: RadarWindow = "24h";
+// 7 days, not 24 hours: scheduled scans run only on RadarSettings.scanDays
+// (default Mon/Wed/Fri), so one scan can cover up to ~72h of activity. A 24h
+// default would hide most of what a Monday scan found.
+export const RADAR_DEFAULT_WINDOW: RadarWindow = "7d";
 export const ICP_FIT_THRESHOLD = 60;
 export const RADAR_TEXT_MAX = 2000;
 
@@ -380,6 +398,27 @@ export const TRACKED_ROLE_LABELS: Record<TrackedRole, string> = {
   solutions_engineer: "Solutions/Sales Engineer",
   ceo_founder: "CEO/Founder",
 };
+
+// ---- Scan days (RadarSettings.scanDays) ----
+// Scheduled activity scans run once a day at 07:00 PT on these weekdays only
+// (Apify cost control); a manual "Run scan now" works on any day.
+
+export const RADAR_DEFAULT_SCAN_DAYS: readonly ScanDay[] = [
+  "mon",
+  "wed",
+  "fri",
+];
+
+export const SCAN_DAY_LABELS: Record<ScanDay, { short: string; long: string }> =
+  {
+    mon: { short: "Mon", long: "Monday" },
+    tue: { short: "Tue", long: "Tuesday" },
+    wed: { short: "Wed", long: "Wednesday" },
+    thu: { short: "Thu", long: "Thursday" },
+    fri: { short: "Fri", long: "Friday" },
+    sat: { short: "Sat", long: "Saturday" },
+    sun: { short: "Sun", long: "Sunday" },
+  };
 
 export const REP_ROLE_PRIORITY: readonly TrackedRole[] = [
   "ceo_founder",

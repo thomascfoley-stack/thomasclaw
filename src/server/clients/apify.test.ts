@@ -15,6 +15,7 @@ import {
   getActorRun,
   getDatasetItems,
   getRunInput,
+  getRunLog,
   isApifyItemLimitText,
   isApifyPlanLimitError,
   startActorRun,
@@ -277,6 +278,10 @@ describe("item-limit detection", () => {
         "Free users are limited to 10 items per run. Please upgrade to a paid plan to scrape more items.",
       ),
     ).toBe(true);
+    // harvestapi~linkedin-company-employees run log, production 2026-10-13.
+    expect(
+      isApifyItemLimitText("Free users are limited up to 25 items per run"),
+    ).toBe(true);
     expect(isApifyItemLimitText("Profile not found")).toBe(false);
     expect(isApifyItemLimitText(null)).toBe(false);
   });
@@ -348,6 +353,29 @@ describe("getRunInput", () => {
   it("returns null on 404", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({}, 404));
     await expect(getRunInput("RunAbc12345")).resolves.toBeNull();
+  });
+});
+
+describe("getRunLog", () => {
+  it("reads the run log as text, capped, asking for text/plain", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response("line one\nFree users are limited up to 25 items per run", {
+        status: 200,
+        headers: { "Content-Type": "text/plain" },
+      }),
+    );
+    await expect(getRunLog("RunAbc12345", { maxChars: 8 })).resolves.toBe(
+      "line one",
+    );
+    expect(callUrl(0).pathname).toBe("/v2/actor-runs/RunAbc12345/log");
+    expect(callHeaders(0).get("Accept")).toBe("text/plain");
+  });
+
+  it("returns null on 404", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+    await expect(
+      getRunLog("RunAbc12345", { maxChars: 100 }),
+    ).resolves.toBeNull();
   });
 });
 

@@ -10,10 +10,12 @@ import { runRadarTick } from "~/server/radar/tick";
 import { ensureRadarSchedules } from "~/server/radar/schedules";
 import type { ScanTrigger, TickSource } from "~/server/radar/types";
 
-// Twice-daily activity scan (docs/competitor-radar.md, sections 1.2 and 3.2).
-// GET = Vercel Cron ("0 14 * * *", "0 22 * * *" UTC; Hobby fires anywhere
-// within the hour, which the PT am/pm slot key absorbs). POST = QStash
-// schedule (signed) or a manual bearer call. The response is fast: the scan
+// Daily activity scan at 07:00 PT, on scan days only (docs/competitor-radar.md,
+// sections 1.2 and 3.2). GET = Vercel Cron ("0 14 * * *" UTC = 7am PDT / 6am
+// PST; Hobby fires anywhere within the hour, which the PT-date slot key
+// absorbs). POST = QStash schedule (signed, 07:00 PT) or a manual bearer call.
+// On a PT weekday not in RadarSettings.scanDays a scheduled call skips with
+// "not_scan_day" (no scan row, no Apify run). The response is fast: the scan
 // row and its run rows are written in one transaction, then the Apify starts
 // and a tick run in after(). Skips are 200 so neither scheduler retries.
 export const maxDuration = 300;

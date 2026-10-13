@@ -11,7 +11,7 @@ import {
   radarWebhooksEnabled,
 } from "~/server/radar/runtime";
 import { nextScanLabel, nextScheduledScanAt } from "~/server/radar/scan-slots";
-import { getRadarSettings } from "~/server/radar/settings";
+import { getRadarSettings, scanDaysOf } from "~/server/radar/settings";
 import {
   ACTIVE_SCAN_STATUSES,
   SCAN_KINDS,
@@ -164,6 +164,7 @@ export const getSummary = radarProcedure
       );
     }
 
+    const schedule = { qstash, scanDays: scanDaysOf(settings) };
     return {
       asOf,
       asOfLabel: asOf ? formatPtLabel(asOf) : null,
@@ -193,8 +194,8 @@ export const getSummary = radarProcedure
             startedAt: activeScanRow.startedAt,
           }
         : null,
-      nextScanAt: nextScheduledScanAt(now, { qstash }),
-      nextScanLabel: nextScanLabel(now, { qstash }),
+      nextScanAt: nextScheduledScanAt(now, schedule),
+      nextScanLabel: nextScanLabel(now, schedule),
       tiers,
       signals,
       byCompetitor,

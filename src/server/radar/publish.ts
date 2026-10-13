@@ -16,10 +16,11 @@ import {
   actionLabel,
 } from "./config";
 import { buildRosterDigestParts } from "./roster";
+import { summarizeRosterTruncation } from "./roster-truncation";
 import { errorMessage, hasTime, newToken, type Deadline } from "./runs";
 import { radarDashboardUrl, radarQstashEnabled } from "./runtime";
 import { activitySlot, nextScanShortLabel, rosterSlot } from "./scan-slots";
-import { getRadarSettings, recordSlackOutcome } from "./settings";
+import { getRadarSettings, recordSlackOutcome, scanDaysOf } from "./settings";
 import {
   buildCeoLeadMessages,
   buildDigestMessages,
@@ -982,6 +983,9 @@ async function buildNoticeParts(scan: NoticeScan): Promise<SlackMessage[]> {
       error: true,
       isBaseline: true,
       repIds: true,
+      itemCount: true,
+      maxItems: true,
+      totalAvailable: true,
     },
   });
   const failed = runs.filter((r) => r.status === "failed");
@@ -1008,13 +1012,19 @@ async function buildNoticeParts(scan: NoticeScan): Promise<SlackMessage[]> {
       (r) =>
         `${r.purpose} #${r.batchNo} ${r.apifyStatus ?? r.error ?? "failed"}`,
     ),
-    planLimitRuns: runs.filter((r) => r.error === "apify_plan_limit").length,
+    // Refused runs only: a truncated roster run is processed with the same
+    // code (roster-truncation.ts) and is reported by `truncation` below.
+    planLimitRuns: runs.filter(
+      (r) => r.status === "failed" && r.error === "apify_plan_limit",
+    ).length,
+    truncation: scan.kind === "roster" ? summarizeRosterTruncation(runs) : null,
     baselineSignals: scan.baselineSignals,
     baselineReps,
     signalsExcluded: scan.signalsExcluded,
     error: scan.error,
     nextScanLabel: nextScanShortLabel(scan.completedAt ?? scan.startedAt, {
       qstash: radarQstashEnabled(),
+      scanDays: scanDaysOf(await getRadarSettings()),
     }),
     dashboardUrl: radarDashboardUrl(),
     costUsd: scan.costUsd,

@@ -127,9 +127,10 @@ beforeEach(() => {
 });
 
 describe("catch-up", () => {
-  // The morning slot's Vercel cron is 14:00 UTC (07:00 PDT).
-  const late = new Date("2026-10-13T15:20:00Z"); // 08:20 PDT, 80 min after 14:00 UTC
-  const early = new Date("2026-10-13T15:10:00Z"); // 70 min after
+  // The day's Vercel cron is 14:00 UTC (07:00 PDT). Wed Oct 14 is a default
+  // scan day (Mon, Wed, Fri); Tue Oct 13 is not.
+  const late = new Date("2026-10-14T15:20:00Z"); // Wed 08:20 PDT, 80 min after 14:00 UTC
+  const early = new Date("2026-10-14T15:10:00Z"); // 70 min after
 
   it("starts a missed slot for cron/qstash ticks in production, ≥ 75 min after the cron hour", async () => {
     resetEnv(PROD);
@@ -154,7 +155,7 @@ describe("catch-up", () => {
     await runRadarTick({ source: "cron", now: early, ...deadline() });
     await runRadarTick({
       source: "qstash",
-      now: new Date("2026-10-13T20:30:00Z"),
+      now: new Date("2026-10-14T20:30:00Z"),
       ...deadline(),
     });
     expect(m.startActivityScan).not.toHaveBeenCalled();
@@ -177,7 +178,36 @@ describe("catch-up", () => {
 
   it("not when the slot already has a scan", async () => {
     resetEnv(PROD);
-    seedScan({ slotKey: "activity:2026-10-13:am", status: "completed" });
+    seedScan({ slotKey: "activity:2026-10-14", status: "completed" });
+    await runRadarTick({ source: "cron", now: late, ...deadline() });
+    expect(m.startActivityScan).not.toHaveBeenCalled();
+  });
+
+  it("not on a non-scan day (PT weekday not in scanDays)", async () => {
+    resetEnv(PROD);
+    const tuesday = new Date("2026-10-13T15:20:00Z");
+    await runRadarTick({ source: "cron", now: tuesday, ...deadline() });
+    await runRadarTick({ source: "qstash", now: tuesday, ...deadline() });
+    expect(m.startActivityScan).not.toHaveBeenCalled();
+    expect(fakeDb.tables.radarScan).toHaveLength(0);
+  });
+
+  it("follows the configured scan days", async () => {
+    resetEnv(PROD);
+    fakeDb.seed("radarSettings", { scanDays: ["tue"] });
+    await runRadarTick({ source: "cron", now: late, ...deadline() });
+    expect(m.startActivityScan).not.toHaveBeenCalled();
+    const tuesday = new Date("2026-10-13T15:20:00Z");
+    await runRadarTick({ source: "cron", now: tuesday, ...deadline() });
+    expect(m.startActivityScan).toHaveBeenCalledWith({
+      trigger: "catchup",
+      now: tuesday,
+    });
+  });
+
+  it("not a second scan the same day: an old am/pm slot scan today counts", async () => {
+    resetEnv(PROD);
+    seedScan({ slotKey: "activity:2026-10-14:am", status: "completed" });
     await runRadarTick({ source: "cron", now: late, ...deadline() });
     expect(m.startActivityScan).not.toHaveBeenCalled();
   });

@@ -265,6 +265,15 @@ describe("finalizeRosterScan", () => {
     });
     expect(m.requestRadarTick).toHaveBeenCalledTimes(1);
   });
+
+  it("a truncated roster run (Apify free-plan cap) makes the scan partial, not completed", async () => {
+    const scan = finalizingScan("roster");
+    run(scan, "roster_sales", "processed", "SUCCEEDED").error =
+      "apify_plan_limit";
+    run(scan, "roster_leaders", "processed", "SUCCEEDED");
+    await finalizeRosterScan(str(scan.id), "fin_token", deadline());
+    expect(scan).toMatchObject({ status: "partial", runsFailed: 0 });
+  });
 });
 
 describe("reclaim and force", () => {
