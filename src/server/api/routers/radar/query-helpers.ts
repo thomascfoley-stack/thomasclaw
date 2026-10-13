@@ -1,0 +1,235 @@
+import "server-only";
+
+import { TRPCError } from "@trpc/server";
+import moment from "moment-timezone";
+import type { Prisma } from "~/generated/prisma/client";
+import { db } from "~/server/clients/db";
+import {
+  ICP_FIT_THRESHOLD,
+  RADAR_TIMING,
+  RADAR_WINDOW_HOURS,
+} from "~/server/radar/config";
+import type { ManualRepResult } from "~/server/radar/rep-actions";
+import {
+  monitoredRolesOf,
+  type RadarSettingsRow,
+} from "~/server/radar/settings";
+import type {
+  RadarWindow,
+  RepStatus,
+  Tier,
+  TrackedRole,
+} from "~/server/radar/types";
+
+// Shared query helpers for the radar tRPC router (docs/competitor-radar.md,
+// WP3). Every window and cut-off counts back from asOf, the tiersAsOf of the
+// latest finalized activity scan, so the dashboard and Slack agree.
+
+export const RADAR_SETTINGS_ID = "singleton";
+export const TERMINAL_SCAN_STATUSES = [
+  "completed",
+  "partial",
+  "failed",
+] as const;
+export const FEED_TEXT_MAX = 280;
+
+// Mirrors vercel.json (UTC schedules). Hobby fires anywhere within the hour.
+export const RADAR_VERCEL_CRONS: ReadonlyArray<{
+  path: string;
+  schedule: string;
+  label: string;
+}> = [
+  {
+    path: "/api/radar/scan",
+    schedule: "0 14 * * *",
+    label:
+      "Activity scan, 7 AM PDT / 6 AM PST (Hobby: may start up to an hour late)",
+  },
+  {
+    path: "/api/radar/scan",
+    schedule: "0 22 * * *",
+    label:
+      "Activity scan, 3 PM PDT / 2 PM PST (Hobby: may start up to an hour late)",
+  },
+  {
+    path: "/api/radar/roster",
+    schedule: "0 13 * * 1",
+    label:
+      "Roster refresh, Monday 6 AM PDT / 5 AM PST (Hobby: may start up to an hour late)",
+  },
+];
+
+// ---- asOf and windows -------------------------------------------------------
+
+// Latest activity scan with tiersAsOf set. Every finalize (completed, partial
+// or failed) recomputes tiers and records tiersAsOf.
+export async function getAsOf(): Promise<{
+  asOf: Date | null;
+  scanId: string | null;
+}> {
+  const scan = await db.radarScan.findFirst({
+    where: { kind: "activity", tiersAsOf: { not: null } },
+    orderBy: { tiersAsOf: "desc" },
+    select: { id: true, tiersAsOf: true },
+  });
+  if (!scan?.tiersAsOf) return { asOf: null, scanId: null };
+  return { asOf: scan.tiersAsOf, scanId: scan.id };
+}
+
+export function windowStart(asOf: Date, window: RadarWindow): Date | null {
+  const hours = RADAR_WINDOW_HOURS[window];
+  if (hours === null) return null;
+  return new Date(asOf.getTime() - hours * 3_600_000);
+}
+
+export function icpCompanyWhere(
+  icpOnly: boolean,
+): Prisma.RadarCompanyWhereInput {
+  if (!icpOnly) return {};
+  return {
+    OR: [
+      { icpFit: { gte: ICP_FIT_THRESHOLD } },
+      { icpFit: null, hasIcpBuyer: true },
+    ],
+  };
+}
+
+export function feedSignalWhere(a: {
+  asOf: Date;
+  window: RadarWindow;
+  icpOnly: boolean;
+  companyId?: string;
+  competitorSlug?: string;
+  includeExcluded?: boolean;
+}): Prisma.RadarSignalWhereInput {
+  const start = windowStart(a.asOf, a.window);
+  const base: Prisma.RadarSignalWhereInput = {
+    firstSeenAt: { lte: a.asOf },
+    ...(start ? { actedAt: { gt: start } } : {}),
+    ...(a.companyId ? { companyId: a.companyId } : {}),
+    ...(a.competitorSlug ? { competitor: { slug: a.competitorSlug } } : {}),
+  };
+  const ready: Prisma.RadarSignalWhereInput = {
+    status: "ready",
+    company: { is: { excludedAs: null, ...icpCompanyWhere(a.icpOnly) } },
+  };
+  if (a.includeExcluded) {
+    return { ...base, OR: [ready, { status: "excluded" }] };
+  }
+  return { ...base, ...ready };
+}
+
+// Accounts shown for a window: never an excluded company, tiered, with a
+// ready signal inside the window. Cooled only appears under "all".
+export function accountWhere(a: {
+  asOf: Date;
+  window: RadarWindow;
+  icpOnly: boolean;
+}): Prisma.RadarCompanyWhereInput {
+  const start = windowStart(a.asOf, a.window);
+  return {
+    excludedAs: null,
+    tier: a.window === "all" ? { not: null } : { in: ["super", "hot", "warm"] },
+    ...(start ? { lastSignalAt: { gt: start } } : {}),
+    ...icpCompanyWhere(a.icpOnly),
+  };
+}
+
+export function monitoredRepWhere(
+  roles: readonly TrackedRole[],
+): Prisma.RadarRepWhereInput {
+  return {
+    status: "active",
+    OR: [{ pinned: true }, { role: { in: [...roles] } }],
+  };
+}
+
+export function accountTiersFor(window: RadarWindow): Tier[] {
+  return window === "all"
+    ? ["super", "hot", "warm", "cooled"]
+    : ["super", "hot", "warm"];
+}
+
+// ---- String columns -> typed values ----------------------------------------
+
+// The radar_* kind/status columns are plain strings (docs D11). Narrow them to
+// their const tuples without casts; unknown values come back as null.
+export function member<T extends string>(
+  values: readonly T[],
+  v: string | null | undefined,
+): T | null {
+  if (v === null || v === undefined) return null;
+  return values.find((x) => x === v) ?? null;
+}
+
+export function clampFeedText(s: string | null): string | null {
+  if (!s) return null;
+  const t = s.trim();
+  if (!t) return null;
+  return t.length > FEED_TEXT_MAX ? `${t.slice(0, FEED_TEXT_MAX - 1)}…` : t;
+}
+
+// ---- Time -------------------------------------------------------------------
+
+// "Oct 13, 7:00 AM PT" (server-side formatting uses moment-timezone).
+export function formatPtLabel(d: Date): string {
+  return moment(d).tz(RADAR_TIMING.timeZone).format("MMM D, h:mm A [PT]");
+}
+
+// Month-to-date spend counts from the start of the current month in PT.
+export function monthStartPt(now: Date): Date {
+  return moment(now).tz(RADAR_TIMING.timeZone).startOf("month").toDate();
+}
+
+// ---- Settings and Slack status ---------------------------------------------
+
+export function settingsView(row: RadarSettingsRow) {
+  return {
+    slackChannelId: row.slackChannelId,
+    slackChannelLabel: row.slackChannelLabel,
+    monitoredRoles: monitoredRolesOf(row),
+    activityMaxItemsPerProfile: row.activityMaxItemsPerProfile,
+    activityBatchSize: row.activityBatchSize,
+    scanBudgetUsd: row.scanBudgetUsd,
+    monthlyBudgetUsd: row.monthlyBudgetUsd,
+    enrichMaxPersonsPerScan: row.enrichMaxPersonsPerScan,
+    publishMaxAgeHours: row.publishMaxAgeHours,
+    corroborationWindowDays: row.corroborationWindowDays,
+    digMaxItemsPerProfile: row.digMaxItemsPerProfile,
+    digCooldownDays: row.digCooldownDays,
+    maxDigsPerScan: row.maxDigsPerScan,
+    digBudgetUsd: row.digBudgetUsd,
+    updatedByEmail: row.updatedByEmail,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export type SlackStatus = "ok" | "no_sender" | "error";
+
+// "error" when the last failure is newer than the last success.
+export function slackStatusOf(row: {
+  slackSenderUserId: string | null;
+  lastSlackOkAt: Date | null;
+  lastSlackErrorAt: Date | null;
+}): SlackStatus {
+  if (!row.slackSenderUserId) return "no_sender";
+  if (
+    row.lastSlackErrorAt &&
+    (!row.lastSlackOkAt ||
+      row.lastSlackErrorAt.getTime() > row.lastSlackOkAt.getTime())
+  ) {
+    return "error";
+  }
+  return "ok";
+}
+
+// ---- Manual rep actions -----------------------------------------------------
+
+// ok:false codes are TRPCError codes (NOT_FOUND | CONFLICT | BAD_REQUEST).
+export function unwrapManualRepResult(r: ManualRepResult): {
+  repId: string;
+  status: RepStatus;
+} {
+  if (!r.ok) throw new TRPCError({ code: r.code, message: r.message });
+  return { repId: r.repId, status: r.status };
+}

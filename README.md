@@ -163,7 +163,16 @@ For Telegram, point your bot's webhook at `<NEXT_PUBLIC_APP_URL>/api/telegram-we
 | `HYDRADB_COLLECTION` _(optional)_ | Prefix for the per-user collections (`<prefix>_<instanceId>`), e.g. to separate prod and staging in one database |
 | `HYDRADB_BASE_URL` _(optional)_ | Override the HydraDB API host (default `https://api.hydradb.com`) |
 | `SIGNUP_RESTRICTED` _(optional)_ | `true` gates account creation to `ALLOWED_EMAIL_DOMAINS` / `ALLOWED_EMAILS` / `SIGNUP_INVITE_CODE`. Registration is open otherwise |
-| `ALLOWED_EMAIL_DOMAINS` _(optional)_ | Comma-separated domains allowed to sign up when `SIGNUP_RESTRICTED=true` (none are allowed by default) |
+| `ALLOWED_EMAIL_DOMAINS` _(optional)_ | Comma-separated domains. When set, **sign-in** (every session: password, username, Google, Vercel) and sign-up are limited to these domains plus `ALLOWED_EMAILS`; with `SIGNUP_RESTRICTED=true` it is also the sign-up allow-list. Unset = no domain gate (unchanged behaviour). Existing off-domain sessions are not ended - purge them when turning it on |
+| `ALLOWED_EMAILS` _(optional)_ | Comma-separated exact addresses allowed in addition to `ALLOWED_EMAIL_DOMAINS` |
+| `GOOGLE_HOSTED_DOMAIN` _(optional)_ | Google `hd` account-chooser hint, e.g. `hydradb.com` (a hint only; `AUTH_DOMAIN_LOCK` does the real check) |
+| `AUTH_DOMAIN_LOCK` _(optional)_ | `true` (needs `ALLOWED_EMAIL_DOMAINS`): no password sign-up, unverified users can't sign in, no SSO linking onto unverified password accounts, and Google accounts count as verified only with a Workspace `hd` in the allowed domains. Required in production for Competitor Radar |
+| `AUTH_SSO_ONLY` _(optional)_ | `true` turns off password sign-in and sign-up (ignored unless Google or Vercel sign-in is configured) |
+| `SSO_VERCEL_CLIENT_ID` / `SSO_VERCEL_CLIENT_SECRET` _(optional)_ | Enable "Continue with Vercel" (redirect URI `/api/auth/callback/vercel`) |
+| `APIFY_TOKEN` _(optional)_ | Turns on Competitor Radar scans (`/dashboard/radar`); Radar fails closed without it |
+| `RADAR_APIFY_WEBHOOK_SECRET` _(optional)_ | 32+ char secret for Apify run webhooks; without it Radar polls runs instead |
+| `RADAR_ALLOWED_EMAIL_DOMAINS` _(optional)_ | Domains whose **verified** users may open Radar (default `hydradb.com`) |
+| `RADAR_ALLOWED_EMAILS` _(optional)_ | Exact addresses that may open Radar (still need a verified email) |
 | `TELEGRAM_BOT_TOKEN` _(optional)_ | Telegram bot |
 | `TELEGRAM_BOT_USERNAME` _(optional)_ | Telegram bot |
 | `TELEGRAM_WEBHOOK_SECRET` _(optional)_ | Telegram webhook auth |

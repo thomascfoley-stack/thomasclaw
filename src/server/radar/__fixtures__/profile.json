@@ -1,0 +1,38 @@
+{
+  "id": "ACoAAExampleAuthorPriya02",
+  "publicIdentifier": "priya-sample-0002",
+  "linkedinUrl": "https://www.linkedin.com/in/priya-sample-0002",
+  "firstName": "Priya",
+  "lastName": "Sample",
+  "emails": [],
+  "headline": "Senior Data Engineer at Example AI",
+  "location": {
+    "linkedinText": "Seattle, Washington, United States",
+    "countryCode": "US"
+  },
+  "currentPosition": [
+    {
+      "position": "Senior Data Engineer",
+      "companyName": "Example AI",
+      "companyUniversalName": "example-ai",
+      "companyLinkedinUrl": "https://www.linkedin.com/company/example-ai/",
+      "companyId": "90000077",
+      "endDate": { "text": "Present" }
+    }
+  ],
+  "experience": [
+    {
+      "position": "Senior Data Engineer",
+      "companyName": "Example AI",
+      "companyLinkedinUrl": "https://www.linkedin.com/company/example-ai/",
+      "endDate": { "text": "Present" }
+    },
+    {
+      "position": "Data Engineer",
+      "companyName": "Example Analytics Inc.",
+      "companyLinkedinUrl": "https://www.linkedin.com/company/example-analytics/",
+      "endDate": { "text": "Mar 2024" }
+    }
+  ],
+  "originalQuery": "https://www.linkedin.com/in/priya-sample-0002"
+}

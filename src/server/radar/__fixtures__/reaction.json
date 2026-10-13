@@ -1,0 +1,46 @@
+{
+  "id": "7300000000000000101",
+  "action": "Jordan Example likes this",
+  "linkedinUrl": "https://www.linkedin.com/feed/update/urn:li:activity:7300000000000000101?utm_source=example",
+  "createdAt": "2026-10-09T03:12:45.100Z",
+  "createdAtTimestamp": 1791515565100,
+  "postId": "7300000000000000001",
+  "actor": {
+    "id": "ACoAAExampleRepJordan0001",
+    "linkedinUrl": "https://www.linkedin.com/in/jordan-example-0001?miniProfileUrn=example",
+    "picture": {
+      "url": "https://media.example.com/jordan.png",
+      "width": 800,
+      "height": 800
+    }
+  },
+  "post": {
+    "id": "7300000000000000001",
+    "linkedinUrl": "https://www.linkedin.com/posts/priya-sample-0002_vector-recall-drift",
+    "content": "  Notes on recall drift at 50M vectors & what we changed in our retrieval stack.  ",
+    "contentAttributes": [],
+    "author": {
+      "id": "ACoAAExampleAuthorPriya02",
+      "universalName": null,
+      "publicIdentifier": "priya-sample-0002",
+      "type": "profile",
+      "name": "Priya Sample",
+      "linkedinUrl": "https://www.linkedin.com/in/priya-sample-0002?trk=example",
+      "info": "Senior Data Engineer at Example AI",
+      "website": "https://www.example-ai.dev",
+      "urn": "900000001",
+      "profileId": "ACoAAExampleAuthorPriya02"
+    },
+    "postedAt": {
+      "timestamp": 1791396000000,
+      "date": "2026-10-07T18:00:00.000Z",
+      "postedAgoShort": "5d"
+    },
+    "postImages": [],
+    "shareLinkedinUrl": "https://www.linkedin.com/feed/update/urn:li:share:7300000000000000002",
+    "engagement": { "likes": 40, "comments": 3, "shares": 0, "reactions": [] }
+  },
+  "query": {
+    "profile": "https://www.linkedin.com/in/ACwAAExampleRepUrnJordan01"
+  }
+}

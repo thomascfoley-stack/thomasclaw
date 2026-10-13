@@ -99,6 +99,33 @@ export const env = createEnv({
     // Registration is OPEN to everyone by default. Set SIGNUP_RESTRICTED="true"
     // to re-gate sign-up behind the allowed domains / emails / invite code.
     SIGNUP_RESTRICTED: z.enum(["true", "false"]).optional(),
+
+    // Competitor Deal Radar (docs/competitor-radar.md). All optional.
+    // APIFY_TOKEN: Apify API token (Bearer). Without it Radar fails closed:
+    //   scans skip with "not_configured" and the dashboard says so.
+    // RADAR_APIFY_WEBHOOK_SECRET: shared secret Apify sends back in the
+    //   X-Radar-Webhook-Secret header (openssl rand -hex 32). Without it, or
+    //   when NEXT_PUBLIC_APP_URL is not public https, webhooks are off and
+    //   Radar polls Apify from the tick instead.
+    // RADAR_ALLOWED_EMAIL_DOMAINS / RADAR_ALLOWED_EMAILS: who may open Radar
+    //   (csv; domains default to "hydradb.com"). A verified email is required.
+    // GOOGLE_HOSTED_DOMAIN: Google `hd` hint, e.g. "hydradb.com".
+    APIFY_TOKEN: z.string().optional(),
+    RADAR_APIFY_WEBHOOK_SECRET: z.string().min(32).optional(),
+    RADAR_ALLOWED_EMAIL_DOMAINS: z.string().optional(),
+    RADAR_ALLOWED_EMAILS: z.string().optional(),
+    GOOGLE_HOSTED_DOMAIN: z.string().optional(),
+
+    // Stricter auth controls (docs/competitor-radar.md section 6), optional:
+    // AUTH_DOMAIN_LOCK="true" disables password sign-up, denies unverified
+    //   users and checks Google's hd claim (ignored without ALLOWED_EMAIL_DOMAINS).
+    // AUTH_SSO_ONLY="true" turns off password sign-in and sign-up when an SSO
+    //   provider is configured.
+    // SSO_VERCEL_CLIENT_ID / SSO_VERCEL_CLIENT_SECRET enable "Sign in with Vercel".
+    AUTH_DOMAIN_LOCK: z.enum(["true", "false"]).optional(),
+    AUTH_SSO_ONLY: z.enum(["true", "false"]).optional(),
+    SSO_VERCEL_CLIENT_ID: z.string().optional(),
+    SSO_VERCEL_CLIENT_SECRET: z.string().optional(),
   },
   client: {
     NEXT_PUBLIC_APP_URL: z.string().url(),
@@ -141,6 +168,15 @@ export const env = createEnv({
     ALLOWED_EMAILS: process.env.ALLOWED_EMAILS,
     SIGNUP_INVITE_CODE: process.env.SIGNUP_INVITE_CODE,
     SIGNUP_RESTRICTED: process.env.SIGNUP_RESTRICTED,
+    APIFY_TOKEN: process.env.APIFY_TOKEN,
+    RADAR_APIFY_WEBHOOK_SECRET: process.env.RADAR_APIFY_WEBHOOK_SECRET,
+    RADAR_ALLOWED_EMAIL_DOMAINS: process.env.RADAR_ALLOWED_EMAIL_DOMAINS,
+    RADAR_ALLOWED_EMAILS: process.env.RADAR_ALLOWED_EMAILS,
+    GOOGLE_HOSTED_DOMAIN: process.env.GOOGLE_HOSTED_DOMAIN,
+    AUTH_DOMAIN_LOCK: process.env.AUTH_DOMAIN_LOCK,
+    AUTH_SSO_ONLY: process.env.AUTH_SSO_ONLY,
+    SSO_VERCEL_CLIENT_ID: process.env.SSO_VERCEL_CLIENT_ID,
+    SSO_VERCEL_CLIENT_SECRET: process.env.SSO_VERCEL_CLIENT_SECRET,
 
     // Client URL resolution:
     //  - dev: derive from PORT so `PORT=3001 pnpm dev` just works
