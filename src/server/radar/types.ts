@@ -142,6 +142,9 @@ export const DIG_SKIP_REASONS = [
   "monthly_budget",
   "no_reps",
   "dig_failed",
+  // The competitor's reps were all dug (for another lead) within
+  // RADAR_CEO_LEADS.competitorDigCooldownDays: their history is stored.
+  "competitor_recently_dug",
 ] as const;
 export type DigSkipReason = (typeof DIG_SKIP_REASONS)[number];
 

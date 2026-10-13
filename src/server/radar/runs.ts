@@ -32,7 +32,11 @@ import {
 } from "./config";
 import { requestRadarTick } from "./dispatch";
 import { applyProfileEnrichment } from "./enrich";
-import { ingestActivityItems, type IngestCtx } from "./ingest";
+import {
+  digIngestCutoffs,
+  ingestActivityItems,
+  type IngestCtx,
+} from "./ingest";
 import { runTimeoutSecsFor, type PlannedRun } from "./plan";
 import { applyRepRechecks, ingestRosterItems } from "./roster";
 import {
@@ -584,11 +588,20 @@ async function ingestPage(
     case "dig_comments": {
       // Same ingest path and dedupe; the rows are baseline rows (the plan
       // sets isBaseline), so they are stored and tiered but never posted.
+      // Engagements newer than the rep's last regular run are left to the
+      // next regular run, which posts them (digIngestCutoffs).
+      const activity = DIG_PURPOSE_ACTIVITY[purpose];
       const r = await ingestActivityItems(ctx, {
-        purpose: DIG_PURPOSE_ACTIVITY[purpose],
+        purpose: activity,
         repIds: row.repIds,
         items,
         isBaseline: true,
+        actedUpTo: await digIngestCutoffs({
+          scanId: row.scanId,
+          purpose: activity,
+          repIds: row.repIds,
+          now: ctx.now,
+        }),
       });
       return {
         items: items.length,

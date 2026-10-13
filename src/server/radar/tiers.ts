@@ -5,6 +5,7 @@ import "server-only";
 // plus that company's CORROBORATED CEO leads (4.8). A CEO engagement by
 // itself is tiered like any other signal; only a corroborated lead makes the
 // company Super.
+import type { Prisma } from "~/generated/prisma/client";
 import { RADAR_TIER_RULES, TIER_RANK } from "./config";
 import type { SignalStatus, Tier } from "./types";
 
@@ -43,6 +44,16 @@ const WINDOW_MS = RADAR_TIER_RULES.windowDays * DAY_MS;
 
 export function tierWindowStart(asOf: Date): Date {
   return new Date(asOf.getTime() - WINDOW_MS);
+}
+
+// A CEO lead that can still make its company Super: inside its watch, and
+// its CEO engagement inside the tier window (rows written before expiresAt
+// was capped at ceoActedAt + 30 d can have a later expiresAt).
+export function liveLeadWhere(now: Date) {
+  return {
+    expiresAt: { gt: now },
+    ceoActedAt: { gt: tierWindowStart(now) },
+  } satisfies Prisma.RadarCeoLeadWhereInput;
 }
 
 // (asOf - 30 d, asOf]: a signal exactly 30 days old is out.

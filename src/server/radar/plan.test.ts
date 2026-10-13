@@ -372,6 +372,55 @@ describe("planDigRuns (CEO lead digs)", () => {
     ).toEqual([{ competitorId: "comp_a", reason: "max_digs" }]);
   });
 
+  it("the runs' charge caps (headroom + per-run rounding) never exceed the budget", () => {
+    const sumCaps = (p: ReturnType<typeof planDigRuns>) =>
+      Math.round(p.runs.reduce((n, r) => n + r.maxChargeUsd, 0) * 100) / 100;
+
+    // $0.20 = 1 rep's items, but its two runs are capped at $0.11 each.
+    const tight = planDigRuns([{ competitorId: "comp_a", reps: [rep(1)] }], {
+      ...o,
+      budgetUsd: 0.2,
+    });
+    expect(sumCaps(tight)).toBeLessThanOrEqual(0.2);
+    expect(tight.skipped).toEqual([
+      { competitorId: "comp_a", reason: "budget" },
+    ]);
+
+    // Defaults: $3 across 15 reps (+ a second competitor sharing it).
+    const reps = Array.from({ length: 15 }, (_, i) => rep(i + 1));
+    const plan = planDigRuns(
+      [
+        { competitorId: "comp_a", reps },
+        { competitorId: "comp_b", reps: [rep(40), rep(41)] },
+      ],
+      { ...o, batchSize: 10 },
+    );
+    expect(sumCaps(plan)).toBeLessThanOrEqual(3);
+    expect(plan.digs[0]?.repIds).toHaveLength(13);
+  });
+
+  it("keeps the whole dig phase within maxConcurrentRuns (batches grow, then digs wait)", () => {
+    const competitors = Array.from({ length: 20 }, (_, c) => ({
+      competitorId: `comp_${String(c).padStart(2, "0")}`,
+      reps: Array.from({ length: 30 }, (_, i) => rep(c * 100 + i + 1)),
+    }));
+    const plan = planDigRuns(competitors, {
+      budgetUsd: 50,
+      perProfile: 5,
+      maxDigs: 20,
+      batchSize: 10,
+    });
+    expect(plan.runs.length).toBeLessThanOrEqual(20);
+    expect(plan.runs.length).toBeGreaterThan(0);
+    // Every planned dig keeps all its reps (in one batch per kind) ...
+    for (const d of plan.digs) expect(d.repIds).toHaveLength(30);
+    // ... and the digs that do not fit wait for the next scan.
+    expect(plan.digs).toHaveLength(10);
+    expect(plan.skipped.filter((s) => s.reason === "max_digs")).toHaveLength(
+      10,
+    );
+  });
+
   it("numbers batches per purpose across competitors", () => {
     const plan = planDigRuns(
       [

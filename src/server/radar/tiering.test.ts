@@ -206,6 +206,48 @@ describe("recomputeTiers", () => {
     });
   });
 
+  it("a company Super only through a lead (every engagement excluded as non-technical) still gets first/lastSignalAt, so the dashboard lists it", async () => {
+    const c = company("Lead Only Co");
+    const ceoSignal = signal(c, {
+      authorPersonId: "p1",
+      repIsCeo: true,
+      actedAt: ago(2),
+      status: "excluded",
+      excludedReason: "non_technical_author",
+      readyAt: null,
+    });
+    const repSignal = signal(c, {
+      authorPersonId: "p2",
+      actedAt: ago(40),
+      firstSeenAt: ago(40),
+      status: "excluded",
+      excludedReason: "non_technical_author",
+      readyAt: null,
+    });
+    const ceo = seedRep({ n: 9, competitorSlug: "pinecone", isCeo: true });
+    fakeDb.seed("radarCeoLead", {
+      competitorId: competitorId("pinecone"),
+      companyId: c.id,
+      ceoRepId: ceo.id,
+      triggeringSignalId: ceoSignal.id,
+      ceoActedAt: ago(2),
+      status: "corroborated",
+      expiresAt: new Date(asOf.getTime() + 28 * DAY),
+      corroboratingSignalIds: [repSignal.id],
+      tierReason: "Pinecone CEO + AE Rep E. engaged here",
+    });
+
+    await recomputeTiers(asOf);
+
+    expect(c).toMatchObject({
+      tier: "super",
+      signals30d: 0,
+      people30d: 0,
+      firstSignalAt: ago(40),
+      lastSignalAt: ago(2),
+    });
+  });
+
   it("a none_found or expired lead never makes a company Super", async () => {
     const c = company("Watched Co");
     signal(c, { authorPersonId: "p1", repIsCeo: true });
