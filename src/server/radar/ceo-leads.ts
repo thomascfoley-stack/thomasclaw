@@ -2,7 +2,11 @@ import "server-only";
 
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import { RADAR_CEO_LEADS, TRACKED_ROLE_LABELS } from "./config";
+import {
+  RADAR_CEO_LEADS,
+  RADAR_TIER_RULES,
+  TRACKED_ROLE_LABELS,
+} from "./config";
 import { selectPersonsToEnrich } from "./enrich";
 import { resolvePendingSignals } from "./ingest";
 import { shortPersonName } from "./linkedin";
@@ -24,6 +28,7 @@ import {
   monthToDateUsd,
   type RadarSettingsRow,
 } from "./settings";
+import { liveLeadWhere } from "./tiers";
 import {
   CEO_LEAD_STATUSES,
   DIG_PURPOSES,
@@ -49,8 +54,12 @@ import {
 //       in finalize.
 // Corroborated -> Super (recomputeTiers) -> the usual escalation alert.
 // Not corroborated -> none_found: watched (re-checked every scan, no more
-// dig spend) until expiresAt. Every write is a conditional update on the
-// status that was read, so duplicate webhooks/ticks/advancers are harmless.
+// dig spend) until expiresAt. A corroborated lead is re-checked too: when no
+// rep engagement is left inside the window it goes back to none_found.
+// expiresAt never passes ceoActedAt + the 30-day tier window, so a lead is
+// watched exactly while it can make the company Super. Every write is a
+// conditional update on the status that was read, so duplicate
+// webhooks/ticks/advancers are harmless.
 
 const DAY_MS = 86_400_000;
 const TERMINAL_SCAN: readonly string[] = ["completed", "partial", "failed"];
@@ -119,12 +128,30 @@ function unique<T>(values: Iterable<T | null | undefined>): T[] {
   return [...out];
 }
 
-function watchUntil(now: Date): Date {
-  return new Date(now.getTime() + RADAR_CEO_LEADS.watchDays * DAY_MS);
+const TIER_WINDOW_MS = RADAR_TIER_RULES.windowDays * DAY_MS;
+
+// End of a lead's watch: watchDays from now, but never past the end of the
+// CEO engagement's tier window. recomputeTiers counts a corroborated lead
+// only while ceoActedAt is inside that window, so a lead watched (and
+// corroborated) later could never make the company Super.
+export function leadExpiresAt(ceoActedAt: Date, now: Date): Date {
+  return new Date(
+    Math.min(
+      now.getTime() + RADAR_CEO_LEADS.watchDays * DAY_MS,
+      ceoActedAt.getTime() + TIER_WINDOW_MS,
+    ),
+  );
 }
 
-function laterOf(a: Date, b: Date): Date {
-  return a.getTime() >= b.getTime() ? a : b;
+// A dig run "completed" when it SUCCEEDED or stored anything before it
+// failed (timed out, aborted or stopped on an Apify plan limit after
+// readAndIngest): its rows are stored, so re-digging would pay twice for
+// them. Only runs that failed before producing data are retried.
+export function digRunProducedData(r: {
+  status: string;
+  itemCount: number;
+}): boolean {
+  return r.status === "processed" || r.itemCount > 0;
 }
 
 function pairKey(competitorId: string, companyId: string): string {
@@ -144,7 +171,8 @@ export async function syncCeoLeads(a: {
   scanId: string | null;
 }): Promise<SyncCeoLeadsResult> {
   const out: SyncCeoLeadsResult = { created: 0, reopened: 0, refreshed: 0 };
-  const cutoff = new Date(a.now.getTime() - RADAR_CEO_LEADS.watchDays * DAY_MS);
+  // Older CEO engagements can no longer make a company Super (tier window).
+  const cutoff = new Date(a.now.getTime() - TIER_WINDOW_MS);
   const signals = await db.radarSignal.findMany({
     where: {
       repIsCeo: true,
@@ -233,7 +261,7 @@ export async function syncCeoLeads(a: {
                 statusChangedAt: a.now,
                 firstSeenAt: a.now,
                 firstSeenScanId: a.scanId,
-                expiresAt: watchUntil(a.now),
+                expiresAt: leadExpiresAt(t.actedAt, a.now),
               },
             ]
           : [],
@@ -260,7 +288,7 @@ export async function syncCeoLeads(a: {
           ceoActedAt: t.actedAt,
           firstSeenAt: a.now,
           firstSeenScanId: a.scanId,
-          expiresAt: watchUntil(a.now),
+          expiresAt: leadExpiresAt(t.actedAt, a.now),
           lastEvaluatedAt: null,
           digScanId: null,
           digRunIds: [],
@@ -279,14 +307,15 @@ export async function syncCeoLeads(a: {
       continue;
     }
     // Same lead, newer CEO engagement: refresh the trigger and extend the
-    // watch. The status is untouched (no new dig spend).
+    // watch. The status is untouched (no new dig spend); a corroborated
+    // lead is re-checked against the window by evaluateCeoLeads.
     const res = await db.radarCeoLead.updateMany({
       where: { id: lead.id, ceoActedAt: lead.ceoActedAt },
       data: {
         ceoRepId: t.repId,
         triggeringSignalId: t.id,
         ceoActedAt: t.actedAt,
-        expiresAt: laterOf(lead.expiresAt, watchUntil(a.now)),
+        expiresAt: leadExpiresAt(t.actedAt, a.now),
       },
     });
     out.refreshed += res.count;
@@ -349,6 +378,7 @@ const LEAD_SELECT = {
   companyId: true,
   ceoRepId: true,
   status: true,
+  ceoActedAt: true,
   expiresAt: true,
   digScanId: true,
   digRunIds: true,
@@ -360,11 +390,16 @@ export type EvaluateCeoLeadsResult = {
   corroborated: number;
   noneFound: number;
   requeued: number;
+  // Corroborated leads with no rep engagement left inside the window.
+  lapsed: number;
 };
 
 // Digging leads are completed when their dig scan is finalizing (scanId) or
-// already terminal (a crashed or reaped scan). queued and none_found leads
-// inside their watch are re-checked; corroborated leads stay corroborated.
+// already terminal (a crashed or reaped scan). queued, none_found and
+// corroborated leads inside their watch are re-checked: a corroborated lead
+// whose rep engagements all left corroborationWindowDays goes back to
+// none_found (no longer Super), and is corroborated again if a newer one
+// arrives.
 export async function evaluateCeoLeads(a: {
   now: Date;
   settings: RadarSettingsRow;
@@ -374,11 +409,15 @@ export async function evaluateCeoLeads(a: {
     corroborated: 0,
     noneFound: 0,
     requeued: 0,
+    lapsed: 0,
   };
   const rows = await db.radarCeoLead.findMany({
     where: {
       OR: [
-        { status: { in: ["queued", "none_found"] }, expiresAt: { gt: a.now } },
+        {
+          status: { in: ["queued", "none_found", "corroborated"] },
+          ...liveLeadWhere(a.now),
+        },
         { status: "digging" },
       ],
     },
@@ -455,7 +494,7 @@ export async function evaluateCeoLeads(a: {
             .flatMap((l) => l.digRunIds),
         },
       },
-      select: { id: true, status: true, repIds: true },
+      select: { id: true, status: true, repIds: true, itemCount: true },
     }),
     loadNonCeoReps(unique(leads.map((l) => l.competitorId)), a.settings),
   ]);
@@ -475,9 +514,8 @@ export async function evaluateCeoLeads(a: {
     const runs = lead.digRunIds
       .map((id) => runById.get(id))
       .filter((r): r is NonNullable<typeof r> => !!r);
-    const dugReps = unique(
-      runs.filter((r) => r.status === "processed").flatMap((r) => r.repIds),
-    ).length;
+    const completedRuns = runs.filter(digRunProducedData);
+    const dugReps = unique(completedRuns.flatMap((r) => r.repIds)).length;
     const storedCount = storedReps.get(lead.competitorId)?.length ?? 0;
 
     if (matches.length > 0) {
@@ -490,6 +528,24 @@ export async function evaluateCeoLeads(a: {
           roleLabel: role.success ? TRACKED_ROLE_LABELS[role.data] : null,
         };
       });
+      const signalIds = matches
+        .slice(0, RADAR_CEO_LEADS.maxCorroboratingSignals)
+        .map((m) => m.id);
+      const reason = corroborationReason(name, distinctReps);
+      if (status === "corroborated") {
+        // Still corroborated: keep the evidence current (the oldest rep
+        // engagements leave the window, newer ones arrive).
+        await db.radarCeoLead.updateMany({
+          where: { id: lead.id, status: "corroborated" },
+          data: {
+            lastEvaluatedAt: a.now,
+            corroboratingSignalIds: signalIds,
+            tierReason: reason,
+            repsChecked: Math.max(lead.repsChecked, storedCount),
+          },
+        });
+        continue;
+      }
       const res = await db.radarCeoLead.updateMany({
         where: { id: lead.id, status: lead.status },
         data: {
@@ -497,10 +553,8 @@ export async function evaluateCeoLeads(a: {
           statusChangedAt: a.now,
           corroboratedAt: a.now,
           lastEvaluatedAt: a.now,
-          corroboratingSignalIds: matches
-            .slice(0, RADAR_CEO_LEADS.maxCorroboratingSignals)
-            .map((m) => m.id),
-          tierReason: corroborationReason(name, distinctReps),
+          corroboratingSignalIds: signalIds,
+          tierReason: reason,
           repsChecked: Math.max(
             lead.repsChecked,
             status === "digging" ? dugReps : storedCount,
@@ -514,14 +568,33 @@ export async function evaluateCeoLeads(a: {
       continue;
     }
 
+    if (status === "corroborated") {
+      // Every corroborating rep engagement is now older than the window:
+      // no longer Super. Watched like any none_found lead (no dig spend).
+      const res = await db.radarCeoLead.updateMany({
+        where: { id: lead.id, status: "corroborated" },
+        data: {
+          status: "none_found",
+          statusChangedAt: a.now,
+          lastEvaluatedAt: a.now,
+          corroboratingSignalIds: [],
+          corroboratedAt: null,
+          tierReason: null,
+          repsChecked: Math.max(lead.repsChecked, storedCount),
+        },
+      });
+      out.lapsed += res.count;
+      continue;
+    }
+
     if (status === "digging") {
-      const anyProcessed = runs.some((r) => r.status === "processed");
+      const anyCompleted = completedRuns.length > 0;
       const allTerminal = runs.every((r) =>
         (TERMINAL_RUN_STATUSES as readonly string[]).includes(r.status),
       );
-      if (!anyProcessed && allTerminal) {
-        // The dig produced nothing usable (every run failed): retry on a
-        // later scan, without holding the cooldown, up to maxDigAttempts.
+      if (!anyCompleted && allTerminal) {
+        // Every run failed before producing any data: retry on a later
+        // scan, without holding the cooldown, up to maxDigAttempts.
         const retry = lead.digAttempts < RADAR_CEO_LEADS.maxDigAttempts;
         const res = await db.radarCeoLead.updateMany({
           where: { id: lead.id, status: "digging" },
@@ -534,7 +607,7 @@ export async function evaluateCeoLeads(a: {
             repsChecked: Math.max(lead.repsChecked, storedCount),
             ...(retry
               ? { lastDigAt: null }
-              : { expiresAt: laterOf(lead.expiresAt, watchUntil(a.now)) }),
+              : { expiresAt: leadExpiresAt(lead.ceoActedAt, a.now) }),
           },
         });
         if (retry) out.requeued += res.count;
@@ -550,7 +623,7 @@ export async function evaluateCeoLeads(a: {
           digCompletedAt: a.now,
           digSkipReason: null,
           repsChecked: Math.max(lead.repsChecked, dugReps),
-          expiresAt: laterOf(lead.expiresAt, watchUntil(a.now)),
+          expiresAt: leadExpiresAt(lead.ceoActedAt, a.now),
         },
       });
       out.noneFound += res.count;
@@ -565,13 +638,33 @@ export async function evaluateCeoLeads(a: {
   return out;
 }
 
+// Reps covered by a dig run that produced data since `since`.
+async function recentlyDugRepIds(
+  competitorIds: readonly string[],
+  since: Date,
+): Promise<Set<string>> {
+  if (competitorIds.length === 0) return new Set();
+  const runs = await db.radarApifyRun.findMany({
+    where: {
+      purpose: { in: [...DIG_PURPOSES] },
+      competitorId: { in: [...competitorIds] },
+      processedAt: { gt: since },
+    },
+    select: { status: true, itemCount: true, repIds: true },
+  });
+  return new Set(runs.filter(digRunProducedData).flatMap((r) => r.repIds));
+}
+
 // ---- 3. expire ----
 
 export async function expireCeoLeads(now: Date): Promise<number> {
   const res = await db.radarCeoLead.updateMany({
     where: {
       status: { in: ["queued", "none_found", "corroborated"] },
-      expiresAt: { lte: now },
+      OR: [
+        { expiresAt: { lte: now } },
+        { ceoActedAt: { lte: new Date(now.getTime() - TIER_WINDOW_MS) } },
+      ],
     },
     data: { status: "expired", statusChangedAt: now },
   });
@@ -614,7 +707,7 @@ export async function planCeoLeadDigs(
   await evaluateCeoLeads({ now, settings });
 
   const queued: LeadToDig[] = await db.radarCeoLead.findMany({
-    where: { status: "queued", expiresAt: { gt: now } },
+    where: { status: "queued", ...liveLeadWhere(now) },
     orderBy: [{ firstSeenAt: "asc" }, { id: "asc" }],
     select: { id: true, competitorId: true, lastDigAt: true },
   });
@@ -645,10 +738,54 @@ export async function planCeoLeadDigs(
     });
   }
 
-  const order = unique(toDig.map((l) => l.competitorId));
+  // (c) Reps already dug (for any lead of the competitor) recently: their
+  // last 3 months are stored and the regular scans keep them fresh, so a
+  // second dig would mostly re-buy the same items. Only the competitor's
+  // other reps are dug; with none left, the stored check above is all the
+  // lead gets.
+  const recentlyDug = await recentlyDugRepIds(
+    unique(toDig.map((l) => l.competitorId)),
+    new Date(
+      now.getTime() -
+        Math.min(
+          RADAR_CEO_LEADS.competitorDigCooldownDays,
+          settings.digCooldownDays,
+        ) *
+          DAY_MS,
+    ),
+  );
+  const order: string[] = [];
+  const allRecentlyDug: string[] = [];
+  for (const competitorId of unique(toDig.map((l) => l.competitorId))) {
+    const all = reps.get(competitorId) ?? [];
+    if (all.length > 0 && all.every((r) => recentlyDug.has(r.id))) {
+      allRecentlyDug.push(competitorId);
+    } else {
+      order.push(competitorId);
+    }
+  }
+  for (const competitorId of allRecentlyDug) {
+    await db.radarCeoLead.updateMany({
+      where: {
+        id: {
+          in: toDig
+            .filter((l) => l.competitorId === competitorId)
+            .map((l) => l.id),
+        },
+        status: "queued",
+      },
+      data: {
+        status: "none_found",
+        statusChangedAt: now,
+        lastEvaluatedAt: now,
+        digSkipReason: "competitor_recently_dug",
+        repsChecked: reps.get(competitorId)?.length ?? 0,
+      },
+    });
+  }
   const groups: DigCompetitor[] = order.map((competitorId) => ({
     competitorId,
-    reps: reps.get(competitorId) ?? [],
+    reps: (reps.get(competitorId) ?? []).filter((r) => !recentlyDug.has(r.id)),
   }));
   const monthlyLeft = Math.max(
     0,
@@ -823,9 +960,15 @@ export async function finalizeCeoLeads(scanId: string, now: Date) {
       finalizingScanId: scanId,
     });
     const expired = await expireCeoLeads(now);
-    if (evaluated.corroborated + evaluated.noneFound + expired > 0) {
+    if (
+      evaluated.corroborated +
+        evaluated.noneFound +
+        evaluated.lapsed +
+        expired >
+      0
+    ) {
       console.warn(
-        `[radar] scan ${scanId} CEO leads: ${evaluated.corroborated} corroborated, ${evaluated.noneFound} none found, ${evaluated.requeued} requeued, ${expired} expired`,
+        `[radar] scan ${scanId} CEO leads: ${evaluated.corroborated} corroborated, ${evaluated.noneFound} none found, ${evaluated.lapsed} lapsed, ${evaluated.requeued} requeued, ${expired} expired`,
       );
     }
   } catch (error) {

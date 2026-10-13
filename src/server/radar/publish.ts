@@ -33,7 +33,7 @@ import {
   type DigestSignal,
   type EscalationItem,
 } from "./slack-format";
-import { escalationTarget } from "./tiers";
+import { escalationTarget, liveLeadWhere } from "./tiers";
 import {
   ACTIVE_SCAN_STATUSES,
   ACTIVITY_PURPOSES,
@@ -694,7 +694,7 @@ async function loadCeoLeadItems(
     where: {
       status: { in: [...ANNOUNCED_CEO_LEAD_STATUSES] },
       announceClaimToken: null,
-      expiresAt: { gt: now },
+      ...liveLeadWhere(now),
     },
     orderBy: [{ firstSeenAt: "asc" }, { id: "asc" }],
     take: 100,

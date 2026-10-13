@@ -26,6 +26,18 @@ function sameDate(a: Date | null, b: Date | null): boolean {
   return (a?.getTime() ?? null) === (b?.getTime() ?? null);
 }
 
+function laterDate(a: Date | null, b: Date | null): Date | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.getTime() >= b.getTime() ? a : b;
+}
+
+function earlierDate(a: Date | null, b: Date | null): Date | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.getTime() <= b.getTime() ? a : b;
+}
+
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
@@ -67,6 +79,7 @@ export async function recomputeTiers(
         competitorId: true,
         ceoActedAt: true,
         tierReason: true,
+        corroboratingSignalIds: true,
       },
     }),
   ]);
@@ -89,6 +102,42 @@ export async function recomputeTiers(
     });
     byCompany.set(s.companyId, list);
   }
+  // A company can be Super through a lead whose CEO and rep engagements are
+  // all excluded as non_technical_author (they count for a lead), so it may
+  // have no ready signal at all. The lead's engagements count as activity
+  // for first/lastSignalAt, which the dashboard's window filter and sort
+  // use, so the Super account Slack escalates is listed too.
+  const corroborating = new Map(
+    (
+      await db.radarSignal.findMany({
+        where: {
+          id: {
+            in: [...new Set(leads.flatMap((l) => l.corroboratingSignalIds))],
+          },
+          firstSeenAt: { lte: asOf },
+          actedAt: { lte: asOf },
+        },
+        select: { id: true, actedAt: true },
+      })
+    ).map((s) => [s.id, s.actedAt]),
+  );
+  const leadSpan = new Map<string, { first: Date | null; last: Date | null }>();
+  for (const l of leads) {
+    const dates = [
+      l.ceoActedAt,
+      ...l.corroboratingSignalIds.flatMap((id) => {
+        const at = corroborating.get(id);
+        return at ? [at] : [];
+      }),
+    ];
+    const cur = leadSpan.get(l.companyId) ?? { first: null, last: null };
+    for (const d of dates) {
+      cur.first = earlierDate(cur.first, d);
+      cur.last = laterDate(cur.last, d);
+    }
+    leadSpan.set(l.companyId, cur);
+  }
+
   const leadsByCompany = new Map<string, TierCeoLead[]>();
   for (const l of leads) {
     const name = competitorName.get(l.competitorId) ?? "Unknown";
@@ -181,10 +230,17 @@ export async function recomputeTiers(
       asOf,
       leadsByCompany.get(c.id) ?? [],
     );
-    const s = span.get(c.id) ?? {
+    const ready = span.get(c.id) ?? {
       first: c.firstSignalAt,
       last: c.lastSignalAt,
     };
+    const fromLead = leadSpan.get(c.id);
+    const s = fromLead
+      ? {
+          first: earlierDate(ready.first, fromLead.first),
+          last: laterDate(ready.last, fromLead.last),
+        }
+      : ready;
     const buyer = hasBuyer.has(c.id);
     const oldTier = parseTier(c.tier);
     const alertedTier = alertedTierAfterRecompute({

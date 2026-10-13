@@ -507,11 +507,13 @@ function ceoLeadGroup(i: CeoLeadItem): Group {
       const why =
         i.skipReason === "cooldown"
           ? "; dug recently, stored engagement only"
-          : i.skipReason === "no_reps"
-            ? "; no active reps to dig"
-            : i.skipReason === "dig_failed"
-              ? "; the dig runs failed"
-              : "";
+          : i.skipReason === "competitor_recently_dug"
+            ? `; ${competitor}'s reps were dug recently, stored engagement only`
+            : i.skipReason === "no_reps"
+              ? "; no active reps to dig"
+              : i.skipReason === "dig_failed"
+                ? "; the dig runs failed"
+                : "";
       head = `${emoji} ${company} · ${trigger}\n   No ${competitor} rep engagement there in ${i.corroborationWindowDays} days (${plural(i.repsChecked, "rep", "reps")} checked${why}). Watching until ${esc(moment(i.watchUntil).tz(RADAR_TIMING.timeZone).format("MMM D"), 20)}.`;
       break;
     }

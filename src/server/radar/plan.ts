@@ -397,8 +397,12 @@ const DIG_KINDS: ReadonlyArray<{
 // postedLimit RADAR_CEO_LEADS.digPostedLimit), covering every queued lead of
 // that competitor. Competitors are taken in the given order (oldest lead
 // first). At most maxDigs digs; reps are kept in compareRepPriority order
-// while the worst-case cost fits budgetUsd (shared by all digs of the scan).
-// Dig rows are baseline rows: stored and tiered, never posted one by one.
+// while the sum of the runs' Apify charge caps (maxChargeUsd, headroom and
+// per-run rounding included) fits budgetUsd, shared by all digs of the scan:
+// budgetUsd is a true worst case. Batches grow (like planActivityRuns) until
+// all digs fit RADAR_ACTIVITY.maxConcurrentRuns; digs that still do not fit
+// wait ("max_digs"). Dig rows are baseline rows: stored and tiered, never
+// posted one by one.
 export function planDigRuns(
   competitors: readonly DigCompetitor[],
   o: {
@@ -411,44 +415,96 @@ export function planDigRuns(
   const per = Math.max(1, Math.floor(o.perProfile));
   const perRepCost =
     per * (RADAR_PRICES_USD.reaction + RADAR_PRICES_USD.comment);
-  const size = Math.min(
+  const minSize = Math.min(
     Math.max(Math.floor(o.batchSize), 10),
     RADAR_ACTIVITY.maxBatchSize,
   );
+  // Worst-case charge of digging `reps` reps in batches of `size`.
+  const capFor = (reps: number, size: number): number => {
+    let total = 0;
+    for (const spec of DIG_KINDS) {
+      for (let left = reps; left > 0; left -= size) {
+        total += chargeFor(Math.min(left, size) * per, spec.price);
+      }
+    }
+    return total;
+  };
   const plan: DigPlan = { digs: [], runs: [], skipped: [], estimatedUsd: 0 };
   let budgetLeft = Math.max(0, o.budgetUsd);
-  const nextBatch: Record<DigPurpose, number> = {
-    dig_reactions: 1,
-    dig_comments: 1,
-  };
+  const chosen: Array<{
+    competitorId: string;
+    kept: PlannableRep[];
+    total: number;
+  }> = [];
 
   for (const c of competitors) {
     if (c.reps.length === 0) {
       plan.skipped.push({ competitorId: c.competitorId, reason: "no_reps" });
       continue;
     }
-    if (plan.digs.length >= Math.max(0, Math.floor(o.maxDigs))) {
+    if (chosen.length >= Math.max(0, Math.floor(o.maxDigs))) {
       plan.skipped.push({ competitorId: c.competitorId, reason: "max_digs" });
       continue;
     }
-    const affordable = Math.floor(budgetLeft / perRepCost + EPS);
+    // Caps at the smallest batch size: larger batches only lower the sum
+    // (ceil(a + b) <= ceil(a) + ceil(b)), so the budget holds after growth.
+    const ordered = [...c.reps].sort(compareRepPriority);
+    let affordable = Math.min(
+      ordered.length,
+      Math.floor(budgetLeft / perRepCost + EPS),
+    );
+    while (affordable > 0 && capFor(affordable, minSize) > budgetLeft + EPS) {
+      affordable -= 1;
+    }
     if (affordable <= 0) {
       plan.skipped.push({ competitorId: c.competitorId, reason: "budget" });
       continue;
     }
-    const ordered = [...c.reps].sort(compareRepPriority);
-    const kept = ordered.slice(0, affordable);
-    const cost = kept.length * perRepCost;
-    budgetLeft -= cost;
+    budgetLeft -= capFor(affordable, minSize);
+    chosen.push({
+      competitorId: c.competitorId,
+      kept: ordered.slice(0, affordable),
+      total: ordered.length,
+    });
+  }
+
+  // Concurrency: grow the batch size, then drop the last digs, until every
+  // run of the dig phase can run at once.
+  const runCount = (size: number) =>
+    chosen.reduce(
+      (sum, d) => sum + DIG_KINDS.length * Math.ceil(d.kept.length / size),
+      0,
+    );
+  const largest = chosen.reduce((max, d) => Math.max(max, d.kept.length), 0);
+  let size = minSize;
+  while (runCount(size) > RADAR_ACTIVITY.maxConcurrentRuns) {
+    if (size < Math.min(largest, RADAR_ACTIVITY.maxBatchSize)) {
+      size = Math.min(size + 10, RADAR_ACTIVITY.maxBatchSize);
+      continue;
+    }
+    const dropped = chosen.pop();
+    if (!dropped) break;
+    plan.skipped.push({
+      competitorId: dropped.competitorId,
+      reason: "max_digs",
+    });
+  }
+
+  const nextBatch: Record<DigPurpose, number> = {
+    dig_reactions: 1,
+    dig_comments: 1,
+  };
+  for (const d of chosen) {
+    const cost = d.kept.length * perRepCost;
     plan.estimatedUsd += cost;
     plan.digs.push({
-      competitorId: c.competitorId,
-      repIds: kept.map((r) => r.id),
-      repsSkipped: ordered.length - kept.length,
+      competitorId: d.competitorId,
+      repIds: d.kept.map((r) => r.id),
+      repsSkipped: d.total - d.kept.length,
       estimatedUsd: round2(cost),
     });
     for (const spec of DIG_KINDS) {
-      for (const batch of chunk(kept, size)) {
+      for (const batch of chunk(d.kept, size)) {
         const maxItems = batch.length * per;
         plan.runs.push({
           purpose: spec.purpose,
@@ -462,7 +518,7 @@ export function planDigRuns(
           repIds: batch.map((r) => r.id),
           personIds: [],
           isBaseline: true,
-          competitorId: c.competitorId,
+          competitorId: d.competitorId,
           maxItems,
           maxChargeUsd: chargeFor(maxItems, spec.price),
           timeoutSecs: RADAR_ACTIVITY.runTimeoutSecs,

@@ -12,6 +12,7 @@ import { isSelfPost, resolveSignalStatus } from "./exclusions";
 import { normalizeCompanyName, normalizeProfileUrl } from "./linkedin";
 import { normalizeActivityItem } from "./normalize";
 import { classifyAuthorPersona } from "./persona";
+import { effectiveMonitorState } from "./plan";
 import { isUniqueViolation } from "./runs";
 import {
   buildSignalRow,
@@ -21,6 +22,7 @@ import {
 import {
   COMPANY_EXCLUSIONS,
   ENRICH_STATUSES,
+  PURPOSE_KIND,
   SIGNAL_STATUSES,
   type ActivityPurpose,
   type CompanyExclusion,
@@ -445,6 +447,61 @@ function authorRepCompetitor(
   return url ? (known.byUrl.get(url) ?? null) : null;
 }
 
+const NEWER_THAN_STEADY_RUN = "newer_than_steady_run";
+
+// CEO lead dig rows are stored as baseline rows (never posted) and share the
+// dedupe key with regular activity rows. An engagement newer than the rep's
+// last successful regular run (this scan's, else the monitor's) is new
+// activity, not backlog: a dig storing it first would make the next regular
+// run drop it as a duplicate, so it would never be posted. Those items are
+// left to the next regular run (the lead is re-evaluated against them on
+// that scan). Reps that are still baselining (no steady monitor) get no
+// cutoff: their next regular run is a baseline run anyway.
+export async function digIngestCutoffs(a: {
+  scanId: string;
+  purpose: ActivityPurpose;
+  repIds: readonly string[];
+  now: Date;
+}): Promise<Map<string, Date>> {
+  const out = new Map<string, Date>();
+  if (a.repIds.length === 0) return out;
+  const repIds = [...a.repIds];
+  const [scan, runs, monitors] = await Promise.all([
+    db.radarScan.findUnique({
+      where: { id: a.scanId },
+      select: { startedAt: true },
+    }),
+    db.radarApifyRun.findMany({
+      where: {
+        scanId: a.scanId,
+        purpose: a.purpose,
+        status: "processed",
+        apifyStatus: "SUCCEEDED",
+      },
+      select: { repIds: true },
+    }),
+    db.radarRepMonitor.findMany({
+      where: { repId: { in: repIds }, kind: PURPOSE_KIND[a.purpose] },
+      select: { repId: true, monitoredSince: true, lastSuccessAt: true },
+    }),
+  ]);
+  // This scan's regular run succeeded: finalize will stamp the monitor with
+  // the scan's start, and the next regular run reads from there.
+  const okThisScan = new Set(runs.flatMap((r) => r.repIds));
+  for (const m of monitors) {
+    const state = effectiveMonitorState(m, a.now);
+    if (state.monitoredSince !== null && state.lastSuccessAt !== null) {
+      out.set(m.repId, state.lastSuccessAt);
+    }
+  }
+  if (scan) {
+    for (const repId of repIds) {
+      if (okThisScan.has(repId)) out.set(repId, scan.startedAt);
+    }
+  }
+  return out;
+}
+
 export async function ingestActivityItems(
   ctx: IngestCtx,
   a: {
@@ -452,6 +509,9 @@ export async function ingestActivityItems(
     repIds: readonly string[];
     items: readonly JsonValue[];
     isBaseline: boolean;
+    // CEO lead digs only: per rep, items acted after this are left out
+    // (see digIngestCutoffs).
+    actedUpTo?: ReadonlyMap<string, Date>;
   },
 ): Promise<ActivityIngestResult> {
   const result: ActivityIngestResult = {
@@ -501,8 +561,16 @@ export async function ingestActivityItems(
     const rep =
       (n.queryProfile ? exact.get(n.queryProfile) : undefined) ??
       (normKey ? byNormalized.get(normKey) : undefined);
-    if (rep) mapped.push({ n, rep });
-    else skip("unmapped");
+    if (!rep) {
+      skip("unmapped");
+      continue;
+    }
+    const upTo = a.actedUpTo?.get(rep.id);
+    if (upTo && n.actedAt && n.actedAt.getTime() > upTo.getTime()) {
+      skip(NEWER_THAN_STEADY_RUN);
+      continue;
+    }
+    mapped.push({ n, rep });
   }
   if (mapped.length === 0) return result;
   await learnRepIdentity(mapped);
@@ -622,7 +690,9 @@ export async function ingestActivityItems(
     if (status) result.insertedByStatus[status] += 1;
   }
   // Unmapped or malformed items point at a contract problem; log them.
-  const odd = Object.entries(result.skipped).filter(([k]) => k !== "no_author");
+  const odd = Object.entries(result.skipped).filter(
+    ([k]) => k !== "no_author" && k !== NEWER_THAN_STEADY_RUN,
+  );
   if (odd.length > 0) {
     console.warn(
       `[radar] ingest run=${ctx.runId} skipped ${JSON.stringify(Object.fromEntries(odd))}`,

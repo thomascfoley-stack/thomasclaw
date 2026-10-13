@@ -296,8 +296,14 @@ export const RADAR_CEO_LEADS = {
   watchDays: 30,
   // Apify postedLimit for dig runs (filters by the POST's date).
   digPostedLimit: "3months",
-  // A dig whose runs all failed is retried on a later scan this many times.
+  // A dig whose runs all failed before producing any data is retried on a
+  // later scan this many times.
   maxDigAttempts: 2,
+  // A rep dug (for any lead of its competitor) within this many days, or
+  // within digCooldownDays when that is shorter, is not dug again: its last
+  // 3 months are already stored and the regular scans keep them fresh. The
+  // stored-signal check still runs for every lead.
+  competitorDigCooldownDays: 14,
   // Corroborating signal ids kept on the lead (newest first).
   maxCorroboratingSignals: 20,
 } as const;
@@ -318,7 +324,7 @@ export const TIER_LABELS: Record<Tier, string> = {
 
 export const TIER_RULE_TEXT: Record<Tier, string> = {
   super:
-    "Reps from 2 or more competitors engaged with technical people at the company, or a competitor's CEO engaged with someone there AND another rep from that competitor engaged with someone there recently (90 days by default).",
+    "Reps from 2 or more competitors engaged with technical people at the company, or a competitor's CEO engaged with someone there in the last 30 days AND another rep from that competitor engaged with someone there recently (90 days by default).",
   hot: "Reps from one competitor engaged with 2 or more technical people at the company.",
   warm: "One competitor engaged with one technical person.",
   cooled: "No competitor activity in 30 days. Listed under All time only.",
@@ -566,6 +572,7 @@ export const DIG_SKIP_REASON_LABELS: Record<DigSkipReason, string> = {
   monthly_budget: "Waiting: monthly budget",
   no_reps: "No active reps to check",
   dig_failed: "Dig runs failed",
+  competitor_recently_dug: "Reps dug recently for another lead",
 };
 
 export const REP_STATUS_LABELS: Record<RepStatus, string> = {

@@ -27,8 +27,8 @@ export function AccountsView({
 }) {
   const windowLabel = RADAR_WINDOW_LABELS[params.window].label;
 
-  const selectCompany = (companyId: string) => {
-    update({ companyId });
+  const selectCompany = (companyId: string, showExcluded?: boolean) => {
+    update(showExcluded ? { companyId, showExcluded } : { companyId });
     document
       .getElementById(RADAR_FEED_ANCHOR_ID)
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -72,7 +72,11 @@ export function AccountsView({
           </div>
 
           <ErrorBoundary>
-            <CeoLeadsCard onSelectCompany={selectCompany} />
+            <CeoLeadsCard
+              // A lead's engagements may be excluded as non-technical (they
+              // still count for a lead): show them in the company's feed.
+              onSelectCompany={(id) => selectCompany(id, true)}
+            />
           </ErrorBoundary>
 
           <ErrorBoundary>

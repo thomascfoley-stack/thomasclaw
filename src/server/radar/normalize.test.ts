@@ -148,6 +148,55 @@ describe("normalizeReactionItem", () => {
     );
   });
 
+  it("only type 'profile' is a person: a missing or unknown type with a publicIdentifier is never a person", () => {
+    const withAuthor = (author: Record<string, JsonValue>) => {
+      const item = clone(reactionFixture);
+      const post = clone(reactionFixture.post);
+      post.author = author;
+      item.post = post;
+      return normalizeReactionItem(item);
+    };
+    const base = clone(reactionFixture.post.author);
+
+    // Missing type, profile-like fields: dropped, not a person.
+    const missing = { ...base };
+    delete missing.type;
+    expect(reason(withAuthor(missing))).toBe("no_author");
+    expect(reason(withAuthor({ ...base, type: null }))).toBe("no_author");
+    // A showcase page with a publicIdentifier: dropped.
+    expect(
+      reason(
+        withAuthor({
+          type: "showcase",
+          name: "Example AI News",
+          publicIdentifier: "example-ai-news",
+          linkedinUrl: "https://www.linkedin.com/showcase/example-ai-news",
+        }),
+      ),
+    ).toBe("no_author");
+    // An unknown type that names a company page: a page author (excluded
+    // later as company_page_post).
+    const page = ok(
+      withAuthor({
+        type: "page",
+        name: "Example AI News",
+        publicIdentifier: "example-ai-news",
+        universalName: "example-ai-news",
+      }),
+    );
+    expect(page.author).toEqual({
+      type: "company",
+      company: {
+        name: "Example AI News",
+        universalName: "example-ai-news",
+        linkedinCompanyId: null,
+        linkedinUrl: "https://www.linkedin.com/company/example-ai-news",
+      },
+    });
+    // type "profile" is still a person.
+    expect(ok(withAuthor(base)).author.type).toBe("person");
+  });
+
   it("non-object input -> invalid_item; wrong field types -> invalid_item", () => {
     expect(reason(normalizeReactionItem("nope"))).toBe("invalid_item");
     expect(reason(normalizeReactionItem(null))).toBe("invalid_item");

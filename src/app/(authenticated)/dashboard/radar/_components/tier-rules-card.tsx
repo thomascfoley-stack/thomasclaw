@@ -39,7 +39,8 @@ export function TierRulesCard() {
           opens a CEO lead. Radar then checks that competitor&apos;s other reps
           (stored activity first, then a deeper pull); if one of them engaged
           with anyone at the company recently (90 days by default), it becomes
-          Super.
+          Super. It stays Super while the CEO&apos;s engagement is under 30 days
+          old and a rep engagement is inside that window.
         </p>
       </CardContent>
     </Card>

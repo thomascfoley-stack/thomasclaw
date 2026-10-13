@@ -95,11 +95,17 @@ function normalizeAuthor(
 ): AuthorRef | null {
   if (!author) return null;
 
-  if (author.type === "company") {
+  // Only post.author.type "profile" is a PERSON (docs 4.2, D7). A company
+  // page, or any other or missing type that names a company page, is a page
+  // author: stored, then excluded as company_page_post, so it never counts
+  // toward a tier, a CEO lead or an alert. Any other author (showcase page,
+  // group, unknown) is dropped as no_author.
+  if (author.type !== "profile") {
     const slug =
       author.universalName && isSafeLinkedinSlug(author.universalName)
         ? author.universalName
         : companySlugFromUrl(author.linkedinUrl);
+    if (author.type !== "company" && !slug) return null;
     const numeric = slug != null && /^\d{1,20}$/.test(slug);
     const company: CompanyRef = {
       name: clampText(author.name, NAME_MAX),
@@ -110,9 +116,6 @@ function normalizeAuthor(
     if (!company.name && !slug) return null;
     return { type: "company", company };
   }
-
-  const hasIdentifier = typeof author.publicIdentifier === "string";
-  if (author.type !== "profile" && !hasIdentifier) return null;
 
   const linkedinProfileId =
     profileIdOrNull(author.id) ?? profileIdOrNull(author.profileId);
