@@ -11,12 +11,14 @@ import {
   publishPendingSignals,
   publishScanNotice,
 } from "./publish";
+import { runQualityStage } from "./quality";
 import { isTruncatedRosterRun } from "./roster-truncation";
 import { errorMessage, newToken, type Deadline } from "./runs";
 import { recomputeTiers, stampPublishable } from "./tiering";
 import {
   ACTIVE_SCAN_STATUSES,
   ACTIVITY_PURPOSES,
+  COUNTED_SIGNAL_WHERE,
   PURPOSE_KIND,
   ROSTER_PURPOSES,
   TERMINAL_RUN_STATUSES,
@@ -80,8 +82,22 @@ export async function finalizeActivityScan(
   });
   if (scan?.status !== "finalizing" || scan.lockedBy !== lockToken) return;
 
-  // 1. Late enrichment resolves pending signals.
+  // 1. Late enrichment resolves pending signals; then signal quality
+  //    (4.9) judges every new ready row: only "signal" rows count toward
+  //    CEO leads, tiers, alerts and Slack. Rows the judge cannot decide in
+  //    time stay unjudged and are retried by the tick.
   await resolvePendingSignals({ now: new Date() });
+  try {
+    await runQualityStage({
+      now: new Date(),
+      deadline: o,
+      scope: { kind: "pending" },
+    });
+  } catch (error) {
+    console.error(
+      `[radar] finalize ${scanId}: quality stage failed, rows stay unjudged: ${errorMessage(error instanceof Error ? error : null)}`,
+    );
+  }
 
   // 2. Baseline/freshness per (rep, kind), from runs that SUCCEEDED only.
   const runs = await db.radarApifyRun.findMany({
@@ -112,7 +128,7 @@ export async function finalizeActivityScan(
   await stampPublishable(asOf);
   const [signalsReady, signalsExcluded] = await Promise.all([
     db.radarSignal.count({
-      where: { firstSeenScanId: scanId, status: "ready" },
+      where: { firstSeenScanId: scanId, ...COUNTED_SIGNAL_WHERE },
     }),
     db.radarSignal.count({
       where: { firstSeenScanId: scanId, status: "excluded" },

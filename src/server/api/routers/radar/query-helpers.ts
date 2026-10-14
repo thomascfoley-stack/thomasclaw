@@ -15,11 +15,13 @@ import {
   scanDaysOf,
   type RadarSettingsRow,
 } from "~/server/radar/settings";
-import type {
-  RadarWindow,
-  RepStatus,
-  Tier,
-  TrackedRole,
+import {
+  COUNTED_SIGNAL_WHERE,
+  type FeedFilter,
+  type RadarWindow,
+  type RepStatus,
+  type Tier,
+  type TrackedRole,
 } from "~/server/radar/types";
 
 // Shared query helpers for the radar tRPC router (docs/competitor-radar.md,
@@ -91,13 +93,19 @@ export function icpCompanyWhere(
   };
 }
 
+// Feed rows by filter (docs/competitor-radar.md 4.9):
+//   signals  - ready AND judged "signal" (the only rows that count; KPI
+//              tiles and competitor bars use this one)
+//   unjudged - ready, not judged yet or the judge was unavailable
+//   noise    - excluded by the quality stage (noise_* reasons), to audit
+//   excluded - every other exclusion (non-technical author, colleague, ...)
 export function feedSignalWhere(a: {
   asOf: Date;
   window: RadarWindow;
   icpOnly: boolean;
   companyId?: string;
   competitorSlug?: string;
-  includeExcluded?: boolean;
+  filter?: FeedFilter;
 }): Prisma.RadarSignalWhereInput {
   const start = windowStart(a.asOf, a.window);
   const base: Prisma.RadarSignalWhereInput = {
@@ -106,15 +114,35 @@ export function feedSignalWhere(a: {
     ...(a.companyId ? { companyId: a.companyId } : {}),
     ...(a.competitorSlug ? { competitor: { slug: a.competitorSlug } } : {}),
   };
-  const ready: Prisma.RadarSignalWhereInput = {
-    status: "ready",
+  const company: Prisma.RadarSignalWhereInput = {
     company: { is: { excludedAs: null, ...icpCompanyWhere(a.icpOnly) } },
   };
-  if (a.includeExcluded) {
-    return { ...base, OR: [ready, { status: "excluded" }] };
+  switch (a.filter ?? "signals") {
+    case "signals":
+      return { ...base, ...COUNTED_SIGNAL_WHERE, ...company };
+    case "unjudged":
+      return {
+        ...base,
+        status: "ready",
+        OR: [{ qualityVerdict: null }, { qualityVerdict: "unjudged" }],
+        ...company,
+      };
+    case "noise":
+      return {
+        ...base,
+        status: "excluded",
+        excludedReason: { startsWith: NOISE_REASON_PREFIX },
+      };
+    case "excluded":
+      return {
+        ...base,
+        status: "excluded",
+        NOT: [{ excludedReason: { startsWith: NOISE_REASON_PREFIX } }],
+      };
   }
-  return { ...base, ...ready };
 }
+
+export const NOISE_REASON_PREFIX = "noise_";
 
 // Accounts shown for a window: never an excluded company, tiered, with a
 // ready signal inside the window. Cooled only appears under "all".

@@ -2,7 +2,12 @@ import {
   RADAR_DEFAULT_WINDOW,
   RADAR_WINDOW_LABELS,
 } from "~/server/radar/config";
-import { RADAR_WINDOWS, type RadarWindow } from "~/server/radar/types";
+import {
+  FEED_FILTERS,
+  RADAR_WINDOWS,
+  type FeedFilter,
+  type RadarWindow,
+} from "~/server/radar/types";
 
 export const RADAR_VIEWS = ["accounts", "reps", "settings"] as const;
 export type RadarView = (typeof RADAR_VIEWS)[number];
@@ -12,7 +17,8 @@ export type RadarParams = {
   window: RadarWindow;
   icpOnly: boolean;
   companyId: string | null;
-  showExcluded: boolean;
+  // Signal feed filter (docs/competitor-radar.md 4.9).
+  feed: FeedFilter;
 };
 
 export const RADAR_FEED_PAGE_SIZE = 50;
@@ -40,6 +46,10 @@ export function parseRadarWindow(
   return isOneOf(RADAR_WINDOWS, value) ? value : RADAR_DEFAULT_WINDOW;
 }
 
+export function parseFeedFilter(value: string | null | undefined): FeedFilter {
+  return isOneOf(FEED_FILTERS, value) ? value : "signals";
+}
+
 export function parseRadarParams(
   get: (key: string) => string | null | undefined,
 ): RadarParams {
@@ -49,7 +59,13 @@ export function parseRadarParams(
     window: parseRadarWindow(get("window")),
     icpOnly: get("icp") === "1",
     companyId: company && COMPANY_ID_PATTERN.test(company) ? company : null,
-    showExcluded: get("excluded") === "1",
+    // "excluded=1" is the pre-quality "Show excluded" link.
+    feed:
+      get("feed") !== null && get("feed") !== undefined
+        ? parseFeedFilter(get("feed"))
+        : get("excluded") === "1"
+          ? "excluded"
+          : "signals",
   };
 }
 
@@ -59,7 +75,7 @@ export function radarParamsToQuery(p: RadarParams): string {
   if (p.window !== RADAR_DEFAULT_WINDOW) q.set("window", p.window);
   if (p.icpOnly) q.set("icp", "1");
   if (p.companyId) q.set("company", p.companyId);
-  if (p.showExcluded) q.set("excluded", "1");
+  if (p.feed !== "signals") q.set("feed", p.feed);
   return q.toString();
 }
 
@@ -73,14 +89,14 @@ export function radarSummaryInput(p: RadarParams): {
 export function radarFeedInput(p: RadarParams): {
   window: RadarWindow;
   icpOnly: boolean;
-  includeExcluded: boolean;
+  filter: FeedFilter;
   companyId?: string;
   limit: number;
 } {
   return {
     window: p.window,
     icpOnly: p.icpOnly,
-    includeExcluded: p.showExcluded,
+    filter: p.feed,
     ...(p.companyId ? { companyId: p.companyId } : {}),
     limit: RADAR_FEED_PAGE_SIZE,
   };

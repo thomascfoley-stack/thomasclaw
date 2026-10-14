@@ -54,8 +54,64 @@ export const EXCLUDED_REASONS = [
   "colleague",
   "before_rep_joined",
   "company_page_post",
+  // Signal quality (docs/competitor-radar.md 4.9): the post or the rep's
+  // action is noise for HydraDB's pipeline. Only these reasons are re-judged
+  // by "Re-check signals"; every other exclusion is final.
+  "noise_job_change",
+  "noise_congrats",
+  "noise_generic_comment",
+  "noise_personal",
+  "noise_award",
+  "noise_non_buyer",
+  "noise_vendor",
+  "noise_influencer",
+  "noise_ex_colleague",
+  "noise_llm",
+  "noise_suspicious",
+  "noise_no_author",
 ] as const;
 export type ExcludedReason = (typeof EXCLUDED_REASONS)[number];
+
+export const NOISE_REASONS = [
+  "noise_job_change",
+  "noise_congrats",
+  "noise_generic_comment",
+  "noise_personal",
+  "noise_award",
+  "noise_non_buyer",
+  "noise_vendor",
+  "noise_influencer",
+  "noise_ex_colleague",
+  "noise_llm",
+  "noise_suspicious",
+  "noise_no_author",
+] as const satisfies readonly ExcludedReason[];
+export type NoiseReason = (typeof NOISE_REASONS)[number];
+
+// RadarSignal.qualityVerdict. null = not checked yet.
+export const QUALITY_VERDICTS = ["signal", "noise", "unjudged"] as const;
+export type QualityVerdict = (typeof QUALITY_VERDICTS)[number];
+
+export const QUALITY_SOURCES = ["rule", "llm"] as const;
+export type QualitySource = (typeof QUALITY_SOURCES)[number];
+
+// The one filter for "this row counts": tiers, CEO leads (trigger and
+// corroboration), escalations and Slack all use it.
+export const COUNTED_SIGNAL_WHERE = {
+  status: "ready",
+  qualityVerdict: "signal",
+} as const;
+
+// Feed filters (getFeed): judged signals, rows the judge has not decided yet,
+// rows judged noise, and every other exclusion (audit).
+export const FEED_FILTERS = [
+  "signals",
+  "unjudged",
+  "noise",
+  "excluded",
+] as const;
+export type FeedFilter = (typeof FEED_FILTERS)[number];
+export const feedFilterSchema = z.enum(FEED_FILTERS);
 
 export const TIERS = ["super", "hot", "warm", "cooled"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -145,6 +201,9 @@ export const DIG_SKIP_REASONS = [
   // The competitor's reps were all dug (for another lead) within
   // RADAR_CEO_LEADS.competitorDigCooldownDays: their history is stored.
   "competitor_recently_dug",
+  // Expired because its triggering CEO engagement was judged noise (4.9):
+  // reopened when that engagement (or another) counts again.
+  "trigger_noise",
 ] as const;
 export type DigSkipReason = (typeof DIG_SKIP_REASONS)[number];
 
@@ -465,6 +524,9 @@ export type NormalizedRosterMember = {
 
 export type NormalizedProfile = {
   linkedinProfileId: string | null;
+  // ENDED experience entries (employer and title), newest first as listed:
+  // the ex-colleague noise rule (4.9) reads their company keys.
+  pastPositions: Array<{ title: string | null; company: CompanyRef }>;
   publicIdentifier: string | null;
   linkedinUrl: string | null;
   originalQuery: string | null;

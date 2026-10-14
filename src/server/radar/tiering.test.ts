@@ -4,6 +4,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 
 import { fakeDb, type FakeRow } from "./testing/fake-db";
 import { competitorId, seedCompetitors, seedRep } from "./testing/fixtures";
@@ -28,6 +32,7 @@ function signal(company: FakeRow, data: FakeRow): FakeRow {
     authorType: "person",
     companyId: company.id,
     status: "ready",
+    qualityVerdict: "signal",
     readyAt: ago(1),
     firstSeenScanId: "scan_1",
     firstSeenAt: ago(1),
@@ -206,15 +211,15 @@ describe("recomputeTiers", () => {
     });
   });
 
-  it("a company Super only through a lead (every engagement excluded as non-technical) still gets first/lastSignalAt, so the dashboard lists it", async () => {
+  it("a company Super through a lead whose rep engagement is older than the window still gets first/lastSignalAt, so the dashboard lists it", async () => {
     const c = company("Lead Only Co");
+    // The trigger counts (ready + signal); a lead whose trigger does not
+    // count never makes Super (see the next test).
     const ceoSignal = signal(c, {
       authorPersonId: "p1",
       repIsCeo: true,
       actedAt: ago(2),
-      status: "excluded",
-      excludedReason: "non_technical_author",
-      readyAt: null,
+      firstSeenAt: ago(2),
     });
     const repSignal = signal(c, {
       authorPersonId: "p2",
@@ -241,11 +246,36 @@ describe("recomputeTiers", () => {
 
     expect(c).toMatchObject({
       tier: "super",
-      signals30d: 0,
-      people30d: 0,
+      signals30d: 1,
+      people30d: 1,
       firstSignalAt: ago(40),
       lastSignalAt: ago(2),
     });
+  });
+
+  it("a corroborated lead whose trigger was judged noise never makes Super", async () => {
+    const c = company("Noise Lead Co");
+    const ceoSignal = signal(c, {
+      authorPersonId: "p1",
+      repIsCeo: true,
+      status: "excluded",
+      excludedReason: "noise_congrats",
+      qualityVerdict: "noise",
+    });
+    signal(c, { authorPersonId: "p2" });
+    const ceo = seedRep({ n: 10, competitorSlug: "pinecone", isCeo: true });
+    fakeDb.seed("radarCeoLead", {
+      competitorId: competitorId("pinecone"),
+      companyId: c.id,
+      ceoRepId: ceo.id,
+      triggeringSignalId: ceoSignal.id,
+      ceoActedAt: ago(1),
+      status: "corroborated",
+      expiresAt: new Date(asOf.getTime() + 28 * DAY),
+      tierReason: "Pinecone CEO + AE Rep E. engaged here",
+    });
+    await recomputeTiers(asOf);
+    expect(c.tier).toBe("warm");
   });
 
   it("a none_found or expired lead never makes a company Super", async () => {

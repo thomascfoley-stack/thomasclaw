@@ -85,6 +85,39 @@ function houseNativeKey(modelId: string): string | undefined {
   return undefined;
 }
 
+// The owner-funded route for a house model id: the native provider key if
+// set, else the shared OpenRouter key; null when neither is configured (or
+// the id is not a house model). Never throws. Also used server-side outside
+// chat (Radar's signal-quality judge, docs/competitor-radar.md 4.9).
+export function resolveHouseModel(
+  modelId: string,
+): { model: LanguageModel; providerModelId: string } | null {
+  const houseRoute = HOUSE_MODELS[modelId];
+  if (!houseRoute) return null;
+  const nativeKey = houseNativeKey(modelId);
+  if (nativeKey) {
+    // .chat() = Chat Completions API. The default callable uses the OpenAI
+    // Responses API (/v1/responses), which DeepSeek/Moonshot don't implement.
+    return {
+      model: createOpenAI({
+        apiKey: nativeKey,
+        baseURL: houseRoute.nativeBaseURL,
+      }).chat(houseRoute.nativeModel),
+      providerModelId: houseRoute.nativeModel,
+    };
+  }
+  if (env.OPENROUTER_API_KEY) {
+    return {
+      model: createOpenAI({
+        apiKey: env.OPENROUTER_API_KEY,
+        baseURL: OPENROUTER_BASE_URL,
+      }).chat(houseRoute.openrouterModel),
+      providerModelId: houseRoute.openrouterModel,
+    };
+  }
+  return null;
+}
+
 // First-party + OpenAI-compatible providers we can call directly with a user's key.
 function directModel(
   provider: string,
@@ -140,23 +173,9 @@ export async function resolveAgentModel(
   // House models: owner-funded, free to all users. Checked first so "house/..."
   // isn't treated as a BYO custom model below. Prefer the native provider key;
   // fall back to the shared OpenRouter key.
-  const houseRoute = HOUSE_MODELS[modelId];
-  if (houseRoute) {
-    const nativeKey = houseNativeKey(modelId);
-    if (nativeKey) {
-      // .chat() = Chat Completions API. The default callable uses the OpenAI
-      // Responses API (/v1/responses), which DeepSeek/Moonshot don't implement.
-      return createOpenAI({
-        apiKey: nativeKey,
-        baseURL: houseRoute.nativeBaseURL,
-      }).chat(houseRoute.nativeModel);
-    }
-    if (env.OPENROUTER_API_KEY) {
-      return createOpenAI({
-        apiKey: env.OPENROUTER_API_KEY,
-        baseURL: OPENROUTER_BASE_URL,
-      }).chat(houseRoute.openrouterModel);
-    }
+  if (isHouseModel(modelId)) {
+    const house = resolveHouseModel(modelId);
+    if (house) return house.model;
     missingKey(
       "This house model isn't set up yet - the owner needs to add its API key.",
     );

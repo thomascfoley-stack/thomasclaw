@@ -14,6 +14,7 @@ import {
 } from "~/server/radar/roster-truncation";
 import { getRadarSettings, monitoredRolesOf } from "~/server/radar/settings";
 import {
+  COUNTED_SIGNAL_WHERE,
   REP_STATUSES,
   ROSTER_PURPOSES,
   SCAN_STATUSES,
@@ -106,7 +107,7 @@ export const getReps = radarProcedure
             },
           });
 
-    // Ready signals per rep in the 30-day tier window, counted back from
+    // Counted signals (ready, judged signal) per rep in the 30-day tier window, counted back from
     // asOf (or now, before the first finalized scan).
     const windowFrom = new Date(
       (asOf ?? new Date()).getTime() - RADAR_TIER_RULES.windowDays * 86_400_000,
@@ -118,7 +119,7 @@ export const getReps = radarProcedure
             by: ["repId"],
             where: {
               repId: { in: reps.map((r) => r.id) },
-              status: "ready",
+              ...COUNTED_SIGNAL_WHERE,
               actedAt: { gt: windowFrom },
             },
             _count: { _all: true },

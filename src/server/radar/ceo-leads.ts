@@ -28,15 +28,16 @@ import {
   monthToDateUsd,
   type RadarSettingsRow,
 } from "./settings";
+import { runQualityStage } from "./quality";
 import { liveLeadWhere } from "./tiers";
 import {
+  COUNTED_SIGNAL_WHERE,
   CEO_LEAD_STATUSES,
   DIG_PURPOSES,
   TERMINAL_RUN_STATUSES,
   trackedRoleSchema,
   type CeoLeadStatus,
   type DigSkipReason,
-  type ExcludedReason,
 } from "./types";
 
 // CEO lead + dig (docs/competitor-radar.md 4.8).
@@ -64,29 +65,25 @@ import {
 const DAY_MS = 86_400_000;
 const TERMINAL_SCAN: readonly string[] = ["completed", "partial", "failed"];
 
-// Excluded only because the author is not technical: still "content from a
-// person at that company" for a lead and for its corroboration.
-const LEAD_EXCLUDED_OK: ExcludedReason = "non_technical_author";
-
 type LeadSignalLike = {
   repIsCeo: boolean;
   authorType: string;
   authorPersonId: string | null;
   companyId: string | null;
   status: string;
-  excludedReason: string | null;
+  qualityVerdict: string | null;
 };
 
-// Status filter shared by lead triggers and corroborating engagements:
-// ready, or excluded only as non_technical_author. Everything else (self,
-// colleague, competitor/HydraDB author, unresolved, company page, before the
-// rep joined, still pending enrichment) never counts.
+// Filter shared by lead triggers and corroborating engagements: the row
+// counts (ready AND judged "signal", docs/competitor-radar.md 4.9). Every
+// exclusion (non-technical author, self, colleague, competitor/HydraDB
+// author, unresolved, company page, before the rep joined, noise), a row
+// still pending enrichment and a row not (yet) judged signal never count.
 export function countsForCeoLead(s: LeadSignalLike): boolean {
   if (s.authorType !== "person" || !s.authorPersonId || !s.companyId) {
     return false;
   }
-  if (s.status === "ready") return true;
-  return s.status === "excluded" && s.excludedReason === LEAD_EXCLUDED_OK;
+  return s.status === "ready" && s.qualityVerdict === "signal";
 }
 
 // A lead trigger: the rep was the competitor's CEO when the signal was
@@ -179,7 +176,7 @@ export async function syncCeoLeads(a: {
       authorType: "person",
       authorPersonId: { not: null },
       companyId: { not: null },
-      status: { in: ["ready", "excluded"] },
+      ...COUNTED_SIGNAL_WHERE,
       actedAt: { gt: cutoff, lte: a.now },
       firstSeenAt: { lte: a.now },
     },
@@ -193,7 +190,7 @@ export async function syncCeoLeads(a: {
       authorType: true,
       authorPersonId: true,
       status: true,
-      excludedReason: true,
+      qualityVerdict: true,
     },
   });
   if (signals.length === 0) return out;
@@ -237,6 +234,7 @@ export async function syncCeoLeads(a: {
       status: true,
       ceoActedAt: true,
       expiresAt: true,
+      digSkipReason: true,
     },
   });
   const byPair = new Map(
@@ -274,7 +272,16 @@ export async function syncCeoLeads(a: {
   for (const t of triggers) {
     if (!t.companyId) continue;
     const lead = byPair.get(pairKey(t.competitorId, t.companyId));
-    if (!lead || t.actedAt.getTime() <= lead.ceoActedAt.getTime()) continue;
+    if (!lead) continue;
+    // A lead retired only because its trigger was judged noise comes back
+    // as soon as a CEO engagement of the pair counts again, even the same
+    // one (a re-check or a late verdict flipped it back).
+    const retiredForNoise =
+      parseLeadStatus(lead.status) === "expired" &&
+      lead.digSkipReason === "trigger_noise";
+    if (!retiredForNoise && t.actedAt.getTime() <= lead.ceoActedAt.getTime()) {
+      continue;
+    }
     if (parseLeadStatus(lead.status) === "expired") {
       // A newer CEO engagement after the watch ended: a new lead. lastDigAt
       // survives, so digCooldownDays still applies.
@@ -319,6 +326,143 @@ export async function syncCeoLeads(a: {
       },
     });
     out.refreshed += res.count;
+  }
+  return out;
+}
+
+// A trigger is definitively out once it was excluded (noise or any other
+// reason), deleted, or is not a CEO engagement of a person at a company. A
+// trigger that is ready but not judged yet (null) or "unjudged" (judge
+// down, over budget, out of time) is NOT out: the lead waits for its
+// verdict (it cannot be posted or make Super meanwhile, see
+// triggerCountsWhere and loadCeoLeadItems).
+type TriggerRow = {
+  id: string;
+  repIsCeo: boolean;
+  authorType: string;
+  authorPersonId: string | null;
+  companyId: string | null;
+  status: string;
+  qualityVerdict: string | null;
+};
+function triggerIsOut(t: TriggerRow | undefined): boolean {
+  if (!t) return true;
+  if (!t.repIsCeo || t.authorType !== "person") return true;
+  if (!t.authorPersonId || !t.companyId) return true;
+  if (t.status !== "ready") return true;
+  return (
+    t.qualityVerdict !== null &&
+    t.qualityVerdict !== "unjudged" &&
+    t.qualityVerdict !== "signal"
+  );
+}
+
+async function loadTriggers(
+  ids: ReadonlyArray<string | null>,
+): Promise<Map<string, TriggerRow>> {
+  const wanted = unique(ids);
+  if (wanted.length === 0) return new Map();
+  const rows = await db.radarSignal.findMany({
+    where: { id: { in: wanted } },
+    select: {
+      id: true,
+      repIsCeo: true,
+      authorType: true,
+      authorPersonId: true,
+      companyId: true,
+      status: true,
+      qualityVerdict: true,
+    },
+  });
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+// A lead whose triggering CEO engagement is definitively out (judged noise
+// by the quality stage or a re-check, 4.9) is re-pointed at the pair's
+// newest counted CEO engagement inside the tier window, or expired (marked
+// "trigger_noise", so syncCeoLeads reopens it if the trigger counts again)
+// when there is none. Digging leads are left to their dig (evaluateCeoLeads
+// never corroborates one whose trigger is out). Returns [repointed,
+// expired].
+export async function retireUncountedCeoLeads(
+  now: Date,
+): Promise<{ repointed: number; expired: number }> {
+  const out = { repointed: 0, expired: 0 };
+  const leads = await db.radarCeoLead.findMany({
+    where: {
+      status: { in: ["queued", "none_found", "corroborated"] },
+      triggeringSignalId: { not: null },
+    },
+    select: {
+      id: true,
+      status: true,
+      competitorId: true,
+      companyId: true,
+      ceoActedAt: true,
+      triggeringSignalId: true,
+    },
+  });
+  if (leads.length === 0) return out;
+  const triggers = await loadTriggers(leads.map((l) => l.triggeringSignalId));
+  const stale = leads.filter(
+    (l) =>
+      l.triggeringSignalId !== null &&
+      triggerIsOut(triggers.get(l.triggeringSignalId)),
+  );
+  if (stale.length === 0) return out;
+
+  const cutoff = new Date(now.getTime() - TIER_WINDOW_MS);
+  const replacements = await db.radarSignal.findMany({
+    where: {
+      repIsCeo: true,
+      authorType: "person",
+      authorPersonId: { not: null },
+      competitorId: { in: unique(stale.map((l) => l.competitorId)) },
+      companyId: { in: unique(stale.map((l) => l.companyId)) },
+      ...COUNTED_SIGNAL_WHERE,
+      actedAt: { gt: cutoff, lte: now },
+    },
+    orderBy: [{ actedAt: "desc" }, { id: "asc" }],
+    select: {
+      id: true,
+      repId: true,
+      competitorId: true,
+      companyId: true,
+      actedAt: true,
+    },
+  });
+  for (const lead of stale) {
+    const next = replacements.find(
+      (r) =>
+        r.competitorId === lead.competitorId && r.companyId === lead.companyId,
+    );
+    const guard = {
+      id: lead.id,
+      status: lead.status,
+      triggeringSignalId: lead.triggeringSignalId,
+    };
+    if (next) {
+      const res = await db.radarCeoLead.updateMany({
+        where: guard,
+        data: {
+          ceoRepId: next.repId,
+          triggeringSignalId: next.id,
+          ceoActedAt: next.actedAt,
+          expiresAt: leadExpiresAt(next.actedAt, now),
+        },
+      });
+      out.repointed += res.count;
+    } else {
+      const res = await db.radarCeoLead.updateMany({
+        where: guard,
+        data: {
+          status: "expired",
+          statusChangedAt: now,
+          digSkipReason: "trigger_noise",
+        },
+      });
+      out.expired += res.count;
+    }
   }
   return out;
 }
@@ -384,6 +528,7 @@ const LEAD_SELECT = {
   digRunIds: true,
   digAttempts: true,
   repsChecked: true,
+  triggeringSignalId: true,
 } satisfies Prisma.RadarCeoLeadSelect;
 
 export type EvaluateCeoLeadsResult = {
@@ -461,7 +606,7 @@ export async function evaluateCeoLeads(a: {
         repIsCeo: false,
         authorType: "person",
         authorPersonId: { not: null },
-        status: { in: ["ready", "excluded"] },
+        ...COUNTED_SIGNAL_WHERE,
         actedAt: { gt: windowStart, lte: a.now },
         firstSeenAt: { lte: a.now },
       },
@@ -475,7 +620,7 @@ export async function evaluateCeoLeads(a: {
         authorType: true,
         authorPersonId: true,
         status: true,
-        excludedReason: true,
+        qualityVerdict: true,
       },
     })
   ).filter(countsForCeoLead);
@@ -501,16 +646,25 @@ export async function evaluateCeoLeads(a: {
   const repById = new Map(reps.map((r) => [r.id, r]));
   const competitorName = new Map(competitors.map((c) => [c.id, c.name]));
   const runById = new Map(digRuns.map((r) => [r.id, r]));
+  const triggers = await loadTriggers(leads.map((l) => l.triggeringSignalId));
 
   for (const lead of leads) {
     const status = parseLeadStatus(lead.status);
     if (!status) continue;
-    const matches = candidates.filter(
-      (c) =>
-        c.competitorId === lead.competitorId &&
-        c.companyId === lead.companyId &&
-        c.repId !== lead.ceoRepId,
-    );
+    // A lead whose trigger turned out to be noise (e.g. judged after its
+    // dig started) is never corroborated; retireUncountedCeoLeads expires
+    // or re-points it.
+    const triggerOut =
+      lead.triggeringSignalId !== null &&
+      triggerIsOut(triggers.get(lead.triggeringSignalId));
+    const matches = triggerOut
+      ? []
+      : candidates.filter(
+          (c) =>
+            c.competitorId === lead.competitorId &&
+            c.companyId === lead.companyId &&
+            c.repId !== lead.ceoRepId,
+        );
     const runs = lead.digRunIds
       .map((id) => runById.get(id))
       .filter((r): r is NonNullable<typeof r> => !!r);
@@ -699,11 +853,15 @@ export async function planCeoLeadDigs(
 ): Promise<boolean> {
   const settings = await getRadarSettings();
 
-  // (a) Stored signals first: authors enriched in this scan are resolved,
-  // leads are opened or refreshed, and leads with a stored rep engagement
-  // are corroborated without any spend.
+  // (a) Stored signals first: authors enriched in this scan are resolved
+  // and judged (signal quality, 4.9: only "signal" rows open or corroborate
+  // a lead, so a noise CEO like never costs a dig), leads are opened or
+  // refreshed, and leads with a stored rep engagement are corroborated
+  // without any spend.
   await resolvePendingSignals({ now });
+  await runQualityStage({ now, deadline: o, scope: { kind: "pending" } });
   await syncCeoLeads({ now, scanId });
+  await retireUncountedCeoLeads(now);
   await evaluateCeoLeads({ now, settings });
 
   const queued: LeadToDig[] = await db.radarCeoLead.findMany({
@@ -947,28 +1105,38 @@ export async function advanceCeoLeadPhase(
 }
 
 // finalizeActivityScan's hook, before recomputeTiers: open leads from CEO
-// signals that became ready late, complete this scan's digs, re-check every
-// watched lead against what is stored now, and expire old leads. Errors are
-// logged, not thrown: the next scan re-runs all of it.
-export async function finalizeCeoLeads(scanId: string, now: Date) {
+// signals that became ready (and were judged signal) late, retire leads
+// whose trigger turned out to be noise, complete this scan's digs, re-check
+// every watched lead against what is stored now, and expire old leads.
+// Also run with scanId null after a quality pass changed verdicts outside a
+// finalize (tick retry, re-check). Errors are logged, not thrown: the next
+// scan re-runs all of it.
+export async function finalizeCeoLeads(scanId: string | null, now: Date) {
   try {
     const settings = await getRadarSettings();
     await syncCeoLeads({ now, scanId });
+    const retired = await retireUncountedCeoLeads(now);
     const evaluated = await evaluateCeoLeads({
       now,
       settings,
-      finalizingScanId: scanId,
+      ...(scanId ? { finalizingScanId: scanId } : {}),
     });
+    // Again for leads whose dig just ended with a trigger judged noise.
+    const retiredAfter = await retireUncountedCeoLeads(now);
+    retired.expired += retiredAfter.expired;
+    retired.repointed += retiredAfter.repointed;
     const expired = await expireCeoLeads(now);
     if (
       evaluated.corroborated +
         evaluated.noneFound +
         evaluated.lapsed +
-        expired >
+        expired +
+        retired.expired +
+        retired.repointed >
       0
     ) {
       console.warn(
-        `[radar] scan ${scanId} CEO leads: ${evaluated.corroborated} corroborated, ${evaluated.noneFound} none found, ${evaluated.lapsed} lapsed, ${evaluated.requeued} requeued, ${expired} expired`,
+        `[radar] scan ${scanId ?? "(quality refresh)"} CEO leads: ${evaluated.corroborated} corroborated, ${evaluated.noneFound} none found, ${evaluated.lapsed} lapsed, ${evaluated.requeued} requeued, ${expired + retired.expired} expired, ${retired.repointed} re-pointed`,
       );
     }
   } catch (error) {

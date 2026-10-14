@@ -309,6 +309,9 @@ function toPosition(p: ProfilePosition): {
   };
 }
 
+// Ended experience entries kept per profile (ex-colleague rule).
+const PAST_POSITIONS_MAX = 30;
+
 const ORIGINAL_QUERY_KEYS = ["url", "query", "profile", "publicIdentifier"];
 
 function originalQueryText(
@@ -351,11 +354,13 @@ export function normalizeProfileItem(
     current.length > 0
       ? current
       : (item.experience ?? []).filter((e) => !hasEnded(e.endDate));
+  const past = (item.experience ?? []).filter((e) => hasEnded(e.endDate));
 
   return {
     ok: true,
     value: {
       linkedinProfileId,
+      pastPositions: past.slice(0, PAST_POSITIONS_MAX).map(toPosition),
       publicIdentifier,
       linkedinUrl,
       originalQuery,

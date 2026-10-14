@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import { companyRefKey } from "./companies";
+import { companyRefKey, pastCompanyKeys } from "./companies";
 import { RADAR_ENRICH } from "./config";
 import {
   loadCompetitorMatchers,
@@ -18,6 +18,7 @@ import {
 } from "./persona";
 import { isUniqueViolation } from "./runs";
 import { personEnrichUrl } from "./signal-rows";
+import { tierWindowStart } from "./tiers";
 import type { CompanyRef, JsonValue, NormalizedProfile } from "./types";
 
 // Author enrichment (docs/competitor-radar.md 3.6 and 3.11): once per person,
@@ -71,6 +72,43 @@ export async function selectPersonsToEnrich(
       where: { id: { in: unusable }, enrichStatus: "pending" },
       data: { enrichStatus: "not_found" },
     });
+  }
+  if (out.length < limit)
+    out.push(...(await selectPastCompanyBackfill(limit - out.length)));
+  return out;
+}
+
+// Spare enrichment slots (docs/competitor-radar.md 4.9): authors enriched
+// before past employers were stored (pastCompaniesAt null) whose ready
+// signals are inside the tier window are re-enriched once, so the
+// ex-colleague rule has their history. Never ahead of a pending author.
+async function selectPastCompanyBackfill(
+  limit: number,
+): Promise<Array<{ id: string; url: string }>> {
+  if (limit <= 0) return [];
+  const signals = await db.radarSignal.findMany({
+    where: {
+      status: "ready",
+      authorPersonId: { not: null },
+      actedAt: { gt: tierWindowStart(new Date()) },
+    },
+    distinct: ["authorPersonId"],
+    select: { authorPersonId: true },
+  });
+  const ids = signals
+    .map((s) => s.authorPersonId)
+    .filter((v): v is string => v !== null);
+  if (ids.length === 0) return [];
+  const persons = await db.radarPerson.findMany({
+    where: { id: { in: ids }, enrichStatus: "enriched", pastCompaniesAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, publicIdentifier: true, linkedinUrl: true },
+  });
+  const out: Array<{ id: string; url: string }> = [];
+  for (const p of persons) {
+    if (out.length >= limit) break;
+    const url = personEnrichUrl(p);
+    if (url) out.push({ id: p.id, url });
   }
   return out;
 }
@@ -146,6 +184,7 @@ export async function applyProfileEnrichment(
       headline: true,
       website: true,
       enrichAttempts: true,
+      enrichStatus: true,
     },
   });
   const profiles: NormalizedProfile[] = [];
@@ -174,6 +213,19 @@ export async function applyProfileEnrichment(
     const profile = matches.get(person.id) ?? null;
     const attempts = person.enrichAttempts + 1;
     if (!profile && a.planLimited) continue;
+    if (!profile && person.enrichStatus === "enriched") {
+      // A past-employer backfill that found nothing: not tried again.
+      await db.radarPerson.updateMany({
+        where: {
+          id: person.id,
+          enrichStatus: "enriched",
+          pastCompaniesAt: null,
+        },
+        data: { pastCompaniesAt: ctx.now },
+      });
+      result.notFound += 1;
+      continue;
+    }
     if (!profile) {
       const finalStatus = a.runSucceeded ? "not_found" : "failed";
       await db.radarPerson.updateMany({
@@ -211,9 +263,16 @@ export async function applyProfileEnrichment(
       isTechnical: persona.isTechnical,
       isUsLocation: usLocation,
     });
+    const pastCompanies = [
+      ...new Set(
+        profile.pastPositions.flatMap((p) => pastCompanyKeys(p.company)),
+      ),
+    ];
     const data: Prisma.RadarPersonUncheckedUpdateInput = {
       title,
       headline,
+      pastCompanies,
+      pastCompaniesAt: ctx.now,
       companyId: company?.id ?? null,
       companyName,
       location: profile.location,
@@ -249,6 +308,23 @@ export async function applyProfileEnrichment(
         result.merged += 1;
         continue;
       }
+    }
+    if (person.enrichStatus === "enriched") {
+      // A re-enrichment (past-employer backfill): the author's ready rows
+      // go back through the quality stage (rules see the new history; the
+      // judge's cached verdicts are reused) before the next tiers.
+      await db.radarSignal.updateMany({
+        where: {
+          authorPersonId: person.id,
+          status: "ready",
+          qualityVerdict: { not: null },
+        },
+        data: {
+          qualityVerdict: null,
+          qualityCheckedAt: null,
+          qualityRetryAt: null,
+        },
+      });
     }
     if (!person.linkedinProfileId && profile.linkedinProfileId) {
       data.linkedinProfileId = profile.linkedinProfileId;

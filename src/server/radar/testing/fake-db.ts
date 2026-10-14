@@ -28,6 +28,8 @@ export const FAKE_MODELS = [
   "radarScan",
   "radarApifyRun",
   "radarCeoLead",
+  "radarPostVerdict",
+  "radarJudgeCall",
 ] as const;
 export type FakeModel = (typeof FAKE_MODELS)[number];
 
@@ -54,6 +56,8 @@ const UNIQUES: Record<FakeModel, string[][]> = {
   radarScan: [["id"], ["slotKey"]],
   radarApifyRun: [["id"], ["scanId", "purpose", "batchNo"], ["apifyRunId"]],
   radarCeoLead: [["id"], ["competitorId", "companyId"]],
+  radarPostVerdict: [["id"], ["postKey", "authorPersonId"]],
+  radarJudgeCall: [["id"]],
 };
 
 const ALL_ROLES = [
@@ -94,6 +98,11 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         lastSlackOkAt: null,
         lastSlackError: null,
         lastSlackErrorAt: null,
+        qualityRecheckRequestedAt: null,
+        qualityRecheckRequestedBy: null,
+        qualityRecheckCompletedAt: null,
+        heldSignalsReleasedAt: null,
+        qualityJudgePausedUntil: null,
         updatedByEmail: null,
       };
     case "radarCompetitor":
@@ -145,6 +154,8 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         companyName: null,
         location: null,
         website: null,
+        pastCompanies: [],
+        pastCompaniesAt: null,
         isUsLocation: false,
         isTechnical: false,
         personaReason: null,
@@ -206,6 +217,13 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         companyId: null,
         excludedReason: null,
         readyAt: null,
+        qualityVerdict: null,
+        qualityReason: null,
+        qualityStrength: null,
+        qualitySource: null,
+        qualityCheckedAt: null,
+        qualityRetryAt: null,
+        heldReleasedAt: null,
         publishableAt: null,
         firstSeenRunId: null,
         firstSeenAt: now,
@@ -307,6 +325,24 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         announceClaimedAt: null,
         announceSendingAt: null,
       };
+    case "radarPostVerdict":
+      return {
+        ...base,
+        reason: "",
+        strength: null,
+        model: "",
+        actions: "",
+        attempts: 0,
+        lastAttemptAt: null,
+        claimToken: null,
+        claimedAt: null,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        judgedAt: now,
+      };
+    case "radarJudgeCall":
+      return { ...base, costUsd: 0, finishedAt: null };
   }
 }
 
@@ -771,6 +807,8 @@ export function createFakeDb() {
     radarScan: delegate("radarScan"),
     radarApifyRun: delegate("radarApifyRun"),
     radarCeoLead: delegate("radarCeoLead"),
+    radarPostVerdict: delegate("radarPostVerdict"),
+    radarJudgeCall: delegate("radarJudgeCall"),
   };
 
   const client = {

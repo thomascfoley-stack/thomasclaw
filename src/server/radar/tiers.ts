@@ -16,9 +16,11 @@ export type TierSignal = {
   authorPersonId: string | null;
   authorIsIcpBuyer: boolean;
   actedAt: Date;
-  // Optional guard: when present, anything but "ready" is ignored. Callers
-  // normally load ready signals only (recomputeTiers).
+  // Optional guards: when present, anything but "ready" (and, for the
+  // quality verdict, anything but "signal", 4.9) is ignored. Callers
+  // normally load counted signals only (recomputeTiers).
   status?: SignalStatus;
+  qualityVerdict?: string | null;
 };
 
 // A corroborated CEO lead of the company: a competitor's CEO and another rep
@@ -81,6 +83,7 @@ export function computeCompanyTier(
   const recent = signals.filter(
     (s) =>
       (s.status === undefined || s.status === "ready") &&
+      (s.qualityVerdict === undefined || s.qualityVerdict === "signal") &&
       inTierWindow(s.actedAt, asOf),
   );
   const lead = ceoLeads
