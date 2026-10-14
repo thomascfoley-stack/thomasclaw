@@ -694,8 +694,11 @@ export const REP_EVENT_LABELS: Record<RepEventType, string> = {
 export const RADAR_QUALITY = {
   // The app's owner-funded house model (agent/resolve-model.ts):
   // MOONSHOT_API_KEY (native kimi-k3), else OPENROUTER_API_KEY
-  // (moonshotai/kimi-k3). No key: rules only, undecided rows stay unjudged.
+  // (moonshotai/kimi-k3). If kimi-k3 has no key, the first fallback whose key
+  // is set is used (DEEPSEEK_API_KEY for house/deepseek). No key at all:
+  // rules only, undecided rows stay unjudged.
   modelId: "house/kimi-k3",
+  fallbackModelIds: ["house/deepseek"],
   callTimeoutMs: 25_000,
   // A pass stops starting judge calls this long before its caller's
   // deadline (on top of RADAR_TIMING.deadlineReserveMs), so in-flight calls

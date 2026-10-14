@@ -7,11 +7,15 @@ import type { JudgeModel } from "./quality-judge";
 
 // The signal-quality judge's model (docs/competitor-radar.md 4.9): the app's
 // owner-funded house model (RADAR_QUALITY.modelId, "house/kimi-k3"), routed
-// exactly like chat: MOONSHOT_API_KEY first, else OPENROUTER_API_KEY. null
-// when neither key is set: the quality stage then runs rules only and leaves
-// undecided signals "unjudged". Tests replace this module.
+// exactly like chat: MOONSHOT_API_KEY first, else OPENROUTER_API_KEY, then
+// each RADAR_QUALITY.fallbackModelIds entry (house/deepseek via
+// DEEPSEEK_API_KEY). null when no key is set: the quality stage then runs
+// rules only and leaves undecided signals "unjudged". Tests replace this
+// module.
 export function getQualityJudgeModel(): JudgeModel | null {
-  const house = resolveHouseModel(RADAR_QUALITY.modelId);
+  const house = [RADAR_QUALITY.modelId, ...RADAR_QUALITY.fallbackModelIds]
+    .map((id) => resolveHouseModel(id))
+    .find((route) => route !== null);
   if (!house) return null;
   return {
     id: house.providerModelId,
