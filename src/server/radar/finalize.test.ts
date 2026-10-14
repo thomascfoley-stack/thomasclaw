@@ -5,6 +5,10 @@ vi.mock("~/server/clients/db", async () => ({
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
 vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
+vi.mock(
   "~/server/clients/qstash",
   async () => (await import("./testing/harness")).qstashMock,
 );

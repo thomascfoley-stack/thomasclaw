@@ -516,6 +516,15 @@ model RadarSettings {
   lastSlackOkAt              DateTime?
   lastSlackError             String? // e.g. "not_in_channel", "sender_unavailable", "unknown: timeout"
   lastSlackErrorAt           DateTime?
+  // Signal quality (docs/competitor-radar.md 4.9). "Re-check signals" sets
+  // qualityRecheckRequestedAt; the tick re-judges every row whose
+  // qualityCheckedAt is older, then recomputes tiers and stamps
+  // qualityRecheckCompletedAt (resumable, idempotent).
+  qualityRecheckRequestedAt  DateTime?
+  qualityRecheckRequestedBy  String?
+  qualityRecheckCompletedAt  DateTime?
+  heldSignalsReleasedAt      DateTime? // last "Post held signals" press (baseline rows judged signal)
+  qualityJudgePausedUntil    DateTime? // the judge's circuit breaker: consecutive failures pause every quality pass's model calls until then
   updatedByEmail             String?
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt
@@ -652,6 +661,8 @@ model RadarPerson {
   companyName       String? // raw current company name, kept even when unresolved
   location          String? // location.linkedinText
   website           String? // post.author.website at first sight, or the profile's website; classifyAuthorPersona founder rule
+  pastCompanies     String[]  @default([]) // ENDED experience entries from enrichment, as company keys ("un:<slug>" | "id:<id>" | "name:<normalized>"); the ex-colleague noise rule
+  pastCompaniesAt   DateTime? // when pastCompanies was captured; null = enriched before it existed (re-enriched once, in spare enrichment slots)
   isUsLocation      Boolean   @default(false)
   isTechnical       Boolean   @default(false) // signal eligibility (any seniority), classifyAuthorPersona
   personaReason     String? // e.g. "include:data engineer", "exclude:marketing", "founder_tech", "no_match"
@@ -750,8 +761,20 @@ model RadarSignal {
   authorLinkedinUrl String? // sanitised
   companyId         String?
   status            String // "pending_enrichment" | "ready" | "excluded"
-  excludedReason    String? // "non_technical_author" | "author_at_competitor" | "author_at_hydradb" | "unresolved_company" | "self_post" | "colleague" | "before_rep_joined" | "company_page_post"
+  excludedReason    String? // "non_technical_author" | "author_at_competitor" | "author_at_hydradb" | "unresolved_company" | "self_post" | "colleague" | "before_rep_joined" | "company_page_post" | "noise_*" (signal quality, 4.9)
   readyAt           DateTime?
+  // Signal quality (4.9), set on ready rows: "signal" (status stays ready;
+  // the only rows that count toward tiers, CEO leads, alerts and Slack),
+  // "noise" (status excluded, excludedReason noise_*), "unjudged" (rules
+  // undecided and the LLM judge unavailable; retried on the next tick).
+  // null = not checked yet.
+  qualityVerdict    String?
+  qualityReason     String? // human-readable, e.g. "Job-change announcement" or the judge's reason
+  qualityStrength   Int? // 1-3 for "signal"
+  qualitySource     String? // "rule" | "llm"
+  qualityCheckedAt  DateTime?
+  qualityRetryAt    DateTime? // "unjudged" rows: not retried before this (judge backoff / breaker); null = retry on the next pass
+  heldReleasedAt    DateTime? // baseline row released by "Post held signals" (publishable despite isBaseline)
   publishableAt     DateTime? // = tiersAsOf of the finalize that first saw it ready; null = not yet publishable
   firstSeenScanId   String
   firstSeenRunId    String?
@@ -773,6 +796,7 @@ model RadarSignal {
 
   @@unique([repId, kind, externalId])
   @@index([status, actedAt(sort: Desc)])
+  @@index([status, qualityVerdict])
   @@index([companyId, actedAt(sort: Desc)])
   @@index([repId, actedAt(sort: Desc)])
   @@index([competitorId, actedAt(sort: Desc)])
@@ -941,4 +965,53 @@ model RadarCeoLead {
   @@index([digScanId])
   @@index([announceClaimToken])
   @@map("radar_ceo_lead")
+}
+
+// LLM judge verdict cache (docs/competitor-radar.md 4.9): one row per
+// (post, author), so a post several reps engaged with is judged once, and a
+// re-check never pays twice. "actions" fingerprints the comments and CEO
+// actions the verdict was made from: a later comment or CEO action that is
+// not in it gets the post re-judged once. A pass claims the row before
+// calling (claimToken), so concurrent passes never judge the same post twice.
+model RadarPostVerdict {
+  id             String    @id @default(cuid())
+  postKey        String // "post:<postId>" or "url:<postUrl>"
+  authorPersonId String // the author key: RadarPerson id, or "company:<id>"
+  verdict        String // "signal" | "noise" | "error" (no usable answer yet, retried with backoff) | "pending" (first call in flight)
+  reason         String    @default("")
+  strength       Int? // 1-3 for "signal"
+  model          String    @default("") // provider model id, e.g. "kimi-k3"
+  actions        String    @default("") // sorted action fingerprint the verdict (or the failed attempt) was made from
+  attempts       Int       @default(0) // failed attempts since the last definite verdict
+  lastAttemptAt  DateTime?
+  claimToken     String? // "jdg_<cuid>" of the pass calling the judge for this post; null = no open claim
+  claimedAt      DateTime?
+  inputTokens    Int       @default(0)
+  outputTokens   Int       @default(0)
+  costUsd        Float     @default(0) // estimated, summed over every attempt
+  judgedAt       DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+
+  @@unique([postKey, authorPersonId])
+  @@index([judgedAt])
+  @@map("radar_post_verdict")
+}
+
+// Judge spend ledger (4.9): one row per judge call, whatever its outcome,
+// written with the call's worst-case cost before calling ("reserved") and
+// settled with the estimate from token usage afterwards. The per-scan spend
+// cap sums it over the trailing window, so in-flight calls of concurrent
+// passes count too.
+model RadarJudgeCall {
+  id         String    @id @default(cuid())
+  postKey    String
+  authorKey  String
+  passToken  String
+  outcome    String // "reserved" | "ok" | "timeout" | "call_failed" | "bad_output" | "skipped"
+  costUsd    Float     @default(0)
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([createdAt])
+  @@map("radar_judge_call")
 }

@@ -104,6 +104,7 @@ describe("feedSignalWhere", () => {
       firstSeenAt: { lte: AS_OF },
       actedAt: { gt: new Date(AS_OF.getTime() - 24 * HOUR) },
       status: "ready",
+      qualityVerdict: "signal",
       company: { is: { excludedAs: null } },
     });
   });
@@ -125,19 +126,27 @@ describe("feedSignalWhere", () => {
     });
   });
 
-  it("includeExcluded widens the statuses; only ready rows need a clean company", () => {
-    const w = feedSignalWhere({
-      asOf: AS_OF,
-      window: "30d",
-      icpOnly: false,
-      includeExcluded: true,
-    });
-    expect(w).not.toHaveProperty("status");
-    expect(w.OR).toEqual([
-      { status: "ready", company: { is: { excludedAs: null } } },
-      { status: "excluded" },
+  it("filters: unjudged ready rows, noise rows, other exclusions", () => {
+    const at = { asOf: AS_OF, window: "30d", icpOnly: false } as const;
+    const unjudged = feedSignalWhere({ ...at, filter: "unjudged" });
+    expect(unjudged.status).toBe("ready");
+    expect(unjudged.OR).toEqual([
+      { qualityVerdict: null },
+      { qualityVerdict: "unjudged" },
     ]);
-    expect(w.actedAt).toEqual({
+    expect(unjudged.company).toEqual({ is: { excludedAs: null } });
+    const noise = feedSignalWhere({ ...at, filter: "noise" });
+    expect(noise).toMatchObject({
+      status: "excluded",
+      excludedReason: { startsWith: "noise_" },
+    });
+    expect(noise).not.toHaveProperty("company");
+    const excluded = feedSignalWhere({ ...at, filter: "excluded" });
+    expect(excluded.status).toBe("excluded");
+    expect(excluded.NOT).toEqual([
+      { excludedReason: { startsWith: "noise_" } },
+    ]);
+    expect(excluded.actedAt).toEqual({
       gt: new Date(AS_OF.getTime() - 720 * HOUR),
     });
   });

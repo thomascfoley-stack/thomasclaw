@@ -23,31 +23,40 @@ describe("parseRadarParams", () => {
       window: "7d",
       icpOnly: false,
       companyId: null,
-      showExcluded: false,
+      feed: "signals",
     });
     expect(
-      parseRadarParams(getter("view=admin&window=90d&icp=yes&excluded=true")),
+      parseRadarParams(
+        getter("view=admin&window=90d&icp=yes&excluded=true&feed=everything"),
+      ),
     ).toEqual({
       view: "accounts",
       window: "7d",
       icpOnly: false,
       companyId: null,
-      showExcluded: false,
+      feed: "signals",
     });
   });
 
   it("reads every supported key", () => {
     expect(
       parseRadarParams(
-        getter("view=reps&window=24h&icp=1&company=cmp_example01&excluded=1"),
+        getter("view=reps&window=24h&icp=1&company=cmp_example01&feed=noise"),
       ),
     ).toEqual({
       view: "reps",
       window: "24h",
       icpOnly: true,
       companyId: "cmp_example01",
-      showExcluded: true,
+      feed: "noise",
     });
+  });
+
+  it("maps the legacy excluded=1 link to the excluded filter", () => {
+    expect(parseRadarParams(getter("excluded=1")).feed).toBe("excluded");
+    expect(parseRadarParams(getter("excluded=1&feed=unjudged")).feed).toBe(
+      "unjudged",
+    );
   });
 
   it("drops company ids that are not plain ids", () => {
@@ -65,7 +74,7 @@ describe("parseRadarParams", () => {
       window: "all",
       icpOnly: true,
       companyId: "cmp_1",
-      showExcluded: true,
+      feed: "noise",
     };
     expect(parseRadarParams(getter(radarParamsToQuery(p)))).toEqual(p);
   });
@@ -88,16 +97,16 @@ describe("radarFeedInput", () => {
     expect(radarFeedInput(base)).toEqual({
       window: "7d",
       icpOnly: false,
-      includeExcluded: false,
+      filter: "signals",
       limit: 50,
     });
     expect("companyId" in radarFeedInput(base)).toBe(false);
     expect(
-      radarFeedInput({ ...base, companyId: "cmp_2", showExcluded: true }),
+      radarFeedInput({ ...base, companyId: "cmp_2", feed: "noise" }),
     ).toEqual({
       window: "7d",
       icpOnly: false,
-      includeExcluded: true,
+      filter: "noise",
       companyId: "cmp_2",
       limit: 50,
     });

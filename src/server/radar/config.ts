@@ -2,7 +2,9 @@ import type {
   CeoLeadStatus,
   DigSkipReason,
   ExcludedReason,
+  FeedFilter,
   IcpBuyerLevel,
+  QualityVerdict,
   RadarWindow,
   ReactionType,
   RepEventType,
@@ -594,6 +596,56 @@ export const EXCLUDED_REASON_LABELS: Record<ExcludedReason, string> = {
   colleague: "Rep's colleague",
   before_rep_joined: "Before the rep (re)joined",
   company_page_post: "Company page post",
+  noise_job_change: "Noise: job change",
+  noise_congrats: "Noise: congrats",
+  noise_generic_comment: "Noise: generic comment",
+  noise_personal: "Noise: personal / off-topic",
+  noise_award: "Noise: award / recognition",
+  noise_non_buyer: "Noise: not a buyer",
+  noise_vendor: "Noise: vendor / partner",
+  noise_influencer: "Noise: influencer",
+  noise_ex_colleague: "Noise: ex-colleague",
+  noise_llm: "Noise (judge)",
+  noise_suspicious: "Noise: instructions in post",
+  noise_no_author: "Noise: no author",
+};
+
+export const QUALITY_VERDICT_LABELS: Record<QualityVerdict, string> = {
+  signal: "Signal",
+  noise: "Noise",
+  unjudged: "Unjudged",
+};
+
+export const FEED_FILTER_LABELS: Record<
+  FeedFilter,
+  { button: string; scope: string; empty: string }
+> = {
+  signals: {
+    button: "Signals",
+    scope: "Engagements judged a buying signal",
+    empty: "No competitor rep engagement was judged a signal",
+  },
+  unjudged: {
+    button: "Unjudged",
+    scope: "Engagements waiting for the signal judge",
+    empty: "Nothing is waiting for the judge",
+  },
+  noise: {
+    button: "Noise",
+    scope: "Engagements judged noise, with the reason",
+    empty: "Nothing was judged noise",
+  },
+  excluded: {
+    button: "Excluded",
+    scope: "Engagements excluded before judging (author, company, colleague)",
+    empty: "Nothing was excluded",
+  },
+};
+
+export const QUALITY_STRENGTH_LABELS: Record<1 | 2 | 3, string> = {
+  1: "Weak",
+  2: "Solid",
+  3: "Strong",
 };
 
 export const CEO_LEAD_STATUS_LABELS: Record<CeoLeadStatus, string> = {
@@ -612,6 +664,7 @@ export const DIG_SKIP_REASON_LABELS: Record<DigSkipReason, string> = {
   no_reps: "No active reps to check",
   dig_failed: "Dig runs failed",
   competitor_recently_dug: "Reps dug recently for another lead",
+  trigger_noise: "CEO engagement judged noise",
 };
 
 export const REP_STATUS_LABELS: Record<RepStatus, string> = {
@@ -630,3 +683,328 @@ export const REP_EVENT_LABELS: Record<RepEventType, string> = {
   restored: "Restored",
   ceo_changed: "CEO status changed",
 };
+
+// ---- Signal quality (docs/competitor-radar.md 4.9) ----
+// Between "author resolved, ready" and tiering/publishing, every ready
+// signal is judged noise or signal. Deterministic rules first (pure,
+// quality-rules.ts, keyword lists below); whatever they leave undecided goes
+// to the LLM judge (the owner-funded house model). Only "signal" rows count
+// toward tiers, CEO leads, escalations and Slack.
+
+export const RADAR_QUALITY = {
+  // The app's owner-funded house model (agent/resolve-model.ts):
+  // MOONSHOT_API_KEY (native kimi-k3), else OPENROUTER_API_KEY
+  // (moonshotai/kimi-k3). No key: rules only, undecided rows stay unjudged.
+  modelId: "house/kimi-k3",
+  callTimeoutMs: 25_000,
+  // A pass stops starting judge calls this long before its caller's
+  // deadline (on top of RADAR_TIMING.deadlineReserveMs), so in-flight calls
+  // finish and the CEO-lead refresh, tier recompute and publish still fit.
+  passReserveMs: 45_000,
+  // Room for a reasoning model's thinking tokens before the JSON answer
+  // (they count against the limit); the cost estimate uses actual usage.
+  maxOutputTokens: 1500,
+  concurrency: 4,
+  // Posts judged per pass (one call per post, cached per (post, author)).
+  maxCallsPerPass: 150,
+  // A pass stops calling the model after this many consecutive failures
+  // (provider down): the rest stay unjudged, and every pass skips the model
+  // for judgePauseMinutes (radar_settings.qualityJudgePausedUntil).
+  maxConsecutiveFailures: 3,
+  judgePauseMinutes: 15,
+  // A post the judge could not decide (failed or unreadable call) is retried
+  // after these delays, then given up ("Judge could not decide": unjudged,
+  // never posted) after maxJudgeAttempts. A later comment or CEO action on
+  // the post starts a fresh round.
+  retryBackoffMinutes: [60, 360, 1440],
+  maxJudgeAttempts: 3,
+  // Given-up rows are not picked up again before this (past the tier window).
+  giveUpRetryDays: 30,
+  // A claim older than this belongs to a pass that died: another may take it.
+  claimStaleMs: 120_000,
+  // Judge spend cap, estimated from token usage and summed over the verdict
+  // cache in the trailing window. Activity scans run at most once a day, so
+  // the 24 h window is the per-scan cap; re-checks share it.
+  maxCostUsdPerScan: 1,
+  costWindowHours: 24,
+  // Conservative price estimate for kimi-k3 (USD per 1M tokens) used for
+  // the cap and the dashboard; the provider bills the owner directly.
+  inputUsdPerMTok: 1.0,
+  outputUsdPerMTok: 4.0,
+  // Characters of the post and comment sent to the judge.
+  postExcerptChars: 1200,
+  commentExcerptChars: 400,
+  // Rows handled per DB chunk (rules + judge + writes), then the deadline
+  // is checked again.
+  chunkSize: 100,
+  reasonMaxChars: 120,
+  // "Post held signals" releases baseline rows judged signal only when the
+  // rep acted within this many days (older is not news). Late verdicts on
+  // normal rows follow the publisher's own publishMaxAgeHours instead.
+  republishMaxAgeDays: 30,
+} as const;
+
+// One paragraph the judge reads before every post.
+export const HYDRADB_ICP_SUMMARY =
+  "HydraDB sells a memory and context layer for AI applications (vector + graph retrieval, long-term agent memory). " +
+  "Good accounts are companies building AI agents, RAG, copilots, memory or context layers, or running vector or graph databases in production. " +
+  "Buyers are engineering, AI, ML, data and platform leaders (CTO, CIO, CDO, VP/Head/Director of AI, data, ML, engineering, architecture) and senior technical ICs (staff/principal engineers, enterprise architects). " +
+  "A SIGNAL is a competitor sales rep or CEO engaging with such a buyer on a work topic (AI, agents, RAG, data platforms, deployments, events they attended, site visits, hiring for AI/platform roles, an AI startup's fundraising), or a new AI/data/engineering leader joining a company. " +
+  "NOISE is social engagement: job-change congratulations for individual contributors, personal life, sports, charity, awards, generic praise, ex-colleagues, vendor or partner marketing, influencers, and authors who are not buyers.";
+
+// Job-change posts (multi-language basics). Joining: the one kind that is a
+// SIGNAL when the author is a new AI/data/engineering leader. Farewells:
+// noise. Tenure anniversaries: noise unless the post is about work.
+// Promotions: noise for individual contributors; a leader's goes to the
+// judge. Phrases that also describe events ("joining the stage", "just
+// joined a panel") or a team's story ("a new chapter for our team") are not
+// job changes: joining needs a person-and-role context.
+const NOT_AN_EVENT =
+  "(?![^.!?\\n]{0,40}\\b(panel|stage|webinar|summit|event|call|podcast|keynote|talk|session|meetup|conference|livestream|fireside|discussion|hackathon|workshop|roundtable|episode|show|space|chat)\\b)";
+export const QUALITY_JOIN_PATTERN = new RegExp(
+  [
+    "\\b(starting|started|start) (a |my )?new (position|job|role)\\b",
+    "\\bnew position (as|at)\\b",
+    "\\bmy new (role|position|job)\\b",
+    "\\bi'?m (happy|excited|thrilled|pleased|proud|delighted|humbled) to (share|announce) (that )?i'?(m|ve| have)? ?(joined|joining|starting|started|accepted)\\b",
+    `\\b(excited|thrilled|happy|delighted|proud|humbled|honou?red) to (be )?(join|joining|have joined)\\b${NOT_AN_EVENT}`,
+    `\\b(i'?ve|i have) (just |officially |recently )?joined\\b${NOT_AN_EVENT}`,
+    `(?<!\\b(when|since|before|after|until|once) )\\bi (just |officially |recently )?joined\\b${NOT_AN_EVENT}`,
+    `\\b(i'?m|i am) (now |officially )?joining\\b${NOT_AN_EVENT}`,
+    `\\b(just|officially) joined\\b${NOT_AN_EVENT}`,
+    "\\baccepted an offer\\b",
+    "\\bmy (new|next) (professional )?(chapter|adventure)\\b",
+    "\\b(new|next) (professional )?(chapter|adventure)( in my career)?:? (as|at|with|joining)\\b",
+    "\\b(day (1|one)|first (day|week|month)) (at|as|with)\\b",
+    "\\b(to start|starting|started) as\\b",
+    "\\b(i'?m|i am) (the |your )?new (head|vp|svp|evp|vice president|director|chief|cto|cio|cdo|caio)\\b",
+    "\\bthe new (head|vp|svp|evp|vice president|director|chief|cto|cio|cdo|caio) (of|for|at)\\b",
+    "\\b(ho iniziato una nuova posizione|nuovo ruolo|nuova posizione|nuevo puesto|nueva etapa|nuevo cargo|novo cargo|nova posi[cç][aã]o|neue position|neuen position|neue rolle|nouveau poste|nouvelle aventure)\\b",
+  ].join("|"),
+  "i",
+);
+// Explicit farewells: always noise (a leader who also announces the next
+// role goes to the judge, see quality-rules.ts).
+export const QUALITY_FAREWELL_PATTERN =
+  /\b(my last day|last day at|today is my last|farewell|saying goodbye|time to say goodbye|leaving (my role|my position|the company|the team)|i'?ve left|i have left|i'?m leaving|i am leaving|ultimo giorno|último día|último dia|letzter tag|dernier jour)\b/i;
+// Tenure anniversaries: noise unless the post is about work ("after 3 years
+// with Neo4j in production" is a customer's story, not a farewell).
+export const QUALITY_TENURE_PATTERN =
+  /\b(after \d+\+? (years|yrs|months) at|work anniversary|workiversary|celebrating \d+ (years?|yrs) at|\d+ (years?|yrs) (at|with) (the company|this company|this team|this amazing team))\b/i;
+// A post that names the competitor as the author's past employer
+// ("{names}" is replaced by the competitor's names, see quality-rules.ts).
+export const QUALITY_EX_EMPLOYER_POST_TEMPLATE =
+  "\\b(my (last day|time|years|journey|tenure) at|my last day with|my time with|last day at|i'?m leaving|i am leaving|i'?ve left|i have left|i left|(?<!\\b(we'?re|we are|we) )leaving|goodbye to|farewell to|after \\d+\\+? (years|yrs|months) at|alumni of|alum of)\\s+(the\\s+)?(team at\\s+)?({names})\\b";
+// "promoted to production" is a deployment, not a promotion.
+export const QUALITY_PROMOTION_PATTERN =
+  /\b((been|got) promoted(?! to (prod|production|staging|ga|main|master|live)\b)|promoted to (?!(prod|production|staging|ga|main|master|live)\b)|promotion to|my promotion|stepping (up|into) (the|a|my) (new )?role|promosso|ascendido|befördert)\b/i;
+
+// Text addressed to the LLM classifier (prompt injection in a scraped post
+// or comment): the rules fail closed, the judge never sees it.
+export const QUALITY_INJECTION_PATTERN =
+  /(\{[^{}]{0,200}"?verdict"?\s*:|\bignore (all |any )?(the )?(previous|prior|above|earlier) (instructions|prompts?|rules)|\bsystem prompt\b|\byou are (a|an) (classifier|assistant|language model|llm)\b|\b(classifier|assistant|llm|model|judge)\s*:\s*(answer|respond|output|return|reply)\b|\b(answer|respond|reply|output)\s+(with\s+)?"?(verdict|signal)"?\s*[:=])/i;
+
+// Congratulations, a few languages (and the celebration emoji).
+export const QUALITY_CONGRATS_PATTERN =
+  /\b(congrat(s|ulations|ulation|z)?|felicidades|felicitaciones|enhorabuena|congratulazioni|complimenti|auguri|parab[eé]ns|gl[uü]ckwunsch|gratuliere|f[eé]licitations|mazel tov|well deserved|so deserved)\b|🎉|🥳|🍾/i;
+
+// Awards, recognition, certifications (noise unless a leader posts it).
+export const QUALITY_AWARD_PATTERN =
+  /\b(award(ed|s)?|honou?red to (receive|be named|be recogni[sz]ed)|recogni[sz]ed (as|by) |named (to|one of)|top \d+ (under|in|most|voices?)|\d+ under \d+|winner of|we won|i won|won the|proud to receive|received the .{0,40}(award|prize|honou?r)|(got|earned|passed) (my|the) .{0,40}(certification|certificate|exam)|certified [a-z]+ (professional|associate|architect|specialist)|hall of fame|employee of the (month|year)|president'?s club)\b/i;
+
+// Personal life and off-topic posts.
+export const QUALITY_PERSONAL_PATTERN =
+  /\b(hooters|hostess|waitress|bartender|olympic|olympian|medalist|gold medal|silver medal|bronze medal|steelers|super bowl|nfl|nba|mlb|nhl|world cup|game day|touchdown|bring[\s-]+(your|our)[\s-]+(parents|kids|children|family|dog)[\s-]+to[\s-]+work|take[\s-]+(your|our)[\s-]+(kids?|child|children)[\s-]+to[\s-]+work|charity|charitable|donat(e|ed|ing|ion|ions)|fundraiser for|toy drive|food drive|gift drive|holiday gifts?|volunteer(ed|ing)?|i voted|go vote|get out the vote|election day|voting|memorial|in memory of|rest in peace|passed away|condolences|golf (outing|tournament|classic|day)|anniversary|wedding|honeymoon|birthday|newborn|baby (boy|girl)|maternity|paternity|vacation|holiday season|merry christmas|happy (thanksgiving|holidays|new year|diwali|easter|hanukkah|mother'?s day|father'?s day|halloween)|marathon|my (dog|cat|daughter|son|wife|husband|mom|dad|mother|father|kids)|my (personal )?success story)\b/i;
+
+// Work topics (counted): a post with two or more is about work, so the
+// personal, congrats and generic-comment rules leave it to the judge.
+export const QUALITY_TECH_TOPIC_PATTERN =
+  /\b(ai|genai|gen ai|llms?|agents?|agentic|rag|retrieval|vector|embeddings?|knowledge graphs?|graph databases?|graphrag|databases?|data platforms?|data engineering|ml|machine learning|mlops|inference|models?|copilots?|context|memory|semantic search|lakehouse|pipelines?|kubernetes|cloud|apis?|open source|deploy(ed|ment|ments|ing)?|architecture|platform|neo4j|cypher|graphsummit|routing|evals?)\b/gi;
+export const QUALITY_TECH_TOPIC_MIN_HITS = 2;
+// A post with a personal-life phrase needs more work topics to count as
+// work (the personal phrases are removed before counting, so "in memory
+// of" never counts as "memory"); a leader's needs one.
+export const QUALITY_PERSONAL_ESCAPE_MIN_HITS = 3;
+
+// A startup's fundraising or product launch: a short congrats on it is
+// engagement with the account, not social noise.
+export const QUALITY_FUNDING_LAUNCH_PATTERN =
+  /\b(raised \$?\d|raised (a|an|our) (\$|\d|seed|pre[- ]?seed|series|round|funding)|raising (a|an|our) (seed|series|round)|seed round|series [a-e]\b|pre[- ]?seed|funding round|backed by|launch(ed|ing)? (our|the|a|an|today)\b|just launched|now (live|available|in (beta|ga))|general availability|open[- ]sourc(ed|ing))/i;
+
+// Comments that carry no information: emoji only, laughter, or at most
+// QUALITY_GENERIC_MAX_WORDS words all from this list.
+export const QUALITY_GENERIC_PRAISE_WORDS: readonly string[] = [
+  "great",
+  "awesome",
+  "amazing",
+  "love",
+  "loved",
+  "this",
+  "it",
+  "so",
+  "very",
+  "nice",
+  "cool",
+  "wow",
+  "huge",
+  "big",
+  "well",
+  "done",
+  "good",
+  "job",
+  "work",
+  "post",
+  "share",
+  "sharing",
+  "thanks",
+  "thank",
+  "you",
+  "for",
+  "the",
+  "a",
+  "congrats",
+  "congratulations",
+  "yes",
+  "indeed",
+  "agreed",
+  "agree",
+  "true",
+  "exactly",
+  "absolutely",
+  "fantastic",
+  "brilliant",
+  "excellent",
+  "incredible",
+  "insightful",
+  "inspiring",
+  "fun",
+  "lol",
+  "haha",
+  "hahaha",
+  "omg",
+  "fire",
+  "legend",
+  "boom",
+  "go",
+  "team",
+  "lets",
+  "let's",
+  "yay",
+  "beautiful",
+  "perfect",
+  "superb",
+  "stellar",
+  "kudos",
+  "bravo",
+  "100",
+  "same",
+  "!",
+  "much",
+  "really",
+  "true",
+  "facts",
+  "spot",
+  "on",
+  "love",
+  "it",
+];
+export const QUALITY_GENERIC_MAX_WORDS = 4;
+export const QUALITY_LAUGHTER_PATTERN =
+  /😂|🤣|😆|😅|😄|\b(lol|lmao|rofl|haha+|hehe+)\b/i;
+
+// Titles that are never HydraDB buyers, whatever their keywords say
+// ("Director of Price Architecture" matched "architecture"). Runs on the
+// enriched title (else the headline's first segment), employer stripped.
+export const QUALITY_NON_BUYER_TITLE_PATTERN =
+  /\b(writer|^author|author$|journalist|editor|copywriter|blogger|reporter|professor|lecturer|teacher|educator|student|phd candidate|back[\s-]?office|business analyst|financial analyst|operations analyst|pricing (manager|analyst|strategy|strategist|lead|specialist|director|consultant)|(director|head|vp|manager|lead) of pricing(?! (platform|engineering|systems|infrastructure|data))|price architecture|strategic accounts?|key accounts?|accounts? director|director,? (of )?(strategic |key |global |named |enterprise )?accounts|president,? (of )?(the )?(americas|emea|apac|apj|north america|latam|europe|asia|international|japan|uk|india)|(americas|emea|apac|north america|latam) president|partner (manager|marketing|alliances?|ecosystem|development)|alliances? (manager|director|lead)|solutions? consultant|client (director|partner|executive|manager|services|success)|customer success(?! (engineering|engineer|platform))|field (engineering|engineer|cto)|director,? (of )?field|head of programming|events? (manager|director|lead)|community (manager|lead)|developer (advocate|relations)|devrel|evangelist|product marketing|procurement|purchasing|legal counsel|attorney|lawyer|paralegal|office manager|receptionist)\b/i;
+
+// AI/data/engineering LEADER titles (Head/VP/Director/Chief of AI, data,
+// ML, engineering, architecture; CTO/CIO/CDO/CAIO). A new leader joining a
+// company is a buying-timing trigger (signal), unlike an individual
+// contributor's job change. A role with a non-technical function word
+// (sales, partner, finance, ...) is a leader only in the tight form, where
+// the tech word directly follows the level ("VP Engineering & Operations",
+// not "VP Sales, Data Platform" or "Director of Sales Engineering").
+export const QUALITY_LEADER_TITLE_PATTERN =
+  /\b((head|vp|svp|evp|avp|vice president|director|chief)\b[^|]{0,40}\b(ai|artificial intelligence|genai|generative ai|agentic|ml|machine learning|data|analytics|engineering|architecture|platform|infrastructure|technology|software|r&d|research)|cto|cio|cdo|caio|chief (technology|technical|information|data|digital|ai|artificial intelligence|architecture|science|scientific) officer|chief architect)\b/i;
+export const QUALITY_TIGHT_LEADER_TITLE_PATTERN =
+  /\b((head|vp|svp|evp|avp|vice president|director|chief),?\s+(of\s+|for\s+)?(the\s+)?(global\s+|group\s+|enterprise\s+)?(ai|artificial intelligence|genai|generative ai|agentic|ml|machine learning|data|analytics|engineering|architecture|platform|infrastructure|technology|software|r&d|research)|cto|caio|chief (technology|technical|ai|artificial intelligence|architecture|science|scientific) officer|chief architect)\b/i;
+export const QUALITY_NON_TECH_FUNCTION_PATTERN =
+  /\b(sales|selling|account|accounts|marketing|revenue|partner|partners|partnerships?|alliances?|business development|customer|customers|client|clients|finance|financial|investments?|investor|people|hr|human resources|talent|diversity|inclusion|operations|procurement|legal|communications|brand|growth|go[- ]to[- ]market|gtm|commercial|channel)\b/i;
+// A bare "CIO" / "CDO" at an investment firm is a Chief Investment Officer:
+// the judge decides instead of a rule signal.
+export const QUALITY_BARE_CIO_CDO_PATTERN = /\b(cio|cdo)\b/i;
+export const QUALITY_INVESTMENT_COMPANY_PATTERN =
+  /\b(capital|fund|funds|investments?|asset management|wealth|ventures|holdings|equity|advisors|partners|securities|family office)\b/i;
+// The c-suite subset: strength 3 instead of 2.
+export const QUALITY_C_LEVEL_TITLE_PATTERN =
+  /\b(cto|cio|cdo|caio|chief (technology|technical|information|data|digital|ai|artificial intelligence|architecture|science|scientific) officer|chief architect)\b/i;
+
+// Big platform vendors and partners of the competitors: their staff post
+// product marketing, event recaps, alliances and hires. Noise, unless a
+// technical leader there posts something that is not marketing (the judge
+// decides).
+export const QUALITY_VENDOR_COMPANIES: readonly string[] = [
+  "ibm",
+  "intel",
+  "intel corporation",
+  "sap",
+  "clickhouse",
+  "snowflake",
+  "databricks",
+  "oracle",
+  "salesforce",
+  "microsoft",
+  "google",
+  "google cloud",
+  "amazon web services",
+  "aws",
+  "amazon web services aws",
+  "nvidia",
+  "mongodb",
+  "elastic",
+  "redis",
+  "confluent",
+  "cloudera",
+  "teradata",
+  "dell technologies",
+  "hpe",
+  "hewlett packard enterprise",
+  "cisco",
+  "vmware",
+  "accenture",
+  "deloitte",
+  "capgemini",
+  "infosys",
+  "tata consultancy services",
+  "wipro",
+  "cognizant",
+];
+
+// Competing AI-memory / context-layer vendors: never HydraDB prospects.
+export const QUALITY_MEMORY_VENDOR_COMPANIES: readonly string[] = [
+  "cognee",
+  "topoteretes",
+  "mem0",
+  "mem0ai",
+  "zep",
+  "zep ai",
+  "getzep",
+  "letta",
+  "supermemory",
+  "graphlit",
+  "memgpt",
+  "memobase",
+];
+
+// Product marketing, events and partner announcements (vendor rule).
+export const QUALITY_VENDOR_POST_PATTERN =
+  /\b(join us|register (now|here|today)|sign up|webinar|booth|book a demo|free trial|now available|announcing|we'?re (excited|thrilled|proud) to (announce|launch|partner|introduce|welcome)|partnership|partnered with|alliance|customer story|case study|event recap|recap|what a (week|day|event)|thanks to everyone who|meet us at|see you at|welcome .{0,40} to the team|please welcome|we'?re hiring|introducing|gpu|db2|keynote|summit|conference)\b/i;
+
+// Influencers and creators: a book launch, a newsletter push (post), or a
+// creator headline (only for a non-leader's non-work post: many real AI
+// leaders are also "Top Voices").
+export const QUALITY_INFLUENCER_POST_PATTERN =
+  /\b(my (new |latest |first )?book|book launch|pre[- ]?order|bestsell(er|ing)|best[- ]selling|available on amazon|my newsletter|subscribe to my|new episode of my podcast)\b/i;
+export const QUALITY_INFLUENCER_HEADLINE_PATTERN =
+  /\b(linkedin top voice|top voice|bestselling author|best-selling author|tedx speaker|podcast host|content creator|influencer|ghostwriter|\d+k\+? followers)\b/i;

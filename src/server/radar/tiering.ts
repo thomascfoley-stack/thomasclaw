@@ -10,7 +10,7 @@ import {
   type TierCeoLead,
   type TierSignal,
 } from "./tiers";
-import { TIERS, type Tier } from "./types";
+import { COUNTED_SIGNAL_WHERE, TIERS, type Tier } from "./types";
 
 // Tier materialisation (docs/competitor-radar.md 4.6). Runs once per
 // activity scan, in finalize, as of asOf = the scan's tiersAsOf. Only rows
@@ -45,7 +45,12 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 export async function recomputeTiers(
   asOf: Date,
 ): Promise<{ companiesUpdated: number; tierChanges: number; cooled: number }> {
-  const readyUpTo = { status: "ready", firstSeenAt: { lte: asOf } } as const;
+  // Only rows that count: ready AND judged "signal" (4.9). Noise and
+  // not-yet-judged rows never make a tier.
+  const readyUpTo = {
+    ...COUNTED_SIGNAL_WHERE,
+    firstSeenAt: { lte: asOf },
+  } as const;
 
   // 1. Ready signals inside (asOf - 30 d, asOf], with competitor names and
   //    the author's ICP-buyer flag.
@@ -63,7 +68,7 @@ export async function recomputeTiers(
     },
   });
   // Corroborated CEO leads whose CEO engagement is inside the window (4.8).
-  const [competitors, buyers, leads] = await Promise.all([
+  const [competitors, buyers, allLeads] = await Promise.all([
     db.radarCompetitor.findMany({ select: { id: true, name: true } }),
     db.radarPerson.findMany({
       where: { isIcpBuyer: true },
@@ -80,9 +85,36 @@ export async function recomputeTiers(
         ceoActedAt: true,
         tierReason: true,
         corroboratingSignalIds: true,
+        triggeringSignalId: true,
       },
     }),
   ]);
+  // Defense in depth (4.9): a lead counts only while its triggering CEO
+  // engagement counts (ready + signal). Lead maintenance retires the others,
+  // but a dig can finish between a verdict and that cleanup. A lead whose
+  // trigger row is gone (legacy, SetNull) is left as it is.
+  const triggerIds = [
+    ...new Set(
+      allLeads.flatMap((l) =>
+        l.triggeringSignalId ? [l.triggeringSignalId] : [],
+      ),
+    ),
+  ];
+  const countedTriggers = new Set(
+    triggerIds.length === 0
+      ? []
+      : (
+          await db.radarSignal.findMany({
+            where: { id: { in: triggerIds }, ...COUNTED_SIGNAL_WHERE },
+            select: { id: true },
+          })
+        ).map((t) => t.id),
+  );
+  const leads = allLeads.filter(
+    (l) =>
+      l.triggeringSignalId === null ||
+      countedTriggers.has(l.triggeringSignalId),
+  );
   const competitorName = new Map(competitors.map((c) => [c.id, c.name]));
   const buyerIds = new Set(buyers.map((b) => b.id));
 
@@ -102,9 +134,9 @@ export async function recomputeTiers(
     });
     byCompany.set(s.companyId, list);
   }
-  // A company can be Super through a lead whose CEO and rep engagements are
-  // all excluded as non_technical_author (they count for a lead), so it may
-  // have no ready signal at all. The lead's engagements count as activity
+  // A corroborated lead's engagements may fall outside the ready signals
+  // loaded above (an older CEO engagement, a rep engagement older than the
+  // tier window). The lead's engagements count as activity
   // for first/lastSignalAt, which the dashboard's window filter and sort
   // use, so the Super account Slack escalates is listed too.
   const corroborating = new Map(
@@ -333,12 +365,12 @@ export async function recomputeTiers(
   return { companiesUpdated: writes.length, tierChanges, cooled };
 }
 
-// Section 3.7 step 4: ready, non-baseline, unclaimed signals become
-// publishable as of this finalize's asOf.
+// Section 3.7 step 4: ready, non-baseline, unclaimed signals judged
+// "signal" (4.9) become publishable as of this finalize's asOf.
 export async function stampPublishable(asOf: Date): Promise<number> {
   const res = await db.radarSignal.updateMany({
     where: {
-      status: "ready",
+      ...COUNTED_SIGNAL_WHERE,
       isBaseline: false,
       publishableAt: null,
       publishClaimToken: null,

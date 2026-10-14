@@ -39,6 +39,7 @@ import {
   ACTIVE_SCAN_STATUSES,
   ACTIVITY_PURPOSES,
   ANNOUNCED_CEO_LEAD_STATUSES,
+  COUNTED_SIGNAL_WHERE,
   DIG_SKIP_REASONS,
   REACTION_TARGETS,
   REACTION_TYPES,
@@ -67,9 +68,12 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 
 // Section 3.8: a signal is a publish candidate when all of these hold.
+// It must count (ready AND judged "signal", 4.9): noise and unjudged rows
+// are never posted one by one. Baseline rows stay held unless the owner
+// released them ("Post held signals", heldReleasedAt).
 const CANDIDATE = {
-  status: "ready",
-  isBaseline: false,
+  ...COUNTED_SIGNAL_WHERE,
+  OR: [{ isBaseline: false }, { heldReleasedAt: { not: null } }],
   publishableAt: { not: null },
   publishClaimToken: null,
   publishedAt: null,
@@ -185,6 +189,8 @@ const SIGNAL_SELECT = {
   postText: true,
   commentText: true,
   firstSeenScanId: true,
+  qualityReason: true,
+  qualityStrength: true,
 } satisfies Prisma.RadarSignalSelect;
 
 type CandidateSignal = Prisma.RadarSignalGetPayload<{
@@ -272,7 +278,17 @@ function digestSignal(s: CandidateSignal, ctx: DigestContext): DigestSignal {
     personIsIcpBuyer: person?.isIcpBuyer ?? false,
     authorIsCompany: s.authorType === "company",
     text: s.commentText ?? s.postText,
+    quality: s.qualityReason
+      ? {
+          strength: qualityStrengthOf(s.qualityStrength),
+          reason: s.qualityReason,
+        }
+      : null,
   };
+}
+
+function qualityStrengthOf(n: number | null): 1 | 2 | 3 {
+  return n === 3 ? 3 : n === 2 ? 2 : 1;
 }
 
 function toDigestCompanies(
@@ -384,11 +400,14 @@ export async function publishPendingSignals(
     // 1. Claim (one token per message). Rows another publisher holds are
     //    skipped by the conditional update.
     const token = newToken("pub_");
+    // The verdict is re-checked here: a row judged noise since the
+    // candidates were loaded (another tick, a re-check) is not claimed.
     const claimed = await db.radarSignal.updateManyAndReturn({
       where: {
         id: { in: msg.signalIds },
         publishClaimToken: null,
         publishedAt: null,
+        ...COUNTED_SIGNAL_WHERE,
       },
       data: { publishClaimToken: token, publishClaimedAt: new Date() },
       select: { id: true },
@@ -687,14 +706,20 @@ function signalActionLabel(s: {
   );
 }
 
+// A lead is posted only when it reaches a RESULT (corroborated or
+// none_found), never at queued/digging, and only while its triggering CEO
+// engagement counts (judged "signal", 4.9).
+const POSTED_CEO_LEAD_STATUSES = ["corroborated", "none_found"] as const;
+
 async function loadCeoLeadItems(
   now: Date,
   corroborationWindowDays: number,
 ): Promise<CeoLeadItem[]> {
   const rows = await db.radarCeoLead.findMany({
     where: {
-      status: { in: [...ANNOUNCED_CEO_LEAD_STATUSES] },
+      status: { in: [...POSTED_CEO_LEAD_STATUSES] },
       announceClaimToken: null,
+      triggeringSignalId: { not: null },
       ...liveLeadWhere(now),
     },
     orderBy: [{ firstSeenAt: "asc" }, { id: "asc" }],
@@ -714,10 +739,29 @@ async function loadCeoLeadItems(
       corroboratingSignalIds: true,
     },
   });
-  const due = rows.filter((r) => {
+  const pending = rows.filter((r) => {
     const status = parseAnnounced(r.status);
     return status !== null && r.announcedStatus !== status;
   });
+  if (pending.length === 0) return [];
+  const countedTriggers = new Set(
+    (
+      await db.radarSignal.findMany({
+        where: {
+          id: {
+            in: pending.flatMap((r) =>
+              r.triggeringSignalId ? [r.triggeringSignalId] : [],
+            ),
+          },
+          ...COUNTED_SIGNAL_WHERE,
+        },
+        select: { id: true },
+      })
+    ).map((s) => s.id),
+  );
+  const due = pending.filter(
+    (r) => r.triggeringSignalId && countedTriggers.has(r.triggeringSignalId),
+  );
   if (due.length === 0) return [];
 
   const signalIds = [
@@ -825,7 +869,7 @@ async function loadCeoLeadItems(
   });
 }
 
-// "Lead found -> digging" and the dig's outcome, once per status change.
+// A lead's result (corroborated / none_found), once per status change.
 // Same claim -> sending marker -> send -> confirm | release protocol as the
 // escalations; announcedStatus changes ONLY on confirmation.
 export async function publishCeoLeadUpdates(

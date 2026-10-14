@@ -13,10 +13,8 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
-import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
-import { Switch } from "~/components/ui/switch";
-import { RADAR_WINDOW_LABELS } from "~/server/radar/config";
+import { FEED_FILTER_LABELS, RADAR_WINDOW_LABELS } from "~/server/radar/config";
 import {
   RADAR_FEED_ANCHOR_ID,
   radarFeedInput,
@@ -25,6 +23,7 @@ import {
 import { SignalFeedSkeleton } from "./signal-feed.skeleton";
 import { SignalFeedRow } from "./signal-feed-row";
 import { CompanyFilterChip } from "./company-filter-chip";
+import { FeedFilterTabs } from "./feed-filter-tabs";
 
 export function SignalFeed({
   params,
@@ -66,9 +65,10 @@ export function SignalFeed({
     items.find((i) => i.company?.id === params.companyId)?.company?.name ??
     null;
   const windowLabel = RADAR_WINDOW_LABELS[params.window].label;
+  const filterLabels = FEED_FILTER_LABELS[params.feed];
   const scope = params.companyId
-    ? `Signals for ${companyName ?? "this company"}`
-    : "Every like and comment on a technical author's post";
+    ? `${filterLabels.scope} for ${companyName ?? "this company"}`
+    : filterLabels.scope;
 
   return (
     <Card id={RADAR_FEED_ANCHOR_ID} className="scroll-mt-4 gap-3 py-4">
@@ -78,16 +78,10 @@ export function SignalFeed({
             <CardTitle className="text-base">Signal feed</CardTitle>
             <CardDescription>{`${scope}, ${windowLabel}, newest first.`}</CardDescription>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Switch
-              id="radar-show-excluded"
-              checked={params.showExcluded}
-              onCheckedChange={(showExcluded) => update({ showExcluded })}
-            />
-            <Label htmlFor="radar-show-excluded" className="text-sm">
-              Show excluded
-            </Label>
-          </div>
+          <FeedFilterTabs
+            value={params.feed}
+            onChange={(feed) => update({ feed })}
+          />
         </div>
         {params.companyId && (
           <CompanyFilterChip
@@ -109,8 +103,8 @@ export function SignalFeed({
           <div className="px-4">
             <EmptyState
               icon={MessagesSquare}
-              title="No signals"
-              description={`No competitor rep engaged with a technical author in the ${windowLabel}.`}
+              title={`No ${filterLabels.button.toLowerCase()}`}
+              description={`${filterLabels.empty} in the ${windowLabel}.`}
             />
           </div>
         ) : (

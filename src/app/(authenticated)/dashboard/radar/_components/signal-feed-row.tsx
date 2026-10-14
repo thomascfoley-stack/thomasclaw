@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { Badge } from "~/components/ui/badge";
 import { EXCLUDED_REASON_LABELS } from "~/server/radar/config";
 import { personLabel, repLabel, safeLinkedInHref } from "./radar-format";
+import { SignalQualityLine } from "./signal-quality-line";
 import { TierPill } from "./tier-pill";
 
 type FeedItem = RouterOutputs["radar"]["getFeed"]["items"][number];
@@ -62,7 +63,10 @@ export function SignalFeedRow({
             </span>
           )}
           {company?.tier && <TierPill tier={company.tier} />}
-          {item.isBaseline && <Badge variant="outline">Baseline</Badge>}
+          {item.isBaseline && (
+            <Badge variant="outline">{item.held ? "Held" : "Baseline"}</Badge>
+          )}
+          {item.posted && <Badge variant="outline">Posted</Badge>}
           {excluded && item.excludedReason && (
             <Badge variant="secondary">
               {EXCLUDED_REASON_LABELS[item.excludedReason]}
@@ -100,6 +104,7 @@ export function SignalFeedRow({
             <span>{item.actionLabel.toLowerCase()}</span>
           )}
         </p>
+        <SignalQualityLine quality={item.quality} excluded={excluded} />
       </div>
 
       <div className="min-w-0 space-y-1">

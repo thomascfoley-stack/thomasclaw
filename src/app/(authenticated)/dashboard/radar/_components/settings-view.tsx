@@ -10,6 +10,7 @@ import { ScanDaysCard } from "./scan-days-card";
 import { ScanSettingsCard } from "./scan-settings-card";
 import { CeoLeadSettingsCard } from "./ceo-lead-settings-card";
 import { SchedulingCard } from "./scheduling-card";
+import { SignalQualityCard } from "./signal-quality-card";
 
 export function SettingsView() {
   const { data, isLoading, error, refetch } = trpc.radar.getSettings.useQuery(
@@ -37,6 +38,9 @@ export function SettingsView() {
           channelId={data.settings.slackChannelId}
           channelLabel={data.settings.slackChannelLabel}
         />
+      </ErrorBoundary>
+      <ErrorBoundary>
+        <SignalQualityCard />
       </ErrorBoundary>
       <ErrorBoundary>
         <MonitoredRolesCard monitoredRoles={data.settings.monitoredRoles} />

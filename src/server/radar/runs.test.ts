@@ -7,6 +7,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 vi.mock("~/server/clients/apify", async (orig) => ({
   ...(await orig<typeof ApifyModule>()),
   ...(await import("./testing/harness")).apifyMock,

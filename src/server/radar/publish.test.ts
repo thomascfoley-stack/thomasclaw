@@ -7,6 +7,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 vi.mock("~/server/clients/radar-slack", async (orig) => ({
   ...(await orig<typeof RadarSlackModule>()),
   ...(await import("./testing/harness")).slackMock,
@@ -87,6 +91,9 @@ function readySignal(c: FakeRow, data: FakeRow = {}): FakeRow {
     authorName: str(c.name),
     companyId: c.id,
     status: "ready",
+    qualityVerdict: "signal",
+    qualityReason: "Test: technical buyer on a work topic",
+    qualityStrength: 2,
     readyAt: new Date(Date.now() - 60_000),
     publishableAt: new Date(Date.now() - 30_000),
     firstSeenScanId: scan.id,
@@ -162,6 +169,45 @@ describe("publishPendingSignals", () => {
     }
     expect(scan.signalsPublished).toBe(2);
     expect(settingsRow()?.lastSlackOkAt).toBeInstanceOf(Date);
+  });
+
+  it("posts only rows judged signal, with the strength and reason line", async () => {
+    const c = company("Example One");
+    readySignal(c, {
+      qualityReason: "Head of AI on agent memory",
+      qualityStrength: 3,
+    });
+    readySignal(c, { qualityVerdict: "unjudged", qualityReason: null });
+    readySignal(c, { qualityVerdict: null, qualityReason: null });
+    readySignal(c, {
+      status: "excluded",
+      excludedReason: "noise_congrats",
+      qualityVerdict: "noise",
+      qualityReason: "Congratulations comment",
+    });
+    expect(await countWaitingSignals()).toBe(1);
+    const res = await publishPendingSignals({ now: now(), ...deadline() });
+    expect(res).toMatchObject({ claimed: 1, published: 1 });
+    const text = JSON.stringify(sent()[0]?.blocks);
+    expect(text).toContain("Strength ●●● Strong · Head of AI on agent memory");
+    expect(
+      fakeDb.tables.radarSignal.filter((r) => r.publishedAt instanceof Date),
+    ).toHaveLength(1);
+  });
+
+  it("holds baseline signals until they are released (Post held signals)", async () => {
+    const c = company("Example One");
+    const held = readySignal(c, { isBaseline: true });
+    expect(await countWaitingSignals()).toBe(0);
+    await publishPendingSignals({ now: now(), ...deadline() });
+    expect(slackMock.sendRadarSlackMessage).not.toHaveBeenCalled();
+    held.heldReleasedAt = new Date();
+    held.publishableAt = new Date();
+    const res = await publishPendingSignals({ now: now(), ...deadline() });
+    expect(res.published).toBe(1);
+    // Posted once: a second run sends nothing.
+    await publishPendingSignals({ now: now(), ...deadline() });
+    expect(sent()).toHaveLength(1);
   });
 
   it("never claims baseline rows or rows without publishableAt", async () => {
@@ -689,6 +735,39 @@ describe("publishCeoLeadUpdates", () => {
     await publishCeoLeadUpdates({ now: now(), ...deadline() });
     expect(sent()).toHaveLength(3);
     expect(l.announcedStatus).toBe("corroborated");
+  });
+
+  it("posts a lead only at a result, and only while its trigger is a signal", async () => {
+    const l = lead({ status: "digging" });
+    expect(
+      (await publishCeoLeadUpdates({ now: now(), ...deadline() })).claimed,
+    ).toBe(0);
+    l.status = "none_found";
+    const trigger = fakeDb.tables.radarSignal.find(
+      (r) => r.id === l.triggeringSignalId,
+    );
+    if (!trigger) throw new Error("no trigger");
+    Object.assign(trigger, {
+      status: "excluded",
+      excludedReason: "noise_congrats",
+      qualityVerdict: "noise",
+    });
+    expect(
+      (await publishCeoLeadUpdates({ now: now(), ...deadline() })).claimed,
+    ).toBe(0);
+    Object.assign(trigger, {
+      status: "ready",
+      excludedReason: null,
+      qualityVerdict: "unjudged",
+    });
+    expect(
+      (await publishCeoLeadUpdates({ now: now(), ...deadline() })).claimed,
+    ).toBe(0);
+    trigger.qualityVerdict = "signal";
+    expect(
+      (await publishCeoLeadUpdates({ now: now(), ...deadline() })).published,
+    ).toBe(1);
+    expect(l.announcedStatus).toBe("none_found");
   });
 
   it("never announces queued or expired leads, nor without a sender", async () => {
