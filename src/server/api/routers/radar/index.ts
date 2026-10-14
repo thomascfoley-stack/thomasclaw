@@ -7,7 +7,10 @@ import { getFeed } from "./getFeed";
 import { getRepEvents } from "./getRepEvents";
 import { getReps } from "./getReps";
 import { getSettings } from "./getSettings";
+import { getSignalQuality } from "./getSignalQuality";
 import { getSummary } from "./getSummary";
+import { postHeldSignals } from "./postHeldSignals";
+import { recheckSignals } from "./recheckSignals";
 import { restoreRep } from "./restoreRep";
 import { runRosterRefreshNow } from "./runRosterRefreshNow";
 import { runScanNow } from "./runScanNow";
@@ -37,4 +40,7 @@ export const radarRouter = router({
   runScanNow,
   runRosterRefreshNow,
   setCompanyIcpFit,
+  getSignalQuality,
+  recheckSignals,
+  postHeldSignals,
 });

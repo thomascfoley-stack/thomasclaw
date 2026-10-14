@@ -3,6 +3,8 @@ import { db } from "~/server/clients/db";
 import { TRACKED_ROLE_LABELS, actionLabel } from "~/server/radar/config";
 import {
   EXCLUDED_REASONS,
+  QUALITY_SOURCES,
+  QUALITY_VERDICTS,
   REACTION_TARGETS,
   REACTION_TYPES,
   SIGNAL_KINDS,
@@ -17,8 +19,13 @@ import {
   member,
 } from "./query-helpers";
 
-// The signal feed: every like and comment on a technical author's post (plus
-// excluded rows when asked), newest action first. Cursor = signal id; the
+function strengthOf(n: number | null): 1 | 2 | 3 | null {
+  return n === 1 ? 1 : n === 2 ? 2 : n === 3 ? 3 : null;
+}
+
+// The signal feed: likes and comments judged "signal" by default, or the
+// unjudged, noise or other excluded rows (input.filter, 4.9), newest action
+// first. Cursor = signal id; the
 // (actedAt desc, id desc) order makes paging stable. Only sanitised URL
 // columns are returned, never raw item data.
 export const getFeed = radarProcedure
@@ -36,7 +43,7 @@ export const getFeed = radarProcedure
         icpOnly: input.icpOnly,
         companyId: input.companyId,
         competitorSlug: input.competitorSlug,
-        includeExcluded: input.includeExcluded,
+        filter: input.filter,
       }),
       orderBy: [{ actedAt: "desc" }, { id: "desc" }],
       take: input.limit + 1,
@@ -53,6 +60,12 @@ export const getFeed = radarProcedure
         isBaseline: true,
         status: true,
         excludedReason: true,
+        qualityVerdict: true,
+        qualityReason: true,
+        qualityStrength: true,
+        qualitySource: true,
+        heldReleasedAt: true,
+        publishedAt: true,
         postText: true,
         commentText: true,
         authorType: true,
@@ -115,6 +128,15 @@ export const getFeed = radarProcedure
           status === "excluded"
             ? member(EXCLUDED_REASONS, r.excludedReason)
             : null,
+        // Signal quality (4.9): null = not checked yet (shown as unjudged).
+        quality: {
+          verdict: member(QUALITY_VERDICTS, r.qualityVerdict),
+          reason: r.qualityReason,
+          strength: strengthOf(r.qualityStrength),
+          source: member(QUALITY_SOURCES, r.qualitySource),
+        },
+        held: r.isBaseline && !r.heldReleasedAt && !r.publishedAt,
+        posted: r.publishedAt !== null,
         company: r.company
           ? {
               id: r.company.id,

@@ -109,6 +109,57 @@ export function matchCompetitor(
   );
 }
 
+// Every key a past employer is stored under (RadarPerson.pastCompanies,
+// docs/competitor-radar.md 4.9): its slug and id, and its normalised name
+// only when it has no slug (aliases are ambiguous, like matchCompetitor).
+export function pastCompanyKeys(ref: CompanyRef): string[] {
+  const keys: string[] = [];
+  const un = lower(ref.universalName);
+  if (un) keys.push(`un:${un}`);
+  if (ref.linkedinCompanyId) keys.push(`id:${ref.linkedinCompanyId}`);
+  const name = normalizeCompanyName(ref.name);
+  if (!un && name) keys.push(`name:${name}`);
+  return keys;
+}
+
+// A stored past-company key names this competitor.
+export function pastCompanyKeyMatches(
+  key: string,
+  c: Pick<
+    CompetitorMatcher,
+    "name" | "universalName" | "linkedinCompanyId" | "aliases"
+  >,
+): boolean {
+  if (key.startsWith("un:")) {
+    return key.slice(3) === c.universalName.toLowerCase();
+  }
+  if (key.startsWith("id:")) {
+    return c.linkedinCompanyId !== null && key.slice(3) === c.linkedinCompanyId;
+  }
+  if (key.startsWith("name:")) {
+    const name = looseCompanyName(key.slice(5));
+    return (
+      name !== null &&
+      [c.name, ...c.aliases].some((a) => looseCompanyName(a) === name)
+    );
+  }
+  return false;
+}
+
+// normalizeCompanyName without the legal-form words it keeps (corp, co,
+// b.v., ...), applied to both sides of a past-employer name match, so a
+// slug-less "Semi Technologies Corp" position matches the "Semi
+// Technologies" alias. Not used for company keys (those stay stable).
+const LEGAL_FORMS =
+  /\b(corp|corporation|co|company|limited|plc|sa|ag|bv|b v|nv|n v|srl|spa|pty|llp|lp|sas|sarl|oy|ab|as)\b/g;
+function looseCompanyName(name: string): string | null {
+  const n = (normalizeCompanyName(name) ?? "")
+    .replace(LEGAL_FORMS, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return n || null;
+}
+
 export function isSelfCompany(ref: CompanyRef | null): boolean {
   if (!ref) return false;
   const un = lower(ref.universalName);

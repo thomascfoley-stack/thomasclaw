@@ -4,6 +4,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 
 import { applyProfileEnrichment, selectPersonsToEnrich } from "./enrich";
 import { fakeDb, type FakeRow } from "./testing/fake-db";
@@ -66,6 +70,90 @@ describe("selectPersonsToEnrich", () => {
     expect(picked[0]?.url).toBe("https://www.linkedin.com/in/author-example-2");
     expect(await selectPersonsToEnrich("scan_1", 1)).toHaveLength(1);
     expect(await selectPersonsToEnrich("scan_1", 0)).toEqual([]);
+  });
+});
+
+describe("past-employer backfill (signal quality, 4.9)", () => {
+  function seedReadySignal(person: FakeRow, data: FakeRow = {}): FakeRow {
+    return fakeDb.seed("radarSignal", {
+      repId: "rep_1",
+      competitorId: "comp_1",
+      kind: "reaction",
+      externalId: `ext_ready_${str(person.id)}`,
+      postUrl: "https://www.linkedin.com/posts/y",
+      actionUrl: "https://www.linkedin.com/posts/y",
+      actedAt: new Date(Date.now() - 2 * 86_400_000),
+      authorType: "person",
+      authorPersonId: person.id,
+      status: "ready",
+      qualityVerdict: "signal",
+      qualitySource: "llm",
+      firstSeenScanId: "scan_0",
+      ...data,
+    });
+  }
+
+  it("fills spare slots with enriched authors of ready signals whose past employers were never captured", async () => {
+    const pending = seedPerson(1);
+    seedPendingSignal(pending, "scan_1");
+    const legacy = seedPerson(2, {
+      enrichStatus: "enriched",
+      enrichAttempts: 1,
+      enrichedAt: new Date("2026-09-01T00:00:00Z"),
+    });
+    seedReadySignal(legacy);
+    const captured = seedPerson(3, {
+      enrichStatus: "enriched",
+      pastCompaniesAt: new Date("2026-10-12T00:00:00Z"),
+    });
+    seedReadySignal(captured);
+    const stale = seedPerson(4, { enrichStatus: "enriched" });
+    seedReadySignal(stale, { actedAt: new Date(Date.now() - 60 * 86_400_000) });
+
+    expect(
+      (await selectPersonsToEnrich("scan_1", 10)).map((p) => p.id),
+    ).toEqual([pending.id, legacy.id]);
+    // Pending authors first: no spare slot, no backfill.
+    expect((await selectPersonsToEnrich("scan_1", 1)).map((p) => p.id)).toEqual(
+      [pending.id],
+    );
+  });
+
+  it("re-enrichment stores past employers and sends the author's ready rows back to the quality stage", async () => {
+    const legacy = seedPerson(2, {
+      enrichStatus: "enriched",
+      enrichAttempts: 1,
+      title: "CTO",
+    });
+    const row = seedReadySignal(legacy);
+    const url = "https://www.linkedin.com/in/author-example-2";
+    const item = {
+      ...(profileItem({
+        id: "ACoAAExampleAuthor2",
+        slug: "author-example-2",
+        originalQuery: url,
+        title: "CTO",
+        companyName: "NetBird",
+        companySlug: "netbird",
+      }) as Record<string, unknown>),
+      experience: [
+        {
+          position: "Developer Advocate",
+          companyName: "Weaviate",
+          companyLinkedinUrl: "https://www.linkedin.com/company/weaviate-io",
+          endDate: { text: "Sep 2026" },
+        },
+      ],
+    };
+    await applyProfileEnrichment(ctx, {
+      personIds: [str(legacy.id)],
+      urls: [url],
+      items: [item as never],
+      runSucceeded: true,
+    });
+    expect(legacy.pastCompanies).toEqual(["un:weaviate-io"]);
+    expect(legacy.pastCompaniesAt).toEqual(ctx.now);
+    expect(row).toMatchObject({ status: "ready", qualityVerdict: null });
   });
 });
 

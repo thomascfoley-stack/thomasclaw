@@ -16,6 +16,7 @@ import type {
   SlackMessage,
 } from "~/server/clients/radar-slack";
 import type { RadarActorName } from "../config";
+import type { JudgeModel } from "../quality-judge";
 import type { JsonValue } from "../types";
 
 type EnvShape = {
@@ -233,3 +234,55 @@ function toRun(r: SimRun): ApifyRun {
 export function deadline(ms = 270_000): { deadlineAt: number } {
   return { deadlineAt: Date.now() + ms };
 }
+
+// ---- Signal-quality judge (quality-model.ts) ----
+// Test files wire it with
+//   vi.mock("./quality-model", async () => (await import("./testing/harness")).qualityModelMock);
+// The default judge answers "signal" for everything the rules leave open,
+// so pipeline tests keep publishing; set `judgeState.model` (or null for
+// "no key configured") per test. Plain functions, not vi.fn: they survive
+// vi.resetAllMocks().
+
+export type FakeJudgeAnswer = {
+  verdict: "signal" | "noise";
+  reason: string;
+  strength: 1 | 2 | 3;
+};
+
+export function fakeJudgeModel(
+  answer: (prompt: string) => FakeJudgeAnswer | string | Error = () => ({
+    verdict: "signal",
+    reason: "Test judge: technical buyer on a work topic",
+    strength: 2,
+  }),
+  o: { delayMs?: number } = {},
+): JudgeModel & { prompts: string[] } {
+  const prompts: string[] = [];
+  return {
+    id: "test-judge",
+    prompts,
+    call: async ({ prompt }) => {
+      prompts.push(prompt);
+      if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
+      const a = answer(prompt);
+      if (a instanceof Error) throw a;
+      return {
+        text: typeof a === "string" ? a : JSON.stringify(a),
+        inputTokens: 900,
+        outputTokens: 40,
+      };
+    },
+  };
+}
+
+export const judgeState: { model: JudgeModel | null } = {
+  model: fakeJudgeModel(),
+};
+
+export function resetJudge(): void {
+  judgeState.model = fakeJudgeModel();
+}
+
+export const qualityModelMock = {
+  getQualityJudgeModel: (): JudgeModel | null => judgeState.model,
+};

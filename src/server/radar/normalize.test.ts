@@ -288,6 +288,17 @@ describe("normalizeProfileItem", () => {
     const n = ok(normalizeProfileItem(profileFixture));
     expect(n).toEqual({
       linkedinProfileId: "ACoAAExampleAuthorPriya02",
+      pastPositions: [
+        {
+          title: "Data Engineer",
+          company: {
+            name: "Example Analytics Inc.",
+            universalName: "example-analytics",
+            linkedinCompanyId: null,
+            linkedinUrl: "https://www.linkedin.com/company/example-analytics",
+          },
+        },
+      ],
       publicIdentifier: "priya-sample-0002",
       linkedinUrl: "https://www.linkedin.com/in/priya-sample-0002",
       originalQuery: "https://www.linkedin.com/in/priya-sample-0002",
@@ -335,6 +346,9 @@ describe("normalizeProfileItem", () => {
       "https://www.linkedin.com/in/alex-sample-0004",
     );
     expect(n.publicIdentifier).toBeNull();
+    expect(n.pastPositions.map((p) => p.company.universalName)).toEqual([
+      "example-studio",
+    ]);
     expect(n.currentPositions).toEqual([
       {
         title: "Founder & CEO",

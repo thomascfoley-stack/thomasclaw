@@ -8,6 +8,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 vi.mock("~/server/clients/apify", async (orig) => ({
   ...(await orig<typeof ApifyModule>()),
   ...(await import("./testing/harness")).apifyMock,
@@ -426,6 +430,31 @@ describe("publishing and re-arm", () => {
     fakeDb.reset();
     await runRadarTick({ source: "cron", ...deadline() });
     expect(m.requestRadarTick).not.toHaveBeenCalled();
+  });
+
+  it("re-arms for unjudged signals when their judge retry is due", async () => {
+    m.requestRadarTick.mockResolvedValue(true);
+    fakeDb.seed("radarSignal", {
+      repId: "rep_x",
+      competitorId: "comp_x",
+      kind: "reaction",
+      externalId: "ext-unjudged",
+      postUrl: "https://www.linkedin.com/posts/example-unjudged",
+      actionUrl: "https://www.linkedin.com/feed/update/urn:li:activity:1",
+      actedAt: new Date(),
+      authorType: "person",
+      status: "ready",
+      qualityVerdict: "unjudged",
+      qualityRetryAt: new Date(Date.now() + 2 * 3_600_000),
+      firstSeenScanId: "scan_x",
+    });
+    await runRadarTick({ source: "cron", ...deadline() });
+    const calls = m.requestRadarTick.mock.calls as Array<
+      [{ delaySec: number; reason: string }]
+    >;
+    const call = calls.find(([a]) => a.reason === "quality-retry");
+    expect(call?.[0].delaySec).toBeGreaterThanOrEqual(7190);
+    expect(call?.[0].delaySec).toBeLessThanOrEqual(7200);
   });
 
   it("respects the deadline", async () => {

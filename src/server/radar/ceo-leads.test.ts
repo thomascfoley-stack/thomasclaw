@@ -7,6 +7,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 vi.mock("~/server/clients/apify", async (orig) => ({
   ...(await orig<typeof ApifyModule>()),
   ...(await import("./testing/harness")).apifyMock,
@@ -111,15 +115,16 @@ function seedAcme(): FakeRow {
   });
 }
 
-// A stored AE engagement with a non-technical person at the company.
+// A stored AE engagement, judged signal, with a technical person at the
+// company.
 function seedAeEngagement(company: FakeRow, actedAt: Date): FakeRow {
   const person = fakeDb.seed("radarPerson", {
-    personKey: "id:ACoAAExampleMarketer0002",
+    personKey: "id:ACoAAExampleEngineer0002",
     name: "Morgan Example",
-    title: "Head of Marketing",
+    title: "Staff Data Engineer",
     companyId: company.id,
     enrichStatus: "enriched",
-    isTechnical: false,
+    isTechnical: true,
   });
   return fakeDb.seed("radarSignal", {
     repId: ae.id,
@@ -132,8 +137,8 @@ function seedAeEngagement(company: FakeRow, actedAt: Date): FakeRow {
     authorType: "person",
     authorPersonId: person.id,
     companyId: company.id,
-    status: "excluded",
-    excludedReason: "non_technical_author",
+    status: "ready",
+    qualityVerdict: "signal",
     isBaseline: true,
     firstSeenScanId: "scan_earlier",
     firstSeenAt: actedAt,
@@ -209,37 +214,30 @@ beforeEach(() => {
 });
 
 describe("CEO lead rules (pure)", () => {
-  it("only person posts, ready or excluded as non-technical, count", () => {
+  it("only person posts that count (ready AND judged signal) count", () => {
     const base = {
       repIsCeo: true,
       authorType: "person",
       authorPersonId: "p1",
       companyId: "c1",
       status: "ready",
-      excludedReason: null,
+      qualityVerdict: "signal",
     };
     expect(countsForCeoLead(base)).toBe(true);
+    // Excluded rows never count, non-technical authors and noise included.
+    expect(
+      countsForCeoLead({ ...base, status: "excluded", qualityVerdict: null }),
+    ).toBe(false);
     expect(
       countsForCeoLead({
         ...base,
         status: "excluded",
-        excludedReason: "non_technical_author",
+        qualityVerdict: "noise",
       }),
-    ).toBe(true);
-    for (const reason of [
-      "self_post",
-      "colleague",
-      "unresolved_company",
-      "company_page_post",
-      "author_at_competitor",
-    ]) {
-      expect(
-        countsForCeoLead({
-          ...base,
-          status: "excluded",
-          excludedReason: reason,
-        }),
-      ).toBe(false);
+    ).toBe(false);
+    // Ready but not judged signal (yet).
+    for (const qualityVerdict of [null, "unjudged", "noise"]) {
+      expect(countsForCeoLead({ ...base, qualityVerdict })).toBe(false);
     }
     expect(
       countsForCeoLead({
@@ -403,18 +401,18 @@ describe("CEO lead + dig", () => {
     expect(slackMock.sendRadarSlackMessage).not.toHaveBeenCalled();
   });
 
-  it("an already-stored rep engagement (even one excluded as non-technical) corroborates without a dig: Super and exactly one alert", async () => {
+  it("an already-stored rep engagement judged signal corroborates without a dig: Super and exactly one alert", async () => {
     const acme = fakeDb.seed("radarCompany", {
       name: "Acme Example",
       universalName: "acme-example",
     });
     const marketer = fakeDb.seed("radarPerson", {
-      personKey: "id:ACoAAExampleMarketer0001",
+      personKey: "id:ACoAAExampleEngineer0001",
       name: "Morgan Example",
-      title: "Head of Marketing",
+      title: "Principal Data Engineer",
       companyId: acme.id,
       enrichStatus: "enriched",
-      isTechnical: false,
+      isTechnical: true,
     });
     const fortyDaysAgo = new Date(Date.now() - 40 * DAY);
     fakeDb.seed("radarSignal", {
@@ -428,8 +426,8 @@ describe("CEO lead + dig", () => {
       authorType: "person",
       authorPersonId: marketer.id,
       companyId: acme.id,
-      status: "excluded",
-      excludedReason: "non_technical_author",
+      status: "ready",
+      qualityVerdict: "signal",
       isBaseline: true,
       firstSeenScanId: "scan_earlier",
       firstSeenAt: fortyDaysAgo,
@@ -550,7 +548,7 @@ describe("CEO lead + dig", () => {
     expect(leads()[0]).toMatchObject({ status: "none_found", repsChecked: 1 });
   });
 
-  it("a dig run's duplicate webhook is processed once; 'digging' is announced while the dig runs", async () => {
+  it("a dig run's duplicate webhook is processed once; the lead is posted only at its result, never while digging", async () => {
     ceoLikes();
     world.setActivity(
       repUrl(2),
@@ -592,12 +590,11 @@ describe("CEO lead + dig", () => {
     if (!digRow) throw new Error("no dig run started");
     expect(leads()[0]?.status).toBe("digging");
 
-    // A tick's publish step while the dig is in flight: "lead found, digging".
+    // A tick's publish step while the dig is in flight posts nothing: a
+    // lead is posted only once it reaches a result.
     await publishCeoLeadUpdates({ now: new Date(), ...deadline() });
-    const found = sends("CEO leads");
-    expect(found).toHaveLength(1);
-    expect(JSON.stringify(found[0]?.[1].blocks)).toContain("digging into");
-    expect(leads()[0]?.announcedStatus).toBe("digging");
+    expect(sends("CEO leads")).toHaveLength(0);
+    expect(leads()[0]?.announcedStatus).toBeNull();
 
     apifySim.completeAll((run) => world.itemsFor(run));
     const payload = {
@@ -643,7 +640,7 @@ describe("CEO lead + dig", () => {
       status: "none_found",
       announcedStatus: "none_found",
     });
-    expect(sends("CEO leads")).toHaveLength(2);
+    expect(sends("CEO leads")).toHaveLength(1);
   });
 });
 

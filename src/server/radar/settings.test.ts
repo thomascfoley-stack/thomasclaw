@@ -4,6 +4,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 
 import { rebaselineNewlyMonitoredRoles, scanDaysOf } from "./settings";
 import { fakeDb, type FakeRow } from "./testing/fake-db";

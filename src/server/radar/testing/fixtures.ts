@@ -63,11 +63,12 @@ function postJson(
   postId: string,
   author: AuthorSpec,
   postedAt: Date,
+  content?: string,
 ): JsonValue {
   return {
     id: postId,
     linkedinUrl: `https://www.linkedin.com/posts/example-post-${postId}`,
-    content: `Synthetic post ${postId} about retrieval at scale.`,
+    content: content ?? `Synthetic post ${postId} about retrieval at scale.`,
     author: authorJson(author),
     postedAt: { timestamp: postedAt.getTime(), date: postedAt.toISOString() },
   };
@@ -81,6 +82,7 @@ export function reactionItem(a: {
   actedAt?: Date;
   action?: string;
   actorSlug?: string;
+  postText?: string;
 }): JsonValue {
   const actedAt = a.actedAt ?? new Date(Date.now() - 3_600_000);
   const postId = a.postId ?? `8100${a.id}`;
@@ -97,7 +99,12 @@ export function reactionItem(a: {
           linkedinUrl: `https://www.linkedin.com/in/${a.actorSlug}?miniProfileUrn=x`,
         }
       : null,
-    post: postJson(postId, a.author, new Date(actedAt.getTime() - 86_400_000)),
+    post: postJson(
+      postId,
+      a.author,
+      new Date(actedAt.getTime() - 86_400_000),
+      a.postText,
+    ),
     query: { profile: a.profile },
   };
 }
@@ -109,6 +116,7 @@ export function commentItem(a: {
   postId?: string;
   actedAt?: Date;
   text?: string;
+  postText?: string;
 }): JsonValue {
   const actedAt = a.actedAt ?? new Date(Date.now() - 3_600_000);
   const postId = a.postId ?? `8200${a.id}`;
@@ -119,7 +127,12 @@ export function commentItem(a: {
     createdAt: actedAt.toISOString(),
     createdAtTimestamp: actedAt.getTime(),
     postId,
-    post: postJson(postId, a.author, new Date(actedAt.getTime() - 86_400_000)),
+    post: postJson(
+      postId,
+      a.author,
+      new Date(actedAt.getTime() - 86_400_000),
+      a.postText,
+    ),
     query: { profile: a.profile },
   };
 }

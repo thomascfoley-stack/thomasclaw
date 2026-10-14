@@ -7,6 +7,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 vi.mock("~/server/clients/apify", async (orig) => ({
   ...(await orig<typeof ApifyModule>()),
   ...(await import("./testing/harness")).apifyMock,
@@ -49,10 +53,14 @@ import {
   apifyMock,
   apifySim,
   deadline,
+  fakeJudgeModel,
+  judgeState,
   qstashMock,
   resetEnv,
+  resetJudge,
   slackMock,
 } from "./testing/harness";
+import { runRadarTick } from "./tick";
 import {
   ApifyWorld,
   ageScans,
@@ -90,6 +98,7 @@ beforeEach(() => {
   slackMock.sendRadarSlackMessage.mockResolvedValue({
     ts: "1700000000.000100",
   });
+  resetJudge();
   world = new ApifyWorld();
   seedCompetitors();
   seedSender();
@@ -113,6 +122,135 @@ beforeEach(() => {
       author: AUTHOR,
     }),
   ]);
+});
+
+describe("activity scan pipeline: signal quality (4.9)", () => {
+  const JOB_POST =
+    "I'm happy to share that I'm starting a new position as Solutions Architect at Example AI Labs!";
+
+  it("a job-change post is noise: stored with the reason, never tiered, judged or posted", async () => {
+    world.setActivity(repUrl(1), "reactions", [
+      reactionItem({
+        id: "7100000000000000001",
+        profile: repUrl(1),
+        author: AUTHOR,
+        postText: JOB_POST,
+      }),
+    ]);
+    world.setActivity(repUrl(1), "comments", [
+      commentItem({
+        id: "7200000000000000001",
+        profile: repUrl(1),
+        author: AUTHOR,
+        postText: JOB_POST,
+        text: "Congrats! 🎉",
+      }),
+    ]);
+    const judge = fakeJudgeModel();
+    judgeState.model = judge;
+    const scanId = await runScan();
+
+    expect(scanRow(scanId).status).toBe("completed");
+    const signals = fakeDb.tables.radarSignal;
+    expect(signals).toHaveLength(2);
+    for (const s of signals) {
+      expect(s).toMatchObject({
+        status: "excluded",
+        excludedReason: "noise_job_change",
+        qualityVerdict: "noise",
+        qualitySource: "rule",
+        publishedAt: null,
+      });
+    }
+    expect(judge.prompts).toHaveLength(0);
+    expect(digestSends()).toHaveLength(0);
+    const company = fakeDb.tables.radarCompany.find(
+      (c) => c.universalName === "example-ai-labs",
+    );
+    expect(company?.tier).toBeNull();
+    expect(scanRow(scanId).signalsReady).toBe(0);
+  });
+
+  it("the judge sees a post once for every action on it; its noise verdict is never posted", async () => {
+    world.setActivity(repUrl(1), "reactions", [
+      reactionItem({
+        id: "7100000000000000001",
+        profile: repUrl(1),
+        author: AUTHOR,
+        postId: "8300000000000000001",
+      }),
+    ]);
+    world.setActivity(repUrl(1), "comments", [
+      commentItem({
+        id: "7200000000000000001",
+        profile: repUrl(1),
+        author: AUTHOR,
+        postId: "8300000000000000001",
+        text: "Would love to compare notes on your retrieval stack.",
+      }),
+    ]);
+    const judge = fakeJudgeModel(() => ({
+      verdict: "noise",
+      reason: "Peer chatter, no buying intent",
+      strength: 1,
+    }));
+    judgeState.model = judge;
+    await runScan();
+
+    expect(judge.prompts).toHaveLength(1);
+    expect(judge.prompts[0]).toContain("Would love to compare notes");
+    expect(fakeDb.tables.radarPostVerdict).toHaveLength(1);
+    for (const s of fakeDb.tables.radarSignal) {
+      expect(s).toMatchObject({
+        status: "excluded",
+        excludedReason: "noise_llm",
+        qualityReason: "Peer chatter, no buying intent",
+        qualitySource: "llm",
+      });
+    }
+    expect(digestSends()).toHaveLength(0);
+  });
+
+  it("without a judge model, undecided rows stay unjudged and unposted; the next tick judges and posts them", async () => {
+    judgeState.model = null;
+    const scanId = await runScan();
+    expect(scanRow(scanId).status).toBe("completed");
+    for (const s of fakeDb.tables.radarSignal) {
+      expect(s).toMatchObject({
+        status: "ready",
+        qualityVerdict: "unjudged",
+        qualityReason: "No judge model configured",
+        publishedAt: null,
+      });
+    }
+    expect(digestSends()).toHaveLength(0);
+    const company = () =>
+      fakeDb.tables.radarCompany.find(
+        (c) => c.universalName === "example-ai-labs",
+      );
+    expect(company()?.tier).toBeNull();
+
+    judgeState.model = fakeJudgeModel();
+    await runRadarTick({ source: "cron", ...deadline() });
+    for (const s of fakeDb.tables.radarSignal) {
+      expect(s).toMatchObject({
+        status: "ready",
+        qualityVerdict: "signal",
+        qualityStrength: 2,
+        qualitySource: "llm",
+      });
+      expect(s.publishedAt).toBeInstanceOf(Date);
+    }
+    expect(digestSends()).toHaveLength(1);
+    expect(JSON.stringify(digestSends()[0]?.[1].blocks)).toContain(
+      "Strength ●●○ Solid",
+    );
+    expect(company()?.tier).toBe("warm");
+
+    // Nothing left to do: a later tick neither judges nor posts again.
+    await runRadarTick({ source: "cron", ...deadline() });
+    expect(digestSends()).toHaveLength(1);
+  });
 });
 
 describe("activity scan pipeline", () => {

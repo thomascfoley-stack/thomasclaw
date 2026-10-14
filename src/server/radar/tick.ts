@@ -35,6 +35,11 @@ import {
   startPendingRuns,
   type Deadline,
 } from "./runs";
+import { isQualityRecheckActive } from "./quality";
+import {
+  qualityRearmDelaySec,
+  runQualityMaintenance,
+} from "./quality-maintenance";
 import { isRadarConfigured, radarCatchUpAllowed } from "./runtime";
 import { reapStaleScans, startActivityScan, startRosterScan } from "./scan";
 import {
@@ -63,6 +68,8 @@ export type TickReport = {
   leasesRecovered: number;
   published: number;
   publishPaused: boolean;
+  qualityChecked: number;
+  qualityContinued: boolean;
   rearmed: boolean;
   elapsedMs: number;
 };
@@ -391,6 +398,8 @@ export async function runRadarTick(
     leasesRecovered: 0,
     published: 0,
     publishPaused: false,
+    qualityChecked: 0,
+    qualityContinued: false,
     rearmed: false,
     elapsedMs: 0,
   };
@@ -535,6 +544,23 @@ export async function runRadarTick(
     });
   }
 
+  // 9b. Signal quality (4.9): retry unjudged rows, run "Re-check signals",
+  //     then refresh CEO leads, tiers and the publish stamp when verdicts
+  //     changed. Continues in a fresh invocation when it ran out of time.
+  if (hasTime(o)) {
+    await step("quality", async () => {
+      const q = await runQualityMaintenance({ now, deadline: o });
+      report.qualityChecked = q.pass?.checked ?? 0;
+      if (q.remaining) {
+        report.qualityContinued = await requestRadarTick({
+          delaySec: 0,
+          reason: "quality",
+          depth: o.depth,
+        });
+      }
+    });
+  }
+
   // 10. Publish (only with a sender): escalations, CEO leads, digest,
   //     notices.
   if (hasTime(o)) {
@@ -579,7 +605,7 @@ export async function runRadarTick(
 
   // 11. Re-arm (QStash only; otherwise the next trigger continues).
   await step("rearm", async () => {
-    const [active, waiting] = await Promise.all([
+    const [active, waiting, settings] = await Promise.all([
       db.radarScan.count({
         where: { status: { in: [...ACTIVE_SCAN_STATUSES] } },
       }),
@@ -588,11 +614,24 @@ export async function runRadarTick(
           status: { in: ["pending", "starting", "running", "processing"] },
         },
       }),
+      getRadarSettings(),
     ]);
-    if (active + waiting > 0) {
+    const recheck = isQualityRecheckActive(settings) ? 1 : 0;
+    if (active + waiting + recheck > 0) {
       report.rearmed = await requestRadarTick({
         delaySec: RADAR_TIMING.tickRearmSec,
         reason: "rearm",
+        depth: o.depth,
+      });
+      return;
+    }
+    // Unjudged signals (judge failed, paused or backing off): come back when
+    // the next retry is due instead of waiting for the daily scan.
+    const delaySec = await qualityRearmDelaySec(new Date());
+    if (delaySec !== null) {
+      report.rearmed = await requestRadarTick({
+        delaySec,
+        reason: "quality-retry",
         depth: o.depth,
       });
     }

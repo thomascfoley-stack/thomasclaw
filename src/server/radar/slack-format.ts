@@ -13,6 +13,7 @@ import {
   type SlackMessage,
 } from "~/server/clients/radar-slack";
 import {
+  QUALITY_STRENGTH_LABELS,
   RADAR_PUBLISH,
   RADAR_ROSTER,
   RADAR_TIMING,
@@ -263,6 +264,8 @@ export type DigestSignal = {
   personIsIcpBuyer: boolean;
   authorIsCompany: boolean;
   text: string | null;
+  // Signal quality (4.9): the verdict's strength and reason.
+  quality?: { strength: 1 | 2 | 3; reason: string } | null;
 };
 
 export type DigestCompany = {
@@ -298,7 +301,19 @@ function digestSignalLine(s: DigestSignal, companyName: string): Line {
   if (s.text?.trim()) {
     text += `\n   _"${esc(s.text, RADAR_PUBLISH.excerptChars)}"_`;
   }
+  if (s.quality?.reason.trim()) {
+    text += `\n   ${qualityLine(s.quality)}`;
+  }
   return { text, ids: [s.id] };
+}
+
+// "Strength ●●○ Solid · <reason>" (the judge's or the rule's reason).
+export function qualityLine(q: {
+  strength: 1 | 2 | 3;
+  reason: string;
+}): string {
+  const dots = "●".repeat(q.strength) + "○".repeat(3 - q.strength);
+  return `Strength ${dots} ${QUALITY_STRENGTH_LABELS[q.strength]} · ${esc(q.reason, 120)}`;
 }
 
 function digestGroup(c: DigestCompany): Group {

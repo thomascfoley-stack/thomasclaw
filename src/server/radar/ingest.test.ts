@@ -5,6 +5,10 @@ vi.mock("~/server/clients/db", async () => ({
   db: (await import("./testing/fake-db")).fakeDb,
 }));
 vi.mock("~/env", async () => (await import("./testing/harness")).envModule);
+vi.mock(
+  "./quality-model",
+  async () => (await import("./testing/harness")).qualityModelMock,
+);
 // Most cases below use a company page as a convenient "ready" author, so
 // this file turns countCompanyPagePosts on; the person-posts-only default
 // has its own case ("company-page posts are excluded by default").
