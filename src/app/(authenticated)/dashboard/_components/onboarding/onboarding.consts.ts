@@ -36,56 +36,8 @@ export const CURATED_EMOJIS = [
   "\u2728", "\u{1F4AB}", "\u{1F338}", "\u{1F340}", "\u2600\uFE0F", "\u{1F308}",
 ] as const;
 
-export const MODELS = [
-  {
-    value: "claude-fable-5" as const,
-    label: "Claude Fable 5",
-    description: "Most intelligent",
-    cost: "$$$$",
-  },
-  {
-    value: "claude-opus-4-8" as const,
-    label: "Claude Opus 4.8",
-    description: "Most capable Opus",
-    cost: "$$$",
-  },
-  {
-    value: "claude-opus-4-7" as const,
-    label: "Claude Opus 4.7",
-    description: "Highly capable",
-    cost: "$$$",
-  },
-  {
-    value: "claude-opus-4-6" as const,
-    label: "Claude Opus 4.6",
-    description: "Very capable",
-    cost: "$$$",
-  },
-  {
-    value: "claude-sonnet-5" as const,
-    label: "Claude Sonnet 5",
-    description: "Near-Opus, Sonnet price",
-    cost: "$$",
-  },
-  {
-    value: "claude-sonnet-4-6" as const,
-    label: "Claude Sonnet 4.6",
-    description: "Fast & balanced",
-    cost: "$$",
-  },
-  {
-    value: "claude-sonnet-4-5-20250929" as const,
-    label: "Claude Sonnet 4.5",
-    description: "Balanced",
-    cost: "$$",
-  },
-  {
-    value: "claude-haiku-4-5-20251001" as const,
-    label: "Claude Haiku 4.5",
-    description: "Fast & affordable",
-    cost: "$",
-  },
-] as const;
+// Claude models aren't listed here - they come live from Anthropic's Models
+// API via trpc.trustclaw.getClaudeModels, so new releases appear on their own.
 
 // House models: owner-funded, free to every user, no key needed - they run an
 // uncensored persona. Ids are stable routing keys (stored on instances); the

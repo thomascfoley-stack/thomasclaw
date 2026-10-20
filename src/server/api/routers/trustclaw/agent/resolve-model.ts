@@ -1,10 +1,15 @@
-import type { LanguageModel } from "ai";
+import {
+  defaultSettingsMiddleware,
+  wrapLanguageModel,
+  type LanguageModel,
+} from "ai";
 import { TRPCError } from "@trpc/server";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { db } from "~/server/clients/db";
 import { decryptSecret } from "~/server/clients/crypto";
+import { findClaudeModel } from "~/server/clients/anthropic-models";
 import { env } from "~/env";
 
 // OpenAI-compatible providers (identical wire format, different base URL) - lets
@@ -140,8 +145,34 @@ function directModel(
   }
 }
 
+// Claude ids newer than the installed @ai-sdk/anthropic get its unknown-model
+// defaults: a 4,096-token output cap, and structured output via a forced JSON
+// tool (a 400 on models that reject forced tool_choice). Apply the catalog's
+// real limits instead; ids it doesn't know keep the SDK defaults.
+async function claudeModel(
+  apiKey: string,
+  modelId: string,
+): Promise<LanguageModel> {
+  const base = createAnthropic({ apiKey })(modelId);
+  const info = await findClaudeModel(apiKey, modelId);
+  if (!info) return base;
+  return wrapLanguageModel({
+    model: base,
+    middleware: defaultSettingsMiddleware({
+      settings: {
+        ...(info.maxOutputTokens && { maxOutputTokens: info.maxOutputTokens }),
+        ...(info.supportsStructuredOutput && {
+          providerOptions: {
+            anthropic: { structuredOutputMode: "outputFormat" },
+          },
+        }),
+      },
+    }),
+  });
+}
+
 // The instance's own Anthropic key (decrypted), or null. Never throws.
-async function instanceAnthropicKey(
+export async function instanceAnthropicKey(
   instanceId: string,
 ): Promise<string | null> {
   try {
@@ -212,6 +243,7 @@ export async function resolveAgentModel(
         `Add your ${provider} API key for "${modelId}" in Settings to use this model.`,
       );
     }
+    if (provider === "anthropic") return claudeModel(apiKey, bareModel);
     const direct = directModel(provider, bareModel, apiKey);
     if (direct) return direct;
     missingKey(
@@ -224,5 +256,5 @@ export async function resolveAgentModel(
   if (!apiKey) {
     missingKey("Add your Anthropic API key in Settings to start chatting.");
   }
-  return createAnthropic({ apiKey })(modelId);
+  return claudeModel(apiKey, modelId);
 }
