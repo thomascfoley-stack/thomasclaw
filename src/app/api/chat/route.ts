@@ -338,15 +338,17 @@ export async function POST(request: Request) {
     let partialText = "";
     // Stop must reach runs on other serverless instances: /api/chat/stop sets
     // a Redis flag (it can't touch this process's AbortController), and this
-    // poller turns the flag into a local abort.
+    // poller turns the flag into a local abort. Only a flag naming THIS run's
+    // claim counts. The stop route holds its response until the run winds
+    // down, so this interval is most of the stop button's latency.
     const abortPoll = isRedisConfigured()
       ? setInterval(() => {
-          isRunAbortRequested(conversationId)
+          isRunAbortRequested(conversationId, claimedAt)
             .then((requested) => {
               if (requested) runController.abort();
             })
             .catch(() => undefined);
-        }, 2000)
+        }, 1000)
       : null;
     try {
       // Drive the run to completion ourselves and read provider errors

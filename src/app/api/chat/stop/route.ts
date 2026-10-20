@@ -4,13 +4,17 @@ import { db } from "~/server/clients/db";
 import {
   abortRun,
   markRunEnded,
+  runIsFresh,
+  waitForRunEnd,
 } from "~/server/api/routers/trustclaw/agent/run-registry";
-import {
-  clearStreamingMessage,
-  requestRunAbort,
-} from "~/server/clients/redis";
+import { clearStreamingMessage, requestRunAbort } from "~/server/clients/redis";
 
 const stopBody = z.object({ conversationId: z.string() });
+
+// A remote run sees the abort flag within its 1s poll, then persists its
+// partial and releases the claim. Bounded so a wedged run can't pin this
+// request; past it the client just refetches a still-busy flag.
+const REMOTE_STOP_WAIT_MS = 8_000;
 
 // Explicitly stop a background run. A run in this process is aborted directly;
 // a run on another serverless instance is reached via a Redis abort flag that
@@ -36,25 +40,37 @@ export async function POST(request: Request) {
 
   const owned = await db.conversation.findFirst({
     where: { id: body.data.conversationId, instanceId: instance.id },
-    select: { id: true },
+    select: { id: true, activeRunStartedAt: true },
   });
   if (!owned) {
     return new Response("Conversation not found", { status: 404 });
   }
 
   const aborted = abortRun(owned.id);
+  let ended = aborted;
   if (aborted) {
     // The abort reached the run in this process: its stream is dead, so
     // release the claim and drop the resume pointer. The partial reply is
     // persisted by the run's own abort handling - never delete the row here.
     await markRunEnded(owned.id);
     await clearStreamingMessage(instance.id, owned.id).catch(() => undefined);
-  } else {
+  } else if (owned.activeRunStartedAt && runIsFresh(owned.activeRunStartedAt)) {
     // The run lives on another instance. Signal it via Redis and let it clear
-    // its own claim when it aborts - clearing the flag here would let a new
-    // send race the still-live orphan into the same conversation.
-    await requestRunAbort(owned.id).catch(() => undefined);
+    // its own claim when it aborts - clearing the claim here would let a new
+    // send race the still-live orphan into the same conversation. Answer only
+    // once it has wound down, so the client's refetch shows the chat idle.
+    await requestRunAbort(owned.id, owned.activeRunStartedAt).catch(
+      () => undefined,
+    );
+    ended = await waitForRunEnd(
+      owned.id,
+      owned.activeRunStartedAt,
+      REMOTE_STOP_WAIT_MS,
+    );
+  } else {
+    // Nothing running - the run finished before the click landed.
+    ended = true;
   }
 
-  return Response.json({ stopped: true, aborted });
+  return Response.json({ stopped: true, aborted, ended });
 }

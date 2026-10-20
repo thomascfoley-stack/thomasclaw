@@ -4,15 +4,24 @@ import { db } from "~/server/clients/db";
 //
 // Visibility (which sessions have a run in flight) lives in the DB
 // (Conversation.activeRunStartedAt) so it works across processes and
-// serverless instances. Abort controllers are in-memory: stop is best-effort
-// and only reaches a run living in the same process - acceptable, since the
-// run self-terminates at the model's natural end or maxDuration anyway.
+// serverless instances. Abort controllers are in-memory and only reach a run
+// in the same process; /api/chat/stop reaches runs elsewhere through a Redis
+// flag the run polls (see requestRunAbort).
 
 // A run older than this is considered dead regardless of the DB flag
 // (function crashed/froze before clearing it).
 export const RUN_STALE_MS = 5 * 60 * 1000;
 
-const controllers = new Map<string, AbortController>();
+const STOP_WAIT_POLL_MS = 500;
+
+// On globalThis, not module scope: /api/chat and /api/chat/stop are separate
+// route bundles, and a module-level Map can be instantiated once per bundle
+// (and again on every dev HMR reload), leaving stop looking at an empty Map.
+const globalForRuns = globalThis as typeof globalThis & {
+  runControllers: Map<string, AbortController> | undefined;
+};
+globalForRuns.runControllers ??= new Map<string, AbortController>();
+const controllers = globalForRuns.runControllers;
 
 // Atomically claim the session's run slot. Returns null when another run is
 // already in flight (fresh flag) - the conditional update makes concurrent
@@ -76,6 +85,27 @@ export function abortRun(conversationId: string): boolean {
     return true;
   }
   return false;
+}
+
+// Resolves true once the run claimed at claimedAt has released its slot, false
+// if it's still holding it after timeoutMs.
+export async function waitForRunEnd(
+  conversationId: string,
+  claimedAt: Date,
+  timeoutMs: number,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const row = await db.conversation.findUnique({
+      where: { id: conversationId },
+      select: { activeRunStartedAt: true },
+    });
+    if (row?.activeRunStartedAt?.getTime() !== claimedAt.getTime()) {
+      return true;
+    }
+    if (Date.now() + STOP_WAIT_POLL_MS > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, STOP_WAIT_POLL_MS));
+  }
 }
 
 export function isRunActiveHere(conversationId: string): boolean {
