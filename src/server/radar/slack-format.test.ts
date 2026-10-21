@@ -10,6 +10,8 @@ import {
   type SlackMessage,
 } from "~/server/clients/radar-slack";
 import {
+  buildAccountShareMessage,
+  buildBriefMessages,
   buildCeoLeadMessages,
   buildDigestMessages,
   buildEscalationMessages,
@@ -19,6 +21,9 @@ import {
   escapeMrkdwn,
   formatPtLabel,
   slackLink,
+  slackPreviewLines,
+  type AccountShare,
+  type BriefShareItem,
   type CeoLeadItem,
   type DigestCompany,
   type DigestMeta,
@@ -763,6 +768,135 @@ describe("buildScanNoticeMessage", () => {
     expect(allText(m ?? { fallbackText: "", blocks: [] })).not.toContain(
       "<!channel>",
     );
+  });
+});
+
+describe("buildAccountShareMessage", () => {
+  const share: AccountShare = {
+    name: "Acme <Example>",
+    tier: "super",
+    bandLabel: "Act now",
+    dashboardUrl: `${DASH}?company=cmp_1`,
+    asOfLabel: "Oct 20, 7:00 AM PT",
+    sharedBy: "me@example.com",
+    reasons: [
+      "2 competitors: Pinecone, Weaviate",
+      "ICP buyer: Priya Example, VP Eng",
+    ],
+    tierReason: "2 competitors",
+    people: [
+      {
+        name: "Priya Example",
+        title: "VP Engineering",
+        linkedinUrl: "https://www.linkedin.com/in/priya-example",
+        isIcpBuyer: true,
+      },
+      { name: null, title: null, linkedinUrl: null, isIcpBuyer: false },
+    ],
+    lead: {
+      competitorName: "Pinecone",
+      ceoName: "Edo Example",
+      ceoActionLabel: "Liked",
+      ceoActionUrl: "https://www.linkedin.com/feed/update/1",
+      authorName: "Priya Example",
+      statusLine: "No Pinecone rep engagement in 90 days. Lead expires Nov 9.",
+    },
+    signals: [
+      {
+        id: "sig_1",
+        actionLabel: "Commented",
+        actionUrl: "https://www.linkedin.com/feed/update/2",
+        repName: "Jordan Example",
+        repRoleLabel: "AE",
+        competitorName: "Weaviate",
+        personName: "Priya Example",
+        personTitle: "VP Engineering",
+        personIsIcpBuyer: true,
+        authorIsCompany: false,
+        text: "Great write-up @channel",
+        quality: { strength: 3, reason: "VP Engineering on vector recall" },
+      },
+    ],
+  };
+
+  it("builds a valid message with why, people, the lead and the latest signals, escaped", () => {
+    const m = buildAccountShareMessage(share);
+    expect(validateSlackMessage(m)).toBeNull();
+    const text = allText(m);
+    expect(m.blocks[0]).toMatchObject({
+      type: "header",
+      text: { text: ":red_circle: Acme <Example> · Super · Act now" },
+    });
+    expect(text).toContain("*Why*");
+    expect(text).toContain("2 competitors: Pinecone, Weaviate");
+    expect(text).toContain(
+      "<https://www.linkedin.com/in/priya-example|Priya E., VP Engineering> ★",
+    );
+    expect(text).toContain("*CEO lead · Pinecone*");
+    expect(text).toContain("Lead expires Nov 9");
+    expect(text).toContain("Strength ●●● Strong");
+    expect(text).not.toMatch(/@channel\b/);
+    expect(m.fallbackText).toBe(
+      "Radar: Acme Example · Super · Act now · shared by me@example.com",
+    );
+  });
+
+  it("renders preview lines without mrkdwn", () => {
+    const lines = slackPreviewLines(buildAccountShareMessage(share));
+    expect(lines[0]).toBe(":RED_CIRCLE: ACME <EXAMPLE> · SUPER · ACT NOW");
+    expect(lines).toContain("• Priya E., VP Engineering ★");
+    expect(lines.some((l) => l.includes("<https://"))).toBe(false);
+  });
+});
+
+describe("buildBriefMessages", () => {
+  const item = (n: number, tier: Tier): BriefShareItem => ({
+    companyId: `cmp_${n}`,
+    name: `Account ${n}`,
+    tier,
+    bandLabel: "Act now",
+    reasons: ["2 competitors", "ICP fit 80", "3 new this scan"],
+    dashboardUrl: `${DASH}?company=cmp_${n}`,
+  });
+  const meta = {
+    windowLabel: "last 7 days",
+    asOfLabel: "Oct 20, 7:00 AM PT",
+    sentence:
+      "Pinecone and Weaviate are both working Account 1. 2 worth a look.",
+    counts: { act: 1, look: 2, watch: 5 },
+    dashboardUrl: DASH,
+    sharedBy: "me@example.com",
+  };
+
+  it("groups act and look rows under their band with two reasons each", () => {
+    const msgs = buildBriefMessages(
+      [item(1, "super")],
+      [item(2, "hot"), item(3, "warm")],
+      meta,
+    );
+    expect(msgs).toHaveLength(1);
+    const m = msgs[0];
+    expect(m && validateSlackMessage(m)).toBeNull();
+    const text = m ? allText(m) : "";
+    expect(text).toContain("Radar brief · last 7 days");
+    expect(text).toContain("*Act now* (1)");
+    expect(text).toContain("*Worth a look* (2)");
+    expect(text).toContain(
+      ":red_circle: *<https://app.example.com/dashboard/radar?company=cmp_1|Account 1>* · Super · 2 competitors · ICP fit 80",
+    );
+    expect(text).not.toContain("3 new this scan");
+    expect(m?.fallbackText).toBe(
+      "Radar brief, last 7 days: 1 act now, 2 worth a look",
+    );
+  });
+
+  it("still sends the sentence when nothing is in a band", () => {
+    const msgs = buildBriefMessages([], [], {
+      ...meta,
+      counts: { act: 0, look: 0, watch: 0 },
+    });
+    expect(msgs).toHaveLength(1);
+    expect(allText(msgs[0]!)).toContain("both working Account 1");
   });
 });
 

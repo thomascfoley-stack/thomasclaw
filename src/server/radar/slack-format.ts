@@ -1015,3 +1015,187 @@ export function buildTestMessage(a: {
     ],
   };
 }
+
+// ---- Account share and brief (docs/radar-redesign-plan.md 6.2) ----
+
+export type AccountShare = {
+  name: string;
+  tier: Tier | null;
+  bandLabel: string;
+  dashboardUrl: string;
+  asOfLabel: string;
+  sharedBy: string;
+  reasons: string[];
+  tierReason: string | null;
+  people: Array<{
+    name: string | null;
+    title: string | null;
+    linkedinUrl: string | null;
+    isIcpBuyer: boolean;
+  }>;
+  lead: {
+    competitorName: string;
+    ceoName: string;
+    ceoActionLabel: string;
+    ceoActionUrl: string | null;
+    authorName: string | null;
+    statusLine: string;
+  } | null;
+  signals: DigestSignal[];
+};
+
+const SHARE_MAX_PEOPLE = 6;
+const SHARE_MAX_REASONS = 6;
+const SHARE_MAX_SIGNALS = 3;
+
+export function buildAccountShareMessage(a: AccountShare): SlackMessage {
+  const emoji = a.tier ? TIER_EMOJI[a.tier] : ":white_circle:";
+  const tier = a.tier ? TIER_LABELS[a.tier] : "Untiered";
+  const title = `${emoji} ${cut(a.name, 60)} · ${tier} · ${cut(a.bandLabel, 20)}`;
+  const blocks: SlackBlock[] = [
+    header(title),
+    context(
+      `Shared by ${esc(a.sharedBy, 80)} · as of the ${esc(a.asOfLabel, 40)} scan · ${slackLink(a.dashboardUrl, "Open in Radar")}`,
+    ),
+  ];
+  const why = a.reasons
+    .slice(0, SHARE_MAX_REASONS)
+    .map((r) => `• ${esc(r, 160)}`);
+  if (a.tierReason && !a.reasons.includes(a.tierReason)) {
+    why.push(`• ${esc(a.tierReason, 200)}`);
+  }
+  if (why.length > 0) blocks.push(section(`*Why*\n${why.join("\n")}`));
+  if (a.people.length > 0) {
+    const lines = a.people.slice(0, SHARE_MAX_PEOPLE).map((p) => {
+      const name = shortName(p.name) ?? "Unknown person";
+      const label = p.title ? `${name}, ${p.title}` : name;
+      return `• ${slackLink(p.linkedinUrl, cut(label, 100))}${p.isIcpBuyer ? " ★" : ""}`;
+    });
+    if (a.people.length > SHARE_MAX_PEOPLE) {
+      lines.push(`• +${a.people.length - SHARE_MAX_PEOPLE} more`);
+    }
+    blocks.push(section(`*People engaged*\n${lines.join("\n")}`));
+  }
+  if (a.lead) {
+    const ceo = `${esc(shortName(a.lead.ceoName) ?? a.lead.ceoName, 40)}, ${esc(a.lead.competitorName, 40)} CEO ${slackLink(a.lead.ceoActionUrl, cut(a.lead.ceoActionLabel.toLowerCase(), 30))}${a.lead.authorName ? ` a post by ${esc(shortName(a.lead.authorName) ?? a.lead.authorName, 40)}` : ""}`;
+    blocks.push(
+      section(
+        `*CEO lead · ${esc(a.lead.competitorName, 40)}*\n${ceo}\n${esc(a.lead.statusLine, 300)}`,
+      ),
+    );
+  }
+  if (a.signals.length > 0) {
+    const lines = a.signals
+      .slice(0, SHARE_MAX_SIGNALS)
+      .map((s) => digestSignalLine(s, a.name).text);
+    blocks.push(section(`*Latest*\n${lines.join("\n")}`));
+  }
+  return {
+    fallbackText: plainFallback(
+      `Radar: ${a.name} · ${tier} · ${a.bandLabel} · shared by ${a.sharedBy}`,
+    ),
+    blocks,
+  };
+}
+
+export type BriefShareItem = {
+  companyId: string;
+  name: string;
+  tier: Tier | null;
+  bandLabel: string;
+  reasons: string[];
+  dashboardUrl: string;
+};
+
+export type BriefShareMeta = {
+  windowLabel: string;
+  asOfLabel: string;
+  sentence: string;
+  counts: { act: number; look: number; watch: number };
+  dashboardUrl: string;
+  sharedBy: string;
+};
+
+function briefGroup(label: string, items: readonly BriefShareItem[]): Group {
+  return {
+    head: { text: `*${esc(label, 40)}* (${items.length})`, ids: [] },
+    contHead: `*${esc(label, 40)}* (cont.)`,
+    lines: items.map((it) => {
+      const emoji = it.tier ? TIER_EMOJI[it.tier] : ":white_circle:";
+      const tier = it.tier ? ` · ${TIER_LABELS[it.tier]}` : "";
+      const why = it.reasons
+        .slice(0, 2)
+        .map((r) => esc(r, 120))
+        .join(" · ");
+      return {
+        text: `${emoji} *${slackLink(it.dashboardUrl, cut(it.name, 60))}*${tier}${why ? ` · ${why}` : ""}`,
+        ids: [it.companyId],
+      };
+    }),
+  };
+}
+
+export function buildBriefMessages(
+  act: readonly BriefShareItem[],
+  look: readonly BriefShareItem[],
+  meta: BriefShareMeta,
+): SlackMessage[] {
+  const fallbackText = plainFallback(
+    `Radar brief, ${meta.windowLabel}: ${meta.counts.act} act now, ${meta.counts.look} worth a look`,
+  );
+  const baseHeader = `Radar brief · ${cut(meta.windowLabel, 40)}`;
+  const fixed = [
+    header(baseHeader),
+    section(esc(meta.sentence, 600)),
+    context(
+      `As of the ${esc(meta.asOfLabel, 40)} scan · ${meta.counts.act} act now · ${meta.counts.look} worth a look · ${meta.counts.watch} to watch · shared by ${esc(meta.sharedBy, 80)} · ${slackLink(meta.dashboardUrl, "Open Radar")}`,
+    ),
+  ];
+  const groups: Group[] = [];
+  if (act.length > 0) groups.push(briefGroup("Act now", act));
+  if (look.length > 0) groups.push(briefGroup("Worth a look", look));
+  if (groups.length === 0) return [{ fallbackText, blocks: fixed }];
+  const chunks = packGroups(groups, budgetFor(fixed, fallbackText.length));
+  return chunks.map((chunk, i) => ({
+    fallbackText,
+    blocks: [
+      header(
+        i === 0 ? baseHeader : `${baseHeader} (${i + 1}/${chunks.length})`,
+      ),
+      ...(i === 0 ? fixed.slice(1) : []),
+      ...chunk.sections.map(section),
+    ],
+  }));
+}
+
+// What the approve dialog shows: the message as readable lines, links as
+// their labels, mrkdwn emphasis stripped.
+export function slackPreviewLines(m: SlackMessage): string[] {
+  const strip = (t: string) =>
+    t
+      .replace(/<[^|>]+\|([^>]+)>/g, "$1")
+      .replace(/<([^>]+)>/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/_([^_]+)_/g, "$1")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+  const lines: string[] = [];
+  for (const b of m.blocks) {
+    switch (b.type) {
+      case "header":
+        lines.push(b.text.text.toUpperCase());
+        break;
+      case "section":
+        lines.push(...strip(b.text.text).split("\n"));
+        break;
+      case "context":
+        lines.push(strip(b.elements.map((e) => e.text).join(" · ")));
+        break;
+      case "divider":
+        lines.push("");
+        break;
+    }
+  }
+  return lines;
+}

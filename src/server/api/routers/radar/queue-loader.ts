@@ -7,16 +7,20 @@ import { liveLeadWhere } from "~/server/radar/tiers";
 import {
   compareQueueRows,
   icpQualified,
+  isSnoozed,
   newThisScan as countNewThisScan,
   reasonChips,
   triageBand,
   type ReasonChip,
   type TriageInput,
+  type TriageLastAction,
   type TriageSignal,
+  type TriageState,
 } from "~/server/radar/triage";
 import {
   COUNTED_SIGNAL_WHERE,
   TIERS,
+  TRIAGE_STATUSES,
   type RadarWindow,
   type Tier,
   type TriageBand,
@@ -57,6 +61,10 @@ export const queueCompanySelect = {
   people30d: true,
   signals30d: true,
   lastSignalAt: true,
+  triageStatus: true,
+  snoozedUntil: true,
+  triageUpdatedAt: true,
+  ownerEmail: true,
 } satisfies Prisma.RadarCompanySelect;
 
 export type QueueCompanyRow = Prisma.RadarCompanyGetPayload<{
@@ -89,7 +97,38 @@ export type QueueRow = {
   latest: SignalLine | null;
   lead: LeadSummary | null;
   competitorSlugs: string[];
+  triage: TriageState;
+  lastAction: TriageLastAction | null;
 };
+
+export function triageStateOf(c: {
+  triageStatus: string | null;
+  snoozedUntil: Date | null;
+  ownerEmail: string | null;
+}): TriageState {
+  return {
+    status: member(TRIAGE_STATUSES, c.triageStatus),
+    snoozedUntil: c.snoozedUntil,
+    ownerEmail: c.ownerEmail,
+  };
+}
+
+// "Done" lifts when something newer than the mark arrives: a counted
+// signal or a lead status change.
+export function doneStillHolds(
+  c: {
+    triageStatus: string | null;
+    triageUpdatedAt: Date | null;
+    lastSignalAt: Date | null;
+  },
+  lead: { statusChangedAt: Date } | null,
+): boolean {
+  if (c.triageStatus !== "done" || !c.triageUpdatedAt) return false;
+  const mark = c.triageUpdatedAt.getTime();
+  if (c.lastSignalAt && c.lastSignalAt.getTime() > mark) return false;
+  if (lead && lead.statusChangedAt.getTime() > mark) return false;
+  return true;
+}
 
 export const MAX_QUEUE_COMPANIES = 1000;
 export const MAX_QUEUE_SIGNALS = 3000;
@@ -134,7 +173,10 @@ export function assembleQueue(a: {
   signals: readonly SignalLine[];
   latestScanId: string;
   scope: WindowScope;
+  lastActions?: ReadonlyMap<string, TriageLastAction>;
+  now?: Date;
 }): QueueRow[] {
+  const now = a.now ?? new Date();
   const leadsByCompany = new Map<string, LeadSummary[]>();
   for (const l of a.leads) {
     const list = leadsByCompany.get(l.companyId) ?? [];
@@ -151,10 +193,13 @@ export function assembleQueue(a: {
   const windowStart =
     a.scope.kind === "since" || a.scope.kind === "scan" ? a.scope.start : null;
 
-  const rows: QueueRow[] = a.companies.map((c) => {
+  const rows: QueueRow[] = a.companies.flatMap((c) => {
     const signals = signalsByCompany.get(c.id) ?? [];
     const lead = (leadsByCompany.get(c.id) ?? []).sort(compareLeads)[0] ?? null;
+    if (doneStillHolds(c, lead)) return [];
     const tier = member(TIERS, c.tier);
+    const triage = triageStateOf(c);
+    const lastAction = a.lastActions?.get(c.id) ?? null;
     const input: TriageInput = {
       company: {
         id: c.id,
@@ -173,11 +218,14 @@ export function assembleQueue(a: {
       signals: signals.map(toTriageSignal),
       latestScanId: a.latestScanId,
       windowStart,
+      triage,
+      lastAction,
+      now,
     };
     const fresh = countNewThisScan(input.signals, a.latestScanId);
     const slugs = new Set<string>(signals.map((s) => s.rep.competitorSlug));
     if (lead) slugs.add(lead.competitorSlug);
-    return {
+    const row: QueueRow = {
       company: {
         id: c.id,
         name: c.name,
@@ -203,13 +251,17 @@ export function assembleQueue(a: {
       latest: signals[0] ?? null,
       lead,
       competitorSlugs: [...slugs],
+      triage,
+      lastAction,
     };
+    return [row];
   });
 
   rows.sort((x, y) =>
     compareQueueRows(
       {
         band: x.band,
+        snoozed: isSnoozed(x.triage, now),
         newInWindow: x.counts.newInWindow,
         people30d: x.counts.people30d,
         icpQualified: x.company.icpQualified,
@@ -218,6 +270,7 @@ export function assembleQueue(a: {
       },
       {
         band: y.band,
+        snoozed: isSnoozed(y.triage, now),
         newInWindow: y.counts.newInWindow,
         people30d: y.counts.people30d,
         icpQualified: y.company.icpQualified,
@@ -309,12 +362,41 @@ export async function loadQueue(a: {
       })
     : [];
 
+  const lastActionRows = ids.length
+    ? await db.radarAction.findMany({
+        where: {
+          companyId: { in: ids },
+          status: { in: ["sent", "done_manually"] },
+        },
+        orderBy: [{ createdAt: "desc" }],
+        distinct: ["companyId"],
+        select: {
+          companyId: true,
+          summary: true,
+          actorEmail: true,
+          createdAt: true,
+        },
+      })
+    : [];
+  const lastActions = new Map<string, TriageLastAction>();
+  for (const r of lastActionRows) {
+    if (r.companyId) {
+      lastActions.set(r.companyId, {
+        summary: r.summary,
+        actorEmail: r.actorEmail,
+        at: r.createdAt,
+      });
+    }
+  }
+
   const rows = assembleQueue({
     companies: all,
     leads,
     signals: signalRows.map(toSignalLine),
     latestScanId: a.asOf.scanId,
     scope,
+    lastActions,
+    now: a.now,
   });
   const counts = countBands(rows);
   const brief = buildBrief({

@@ -142,8 +142,42 @@ export const REASON_KEYS = [
   "strong",
   "reach",
   "new",
+  "touched",
 ] as const;
 export type ReasonKey = (typeof REASON_KEYS)[number];
+
+// Team triage state on an account (docs/radar-redesign-plan.md 6.6).
+export const TRIAGE_STATUSES = ["open", "snoozed", "done"] as const;
+export type TriageStatus = (typeof TRIAGE_STATUSES)[number];
+export const triageStatusSchema = z.enum(TRIAGE_STATUSES);
+
+// The action ledger (docs/radar-redesign-plan.md 6.1, 7.1).
+export const ACTION_KINDS = [
+  "slack_share",
+  "brief_share",
+  "email_draft",
+  "email_send",
+  "crm_upsert",
+  "linkedin_touch",
+  "note",
+] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
+export const ACTION_STATUSES = [
+  "draft",
+  "approved",
+  "sending",
+  "sent",
+  "failed",
+  "unknown",
+  "cancelled",
+  "done_manually",
+] as const;
+export type ActionStatus = (typeof ACTION_STATUSES)[number];
+export const RISK_CLASSES = ["r1", "r2", "r3"] as const;
+export type RiskClass = (typeof RISK_CLASSES)[number];
+export const LINKEDIN_TOUCHES = ["like", "comment", "connect", "dm"] as const;
+export type LinkedinTouch = (typeof LINKEDIN_TOUCHES)[number];
+export const linkedinTouchSchema = z.enum(LINKEDIN_TOUCHES);
 
 export const SCAN_KINDS = ["activity", "roster"] as const;
 export type ScanKind = (typeof SCAN_KINDS)[number];

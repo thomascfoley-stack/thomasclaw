@@ -35,6 +35,10 @@ function company(
     people30d: 1,
     signals30d: 1,
     lastSignalAt: new Date(T0.getTime() - DAY),
+    triageStatus: null,
+    snoozedUntil: null,
+    triageUpdatedAt: null,
+    ownerEmail: null,
     ...o,
   };
 }
@@ -198,6 +202,57 @@ describe("assembleQueue", () => {
       scope: { kind: "all" },
     });
     expect(rows[0]?.counts.newInWindow).toBe(1);
+  });
+});
+
+describe("triage state in the queue", () => {
+  it("sorts snoozed rows last in their band and hides done rows until newer activity", () => {
+    const later = new Date(T0.getTime() + DAY);
+    const rows = assembleQueue({
+      companies: [
+        company({
+          id: "snoozed",
+          tier: "super",
+          triageStatus: "snoozed",
+          snoozedUntil: later,
+          people30d: 9,
+        }),
+        company({ id: "plain", tier: "super" }),
+        company({
+          id: "done_old",
+          tier: "super",
+          triageStatus: "done",
+          triageUpdatedAt: new Date(T0.getTime() - DAY / 2),
+          lastSignalAt: new Date(T0.getTime() - DAY),
+        }),
+        company({
+          id: "done_new",
+          tier: "super",
+          triageStatus: "done",
+          triageUpdatedAt: new Date(T0.getTime() - 2 * DAY),
+          lastSignalAt: new Date(T0.getTime() - DAY),
+        }),
+      ],
+      leads: [],
+      signals: [],
+      latestScanId: SCAN,
+      scope: SCOPE,
+      now: T0,
+      lastActions: new Map([
+        [
+          "plain",
+          { summary: "Marked done", actorEmail: "t@example.com", at: T0 },
+        ],
+      ]),
+    });
+    expect(rows.map((r) => r.company.id)).toEqual([
+      "done_new",
+      "plain",
+      "snoozed",
+    ]);
+    expect(rows[2]?.reasons.at(-1)?.text).toBe("Snoozed until Oct 21");
+    expect(rows[1]?.reasons.at(-1)?.text).toBe("t: Marked done · Oct 20");
+    expect(rows[1]?.lastAction?.summary).toBe("Marked done");
   });
 });
 

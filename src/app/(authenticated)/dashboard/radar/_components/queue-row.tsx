@@ -40,6 +40,11 @@ export function leadLine(lead: NonNullable<QueueRowData["lead"]>): string {
   }
 }
 
+function localPart(email: string): string {
+  const at = email.indexOf("@");
+  return at > 0 ? email.slice(0, at) : email;
+}
+
 export function QueueRow({
   row,
   selected,
@@ -63,6 +68,13 @@ export function QueueRow({
   const lastActivityTitle = row.lastSignalAt
     ? dayjs(row.lastSignalAt).format("MMM D, YYYY h:mm A")
     : undefined;
+  // A snoozed row stays listed (last in its band) but muted, without its
+  // latest signal line; "done" rows never reach the client.
+  const snoozed =
+    row.triage.status === "snoozed" &&
+    row.triage.snoozedUntil !== null &&
+    dayjs(row.triage.snoozedUntil).isAfter(dayjs());
+  const owner = row.triage.ownerEmail;
 
   return (
     <motion.li
@@ -72,6 +84,7 @@ export function QueueRow({
       className={cn(
         "hover:bg-accent/40 transition-colors",
         selected && "bg-accent/40",
+        snoozed && "opacity-60",
       )}
     >
       {/* Desktop: three lines plus the lead line. */}
@@ -105,6 +118,11 @@ export function QueueRow({
             {lastActivity && (
               <span title={lastActivityTitle}>{lastActivity}</span>
             )}
+            {owner && (
+              <Badge variant="outline" className="px-1.5" title={owner}>
+                {localPart(owner)}
+              </Badge>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -123,7 +141,7 @@ export function QueueRow({
             </span>
           )}
         </div>
-        {row.latest && <SignalLineRow signal={row.latest} />}
+        {row.latest && !snoozed && <SignalLineRow signal={row.latest} />}
         {lead && (
           <p className="text-muted-foreground text-xs">{leadLine(lead)}</p>
         )}
@@ -152,6 +170,11 @@ export function QueueRow({
           )}
           <span>{plural(row.counts.people30d, "person", "people")}</span>
           {lastActivity && <span>{lastActivity}</span>}
+          {owner && (
+            <Badge variant="outline" className="px-1.5" title={owner}>
+              {localPart(owner)}
+            </Badge>
+          )}
         </span>
       </button>
     </motion.li>

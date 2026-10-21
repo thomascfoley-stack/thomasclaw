@@ -1,9 +1,12 @@
 import type {
+  ActionKind,
+  ActionStatus,
   CeoLeadStatus,
   DigSkipReason,
   ExcludedReason,
   FeedFilter,
   IcpBuyerLevel,
+  LinkedinTouch,
   QualityVerdict,
   RadarWindow,
   ReactionType,
@@ -14,6 +17,7 @@ import type {
   Tier,
   TrackedRole,
   TriageBand,
+  TriageStatus,
 } from "./types";
 
 // Client-safe constants for the Competitor Deal Radar
@@ -405,6 +409,36 @@ export const TRIAGE_BAND_RULE: Record<TriageBand, string> = {
   act: "Super, a confirmed CEO lead, or Hot with an ICP buyer or a strong signal",
   look: "Hot, or Warm with an ICP buyer, a comment, a strong signal or an open CEO lead",
   watch: "Everything else with competitor activity",
+};
+export const TRIAGE_STATUS_LABELS: Record<TriageStatus, string> = {
+  open: "Open",
+  snoozed: "Snoozed",
+  done: "Done",
+};
+export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
+  slack_share: "Slack post",
+  brief_share: "Brief",
+  email_draft: "Email draft",
+  email_send: "Email",
+  crm_upsert: "CRM",
+  linkedin_touch: "LinkedIn touch",
+  note: "Note",
+};
+export const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
+  draft: "Draft",
+  approved: "Approved",
+  sending: "Sending",
+  sent: "Sent",
+  failed: "Failed",
+  unknown: "Unconfirmed",
+  cancelled: "Cancelled",
+  done_manually: "Done",
+};
+export const LINKEDIN_TOUCH_LABELS: Record<LinkedinTouch, string> = {
+  like: "Like the post",
+  comment: "Comment",
+  connect: "Connection note",
+  dm: "Message",
 };
 export const ICP_LEVEL_LABELS: Record<IcpBuyerLevel, string> = {
   c_level: "C-level",

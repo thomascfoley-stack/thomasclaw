@@ -25,6 +25,8 @@ import {
 } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { RADAR_WINDOW_LABELS, TRIAGE_BAND_LABELS } from "~/server/radar/config";
+import { AccountActions } from "./account-actions";
+import { AccountHistory } from "./account-history";
 import { AccountLead } from "./account-lead";
 import { AccountPeople } from "./account-people";
 import { AccountSheetSkeleton } from "./account-sheet.skeleton";
@@ -32,6 +34,7 @@ import { AccountTimeline } from "./account-timeline";
 import { AccountWhy } from "./account-why";
 import { BandGlyph } from "./band-glyph";
 import { IcpFitCell } from "./icp-fit-cell";
+import { LinkedinTouchesCard } from "./linkedin-touches-card";
 import {
   radarAccountInput,
   safeLinkedInHref,
@@ -187,6 +190,12 @@ export function AccountSheet({
             <div className="space-y-6 px-4 pb-6">
               <AccountWhy account={data} />
               <Separator />
+              <AccountActions account={data} params={params} />
+              <Separator />
+              <SheetSection isMobile={isMobile} title="LinkedIn touches">
+                <LinkedinTouchesCard account={data} />
+              </SheetSection>
+              <Separator />
               <SheetSection
                 isMobile={isMobile}
                 title={`People at this account (${data.people.length})`}
@@ -216,6 +225,14 @@ export function AccountSheet({
                   truncated={data.truncated}
                   onAllTime={() => update({ window: "all" })}
                 />
+              </SheetSection>
+              <Separator />
+              <SheetSection
+                isMobile={isMobile}
+                title={`History (${data.actions.length})`}
+                defaultOpen={false}
+              >
+                <AccountHistory actions={data.actions} />
               </SheetSection>
             </div>
           </>

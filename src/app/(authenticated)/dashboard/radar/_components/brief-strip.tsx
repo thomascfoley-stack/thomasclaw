@@ -1,6 +1,6 @@
 "use client";
 
-import { Info } from "lucide-react";
+import { Info, Share2 } from "lucide-react";
 import type { RouterOutputs } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
@@ -16,10 +16,12 @@ export function BriefStrip({
   queue,
   window,
   onOpenRules,
+  onShare,
 }: {
   queue: Queue;
   window: RadarWindow;
   onOpenRules: () => void;
+  onShare: () => void;
 }) {
   const parts: string[] = [RADAR_WINDOW_LABELS[window].hint];
   if (window !== "scan" && window !== "all" && queue.asOfLabel) {
@@ -49,20 +51,32 @@ export function BriefStrip({
           </p>
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
             <p className="font-heading text-base leading-snug md:text-lg">
               {queue.brief}
             </p>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="How Radar ranks"
-              onClick={onOpenRules}
-              className="text-muted-foreground hover:text-foreground -mt-1 -mr-2 shrink-0"
-            >
-              <Info className="size-4" aria-hidden="true" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1 md:-mt-1 md:-mr-2 md:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onShare}
+                className="min-h-11 flex-1 md:min-h-8 md:flex-none"
+              >
+                <Share2 aria-hidden="true" />
+                Share
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="How Radar ranks"
+                onClick={onOpenRules}
+                className="text-muted-foreground hover:text-foreground min-h-11 min-w-11 md:min-h-8 md:min-w-8"
+              >
+                <Info className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
           <p className="text-muted-foreground text-xs">{parts.join(" · ")}</p>
         </div>

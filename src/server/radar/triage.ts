@@ -12,6 +12,7 @@ import type {
   SignalKind,
   Tier,
   TriageBand,
+  TriageStatus,
 } from "./types";
 
 // Triage (docs/radar-redesign-plan.md 4): pure functions that turn one
@@ -56,13 +57,43 @@ export type TriageSignal = {
   authorIsIcpBuyer: boolean;
 };
 
+export type TriageState = {
+  status: TriageStatus | null;
+  snoozedUntil: Date | null;
+  ownerEmail: string | null;
+};
+
+export type TriageLastAction = {
+  summary: string;
+  actorEmail: string;
+  at: Date;
+};
+
 export type TriageInput = {
   company: TriageCompany;
   lead: TriageLead | null;
   signals: readonly TriageSignal[];
   latestScanId: string | null;
   windowStart: Date | null;
+  // Team triage state and the last logged action (docs/radar-redesign-plan.md
+  // 6.6); optional because the pure tier inputs do not need them.
+  triage?: TriageState;
+  lastAction?: TriageLastAction | null;
+  now?: Date;
 };
+
+export function isSnoozed(t: TriageState | undefined, now: Date): boolean {
+  return (
+    t?.status === "snoozed" &&
+    t.snoozedUntil !== null &&
+    t.snoozedUntil.getTime() > now.getTime()
+  );
+}
+
+function localPart(email: string): string {
+  const at = email.indexOf("@");
+  return at > 0 ? email.slice(0, at) : email;
+}
 
 export type ReasonChip = { key: ReasonKey; text: string };
 
@@ -210,11 +241,30 @@ export function reasonChips(i: TriageInput): ReasonChip[] {
     chips.push({ key: "new", text: `${fresh} new this scan` });
   }
 
+  const now = i.now ?? new Date();
+  if (isSnoozed(i.triage, now) && i.triage?.snoozedUntil) {
+    chips.push({
+      key: "touched",
+      text: `Snoozed until ${fmtDay(i.triage.snoozedUntil)}`,
+    });
+  } else if (i.triage?.ownerEmail) {
+    chips.push({
+      key: "touched",
+      text: `Owner: ${localPart(i.triage.ownerEmail)}`,
+    });
+  } else if (i.lastAction) {
+    chips.push({
+      key: "touched",
+      text: `${localPart(i.lastAction.actorEmail)}: ${i.lastAction.summary} · ${fmtDay(i.lastAction.at)}`,
+    });
+  }
+
   return chips;
 }
 
 export type QueueSortKey = {
   band: TriageBand;
+  snoozed: boolean;
   newInWindow: number;
   people30d: number;
   icpQualified: boolean;
@@ -222,10 +272,12 @@ export type QueueSortKey = {
   name: string;
 };
 
-// Band, then what is new, then reach, then fit, then recency, then name.
+// Band, snoozed last within it, then what is new, then reach, then fit,
+// then recency, then name.
 export function compareQueueRows(a: QueueSortKey, b: QueueSortKey): number {
   return (
     BAND_RANK[a.band] - BAND_RANK[b.band] ||
+    Number(a.snoozed) - Number(b.snoozed) ||
     b.newInWindow - a.newInWindow ||
     b.people30d - a.people30d ||
     Number(b.icpQualified) - Number(a.icpQualified) ||
