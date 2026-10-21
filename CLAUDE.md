@@ -502,7 +502,7 @@ src/server/clients/
 ├── provider-models.ts  # Live model ids from OpenAI-compatible providers (house slot auto-upgrade)
 ├── catalog-cache.ts    # Shared memory + Redis cache for the live model catalogs
 ├── web-fetch.ts  # SSRF-guarded public URL fetcher + HTML-to-text, for knowledge links
-├── self-url.ts   # Base URL for server-to-server calls back into the app (segment handoffs)
+├── self-url.ts   # Base URL for server-to-server calls back into the app (segment handoffs, cron dispatch)
 └── db.ts         # Prisma client
 ```
 
