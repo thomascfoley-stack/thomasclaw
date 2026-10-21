@@ -511,44 +511,85 @@ export interface HydraAppSource {
   additionalMetadata?: Record<string, string>;
 }
 
+function appKnowledgePayload(
+  database: string,
+  collection: string,
+  source: HydraAppSource,
+) {
+  return {
+    id: source.id,
+    database,
+    collection,
+    title: source.title,
+    type: source.type,
+    ...(source.url ? { url: source.url } : {}),
+    timestamp: source.timestamp,
+    content: { text: source.text },
+    ...(source.additionalMetadata
+      ? { additional_metadata: source.additionalMetadata }
+      : {}),
+  };
+}
+
+async function ingestAppKnowledge(
+  collection: string,
+  sources: HydraAppSource[],
+): Promise<IngestEnvelope> {
+  const { database } = requireConfig();
+  const form = new FormData();
+  form.set("type", "knowledge");
+  form.set("database", database);
+  form.set("collection", collection);
+  form.set("upsert", "true");
+  form.set(
+    "app_knowledge",
+    JSON.stringify(
+      sources.map((source) =>
+        appKnowledgePayload(database, collection, source),
+      ),
+    ),
+  );
+  return hydraFetch("/context/ingest", ingestEnvelope, {
+    method: "POST",
+    body: form,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  });
+}
+
 // Text a connector (or our URL fetcher) already extracted. HydraDB indexes it
 // like a document but keeps the url/type for citations.
 export async function hydraIngestAppKnowledge(params: {
   collection: string;
   source: HydraAppSource;
 }): Promise<HydraKnowledgeWriteResult> {
-  const { database } = requireConfig();
-  const { source } = params;
-  const form = new FormData();
-  form.set("type", "knowledge");
-  form.set("database", database);
-  form.set("collection", params.collection);
-  form.set("upsert", "true");
-  form.set(
-    "app_knowledge",
-    JSON.stringify([
-      {
-        id: source.id,
-        database,
-        collection: params.collection,
-        title: source.title,
-        type: source.type,
-        ...(source.url ? { url: source.url } : {}),
-        timestamp: source.timestamp,
-        content: { text: source.text },
-        ...(source.additionalMetadata
-          ? { additional_metadata: source.additionalMetadata }
-          : {}),
-      },
-    ]),
-  );
+  const parsed = await ingestAppKnowledge(params.collection, [params.source]);
+  return knowledgeWriteResult(parsed, params.source.id);
+}
 
-  const parsed = await hydraFetch("/context/ingest", ingestEnvelope, {
-    method: "POST",
-    body: form,
-    timeoutMs: UPLOAD_TIMEOUT_MS,
+// Several app items in one request. The result is positional: one entry per
+// input source, matched by id when HydraDB echoes it and by index otherwise,
+// so a caller can record each item's outcome separately.
+export async function hydraIngestAppKnowledgeBatch(params: {
+  collection: string;
+  sources: HydraAppSource[];
+}): Promise<HydraKnowledgeWriteResult[]> {
+  if (params.sources.length === 0) return [];
+  const parsed = await ingestAppKnowledge(params.collection, params.sources);
+  const results = parsed.data?.results ?? [];
+  return params.sources.map((source, index) => {
+    const item =
+      results.find((entry) => entry.id === source.id) ?? results[index];
+    if (!item) {
+      return {
+        id: source.id,
+        status: "failed",
+        error: "HydraDB accepted the request but returned no result",
+      };
+    }
+    if (item.error)
+      return { id: source.id, status: "failed", error: item.error };
+    return { id: source.id, status: toIndexingStatus(item.status) };
   });
-  return knowledgeWriteResult(parsed, source.id);
 }
 
 const statusEnvelope = z.object({
