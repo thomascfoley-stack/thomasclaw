@@ -128,10 +128,18 @@ export async function GET(request: Request) {
 
   // Orphaned run rows: the function died mid-run (deploy, crash, timeout)
   // before finalize could flip the status, so the row spins as "running"
-  // forever in run history. Runs self-abort at 240s, so anything still
-  // "running" past the lock timeout is dead - mark it failed.
+  // forever in run history. Each segment of a run ends inside the 300s
+  // ceiling and re-stamps the job's lock on handoff, so a run still "running"
+  // past the lock timeout whose job lock has gone stale too is dead - mark it
+  // failed. A long segmented run keeps its lock fresh and is left alone.
   await db.cronRun.updateMany({
-    where: { status: "running", startedAt: { lt: lockTimeout } },
+    where: {
+      status: "running",
+      startedAt: { lt: lockTimeout },
+      job: {
+        OR: [{ lockedAt: null }, { lockedAt: { lt: lockTimeout } }],
+      },
+    },
     data: {
       status: "failed",
       finishedAt: now,

@@ -21,6 +21,7 @@ const worker = createAgentWorker(async (job) => {
       invocationId: data.invocationId,
       trigger: data.trigger ?? "schedule",
       nowOverride: data.nowOverride,
+      continueInline: true,
     });
     return;
   }

@@ -251,6 +251,53 @@ export async function getTelegramActive(
   return val ? Number(val) : null;
 }
 
+// ─── Telegram Run Continuations ─────────────────────────────────────────────
+
+const TELEGRAM_CONTINUE_TTL = 600; // 10 minutes
+
+function telegramContinueKey(updateId: number, segment: number): string {
+  return `telegram-continue:${updateId}:${segment}`;
+}
+
+/**
+ * Claim one segment of a long Telegram run (see run-segments.ts). True for
+ * the first caller only, so a handoff that is retried - or timed out after it
+ * landed - can't start the same segment twice.
+ */
+export async function claimTelegramContinuation(
+  updateId: number,
+  segment: number,
+): Promise<boolean> {
+  const r = getRedis();
+  if (!r) {
+    warnTelegramNoRedis();
+    return true;
+  }
+  const result = await r.set(
+    telegramContinueKey(updateId, segment),
+    "1",
+    "EX",
+    TELEGRAM_CONTINUE_TTL,
+    "NX",
+  );
+  return result === "OK";
+}
+
+// Whether a segment was already claimed - how a handoff whose request failed
+// tells "never landed" from "landed but the answer was lost".
+export async function isTelegramContinuationClaimed(
+  updateId: number,
+  segment: number,
+): Promise<boolean> {
+  const r = getRedis();
+  if (!r) return false;
+  try {
+    return (await r.exists(telegramContinueKey(updateId, segment))) === 1;
+  } catch {
+    return false;
+  }
+}
+
 // ─── Sliding-Window Rate Limiter ────────────────────────────────────────────
 
 // Atomic check-and-record in one Lua script (Redis runs it single-threaded, so

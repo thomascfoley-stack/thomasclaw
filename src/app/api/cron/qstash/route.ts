@@ -12,7 +12,8 @@ import { runSingleCronJob } from "~/server/cron/run-single-job";
 // and retries non-2xx, which is exactly what we want for a failed CLAIM but
 // not for a failed RUN (run failures are the job's own retry/auto-pause
 // domain, so those still ack 200).
-// The Vercel Hobby ceiling - the runner's 270s wall clock leaves headroom.
+// The Vercel Hobby ceiling. The runner ends each segment of a run well inside
+// it and continues longer runs in /api/cron/trustclaw/continue.
 export const maxDuration = 300;
 
 const deliveryBody = z.object({ jobId: z.string() });
