@@ -65,15 +65,30 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.config.ASSISTANT_BRIEF_ENABLED = "true";
   mocks.config.ASSISTANT_BRIEF_ALLOWED_EMAILS = "owner@example.com";
-  mocks.save.mockResolvedValue({ item });
-  mocks.correct.mockResolvedValue({ item });
+  const verification = {
+    status: "verified",
+    present: true,
+    staleHits: 0,
+    notice: null,
+  };
+  mocks.save.mockResolvedValue({ item, verification });
+  mocks.correct.mockResolvedValue({ item, verification });
   mocks.recall.mockResolvedValue({
     query: "x",
     recalledAt: "2026-10-21T18:00:00.000Z",
     items: [item],
     unbound: 0,
   });
-  mocks.forget.mockResolvedValue({ id: "mem_1", forgotten: true });
+  mocks.forget.mockResolvedValue({
+    id: "mem_1",
+    forgotten: true,
+    verification: {
+      status: "gone",
+      residualHits: 0,
+      residualRelations: 0,
+      notice: null,
+    },
+  });
 });
 
 describe("assistant memory procedures", () => {
@@ -124,15 +139,22 @@ describe("assistant memory procedures", () => {
     expect(mocks.forget).not.toHaveBeenCalled();
     expect(mocks.correct).not.toHaveBeenCalled();
 
-    await caller.forgetMemory({ id: "mem_1", confirm: true });
+    await caller.forgetMemory({ id: "mem_1", text: "old", confirm: true });
     expect(mocks.forget).toHaveBeenCalledExactlyOnceWith("user_a", {
       id: "mem_1",
+      text: "old",
       confirm: true,
     });
-    await caller.correctMemory({ id: "mem_1", text: "y", confirm: true });
+    await caller.correctMemory({
+      id: "mem_1",
+      text: "y",
+      previousText: "old",
+      confirm: true,
+    });
     expect(mocks.correct).toHaveBeenCalledExactlyOnceWith("user_a", {
       id: "mem_1",
       text: "y",
+      previousText: "old",
       confirm: true,
     });
     await caller.saveMemory({ text: " remember this " });
