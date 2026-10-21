@@ -3,11 +3,13 @@
 import { motion } from "framer-motion";
 import { cn } from "~/lib/utils";
 import type { z } from "zod";
+import { trpc } from "~/clients/trpc";
 import { onboardingModelSchema } from "~/server/api/routers/trustclaw/createInstance.schema";
+import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { MODELS, HOUSE_MODELS } from "./onboarding.consts";
 import { StepLayout, itemVariants } from "./step-layout";
+import { ModelGridSkeleton } from "./model-step.skeleton";
 
 type OnboardingModel = z.infer<typeof onboardingModelSchema>;
 
@@ -46,7 +48,7 @@ function ModelGrid({
           key={model.value}
           onClick={() => onSelect(model.value)}
           className={cn(
-            "flex min-h-[44px] items-center justify-between rounded-lg border p-4 text-left transition-all duration-fast ease-out-quad",
+            "duration-fast ease-out-quad flex min-h-[44px] items-center justify-between rounded-lg border p-4 text-left transition-all",
             value === model.value
               ? "border-primary ring-primary ring-2"
               : "border-border hover:border-primary/50",
@@ -76,6 +78,19 @@ export function ModelStep({
   onBack,
   onSkip,
 }: ModelStepProps) {
+  const {
+    data: claudeData,
+    isLoading: claudeLoading,
+    error: claudeError,
+    refetch: refetchClaude,
+  } = trpc.trustclaw.getClaudeModels.useQuery();
+  const {
+    data: houseData,
+    isLoading: houseLoading,
+    error: houseError,
+    refetch: refetchHouse,
+  } = trpc.trustclaw.getHouseModels.useQuery();
+
   const handleModelChange = (val: string) => {
     const model = onboardingModelSchema.safeParse(val);
     if (!model.success) return;
@@ -100,18 +115,58 @@ export function ModelStep({
         <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
           Free - no key needed
         </p>
-        <ModelGrid
-          options={HOUSE_MODELS}
-          value={value}
-          onSelect={handleModelChange}
-        />
+        {houseLoading ? (
+          <ModelGridSkeleton />
+        ) : houseError ? (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the free models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchHouse()}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <ModelGrid
+            options={houseData?.models ?? []}
+            value={value}
+            onSelect={handleModelChange}
+          />
+        )}
       </motion.div>
 
       <motion.div variants={itemVariants} className="space-y-2 text-left">
         <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
           Claude - bring your own key
         </p>
-        <ModelGrid options={MODELS} value={value} onSelect={handleModelChange} />
+        {claudeLoading ? (
+          <ModelGridSkeleton />
+        ) : claudeError ? (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the Claude models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchClaude()}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <ModelGrid
+            options={claudeData?.models ?? []}
+            value={value}
+            onSelect={handleModelChange}
+          />
+        )}
       </motion.div>
 
       {isHouse ? (

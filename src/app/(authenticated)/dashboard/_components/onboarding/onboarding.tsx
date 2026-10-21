@@ -160,8 +160,10 @@ export function Onboarding({
   });
 
   const setAnthropicKey = trpc.trustclaw.setAnthropicApiKey.useMutation({
-    onSuccess: () =>
-      void utils.trustclaw.getAnthropicKeyStatus.invalidate(),
+    onSuccess: () => {
+      void utils.trustclaw.getAnthropicKeyStatus.invalidate();
+      void utils.trustclaw.getClaudeModels.invalidate();
+    },
   });
 
   const updateModel = trpc.trustclaw.updateSettings.useMutation();

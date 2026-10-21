@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { trpc } from "~/clients/trpc";
+import { trpc, type RouterOutputs } from "~/clients/trpc";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import {
@@ -11,15 +11,22 @@ import {
   PopoverTrigger,
 } from "~/components/ui/popover";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
-import { MODELS, HOUSE_MODELS } from "../onboarding/onboarding.consts";
+import { ModelPickerRowsSkeleton } from "./model-picker.skeleton";
+
+type ListedModel =
+  RouterOutputs["trustclaw"]["getClaudeModels"]["models"][number];
 
 const DEFAULT_MODEL = "house/kimi-k3";
 
 // Short trigger label, e.g. "Opus 4.8" / "gpt-4o".
-function shortLabel(modelId: string): string {
-  const preset = MODELS.find((m) => m.value === modelId);
+function shortLabel(
+  modelId: string,
+  claudeModels: ListedModel[],
+  houseModels: ListedModel[],
+): string {
+  const preset = claudeModels.find((m) => m.value === modelId);
   if (preset) return preset.label.replace(/^Claude /, "");
-  const house = HOUSE_MODELS.find((m) => m.value === modelId);
+  const house = houseModels.find((m) => m.value === modelId);
   if (house) return house.label;
   return modelId.includes("/") ? (modelId.split("/")[1] ?? modelId) : modelId;
 }
@@ -37,12 +44,26 @@ export function ModelPicker() {
     error: customError,
     refetch: refetchCustom,
   } = trpc.trustclaw.getCustomModels.useQuery();
+  const {
+    data: claudeData,
+    isLoading: claudeLoading,
+    error: claudeError,
+    refetch: refetchClaude,
+  } = trpc.trustclaw.getClaudeModels.useQuery();
+  const {
+    data: houseData,
+    isLoading: houseLoading,
+    error: houseError,
+    refetch: refetchHouse,
+  } = trpc.trustclaw.getHouseModels.useQuery();
   const current = instanceData?.instance?.anthropicModel ?? DEFAULT_MODEL;
   const customModels = customData?.models ?? [];
+  const claudeModels = claudeData?.models ?? [];
+  const houseModels = houseData?.models ?? [];
   const [open, setOpen] = useState(false);
   // A failed fetch would otherwise show the default model as selected and an
   // empty Custom section - indistinguishable from having none.
-  const loadError = instanceError ?? customError;
+  const loadError = instanceError ?? customError ?? claudeError ?? houseError;
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Cold-starting the heavy tRPC function can 503 at the Vercel edge even
@@ -91,12 +112,12 @@ export function ModelPicker() {
           size="sm"
           className="text-muted-foreground hover:text-foreground h-7 gap-1 rounded-lg px-2 text-xs font-medium"
         >
-          {shortLabel(current)}
+          {shortLabel(current, claudeModels, houseModels)}
           <ChevronDown className="size-3 opacity-60" />
         </Button>
       </PopoverTrigger>
-      {/* The catalog outgrew the viewport (8 Claude + 6 house + customs) -
-          cap the height and scroll instead of clipping. */}
+      {/* The catalog outgrew the viewport (every live Claude model + house +
+          customs) - cap the height and scroll instead of clipping. */}
       <PopoverContent
         align="start"
         side="top"
@@ -111,6 +132,8 @@ export function ModelPicker() {
               onClick={() => {
                 if (instanceError) void refetchInstance();
                 if (customError) void refetchCustom();
+                if (claudeError) void refetchClaude();
+                if (houseError) void refetchHouse();
               }}
             >
               Try again
@@ -120,7 +143,8 @@ export function ModelPicker() {
         <div className="text-muted-foreground px-2 py-1.5 text-xs font-semibold">
           Claude
         </div>
-        {MODELS.map((m) => (
+        {claudeLoading && <ModelPickerRowsSkeleton />}
+        {claudeModels.map((m) => (
           <button
             key={m.value}
             type="button"
@@ -130,9 +154,7 @@ export function ModelPicker() {
             <Check
               className={cn(
                 "size-4 shrink-0",
-                current === m.value
-                  ? "text-primary opacity-100"
-                  : "opacity-0",
+                current === m.value ? "text-primary opacity-100" : "opacity-0",
               )}
             />
             <span className="min-w-0 flex-1">
@@ -148,7 +170,8 @@ export function ModelPicker() {
         <div className="text-muted-foreground mt-1 px-2 py-1.5 text-xs font-semibold">
           On the house
         </div>
-        {HOUSE_MODELS.map((m) => (
+        {houseLoading && <ModelPickerRowsSkeleton />}
+        {houseModels.map((m) => (
           <button
             key={m.value}
             type="button"

@@ -1,21 +1,20 @@
 import { z } from "zod";
 
-export const ALLOWED_ANTHROPIC_MODELS = [
-  "claude-fable-5",
-  "claude-opus-4-8",
-  "claude-opus-4-7",
-  "claude-opus-4-6",
-  "claude-sonnet-5",
-  "claude-sonnet-4-6",
-  "claude-sonnet-4-5-20250929",
-  "claude-haiku-4-5-20251001",
-] as const;
+// Bare first-party ids, e.g. "claude-opus-5-5" / "claude-haiku-4-5-20251001".
+export const CLAUDE_MODEL_ID_PATTERN = /^claude-[a-z0-9-]+$/;
 
-export const allowedAnthropicModelSchema = z.enum(ALLOWED_ANTHROPIC_MODELS);
+// A bare Claude id. The list isn't hardcoded - it comes live from Anthropic's
+// Models API (getClaudeModels), and the server checks the id against that
+// catalog before saving it.
+export const claudeModelIdSchema = z
+  .string()
+  .trim()
+  .max(100)
+  .regex(CLAUDE_MODEL_ID_PATTERN, "Not a Claude model id");
 
 // Owner-funded house models selectable during onboarding (no user key needed).
-// Keep in sync with HOUSE_MODELS in agent/resolve-model.ts and the UI list in
-// onboarding.consts.ts.
+// Keep in sync with HOUSE_MODELS in agent/resolve-model.ts and the
+// descriptions in getHouseModels.ts.
 export const HOUSE_MODEL_IDS = [
   "house/kimi-k3",
   "house/kimi-k2",
@@ -31,7 +30,7 @@ export const houseModelSchema = z.enum(HOUSE_MODEL_IDS);
 // What the onboarding model step may select: a Claude preset (BYO key) or a
 // free house model.
 export const onboardingModelSchema = z.union([
-  allowedAnthropicModelSchema,
+  claudeModelIdSchema,
   houseModelSchema,
 ]);
 
@@ -47,7 +46,7 @@ export const customModelIdSchema = z
 
 // What may be saved as the selected model: a Claude preset or a custom id.
 export const selectableModelSchema = z.union([
-  allowedAnthropicModelSchema,
+  claudeModelIdSchema,
   customModelIdSchema,
 ]);
 
