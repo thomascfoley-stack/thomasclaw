@@ -35,6 +35,20 @@ Inspected Clira at `e0a23372c2a1d1b9eaf562b92030dc88526dd379` and LangChain EAIA
 - Clira `src/lib/ai/agents/styleAgent.ts`: planner/style separation is useful, but the inspected generation path relies on prompt instructions to preserve facts. It is not a deterministic factual-equivalence guarantee.
 - EAIA `eaia/main/triage.py` and `rewrite.py`: adapt review categories and workflow evaluation scenarios; do not import the Python runtime, default OpenAI model or reflection store.
 
+## Sources (opt-in connected-app monitoring)
+
+`/dashboard/assistant/sources` and `assistant.sources.*` (same gate as the brief) let the user pick which Composio connections the Assistant keeps up with. The page's **Connections** section is the live inventory: every connected account, its status, the catalog's action/trigger counts, the read-looking action slugs, and the trigger types, classified as _supported_ (an adapter exists), _limited_ (reads exist, no adapter) or _unavailable_. Nothing is read until a source is enabled.
+
+One shared pipeline (`sources/`):
+
+- **Adapters** (`adapters/gmail.ts`, `adapters/googlecalendar.ts`) each own a fixed slug allow-list enforced by `composio-reader.ts`, bound to the one connected account the row names. Gmail reads by date window with label/sender exclusions (spam, trash and drafts always excluded) and takes deletions from `GMAIL_LIST_HISTORY`; Calendar does a windowed full read (backfill days back, 90 days ahead) and then follows Google's `syncToken`, treating cancelled and self-declined events as removals.
+- **Ledger**: `assistant_source` (one row per instance × account × kind: status, checkpoint, lock, last success / error) and `assistant_source_record` (provider id → HydraDB id, version, content hash, status, tombstone). Content lives only in HydraDB under `asrc_<sha256(instance, kind, id)[:32]>`, written with `upsert`, so re-syncs replace. An unchanged hash is skipped; a flagged record is deleted with HydraDB's strict delete (404 = gone, 409 = still indexing, retried next sync).
+- **Runner** (`sync-runner.ts`): claims the row (stale lock > 10 min reclaimable), checks the connected account is still active for this user (otherwise the row becomes `revoked` and its records are flagged for removal), processes pending deletes, then reads pages until the time budget runs out. The checkpoint is written only after the page's records are durably upserted and only while the lease and `active` status hold, so a paused or removed source never advances. Every attempt is an `assistant_sync_run` row with counts and an honest status (`succeeded` / `partial` / `failed`); `lastSyncedAt` moves only on a clean success.
+- **Scheduling**: a source syncs when enabled, on **Sync now**, and from the daily cron sweeper (`sync-due.ts`, time-boxed after job dispatch). Composio triggers are listed in the inventory but not subscribed until a webhook endpoint and signing secret exist; until then every source polls, with at least the daily reconciliation.
+- **Controls**: pause (lease is dropped, next checkpoint write fails closed), resume, remove (status `disconnected`, all records flagged, strict deletes run; the row disappears only once nothing is pending), plus backfill window and exclusions per source.
+
+Tests use synthetic provider responses (`adapters/*.test.ts`, `sync-runner.test.ts`); the Composio response shapes for message text (`messageText`, `messageTimestamp`) and the history feed are parsed permissively and must be confirmed against a live mailbox.
+
 ## Integration handoff
 
 1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.

@@ -1,6 +1,7 @@
 "use client";
 
-import { FileText, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { Database, FileText, ShieldCheck } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { Badge } from "~/components/ui/badge";
@@ -34,14 +35,22 @@ export function AssistantPageClient() {
             A source review, only when you ask.
           </p>
         </div>
-        <Button
-          className="min-h-11"
-          disabled={isFetching}
-          onClick={() => void refetch()}
-        >
-          <FileText aria-hidden="true" className="size-4" />
-          {isFetching ? "Generating brief…" : "Generate brief"}
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button asChild variant="outline" className="min-h-11">
+            <Link href="/dashboard/assistant/sources">
+              <Database aria-hidden="true" className="size-4" />
+              Sources
+            </Link>
+          </Button>
+          <Button
+            className="min-h-11"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            <FileText aria-hidden="true" className="size-4" />
+            {isFetching ? "Generating brief…" : "Generate brief"}
+          </Button>
+        </div>
       </header>
 
       <Card>
