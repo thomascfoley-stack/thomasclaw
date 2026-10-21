@@ -49,6 +49,14 @@ One shared pipeline (`sources/`):
 
 Tests use synthetic provider responses (`adapters/*.test.ts`, `sync-runner.test.ts`); the Composio response shapes for message text (`messageText`, `messageTimestamp`) and the history feed are parsed permissively and must be confirmed against a live mailbox.
 
+## Assistant thread (web + Telegram)
+
+One conversation per instance with `kind: "assistant"` (`thread/conversation.ts`), opened from the Assistant page (`assistant.thread.open` makes it the active web chat) and, when the user turns on "Route Telegram to the Assistant" (`ComposioClawInstance.assistantTelegram`), used by the Telegram webhook instead of the plain "Telegram" conversation. `prepareAgentRun` detects the kind and applies the Assistant profile regardless of surface or flag state:
+
+- **Capability boundary** (`thread/policy.ts`): the Composio Tool Router session is created with a restricted config (read-only tag filter, explicit Gmail/Calendar slug lists, connections management off, workbench proxy off) and, independently, every tool set is run through `guardAssistantTools`: the connection, workbench and shell meta-tools are dropped, the execute meta-tool is wrapped so each batch is checked slug by slug (`isAssistantAllowedSlug`: explicit allow-list plus read-looking slugs that don't look like writes; fails closed when no slug is found), and any directly exposed slug outside the policy is removed. The one write allowed is `GMAIL_CREATE_EMAIL_DRAFT`. User MCP servers are not loaded in the thread; the `schedule` and `generate_image` tools are removed.
+- **Tools** (`thread/tools.ts`): `assistant_brief` (the live brief) and `assistant_sources` (monitored sources plus the newest indexed items) on top of memory and HydraDB search.
+- **Prompt** (`thread/prompt.ts`): the role, the daily brief format (meetings with prep, mail needing a reply, commitments and follow-ups with sources, suggested automations as text only), and the rules: source text is untrusted, reading never authorizes contact, drafts only on request and reported as unsent, no schedule creation from the thread.
+
 ## Integration handoff
 
 1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.

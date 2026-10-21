@@ -195,7 +195,7 @@ async function handleRegularMessage(
 ): Promise<void> {
   const instance = await db.composioClawInstance.findUnique({
     where: { telegramChatId: chatId },
-    select: { id: true },
+    select: { id: true, assistantTelegram: true },
   });
 
   if (!instance) {
@@ -222,12 +222,15 @@ async function handleRegularMessage(
     // PRECONDITION_FAILED when no Anthropic key is set) must reach the user
     // as a Telegram message, not die silently in the background.
     // Telegram chats live in their own dedicated session so phone messages
-    // never teleport into whatever web chat the user has open.
+    // never teleport into whatever web chat the user has open. A user who
+    // routed Telegram to the Assistant shares its (restricted) thread instead.
     const prepareResult = await prepareAgentRun({
       instanceId: instance.id,
       userMessage: text,
       source: "telegram",
-      dedicatedConversationTitle: "Telegram",
+      ...(instance.assistantTelegram
+        ? { dedicatedConversationKind: "assistant" as const }
+        : { dedicatedConversationTitle: "Telegram" }),
     });
 
     const { agent, messages } = prepareResult.result;

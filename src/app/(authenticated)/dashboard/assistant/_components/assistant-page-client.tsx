@@ -7,6 +7,7 @@ import { ErrorDisplay } from "~/components/core/error-display";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
+import { AssistantThreadControls } from "./assistant-thread-controls";
 import { BriefResults } from "./brief-results";
 import { BriefResultsSkeleton } from "./brief-results.skeleton";
 
@@ -71,6 +72,8 @@ export function AssistantPageClient() {
           </div>
         </CardContent>
       </Card>
+
+      <AssistantThreadControls />
 
       {isFetching ? (
         <BriefResultsSkeleton />
