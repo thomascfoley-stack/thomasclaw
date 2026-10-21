@@ -3,7 +3,7 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
-import { username } from "better-auth/plugins";
+import { bearer, deviceAuthorization, username } from "better-auth/plugins";
 import type { GoogleProfile } from "better-auth/social-providers";
 import { db } from "~/server/clients/db";
 import { env } from "~/env";
@@ -192,6 +192,9 @@ function inviteCodeValid(supplied: string): boolean {
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
+
+// The one client allowed to start the device flow: the ThomasClaw app.
+export const MOBILE_CLIENT_ID = "trustclaw-mobile";
 
 // OAuth provider tokens (Google access/refresh/id) are secrets - encrypt them
 // at rest with the same AES-256-GCM envelope as the API keys. The app never
@@ -418,6 +421,18 @@ export const auth = betterAuth({
       usernameValidator: isValidUsernameChars,
       displayUsernameValidator: isValidUsernameChars,
     }),
+    // The native app signs in with the device flow (RFC 8628): it shows a
+    // code, the user approves it at /device on the web, and the app polls for
+    // a session token. Every session still passes the sign-in gate above.
+    deviceAuthorization({
+      expiresIn: "10m",
+      interval: "5s",
+      verificationUri: "/device",
+      validateClient: (clientId) => clientId === MOBILE_CLIENT_ID,
+    }),
+    // ...and sends that token as `Authorization: Bearer`, which this turns
+    // into the session cookie for getSession (tRPC, /api/chat).
+    bearer(),
     nextCookies(),
   ],
   session: {

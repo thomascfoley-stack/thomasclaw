@@ -219,6 +219,16 @@ describe("ALLOWED_EMAIL_DOMAINS=hydradb.com (sign-in gate, override 7)", () => {
     }
   });
 
+  it("gates the native app's device-flow sessions the same way", () => {
+    const path = "/device/token";
+    expect(
+      decideSignIn({ ...signInBase, ...on, path, email: "sam@hydradb.com" }),
+    ).toEqual({ allowed: true });
+    const denied = decideSignIn({ ...signInBase, ...on, path });
+    expect(denied).toEqual({ allowed: false, code: "domain_not_allowed" });
+    expect(sessionHookResult(denied, path)).toEqual({ kind: "deny_silently" });
+  });
+
   it("denies a session for a user whose email could not be loaded", () => {
     expect(decideSignIn({ ...signInBase, ...on, email: null })).toEqual({
       allowed: false,
