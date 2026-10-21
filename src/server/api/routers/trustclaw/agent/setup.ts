@@ -16,6 +16,7 @@ import { createAssistantTools } from "~/server/assistant/thread/tools";
 import { resolveAgentModel, isHouseModel } from "./resolve-model";
 import { buildSystemPrompt } from "./system-prompt";
 import { isRadarUser } from "~/server/radar/access";
+import { recordTurn, type TurnPart } from "../activity-memory";
 import {
   createCustomTools,
   searchMemoriesForContext,
@@ -73,6 +74,13 @@ function sanitizeToolResults(tools: ToolSet): ToolSet {
     }
   }
   return wrapped;
+}
+
+function isTurnPart(part: Record<string, unknown>): part is TurnPart {
+  return (
+    (part.type === "text" && typeof part.text === "string") ||
+    (part.type === "dynamic-tool" && typeof part.toolName === "string")
+  );
 }
 
 interface PrepareAgentRunParams {
@@ -675,6 +683,18 @@ export async function prepareAgentRun(
         if (incognito) {
           return;
         }
+
+        // Remember the whole turn (what was said, which tools ran and what
+        // they touched) in HydraDB, next to the user's knowledge.
+        void recordTurn({
+          instanceId,
+          conversationId,
+          conversationTitle: conversation.title,
+          assistantMessageId: assistantMessageRow.id,
+          source,
+          userText: userMessage,
+          parts: assistantParts.filter(isTurnPart),
+        });
 
         const flushSafeMessages = prunedMessages.map((m) =>
           m.role === "user" && typeof m.content === "string"

@@ -1,5 +1,6 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { completeOnboardingInput } from "./completeOnboarding.schema";
 
 // Marks the wizard finished by clearing the re-run flag. Safe to call on a
@@ -13,6 +14,16 @@ export const completeOnboarding = protectedProcedure
       where: { userId },
       data: { redoRequested: false },
     });
+    const instance = await db.composioClawInstance.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    if (instance) {
+      recordActivity(instance.id, {
+        kind: "onboarding",
+        title: "Finished onboarding",
+      });
+    }
 
     return { success: true };
   });

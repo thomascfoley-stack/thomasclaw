@@ -43,7 +43,7 @@ export function buildDraftRequestMessage(r: DraftRequest): string {
   const lines = [
     "<radar-draft-request>",
     `Draft ${what} for ${who} at ${r.companyName} (companyId ${r.companyId}).`,
-    "Steps: 1) call radar_account for this companyId and read the person's posts, the judge's reason and the history; 2) write the draft in the user's voice, answering their actual post; 3) call radar_propose_action with it" +
+    "Steps: 1) call radar_account for this companyId and read the person's posts, the judge's reason and the history (and radar_search, when you have it, for earlier notes, drafts and posts about the account and the person); 2) write the draft in the user's voice, answering their actual post; 3) call radar_propose_action with it" +
       (r.supersedesId ? ` and supersedesId "${r.supersedesId}"` : "") +
       "; 4) reply with one line saying what you drafted and why it fits.",
     "Never mention the competitor or its rep to the prospect. Never invent facts about the person or their company. Do not send anything.",

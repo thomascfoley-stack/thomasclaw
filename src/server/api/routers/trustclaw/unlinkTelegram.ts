@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 
 export const unlinkTelegram = protectedProcedure.mutation(async ({ ctx }) => {
   const userId = ctx.session.user.id;
@@ -25,6 +26,10 @@ export const unlinkTelegram = protectedProcedure.mutation(async ({ ctx }) => {
         telegramLinkToken: null,
         telegramLinkTokenExpiresAt: null,
       },
+    });
+    recordActivity(instance.id, {
+      kind: "integration",
+      title: "Unlinked Telegram",
     });
 
     return { success: true };

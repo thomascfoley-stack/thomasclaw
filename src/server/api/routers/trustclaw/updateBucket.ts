@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { updateBucketInput } from "./updateBucket.schema";
 
 // Slug is intentionally NOT editable - it's the stable key stored on every
@@ -24,7 +25,7 @@ export const updateBucket = protectedProcedure
       throw new TRPCError({ code: "NOT_FOUND", message: "Bucket not found" });
     }
 
-    return db.memoryBucket.update({
+    const updated = await db.memoryBucket.update({
       where: { id: bucket.id },
       data: {
         ...(input.label !== undefined && { label: input.label }),
@@ -44,4 +45,11 @@ export const updateBucket = protectedProcedure
         isSystem: true,
       },
     });
+    recordActivity(instance.id, {
+      kind: "memory",
+      key: `bucket_${updated.id}`,
+      title: `Updated memory bucket "${updated.label}"`,
+      text: updated.description ?? undefined,
+    });
+    return updated;
   });

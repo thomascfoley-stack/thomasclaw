@@ -4,6 +4,7 @@ import { env } from "~/env";
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { sendTelegramMessage } from "~/server/clients/telegram";
+import { recordActivity } from "~/server/api/routers/trustclaw/activity-memory";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
 import {
   claimTelegramUpdate,
@@ -135,6 +136,14 @@ async function handleStartCommand(chatId: string, text: string): Promise<void> {
       `Invalid or expired link token. Please generate a new one from ${env.NEXT_PUBLIC_APP_URL}/dashboard/settings.`,
     );
     return;
+  }
+
+  const linked = await db.composioClawInstance.findUnique({
+    where: { telegramChatId: chatId },
+    select: { id: true },
+  });
+  if (linked) {
+    recordActivity(linked.id, { kind: "integration", title: "Linked Telegram" });
   }
 
   await sendTelegramMessage(

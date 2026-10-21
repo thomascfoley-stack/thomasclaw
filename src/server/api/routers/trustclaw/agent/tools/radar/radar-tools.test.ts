@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("~/server/clients/db", () => ({ db: {} }));
-vi.mock("~/server/clients/hydradb", () => ({ isHydraConfigured: () => false }));
+vi.mock("~/server/clients/hydradb", () => ({
+  isHydraConfigured: () => false,
+  HYDRA_MAX_APP_BATCH: 25,
+}));
 vi.mock("~/server/clients/qstash", () => ({
   scheduleNextFire: vi.fn(),
   cancelScheduledFire: vi.fn(),
@@ -34,5 +37,25 @@ describe("createCustomTools: Radar", () => {
     expect(radar.radar_propose_action?.description).toContain(
       "Nothing is sent by this tool",
     );
+  });
+
+  it("adds radar_search only when HydraDB is configured", () => {
+    const actor = {
+      userId: "user_1",
+      email: "radar@example.com",
+      conversationId: "conv_1",
+    };
+    const withHydra = createCustomTools("inst_1", "UTC", {
+      hydra: true,
+      radar: actor,
+    });
+    expect(withHydra.radar_search).toBeDefined();
+    const incognito = createCustomTools("inst_1", "UTC", {
+      hydra: true,
+      incognito: true,
+      radar: actor,
+    });
+    expect(incognito.radar_search).toBeDefined();
+    expect(incognito.memory_save).toBeUndefined();
   });
 });

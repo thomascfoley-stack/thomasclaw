@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { toggleSkillInput } from "./toggleSkill.schema";
 
 export const toggleSkill = protectedProcedure
@@ -16,15 +17,20 @@ export const toggleSkill = protectedProcedure
 
     const skill = await db.skill.findFirst({
       where: { id: input.id, instanceId: instance.id },
-      select: { id: true },
+      select: { id: true, name: true },
     });
     if (!skill) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Skill not found" });
     }
 
-    return db.skill.update({
+    const updated = await db.skill.update({
       where: { id: skill.id },
       data: { enabled: input.enabled },
       select: { id: true, enabled: true },
     });
+    recordActivity(instance.id, {
+      kind: "skill",
+      title: `${input.enabled ? "Enabled" : "Disabled"} skill "${skill.name}"`,
+    });
+    return updated;
   });

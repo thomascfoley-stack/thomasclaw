@@ -757,6 +757,15 @@ model RadarSettings {
   qualityRecheckCompletedAt  DateTime?
   heldSignalsReleasedAt      DateTime? // last "Post held signals" press (baseline rows judged signal)
   qualityJudgePausedUntil    DateTime? // the judge's circuit breaker: consecutive failures pause every quality pass's model calls until then
+  // HydraDB sync (docs/competitor-radar.md 10): every radar_* row is mirrored
+  // into the shared "radar" HydraDB collection by updatedAt watermark, one
+  // cursor per entity ({ entity: { at, id } }), under a lease the tick holds.
+  hydraSyncCursors           Json      @default("{}")
+  hydraSyncLockedAt          DateTime?
+  hydraSyncLockedBy          String?
+  hydraSyncedAt              DateTime? // last sync pass that finished with nothing left behind
+  hydraSyncError             String?
+  hydraSyncErrorAt           DateTime?
   updatedByEmail             String?
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt

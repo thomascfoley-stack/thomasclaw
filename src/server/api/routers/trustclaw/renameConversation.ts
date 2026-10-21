@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 
 export const renameConversation = protectedProcedure
   // trim() before min(1) so a whitespace-only title is rejected rather than
@@ -29,9 +30,14 @@ export const renameConversation = protectedProcedure
       });
     }
 
-    return db.conversation.update({
+    const renamed = await db.conversation.update({
       where: { id: conversation.id },
       data: { title: input.title },
       select: { id: true, title: true, lastMessageAt: true },
     });
+    recordActivity(instance.id, {
+      kind: "conversation",
+      title: `Renamed a conversation to "${renamed.title}"`,
+    });
+    return renamed;
   });

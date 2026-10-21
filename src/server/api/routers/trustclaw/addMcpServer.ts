@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import { validateMcpServer } from "~/server/clients/mcp";
 import { addMcpServerInput } from "./addMcpServer.schema";
@@ -41,5 +42,10 @@ export const addMcpServer = protectedProcedure
       select: { id: true, label: true },
     });
 
+    recordActivity(instance.id, {
+      kind: "integration",
+      key: `mcp_${server.id}`,
+      title: `Added MCP server "${server.label}" (${toolCount} tools)`,
+    });
     return { ...server, toolCount };
   });

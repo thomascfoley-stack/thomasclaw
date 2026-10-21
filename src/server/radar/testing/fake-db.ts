@@ -105,6 +105,12 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         qualityRecheckCompletedAt: null,
         heldSignalsReleasedAt: null,
         qualityJudgePausedUntil: null,
+        hydraSyncCursors: {},
+        hydraSyncLockedAt: null,
+        hydraSyncLockedBy: null,
+        hydraSyncedAt: null,
+        hydraSyncError: null,
+        hydraSyncErrorAt: null,
         updatedByEmail: null,
       };
     case "radarCompetitor":

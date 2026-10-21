@@ -1,4 +1,5 @@
 import { protectedProcedure } from "~/server/api/trpc";
+import { recordActivity } from "./activity-memory";
 import {
   deleteKnowledgeSourceRow,
   instanceIdForUser,
@@ -10,5 +11,9 @@ export const deleteKnowledgeSource = protectedProcedure
   .mutation(async ({ ctx, input }) => {
     const instanceId = await instanceIdForUser(ctx.session.user.id);
     await deleteKnowledgeSourceRow(instanceId, input.id);
+    recordActivity(instanceId, {
+      kind: "knowledge",
+      title: "Removed a knowledge source",
+    });
     return { ok: true as const };
   });

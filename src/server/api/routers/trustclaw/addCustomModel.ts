@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import { addCustomModelInput } from "./addCustomModel.schema";
 
@@ -169,7 +170,7 @@ export const addCustomModel = protectedProcedure
       ? encryptSecret(input.providerApiKey)
       : null;
 
-    return db.customModel.upsert({
+    const saved = await db.customModel.upsert({
       where: {
         instanceId_modelId: { instanceId: instance.id, modelId },
       },
@@ -189,4 +190,10 @@ export const addCustomModel = protectedProcedure
       },
       select: { id: true, modelId: true, label: true, provider: true },
     });
+    recordActivity(instance.id, {
+      kind: "model",
+      key: `model_${saved.id}`,
+      title: `Added custom model "${saved.label}" (${saved.provider}: ${saved.modelId})`,
+    });
+    return saved;
   });

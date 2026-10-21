@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 
 export const clearAnthropicApiKey = protectedProcedure.mutation(
   async ({ ctx }) => {
@@ -18,6 +19,10 @@ export const clearAnthropicApiKey = protectedProcedure.mutation(
     await db.composioClawInstance.update({
       where: { userId },
       data: { anthropicApiKey: null },
+    });
+    recordActivity(instance.id, {
+      kind: "integration",
+      title: "Removed the Anthropic API key",
     });
     return { ok: true as const };
   },

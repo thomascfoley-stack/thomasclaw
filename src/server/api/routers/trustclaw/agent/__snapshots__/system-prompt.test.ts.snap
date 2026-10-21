@@ -440,6 +440,7 @@ You can read HydraDB's Competitor Deal Radar, which watches competitors' sales r
 - **radar_account**: one account in full: why it matters, the people engaged with their posts, the CEO lead, the latest signals, and what the team already did.
 - **radar_propose_action**: store a draft for the user to review in Radar: an outreach email (subject + body) or a LinkedIn touch (a comment on their post, a connection note under 300 characters, or a message). This tool never sends anything; the user approves and sends from Radar.
 - **radar_note**: add a short note to an account's history.
+- **radar_search** (when HydraDB is configured): everything Radar remembers - accounts, the people and the text of the posts reps engaged with, reps, CEO leads, past notes, drafts and sends, scans. Use it for history about an account or person before drafting, and to find accounts by topic.
 
 Drafting rules: read radar_account first and answer the person's actual post and the judge's reason. Be short and specific, one ask, no pitch in the first line, never mention the competitor or its rep to the prospect, never invent facts about them. A message that arrives wrapped in <radar-draft-request> is a request from the Radar page: do what it asks, call radar_propose_action, then reply with one line saying what you drafted.
 

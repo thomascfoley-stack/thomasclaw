@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "~/generated/prisma/client";
 import { TRPCError } from "@trpc/server";
+import { recordActivityForUser } from "~/server/api/routers/trustclaw/activity-memory";
 import { getComposioForUser } from "~/server/clients/composio";
 import { db } from "~/server/clients/db";
 import {
@@ -23,6 +24,7 @@ import {
   type SlackSharePayload,
 } from "./action-payloads";
 import { RADAR_PUBLISH } from "./config";
+import { scheduleRadarHydraSync } from "./hydra-sync";
 import { newToken } from "./runs";
 import { getRadarSettings, recordSlackOutcome } from "./settings";
 import {
@@ -287,7 +289,7 @@ export async function createAction(a: {
       data: { status: "cancelled" },
     });
   }
-  return db.radarAction.create({
+  const row = await db.radarAction.create({
     data: {
       kind: a.kind,
       riskClass: a.riskClass,
@@ -309,6 +311,28 @@ export async function createAction(a: {
     },
     select: actionSelect,
   });
+  scheduleRadarHydraSync();
+  noteActionActivity(row, a.status === "draft" ? "drafted" : "recorded");
+  return row;
+}
+
+// What the user did in Radar also goes into their own memory (the team
+// collection has the full row; this is the "I drafted an email to Acme"
+// line in the user's history). Fire-and-forget.
+function noteActionActivity(row: ActionRow, verb: string): void {
+  void (async () => {
+    const company = row.companyId
+      ? await db.radarCompany.findUnique({
+          where: { id: row.companyId },
+          select: { name: true },
+        })
+      : null;
+    recordActivityForUser(row.actorUserId, {
+      kind: "radar",
+      key: `radar_action_${row.id}`,
+      title: `Radar: ${verb} ${row.kind.replace(/_/g, " ")}${company ? ` for ${company.name}` : ""} - ${row.summary}`,
+    });
+  })().catch(() => undefined);
 }
 
 export type ActionProblem = {
@@ -490,6 +514,8 @@ export async function executeRadarActionOnce(
       where: { id: actionId, claimToken: token },
       data: { status: "sent", sentAt: new Date(), externalId, error: null },
     });
+    scheduleRadarHydraSync();
+    noteActionActivity(row, "sent");
     return { outcome: "sent", externalId };
   } catch (error) {
     const classified =

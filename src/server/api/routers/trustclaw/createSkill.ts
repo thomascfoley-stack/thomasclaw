@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { Prisma } from "~/generated/prisma/client";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { requiredInputsSchema } from "./skills";
 import { createSkillInput } from "./createSkill.schema";
 import { indexSkillInHydra } from "./skill-retrieval";
@@ -68,6 +69,12 @@ export const createSkill = protectedProcedure
     await indexSkillInHydra(instance.id, {
       name: created.name,
       whenToUse: created.whenToUse,
+    });
+    recordActivity(instance.id, {
+      kind: "skill",
+      key: `skill_${created.id}`,
+      title: `Created skill "${created.name}"`,
+      text: `When to use: ${created.whenToUse}`,
     });
 
     return {

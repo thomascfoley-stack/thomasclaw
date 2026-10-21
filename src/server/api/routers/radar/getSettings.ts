@@ -2,6 +2,7 @@ import { radarProcedure } from "~/server/api/trpc";
 import { env } from "~/env";
 import { checkSlackConnection } from "~/server/clients/radar-slack";
 import { db } from "~/server/clients/db";
+import { isHydraConfigured } from "~/server/clients/hydradb";
 import {
   countUnconfirmedSlack,
   countWaitingSignals,
@@ -103,5 +104,12 @@ export const getSettings = radarProcedure.query(async ({ ctx }) => {
       qstash,
     },
     monthToDateUsd: Math.round((spend._sum.costUsd ?? 0) * 100) / 100,
+    hydra: {
+      configured: isHydraConfigured(),
+      syncedAt: row.hydraSyncedAt,
+      syncing: row.hydraSyncLockedAt !== null,
+      lastError: row.hydraSyncError,
+      lastErrorAt: row.hydraSyncErrorAt,
+    },
   };
 });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 
 // Falls back to the free house default so the agent keeps working even if
 // the user never added an Anthropic key.
@@ -46,6 +47,10 @@ export const deleteCustomModel = protectedProcedure
         : []),
       db.customModel.delete({ where: { id: model.id } }),
     ]);
+    recordActivity(instance.id, {
+      kind: "model",
+      title: `Removed custom model ${model.modelId}`,
+    });
 
     return { ok: true as const };
   });
