@@ -21,6 +21,10 @@ Audit of the other paths that can act as the user (inspected 2026-10-21; none of
 - **Shell:** no shell or code-execution tool exists in the agent runtime.
 - **Radar** (`server/radar`): its own gate (`radarProcedure`) and ledger; executes `GMAIL_CREATE_EMAIL_DRAFT` for Radar users only and never imports Assistant code.
 
+### Documented gap: the ordinary chat can still send mail
+
+The Assistant is draft-only and cannot send, but a draft it creates sits in the user's Gmail like any other draft. The ordinary chat agent, acting as the same user through Composio's meta tools, can execute `GMAIL_SEND_EMAIL`, `GMAIL_SEND_DRAFT`, `GMAIL_REPLY_TO_THREAD` and `GMAIL_FORWARD_MESSAGE` on that user's connection, so it could send such a draft (or any mail) on the user's instruction. This is pre-existing behaviour of the main chat, not something the Assistant introduces, and it is left as is here. Closing it means denying those four slugs in the ordinary chat agent for Assistant-gated users, which changes the main chat's behaviour; that decision is the owner's and is recorded as open. (The Assistant thread's own slug guard in `thread/policy.ts`, on a later branch, covers only the Assistant thread.)
+
 ## Read boundaries
 
 - Gmail: the connected mailbox profile, at most 10 message ids from the inbox/last-seven-days query, then headers/labels in `metadata` format. No bodies or attachments are requested or returned. The sample is not guaranteed to be the latest ten messages. Identity comes from the connected mailbox profile, never the app login email. Alias-only recipients are not included in this pilot.
