@@ -33,6 +33,7 @@ import { AccountSheetSkeleton } from "./account-sheet.skeleton";
 import { AccountTimeline } from "./account-timeline";
 import { AccountWhy } from "./account-why";
 import { BandGlyph } from "./band-glyph";
+import { EmailDraftsCard } from "./email-drafts-card";
 import { IcpFitCell } from "./icp-fit-cell";
 import { LinkedinTouchesCard } from "./linkedin-touches-card";
 import {
@@ -91,7 +92,13 @@ export function AccountSheet({
   const isMobile = useIsMobile();
   const { data, isLoading, error, refetch } = trpc.radar.getAccount.useQuery(
     radarAccountInput(params, companyId ?? ""),
-    { enabled: companyId !== null },
+    {
+      enabled: companyId !== null,
+      // While the assistant drafts for this account, poll until the draft
+      // lands (docs/radar-redesign-plan.md 6.4).
+      refetchInterval: (query) =>
+        query.state.data?.drafting.active ? 5_000 : false,
+    },
   );
 
   const notFound = error?.data?.code === "NOT_FOUND";
@@ -191,6 +198,7 @@ export function AccountSheet({
               <AccountWhy account={data} />
               <Separator />
               <AccountActions account={data} params={params} />
+              <EmailDraftsCard account={data} />
               <Separator />
               <SheetSection isMobile={isMobile} title="LinkedIn touches">
                 <LinkedinTouchesCard account={data} />

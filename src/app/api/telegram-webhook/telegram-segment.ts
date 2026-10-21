@@ -117,6 +117,9 @@ interface TelegramSegmentParams {
   // The Telegram conversation, once a segment has resolved it.
   conversationId: string | null;
   sentText: boolean;
+  // The user routed Telegram to the Assistant: the run shares its
+  // (restricted) thread instead of the "Telegram" one.
+  assistantThread: boolean;
   invocationStartedAt: number;
 }
 
@@ -136,11 +139,14 @@ export async function runTelegramSegment(
     // PRECONDITION_FAILED when no Anthropic key is set) must reach the user
     // as a Telegram message, not die silently in the background.
     // Telegram chats live in their own dedicated session so phone messages
-    // never teleport into whatever web chat the user has open.
+    // never teleport into whatever web chat the user has open. A user who
+    // routed Telegram to the Assistant shares its (restricted) thread instead.
     const prepareResult = await prepareAgentRun({
       instanceId: p.instanceId,
       source: "telegram",
-      dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE,
+      ...(p.assistantThread
+        ? { dedicatedConversationKind: "assistant" as const }
+        : { dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE }),
       stopWhen: segmentStopConditions(p.invocationStartedAt),
       ...(p.segment === 1
         ? { userMessage: p.text }

@@ -52,7 +52,7 @@ function continueRequest(
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.env.CRON_SECRET = "cron-secret";
-  mocks.findInstance.mockResolvedValue({ id: "inst_1" });
+  mocks.findInstance.mockResolvedValue({ id: "inst_1", assistantTelegram: false });
   mocks.getTelegramActive.mockResolvedValue(41);
   mocks.claimTelegramContinuation.mockResolvedValue(true);
   mocks.runTelegramSegment.mockResolvedValue(undefined);
@@ -88,7 +88,7 @@ describe("POST /api/telegram-webhook/continue", () => {
     expect(res.status).toBe(404);
     expect(mocks.findInstance).toHaveBeenCalledWith({
       where: { id: "inst_1", telegramChatId: "chat_1" },
-      select: { id: true },
+      select: { id: true, assistantTelegram: true },
     });
     expect(mocks.after).not.toHaveBeenCalled();
   });

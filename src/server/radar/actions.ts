@@ -1,21 +1,28 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import type { Prisma } from "~/generated/prisma/client";
+import { TRPCError } from "@trpc/server";
+import { getComposioForUser } from "~/server/clients/composio";
 import { db } from "~/server/clients/db";
 import {
   RadarSlackError,
   sendRadarSlackMessage,
   type RadarSlackSender,
+  type SlackDelivery,
 } from "~/server/clients/radar-slack";
 import {
+  emailPayloadSchema,
   linkedinTouchPayloadSchema,
   notePayloadSchema,
   slackSharePayloadSchema,
+  type EmailPayload,
   type LinkedinTouchPayload,
   type NotePayload,
   type SlackSharePayload,
 } from "./action-payloads";
+import { RADAR_PUBLISH } from "./config";
 import { newToken } from "./runs";
 import { getRadarSettings, recordSlackOutcome } from "./settings";
 import {
@@ -97,6 +104,118 @@ export function parseNote(json: Prisma.JsonValue): NotePayload | null {
   return r.success ? r.data : null;
 }
 
+export function parseEmail(json: Prisma.JsonValue): EmailPayload | null {
+  const r = emailPayloadSchema.safeParse(json);
+  return r.success ? r.data : null;
+}
+
+// A failure the executor classified: "not_delivered" is released for a
+// later try, "unknown" freezes the row (the provider may have acted).
+export class ActionExecutionError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly delivery: SlackDelivery,
+  ) {
+    super(message);
+    this.name = "ActionExecutionError";
+  }
+}
+
+// Composio's Gmail toolkit: creates a draft in the actor's own mailbox.
+export const GMAIL_CREATE_DRAFT_SLUG = "GMAIL_CREATE_EMAIL_DRAFT";
+
+const gmailDraftData = z.object({
+  id: z.string().optional(),
+  response_data: z.object({ id: z.string().optional() }).optional(),
+});
+
+function classifyComposioError(message: string): SlackDelivery {
+  const m = message.toLowerCase();
+  if (
+    m.includes("not found") ||
+    m.includes("does not exist") ||
+    m.includes("no connected account") ||
+    m.includes("not connected") ||
+    m.includes("connection") ||
+    m.includes("invalid") ||
+    m.includes("unauthorized") ||
+    m.includes("forbidden")
+  ) {
+    return "not_delivered";
+  }
+  return "unknown";
+}
+
+async function executeEmailDraft(
+  row: ActionRow,
+  payload: EmailPayload,
+): Promise<{ externalId: string | null }> {
+  if (!payload.to) {
+    throw new ActionExecutionError(
+      "The draft has no recipient",
+      "no_recipient",
+      "not_delivered",
+    );
+  }
+  let context: Awaited<ReturnType<typeof getComposioForUser>>;
+  try {
+    context = await getComposioForUser(row.actorUserId);
+  } catch (error) {
+    const code =
+      error instanceof TRPCError && error.code === "NOT_FOUND"
+        ? "no_instance"
+        : "composio_unavailable";
+    throw new ActionExecutionError(code, code, "not_delivered");
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new ActionExecutionError("timeout", "timeout", "unknown")),
+      RADAR_PUBLISH.sendTimeoutMs,
+    );
+  });
+  let result: Awaited<ReturnType<typeof context.client.tools.execute>>;
+  try {
+    result = await Promise.race([
+      context.client.tools.execute(GMAIL_CREATE_DRAFT_SLUG, {
+        userId: context.composioUserId,
+        arguments: {
+          recipient_email: payload.to,
+          subject: payload.subject,
+          body: payload.body,
+          is_html: false,
+        },
+        dangerouslySkipVersionCheck: true,
+      }),
+      timeout,
+    ]);
+  } catch (error) {
+    if (error instanceof ActionExecutionError) throw error;
+    const message = error instanceof Error ? error.message : "error";
+    throw new ActionExecutionError(
+      message,
+      `gmail: ${message}`.slice(0, 80),
+      classifyComposioError(message),
+    );
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (!result.successful) {
+    const message = result.error ?? "gmail_failed";
+    throw new ActionExecutionError(
+      message,
+      `gmail: ${message}`.slice(0, 80),
+      classifyComposioError(message),
+    );
+  }
+  const parsed = gmailDraftData.safeParse(result.data);
+  const id = parsed.success
+    ? (parsed.data.id ?? parsed.data.response_data?.id ?? null)
+    : null;
+  return { externalId: id };
+}
+
 // The history row the UI shows: never the raw payload, only what explains
 // the entry (a touch's kind and person for the touches card).
 export function toActionView(r: ActionRow) {
@@ -105,6 +224,7 @@ export function toActionView(r: ActionRow) {
   if (!kind || !status) return null;
   const touch =
     kind === "linkedin_touch" ? parseLinkedinTouch(r.payload) : null;
+  const email = kind === "email_draft" ? parseEmail(r.payload) : null;
   return {
     id: r.id,
     companyId: r.companyId,
@@ -120,7 +240,27 @@ export function toActionView(r: ActionRow) {
     sentAt: r.sentAt,
     externalId: r.externalId,
     error: r.error,
+    previewHash: r.previewHash,
     touch: touch?.touch ?? null,
+    // Draft bodies, so the sheet can show and edit them (Phase 3).
+    draft:
+      r.status === "draft" && email
+        ? {
+            to: email.to,
+            subject: email.subject,
+            body: email.body,
+            rationale: email.rationale,
+            text: null,
+          }
+        : r.status === "draft" && touch
+          ? {
+              to: null,
+              subject: null,
+              body: null,
+              rationale: null,
+              text: touch.text,
+            }
+          : null,
   };
 }
 
@@ -324,6 +464,13 @@ export async function executeRadarActionOnce(
       return { outcome: "skipped", reason: "bad_payload" };
     }
     run = () => executeSlackShare(row, payload);
+  } else if (kind === "email_draft") {
+    const payload = parseEmail(row.payload);
+    if (!payload) {
+      await release(token, "bad_payload");
+      return { outcome: "skipped", reason: "bad_payload" };
+    }
+    run = () => executeEmailDraft(row, payload);
   } else {
     await release(token, `${kind} is not executable yet`);
     return { outcome: "skipped", reason: "bad_payload" };
@@ -345,9 +492,13 @@ export async function executeRadarActionOnce(
     });
     return { outcome: "sent", externalId };
   } catch (error) {
-    const slack = error instanceof RadarSlackError ? error : null;
-    const code = slack?.code ?? (error instanceof Error ? error.name : "error");
-    if (slack?.delivery === "not_delivered") {
+    const classified =
+      error instanceof RadarSlackError || error instanceof ActionExecutionError
+        ? error
+        : null;
+    const code =
+      classified?.code ?? (error instanceof Error ? error.name : "error");
+    if (classified?.delivery === "not_delivered") {
       await release(token, code);
       return { outcome: "released", error: code };
     }

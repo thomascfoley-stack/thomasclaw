@@ -61,6 +61,7 @@ import {
   runSingleCronJob,
 } from "./run-single-job";
 import type { SegmentEnd } from "~/server/api/routers/trustclaw/agent/run-segments";
+import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
 
 const lockedAt = new Date("2026-10-21T19:00:00.000Z");
 
@@ -339,6 +340,36 @@ describe("runSingleCronJob", () => {
       segment: 2,
     });
     expect(finalizedRunStatus()).toBe("succeeded");
+  });
+});
+
+describe("runSingleCronJob for the Assistant daily brief", () => {
+  it("keeps every segment in the Assistant thread", async () => {
+    mocks.jobFindUnique.mockResolvedValue({
+      ...job,
+      kind: ASSISTANT_BRIEF_JOB_KIND,
+    });
+    mocks.prepareAgentRun.mockResolvedValue(prepared("conv_assistant"));
+    mocks.generateSegment
+      .mockResolvedValueOnce(segmentOutcome({ kind: "continue" }))
+      .mockResolvedValueOnce(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+      continueInline: true,
+    });
+
+    const [first, second] = mocks.prepareAgentRun.mock.calls.map(
+      ([arg]) => arg as Record<string, string>,
+    );
+    expect(first).toMatchObject({ dedicatedConversationKind: "assistant" });
+    expect(first).not.toHaveProperty("dedicatedConversationTitle");
+    expect(second).toMatchObject({
+      dedicatedConversationKind: "assistant",
+      conversationId: "conv_assistant",
+    });
   });
 });
 

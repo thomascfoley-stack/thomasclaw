@@ -135,6 +135,10 @@ model ComposioClawInstance {
   activeConversationId String?
 
   // Telegram linking
+  // Route linked Telegram messages into the Assistant thread instead of the
+  // plain "Telegram" conversation. Set only through the gated Assistant UI.
+  assistantTelegram Boolean @default(false)
+
   telegramChatId             String?   @unique
   telegramLinkToken          String?   @unique
   telegramLinkTokenExpiresAt DateTime?
@@ -163,6 +167,13 @@ model ComposioClawInstance {
   // of starting over.
   hydraMemoryMigrationCursor String?
 
+  // Assistant meeting prep: the user's explicit consent to send today's event
+  // details and matching mail excerpts to the provider behind this model id.
+  // Prep refuses to run while the selected model differs from the consented
+  // one, so a model change re-asks.
+  assistantPrepConsentAt    DateTime?
+  assistantPrepConsentModel String?
+
   messages        Message[]
   memories        Memory[]
   cronJobs        CronJob[]
@@ -174,6 +185,7 @@ model ComposioClawInstance {
   mcpServers      McpServer[]
   generatedImages GeneratedImage[]
   knowledgeSources KnowledgeSource[]
+  assistantSources AssistantSource[]
 
   @@index([userId])
   @@map("composio_claw_instance")
@@ -313,10 +325,116 @@ model KnowledgeSource {
   @@map("composio_claw_knowledge_source")
 }
 
+// Assistant source monitoring: one row per (instance, connected account,
+// source kind) the user explicitly enabled. Content never lives here - it is
+// ingested into the instance's HydraDB collection under stable ids; this row
+// holds the checkpoint, the lock and the status the UI shows.
+model AssistantSource {
+  id                 String @id @default(cuid())
+  instanceId         String
+  toolkitSlug        String
+  // Composio connected account the reads are bound to. A sync refuses to run
+  // when the account is no longer active for this user (revoked).
+  connectedAccountId String
+  // Source kind from the adapter registry, e.g. "gmail_mail",
+  // "googlecalendar_events".
+  kind               String
+  // active | paused | revoked | disconnected
+  status             String @default("active")
+  backfillDays       Int    @default(7)
+  // Adapter-specific exclusions (labels, senders, domains).
+  exclusions         Json?
+  // Adapter-specific cursor. Advanced only after the page it covers is
+  // durably recorded, so a killed sync resumes instead of skipping.
+  checkpoint         Json?
+  backfillCompletedAt DateTime?
+  recordCount        Int       @default(0)
+
+  // Sync claim, same shape as CronJob: a stale lock (>10 min) is reclaimed.
+  syncLockedAt      DateTime?
+  syncLockedBy      String?
+  lastSyncStartedAt DateTime?
+  // Last sync that finished without an error.
+  lastSyncedAt      DateTime?
+  lastError         String?
+  lastErrorAt       DateTime?
+  // Composio trigger instance id when a change feed is subscribed.
+  triggerId         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  instance ComposioClawInstance    @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  records  AssistantSourceRecord[]
+  runs     AssistantSyncRun[]
+
+  @@unique([instanceId, connectedAccountId, kind])
+  @@index([status, lastSyncedAt])
+  @@map("assistant_source")
+}
+
+// Dedup ledger for ingested source records: the provider's stable id, the
+// version/hash we last wrote, and the HydraDB id it lives under. No content.
+model AssistantSourceRecord {
+  id          String  @id @default(cuid())
+  sourceId    String
+  instanceId  String
+  externalId  String
+  hydraId     String
+  version     String
+  contentHash String
+  title       String
+  url         String?
+  occurredAt  DateTime?
+  // queued | processing | completed | failed | deleted
+  status        String   @default("queued")
+  // Set when the provider reported the item gone (or the source was revoked)
+  // and HydraDB has not yet confirmed the strict delete.
+  deletePending Boolean  @default(false)
+  deletedAt     DateTime?
+  error         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  source AssistantSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, externalId])
+  @@index([sourceId, deletePending])
+  @@index([instanceId, occurredAt(sort: Desc)])
+  @@map("assistant_source_record")
+}
+
+// One row per sync attempt, so the UI can show honest outcomes.
+model AssistantSyncRun {
+  id         String    @id @default(cuid())
+  sourceId   String
+  instanceId String
+  // manual | cron | webhook
+  trigger    String
+  // running | succeeded | partial | failed
+  status     String    @default("running")
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  fetched    Int       @default(0)
+  ingested   Int       @default(0)
+  unchanged  Int       @default(0)
+  deleted    Int       @default(0)
+  failed     Int       @default(0)
+  error      String?
+
+  source AssistantSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt(sort: Desc)])
+  @@map("assistant_sync_run")
+}
+
 model Conversation {
   id         String @id @default(cuid())
   instanceId String
   title      String @default("New chat")
+  // "chat" (default) or "assistant": the one Assistant thread shared by web
+  // and Telegram, which runs with the Assistant's restricted tool set.
+  kind       String @default("chat")
 
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
@@ -407,6 +525,9 @@ model Memory {
 model CronJob {
   id         String    @id @default(cuid())
   instanceId String
+  // "agent" (a prompt the agent runs in "Scheduled tasks") or
+  // "assistant_brief" (the daily brief, run in the Assistant thread).
+  kind       String    @default("agent")
   expression String
   prompt     String
   timezone   String    @default("UTC")
