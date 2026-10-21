@@ -1,9 +1,11 @@
 import "server-only";
 import moment from "moment-timezone";
 import { z } from "zod";
-import { db } from "~/server/clients/db";
 import { getComposioForUser } from "~/server/clients/composio";
+import { createProviderBudget } from "../provider-budget";
+import { addresses } from "./addresses";
 import type { AssistantBrief } from "./brief.schema";
+import { localDayWindow } from "./day-window";
 import { selectBriefMail } from "./mail-candidates";
 import {
   calendarListing,
@@ -21,57 +23,10 @@ const readSlugs = z.enum([
   "GOOGLECALENDAR_EVENTS_LIST",
 ]);
 
-function addresses(value: string): string[] | null {
-  if (value.length > 16_000) return null;
-  const parts: string[] = [];
-  let quoted = false;
-  let escaped = false;
-  let offset = 0;
-  for (let index = 0; index < value.length; index++) {
-    const character = value[index];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (quoted && character === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (character === '"') quoted = !quoted;
-    if (character === "," && !quoted) {
-      parts.push(value.slice(offset, index));
-      offset = index + 1;
-      if (parts.length >= 500) return null;
-    }
-  }
-  if (quoted || escaped) return null;
-  parts.push(value.slice(offset));
-  const result: string[] = [];
-  for (const part of parts) {
-    const match = /^(?:[^<>]*<([^<>]+)>|([^<>]+))$/.exec(part.trim());
-    const parsed = z
-      .string()
-      .trim()
-      .email()
-      .safeParse(match?.[1] ?? match?.[2]);
-    if (!parsed.success) return null;
-    result.push(parsed.data.toLowerCase());
-  }
-  return result;
-}
-
 export async function getAssistantBrief(
   userId: string,
 ): Promise<AssistantBrief> {
-  const now = moment();
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { timezone: true },
-  });
-  const timezone =
-    user?.timezone && moment.tz.zone(user.timezone) ? user.timezone : "UTC";
-  const start = now.clone().tz(timezone).startOf("day");
-  const end = start.clone().add(1, "day");
+  const { now, timezone, start, end } = await localDayWindow(userId);
   const result: AssistantBrief = {
     generatedAt: now.toISOString(),
     timezone,
@@ -90,25 +45,7 @@ export async function getAssistantBrief(
       items: [],
     },
   };
-  const deadline = Date.now() + 60_000;
-  async function bounded<T>(work: () => Promise<T>): Promise<T> {
-    const remaining = Math.min(15_000, deadline - Date.now());
-    if (remaining <= 0) throw new Error("brief_deadline");
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        work(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("brief_deadline")),
-            remaining,
-          );
-        }),
-      ]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }
+  const bounded = createProviderBudget(60_000, 15_000);
 
   try {
     const context = await bounded(() => getComposioForUser(userId));

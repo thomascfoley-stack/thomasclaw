@@ -167,6 +167,13 @@ model ComposioClawInstance {
   // of starting over.
   hydraMemoryMigrationCursor String?
 
+  // Assistant meeting prep: the user's explicit consent to send today's event
+  // details and matching mail excerpts to the provider behind this model id.
+  // Prep refuses to run while the selected model differs from the consented
+  // one, so a model change re-asks.
+  assistantPrepConsentAt    DateTime?
+  assistantPrepConsentModel String?
+
   messages        Message[]
   memories        Memory[]
   cronJobs        CronJob[]

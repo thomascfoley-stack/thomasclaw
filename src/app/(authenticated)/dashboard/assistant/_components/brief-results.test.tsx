@@ -19,6 +19,7 @@ const { useQuery, refetch } = vi.hoisted(() => ({
 vi.mock("~/clients/trpc", () => ({
   trpc: { assistant: { getBrief: { useQuery } } },
 }));
+vi.mock("./meeting-prep-card", () => ({ MeetingPrepCard: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 // The thread controls have their own queries and mutations; this file only
 // exercises the brief.
