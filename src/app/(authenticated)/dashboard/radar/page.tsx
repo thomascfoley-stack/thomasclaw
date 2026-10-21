@@ -7,8 +7,9 @@ import { RadarPageClient } from "./_components/radar-page-client";
 import { RadarLockedNotice } from "./_components/radar-locked-notice";
 import {
   parseRadarParams,
-  radarCeoLeadsInput,
+  radarAccountInput,
   radarFeedInput,
+  radarQueueInput,
   radarSummaryInput,
   RADAR_REP_EVENTS_INPUT,
   RADAR_REPS_DEFAULT_INPUT,
@@ -39,11 +40,13 @@ export default async function RadarPage({
   const prefetches: Array<Promise<void>> = [
     trpcServer.api.radar.getSummary.prefetch(radarSummaryInput(params)),
   ];
-  if (params.view === "accounts") {
+  if (params.view === "queue") {
     prefetches.push(
-      trpcServer.api.radar.getAccounts.prefetch(radarSummaryInput(params)),
+      trpcServer.api.radar.getQueue.prefetch(radarQueueInput(params)),
+    );
+  } else if (params.view === "activity") {
+    prefetches.push(
       trpcServer.api.radar.getFeed.prefetchInfinite(radarFeedInput(params)),
-      trpcServer.api.radar.getCeoLeads.prefetch(radarCeoLeadsInput(params)),
     );
   } else if (params.view === "reps") {
     prefetches.push(
@@ -54,6 +57,14 @@ export default async function RadarPage({
     );
   } else {
     prefetches.push(trpcServer.api.radar.getSettings.prefetch());
+  }
+  if (params.companyId) {
+    // A NOT_FOUND here must not break the page: the sheet shows it.
+    prefetches.push(
+      trpcServer.api.radar.getAccount
+        .prefetch(radarAccountInput(params, params.companyId))
+        .catch(() => undefined),
+    );
   }
   await Promise.all(prefetches);
 

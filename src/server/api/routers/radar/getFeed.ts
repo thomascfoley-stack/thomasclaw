@@ -31,14 +31,15 @@ function strengthOf(n: number | null): 1 | 2 | 3 | null {
 export const getFeed = radarProcedure
   .input(getFeedInput)
   .query(async ({ input }) => {
-    const { asOf } = await getAsOf();
-    if (!asOf) {
+    const asOfResult = await getAsOf();
+    if (asOfResult.asOf === null) {
       return { asOf: null, items: [], nextCursor: undefined };
     }
+    const asOf = asOfResult.asOf;
 
     const rows = await db.radarSignal.findMany({
       where: feedSignalWhere({
-        asOf,
+        ...asOfResult,
         window: input.window,
         icpOnly: input.icpOnly,
         companyId: input.companyId,

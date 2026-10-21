@@ -1,39 +1,34 @@
 import { describe, expect, it } from "vitest";
 import type { RouterOutputs } from "~/clients/trpc";
-import { leadExpiryText, statusLine } from "./ceo-lead-item";
+import { leadExpiryText, statusLine } from "./lead-copy";
 
-type CeoLead = RouterOutputs["radar"]["getCeoLeads"]["items"][number];
+type AccountLead = RouterOutputs["radar"]["getAccount"]["leads"][number];
 
 const CEO_ACTED_AT = new Date("2026-10-10T14:00:00.000Z");
 const EXPIRES_AT = new Date("2026-11-09T14:00:00.000Z");
 
-function lead(overrides: Partial<CeoLead>): CeoLead {
+function lead(overrides: Partial<AccountLead>): AccountLead {
   return {
     id: "lead_1",
     status: "none_found",
+    companyId: "company_1",
     competitorName: "Example Vector",
+    competitorSlug: "example-vector",
     ceo: {
       name: "Example CEO",
       linkedinUrl: "https://www.linkedin.com/in/example-ceo",
     },
     ceoAction: null,
     author: null,
-    company: {
-      id: "company_1",
-      name: "Account",
-      linkedinUrl: null,
-      tier: null,
-    },
+    ceoActedAt: CEO_ACTED_AT,
+    firstSeenAt: CEO_ACTED_AT,
+    statusChangedAt: CEO_ACTED_AT,
+    expiresAt: EXPIRES_AT,
     repsChecked: 5,
     skipReason: null,
-    firstSeenAt: CEO_ACTED_AT,
-    ceoActedAt: CEO_ACTED_AT,
-    expiresAt: EXPIRES_AT,
-    lastEvaluatedAt: null,
-    digStartedAt: null,
-    digCompletedAt: null,
-    corroboratedAt: null,
     tierReason: null,
+    corroboratedAt: null,
+    corroboratingSignalIds: [],
     engagements: [],
     ...overrides,
   };
@@ -53,6 +48,8 @@ describe("lead copy", () => {
     expect(statusLine(lead({ skipReason: "cooldown" }), 90)).toContain(
       "(Dug recently (cooldown))",
     );
+    // The look-back defaults to 90 days until getAccount carries it.
+    expect(statusLine(lead({}))).toContain("in 90 days");
   });
 
   it("uses the tier reason for a confirmed lead and names the check while digging", () => {

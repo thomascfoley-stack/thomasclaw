@@ -1,9 +1,9 @@
 import { router } from "~/server/api/trpc";
 import { addRep } from "./addRep";
 import { excludeRep } from "./excludeRep";
-import { getAccounts } from "./getAccounts";
-import { getCeoLeads } from "./getCeoLeads";
+import { getAccount } from "./getAccount";
 import { getFeed } from "./getFeed";
+import { getQueue } from "./getQueue";
 import { getRepEvents } from "./getRepEvents";
 import { getReps } from "./getReps";
 import { getSettings } from "./getSettings";
@@ -24,9 +24,9 @@ import { updateSettings } from "./updateSettings";
 // uses radarProcedure (verified HydraDB accounts only).
 export const radarRouter = router({
   getSummary,
-  getAccounts,
+  getQueue,
+  getAccount,
   getFeed,
-  getCeoLeads,
   getReps,
   getRepEvents,
   getSettings,

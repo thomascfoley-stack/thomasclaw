@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
 
-type ScanRow = { id: string; tiersAsOf: Date | null };
+type ScanRow = { id: string; tiersAsOf: Date | null; startedAt: Date };
 type FindFirstArgs = {
   where: { kind: string; tiersAsOf: { not: null } };
   orderBy: { tiersAsOf: "desc" };
-  select: { id: true; tiersAsOf: true };
+  select: { id: true; tiersAsOf: true; startedAt: true };
 };
 
 const dbMock = vi.hoisted(() => ({
@@ -37,6 +37,8 @@ import {
 } from "./query-helpers";
 
 const AS_OF = new Date("2026-10-13T14:30:00.000Z");
+const SCAN_STARTED_AT = new Date("2026-10-13T14:00:00.000Z");
+const SCAN = { scanId: "scan_1", scanStartedAt: SCAN_STARTED_AT };
 const HOUR = 3_600_000;
 
 beforeEach(() => {
@@ -48,10 +50,12 @@ describe("getAsOf", () => {
     dbMock.findFirst.mockResolvedValue({
       id: "scan_failed_1",
       tiersAsOf: AS_OF,
+      startedAt: SCAN_STARTED_AT,
     });
     await expect(getAsOf()).resolves.toEqual({
       asOf: AS_OF,
       scanId: "scan_failed_1",
+      scanStartedAt: SCAN_STARTED_AT,
     });
     const args = dbMock.findFirst.mock.calls[0]?.[0];
     expect(args?.where).toEqual({
@@ -65,13 +69,16 @@ describe("getAsOf", () => {
 
   it("is null before the first finalized scan", async () => {
     dbMock.findFirst.mockResolvedValue(null);
-    await expect(getAsOf()).resolves.toEqual({ asOf: null, scanId: null });
+    await expect(getAsOf()).resolves.toEqual({
+      asOf: null,
+      scanId: null,
+      scanStartedAt: null,
+    });
   });
 });
 
 describe("windowStart", () => {
   it.each([
-    ["24h", 24],
     ["7d", 168],
     ["30d", 720],
   ] as const)("%s counts back %i hours from asOf", (window, hours) => {
@@ -80,8 +87,9 @@ describe("windowStart", () => {
     );
   });
 
-  it("is null for all", () => {
+  it("is null for all and for scan (not an hour window)", () => {
     expect(windowStart(AS_OF, "all")).toBeNull();
+    expect(windowStart(AS_OF, "scan")).toBeNull();
   });
 });
 
@@ -100,10 +108,10 @@ describe("icpCompanyWhere", () => {
 describe("feedSignalWhere", () => {
   it("filters ready signals by actedAt in the window and firstSeenAt <= asOf", () => {
     expect(
-      feedSignalWhere({ asOf: AS_OF, window: "24h", icpOnly: false }),
+      feedSignalWhere({ asOf: AS_OF, window: "7d", icpOnly: false }),
     ).toEqual({
       firstSeenAt: { lte: AS_OF },
-      actedAt: { gt: new Date(AS_OF.getTime() - 24 * HOUR) },
+      actedAt: { gt: new Date(AS_OF.getTime() - 168 * HOUR) },
       status: "ready",
       qualityVerdict: "signal",
       company: { is: { excludedAs: null } },
@@ -114,6 +122,25 @@ describe("feedSignalWhere", () => {
     const w = feedSignalWhere({ asOf: AS_OF, window: "all", icpOnly: false });
     expect(w).not.toHaveProperty("actedAt");
     expect(w).not.toHaveProperty("occurredAt");
+  });
+
+  it("filters on the latest scan's id for the scan window", () => {
+    const w = feedSignalWhere({
+      asOf: AS_OF,
+      ...SCAN,
+      window: "scan",
+      icpOnly: false,
+    });
+    expect(w).toMatchObject({
+      firstSeenAt: { lte: AS_OF },
+      firstSeenScanId: "scan_1",
+      status: "ready",
+      qualityVerdict: "signal",
+    });
+    expect(w).not.toHaveProperty("actedAt");
+    expect(() =>
+      feedSignalWhere({ asOf: AS_OF, window: "scan", icpOnly: false }),
+    ).toThrow(/scan window/);
   });
 
   it("applies the ICP filter to the company of ready rows", () => {
@@ -155,7 +182,7 @@ describe("feedSignalWhere", () => {
   it("adds the company and competitor filters", () => {
     const w = feedSignalWhere({
       asOf: AS_OF,
-      window: "24h",
+      window: "30d",
       icpOnly: false,
       companyId: "company_example_1",
       competitorSlug: "pinecone",
@@ -175,6 +202,22 @@ describe("accountWhere / accountTiersFor", () => {
       },
     );
     expect(accountTiersFor("7d")).toEqual(["super", "hot", "warm"]);
+  });
+
+  it("requires a counted signal from the latest scan for the scan window", () => {
+    expect(
+      accountWhere({ asOf: AS_OF, ...SCAN, window: "scan", icpOnly: false }),
+    ).toEqual({
+      excludedAs: null,
+      tier: { in: ["super", "hot", "warm"] },
+      signals: {
+        some: {
+          firstSeenScanId: "scan_1",
+          status: "ready",
+          qualityVerdict: "signal",
+        },
+      },
+    });
   });
 
   it("includes cooled and has no time bound for all", () => {
@@ -221,11 +264,27 @@ describe("ceoLeadWhere", () => {
     ).toEqual({ company: { is: { excludedAs: null } } });
   });
 
+  it("keeps leads the latest scan opened or changed for the scan window", () => {
+    expect(
+      ceoLeadWhere({
+        asOf: AS_OF,
+        ...SCAN,
+        window: "scan",
+        icpOnly: false,
+        includeExpired: false,
+      }).OR,
+    ).toEqual([
+      { triggeringSignal: { is: { firstSeenScanId: "scan_1" } } },
+      { corroboratedAt: { gte: SCAN_STARTED_AT } },
+      { statusChangedAt: { gte: SCAN_STARTED_AT } },
+    ]);
+  });
+
   it("applies the ICP filter to the lead's company", () => {
     expect(
       ceoLeadWhere({
         asOf: AS_OF,
-        window: "24h",
+        window: "30d",
         icpOnly: true,
         includeExpired: false,
       }).company,

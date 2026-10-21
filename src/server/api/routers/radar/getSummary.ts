@@ -40,7 +40,7 @@ export const getSummary = radarProcedure
     const apify = isRadarConfigured();
 
     const [
-      { asOf },
+      asOfResult,
       settings,
       lastScanRow,
       activeScanRow,
@@ -95,9 +95,10 @@ export const getSummary = radarProcedure
       companies: number;
     }> = [];
 
-    if (asOf) {
+    const asOf = asOfResult.asOf;
+    if (asOfResult.asOf !== null) {
       const signalWhere = feedSignalWhere({
-        asOf,
+        ...asOfResult,
         window: input.window,
         icpOnly: input.icpOnly,
       });
@@ -106,7 +107,7 @@ export const getSummary = radarProcedure
           db.radarCompany.groupBy({
             by: ["tier"],
             where: accountWhere({
-              asOf,
+              ...asOfResult,
               window: input.window,
               icpOnly: input.icpOnly,
             }),
@@ -167,6 +168,7 @@ export const getSummary = radarProcedure
     const schedule = { qstash, scanDays: scanDaysOf(settings) };
     return {
       asOf,
+      scanId: asOfResult.scanId,
       asOfLabel: asOf ? formatPtLabel(asOf) : null,
       configured: {
         apify,
