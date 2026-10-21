@@ -650,7 +650,7 @@ export const QUALITY_STRENGTH_LABELS: Record<1 | 2 | 3, string> = {
 
 export const CEO_LEAD_STATUS_LABELS: Record<CeoLeadStatus, string> = {
   queued: "Queued",
-  digging: "Digging",
+  digging: "Checking reps",
   corroborated: "Confirmed",
   none_found: "No rep found",
   expired: "Expired",

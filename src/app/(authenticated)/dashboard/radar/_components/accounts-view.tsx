@@ -40,6 +40,7 @@ export function AccountsView({
         <WindowTabs
           value={params.window}
           onChange={(window) => update({ window })}
+          asOfLabel={summary.asOfLabel}
         />
         <IcpToggle
           checked={params.icpOnly}
@@ -72,7 +73,7 @@ export function AccountsView({
           </div>
 
           <ErrorBoundary>
-            <CeoLeadsCard onSelectCompany={selectCompany} />
+            <CeoLeadsCard params={params} onSelectCompany={selectCompany} />
           </ErrorBoundary>
 
           <ErrorBoundary>

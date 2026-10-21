@@ -11,18 +11,22 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
+import { RADAR_WINDOW_LABELS } from "~/server/radar/config";
 import { CeoLeadItem } from "./ceo-lead-item";
 import { CeoLeadsCardSkeleton } from "./ceo-leads-card.skeleton";
-import { RADAR_CEO_LEADS_INPUT } from "./radar-format";
+import { radarCeoLeadsInput, type RadarParams } from "./radar-format";
 
 export function CeoLeadsCard({
+  params,
   onSelectCompany,
 }: {
+  params: RadarParams;
   onSelectCompany: (companyId: string) => void;
 }) {
   const { data, isLoading, error, refetch } = trpc.radar.getCeoLeads.useQuery(
-    RADAR_CEO_LEADS_INPUT,
+    radarCeoLeadsInput(params),
   );
+  const windowLabel = RADAR_WINDOW_LABELS[params.window].label;
 
   if (isLoading) return <CeoLeadsCardSkeleton />;
 
@@ -31,9 +35,7 @@ export function CeoLeadsCard({
       <CardHeader className="px-4">
         <CardTitle className="text-base">CEO leads</CardTitle>
         <CardDescription>
-          A competitor&apos;s CEO engaged with someone&apos;s post. The account
-          turns Super only when another rep of that competitor engaged there
-          too; Radar digs into the competitor&apos;s reps to check.
+          {`A competitor's CEO engaged with someone's post, ${windowLabel}. The account turns Super only when another rep of that competitor engaged there too; Radar digs into the competitor's reps to check.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="px-0">
@@ -50,7 +52,7 @@ export function CeoLeadsCard({
             <EmptyState
               icon={Crown}
               title="No CEO leads"
-              description="None of the competitors' CEOs engaged with a person at a prospect account in the last 30 days."
+              description={`No competitor CEO engaged with a person at a prospect account, and no lead changed, in the ${windowLabel}.`}
             />
           </div>
         ) : (

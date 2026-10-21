@@ -7,9 +7,9 @@ import { RadarPageClient } from "./_components/radar-page-client";
 import { RadarLockedNotice } from "./_components/radar-locked-notice";
 import {
   parseRadarParams,
+  radarCeoLeadsInput,
   radarFeedInput,
   radarSummaryInput,
-  RADAR_CEO_LEADS_INPUT,
   RADAR_REP_EVENTS_INPUT,
   RADAR_REPS_DEFAULT_INPUT,
 } from "./_components/radar-format";
@@ -43,7 +43,7 @@ export default async function RadarPage({
     prefetches.push(
       trpcServer.api.radar.getAccounts.prefetch(radarSummaryInput(params)),
       trpcServer.api.radar.getFeed.prefetchInfinite(radarFeedInput(params)),
-      trpcServer.api.radar.getCeoLeads.prefetch(RADAR_CEO_LEADS_INPUT),
+      trpcServer.api.radar.getCeoLeads.prefetch(radarCeoLeadsInput(params)),
     );
   } else if (params.view === "reps") {
     prefetches.push(
