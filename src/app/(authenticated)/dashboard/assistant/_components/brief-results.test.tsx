@@ -30,6 +30,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("./assistant-thread-controls", () => ({
   AssistantThreadControls: () => null,
 }));
+vi.mock("./daily-brief-schedule", () => ({
+  DailyBriefSchedule: () => null,
+}));
 
 function brief(): AssistantBrief {
   return {

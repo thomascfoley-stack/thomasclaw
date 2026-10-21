@@ -8,6 +8,7 @@ import {
   sendTelegramMessageChunked,
 } from "~/server/clients/telegram";
 import { scheduleNextFire, cancelScheduledFire } from "~/server/clients/qstash";
+import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
 // per-instance batching, where a single poisoned job took down its batchmates
@@ -50,6 +51,7 @@ export async function runSingleCronJob({
     select: {
       id: true,
       instanceId: true,
+      kind: true,
       expression: true,
       prompt: true,
       timezone: true,
@@ -79,11 +81,16 @@ export async function runSingleCronJob({
   );
 
   try {
+    // The daily brief runs inside the Assistant thread, so it gets the
+    // Assistant's restricted tools and prompt; every other job runs in
+    // "Scheduled tasks" as before.
     const prepareResult = await prepareAgentRun({
       instanceId: job.instanceId,
       userMessage: `<scheduled-task>\n${job.prompt}\n</scheduled-task>`,
       source: "cron",
-      dedicatedConversationTitle: "Scheduled tasks",
+      ...(job.kind === ASSISTANT_BRIEF_JOB_KIND
+        ? { dedicatedConversationKind: "assistant" as const }
+        : { dedicatedConversationTitle: "Scheduled tasks" }),
     });
     const { agent, messages, closeMcp } = prepareResult.result;
 
@@ -111,11 +118,8 @@ export async function runSingleCronJob({
     });
 
     if (job.instance.telegramChatId && text) {
-      await sendTelegramMessageChunked(
-        job.instance.telegramChatId,
-        text,
-      ).catch((error) =>
-        console.error("[cron/run] telegram delivery failed:", error),
+      await sendTelegramMessageChunked(job.instance.telegramChatId, text).catch(
+        (error) => console.error("[cron/run] telegram delivery failed:", error),
       );
     }
   } catch (error) {

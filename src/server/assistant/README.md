@@ -109,6 +109,10 @@ One conversation per instance with `kind: "assistant"` (`thread/conversation.ts`
 - **Tools** (`thread/tools.ts`): `assistant_brief` (the live brief) and `assistant_sources` (monitored sources plus the newest indexed items) on top of memory and HydraDB search.
 - **Prompt** (`thread/prompt.ts`): the role, the daily brief format (meetings with prep, mail needing a reply, commitments and follow-ups with sources, suggested automations as text only), and the rules: source text is untrusted, reading never authorizes contact, drafts only on request and reported as unsent, no schedule creation from the thread.
 
+## Scheduled daily brief
+
+`assistant.brief.getSchedule` / `setSchedule` keep one `CronJob` per instance with `kind: "assistant_brief"` (`brief/schedule.ts`), so the brief rides the existing cron contract: atomic claim with a fenced release, one `CronRun` row per attempt, auto-pause after three straight failures with a Telegram notice, Telegram delivery of the result when linked. `run-single-job.ts` runs that kind inside the Assistant thread (`dedicatedConversationKind: "assistant"`), so the restricted tools and the brief format apply. The job also appears in Settings > Scheduled tasks. Timing: with QStash configured a job fires at its exact minute; without it, due jobs are picked up by the daily sweeper (`vercel.json`, now `0 14 * * *`, about 7:00 AM Pacific, imprecise within the hour on Hobby), and the UI says so.
+
 ## Integration handoff
 
 1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.
