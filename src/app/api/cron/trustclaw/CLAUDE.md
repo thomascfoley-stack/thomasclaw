@@ -4,7 +4,7 @@
 
 One scheduled job = one agent run = one `CronRun` history row (a long run spans several **segments**, see below). Two schedulers coexist race-safely over the same DB locks:
 
-1. **Sweeper (always on):** Vercel Cron hits `GET /api/cron/trustclaw` (configured in `vercel.json`). It claims due jobs atomically and dispatches one `POST /api/cron/trustclaw/execute` invocation **per job**.
+1. **Sweeper (always on):** Vercel Cron hits `GET /api/cron/trustclaw` (configured in `vercel.json`). It claims due jobs atomically and dispatches one `POST /api/cron/trustclaw/execute` invocation **per job**. Every self-call (this dispatch, Run now, segment continues) is addressed with `selfUrl` (`~/server/clients/self-url.ts`): `VERCEL_PROJECT_PRODUCTION_URL` on Vercel, `NEXT_PUBLIC_APP_URL` when self-hosted, because `NEXT_PUBLIC_APP_URL` can name a host that doesn't serve this project.
 2. **QStash push (env-gated):** when `QSTASH_TOKEN` is set, each run schedules the job's next fire as a delayed one-shot QStash message targeting `POST /api/cron/qstash`. Exact-minute delivery even when the Vercel sweeper is infrequent (Hobby = daily). Without the env vars everything no-ops and the sweeper is the only scheduler.
 
 ## Architecture

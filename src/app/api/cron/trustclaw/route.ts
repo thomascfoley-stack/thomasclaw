@@ -4,6 +4,7 @@ import { Prisma } from "~/generated/prisma/client";
 import { z } from "zod";
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
+import { selfUrl } from "~/server/clients/self-url";
 import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
 import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
@@ -147,7 +148,9 @@ export async function GET(request: Request) {
     },
   });
 
-  const executeUrl = `${env.NEXT_PUBLIC_APP_URL}/api/cron/trustclaw/execute`;
+  // Addressed to this project's own deployment (see selfUrl):
+  // NEXT_PUBLIC_APP_URL can name a host that doesn't serve this code.
+  const executeUrl = selfUrl("/api/cron/trustclaw/execute");
 
   // One execute invocation per job (isolation: a poisoned job can't take
   // down batchmates), staggered so a same-minute herd doesn't slam the
