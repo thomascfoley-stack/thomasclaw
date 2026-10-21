@@ -10,6 +10,7 @@ import {
   Puzzle,
   Radar,
   Settings,
+  NotebookTabs,
 } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import Link from "next/link";
@@ -28,12 +29,19 @@ import { useChatDrawerStore } from "./chat-drawer-store";
 import { MemoryBucketControl } from "./memory-bucket-control";
 import { PersonalityControl } from "./personality-control";
 
-export function DashboardNavbar({ canSeeRadar }: { canSeeRadar: boolean }) {
+export function DashboardNavbar({
+  canSeeRadar,
+  canSeeAssistant = false,
+}: {
+  canSeeRadar: boolean;
+  canSeeAssistant?: boolean;
+}) {
   const pathname = usePathname();
   const isChat = pathname === "/dashboard";
   const isSettings = pathname.startsWith("/dashboard/settings");
   const isToolkits = pathname.startsWith("/dashboard/toolkits");
   const isRadar = pathname.startsWith("/dashboard/radar");
+  const isAssistant = pathname.startsWith("/dashboard/assistant");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
@@ -86,7 +94,9 @@ export function DashboardNavbar({ canSeeRadar }: { canSeeRadar: boolean }) {
         {/* The Radar tab needs the room on phones: only then is the brand
             hidden below sm (Chat still links home). The theme toggle always
             stays visible. */}
-        <div className={canSeeRadar ? "hidden sm:flex" : "flex"}>
+        <div
+          className={canSeeRadar || canSeeAssistant ? "hidden sm:flex" : "flex"}
+        >
           <TrustClawBrand size="sm" logoLink="/dashboard" />
         </div>
       </div>
@@ -132,6 +142,29 @@ export function DashboardNavbar({ canSeeRadar }: { canSeeRadar: boolean }) {
           </TooltipTrigger>
           <TooltipContent>Toolkits</TooltipContent>
         </Tooltip>
+
+        {canSeeAssistant && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                aria-label="Assistant"
+                className={`h-10 w-10 ${isAssistant ? "bg-primary/15 text-primary" : ""}`}
+              >
+                <Link
+                  href="/dashboard/assistant"
+                  prefetch={false}
+                  aria-current={isAssistant ? "page" : undefined}
+                >
+                  <NotebookTabs className="h-4 w-4" />
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Assistant</TooltipContent>
+          </Tooltip>
+        )}
 
         {canSeeRadar && (
           <Tooltip>
