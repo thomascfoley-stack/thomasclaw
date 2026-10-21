@@ -26,6 +26,18 @@ It excludes sent/draft/spam/trash and promotional/social labels, self-mail, stan
 
 Tests use synthetic data only. Run `pnpm exec vitest run src/server/assistant src/server/api/routers/assistant 'src/app/(authenticated)/dashboard/assistant'`.
 
+## Meeting prep (`prep/`)
+
+The first model-backed slice, behind the same gate. `assistant.prepareMeetings` is a mutation the user triggers by hand; nothing in this module runs on load, focus, a schedule or a chat turn.
+
+- **Consent before any transfer.** `prep/consent.ts` stores `assistantPrepConsentAt` and `assistantPrepConsentModel` on the instance. `grantPrepConsent` records consent only for the model id the user was shown, which must still be the instance's selected model; prep refuses (`PRECONDITION_FAILED`) unless the stored model equals the current one, so a model change in Settings re-asks. `revokePrepConsent` clears both columns. The page shows the exact data that will leave before the checkbox.
+- **The user's model, through the existing resolver.** `getMeetingPrep` calls `resolveAgentModel(instanceId, anthropicModel)` before reading any source: house models run on the owner's keys, a Claude preset without the user's own Anthropic key fails closed with nothing fetched.
+- **Sources stay tainted and out of instructions.** `prep/sources.ts` reads today's events (`GOOGLECALENDAR_EVENTS_LIST`, now with description, location, organizer and attendee addresses) and, for up to 8 meetings with external people, up to 3 inbox messages from the last 14 days matching those addresses (`GMAIL_FETCH_EMAILS` ids only, then `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` in `full` format, decoded to a 1,500-character plain-text excerpt; HTML parts are ignored). The system prompt (`prep/prompt.ts`) carries no source text; everything goes in the user message inside `<sources>` as JSON data with an explicit do-not-obey framing, and a source cannot close that block early. Same tenant binding and 15 s / 60 s budget as the brief. Nothing is persisted.
+- **Every point links to its source.** The model returns JSON citing source ids; `bindPrepOutput` keeps only ids it was shown for that event, drops uncited points (counted in `dropped`), ignores events it did not list, and builds every URL on the server from the source record. Model text is marked `tainted` and rendered as escaped text. No meetings today means no model call (`modelCalled: false`).
+- **Not in this slice:** no per-event selection, no storing of prep output, no memory writes, no drafts, no calendar writes, no scheduling.
+
+Tests use synthetic provider and model responses (`vi.mock("ai")`); the model is never called in tests. The live shape of Gmail `full` messages and Calendar attendee fields through Composio has not been verified by this slice.
+
 ## Reuse assessment
 
 Inspected Clira at `e0a23372c2a1d1b9eaf562b92030dc88526dd379` and LangChain EAIA at `758db7174223da7864feea7c9f8d1aba12923037`. Both inspected repositories carry MIT licences. No upstream code or prompt text is copied into this preparation; any later substantial copying must retain the applicable copyright and licence notice.
@@ -60,7 +72,7 @@ One conversation per instance with `kind: "assistant"` (`thread/conversation.ts`
 ## Integration handoff
 
 1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.
-2. Before adding model-generated meeting prep, obtain provider consent and reuse the existing selected-model resolver. Keep source data tainted and out of system instructions.
+2. Meeting prep now exists (above). Live verification against a consenting test account is still required before relying on it.
 3. Before memory integration, reuse HydraDB and verify provenance-aware correction/forget behavior rather than adding another store.
 4. The current Radar ledger is Radar-specific, not a tenant-safe general email executor. Do not enable sends or unattended outbound loops until shared policy, approvals and unknown-outcome handling are independently verified across every tool route.
 5. Full Assistant-mode readiness, settings/consent, cross-chat policy, scheduling, drafts, memory, channel routing, vaults, payments and financial transactions are not delivered by this pilot.

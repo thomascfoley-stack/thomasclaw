@@ -10,6 +10,7 @@ import { Card, CardContent } from "~/components/ui/card";
 import { AssistantThreadControls } from "./assistant-thread-controls";
 import { BriefResults } from "./brief-results";
 import { BriefResultsSkeleton } from "./brief-results.skeleton";
+import { MeetingPrepCard } from "./meeting-prep-card";
 
 export function AssistantPageClient() {
   const { data, error, isFetching, refetch } = trpc.assistant.getBrief.useQuery(
@@ -28,7 +29,7 @@ export function AssistantPageClient() {
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
-          <Badge variant="secondary">First read-only slice</Badge>
+          <Badge variant="secondary">Pilot</Badge>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
             Assistant
           </h1>
@@ -62,12 +63,13 @@ export function AssistantPageClient() {
           />
           <div className="space-y-2">
             <p className="font-medium">
-              Read-only, on demand. No AI or model transfer.
+              Read-only brief, on demand. No model sees it.
             </p>
             <p className="text-muted-foreground">
               Reviews Gmail metadata and today’s primary calendar meetings.
               Inbox bodies are not read. No drafts, sends, memory writes, or
-              scheduling. Chat permissions are unchanged.
+              scheduling. Chat permissions are unchanged. Meeting prep below is
+              separate and runs only with your consent.
             </p>
           </div>
         </CardContent>
@@ -96,6 +98,8 @@ export function AssistantPageClient() {
           </CardContent>
         </Card>
       )}
+
+      <MeetingPrepCard />
     </div>
   );
 }

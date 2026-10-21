@@ -33,7 +33,7 @@ export const gmailMetadata = z.object({
   payload: z.object({ headers: z.array(header).max(200) }),
 });
 
-const eventTime = z.union([
+export const eventTime = z.union([
   z.object({ dateTime: z.string().datetime({ offset: true }) }),
   z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
 ]);
