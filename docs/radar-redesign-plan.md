@@ -1,5 +1,7 @@
 # Competitor Deal Radar: page redesign plan
 
+> **Status, 2026-10-21.** Phases 0 to 3 are built and on `main` (see the commits "Radar: … (Phase N)"). Deviations from the plan below: the outbox extraction (`src/server/outbox/`) is not done, the action protocol lives in `src/server/radar/actions.ts` and `publish.ts` keeps its own copy (the Assistant plan's M2 can extract both); HubSpot (`crm_upsert`) and `email_send` are not wired (Q2, Q5 open; the ledger kinds exist); the feed row kept its three-column layout. Phase 4 (motion polish, CRM read-back, Slack threading) is open.
+
 Planning doc, 2026-10-21. Scope: the Radar page at `/dashboard/radar` (`src/app/(authenticated)/dashboard/radar/`), its read procedures (`src/server/api/routers/radar/`), and a new action layer that rides the existing agent run and Composio. The tiering, CEO-lead, quality and publishing rules in `docs/competitor-radar.md` stay as they are except where section 4.5 says otherwise and why. Nothing here is built yet; this doc is the brief for the implementing agent.
 
 The owner reads this page to decide outreach. Four complaints drove the plan: the time-range control is not applied to the list that matters (section 2); the page does not say which signals matter or why (sections 4, 5); reading it is cumbersome (section 5); and nothing on it leads to an action (section 6).
@@ -8,19 +10,19 @@ The owner reads this page to decide outreach. Four complaints drove the plan: th
 
 ## 0. Decisions
 
-| # | Decision | Why |
-|---|---|---|
-| R1 | **Two clocks, named on screen.** Account *state* (tier, CEO lead) is the rolling 30 days before the last scan and never changes with the window control. *Activity* (signals, "new") is what the window filters. Every number says which clock it uses. | Today one control pretends to rule both, which is the root of the time-range bug (section 2). |
-| R2 | **One ranked queue replaces the four tiles, the per-tier tables and the separate CEO-leads card.** Tiers and lead status become labels on a row, not sections. Order: triage band, then tier, then ICP, then freshness (section 4). | The page's job is "what do I look at first". A grouped layout cannot answer that when the groups are empty and the real news sits in a fifth card below the fold. |
-| R3 | **The "why" lives in the row, built from stored data.** Reason chips (`ceo_confirmed`, `multi_competitor`, `icp_buyer`, `comment`, `strong`, ...) come from `RadarCompany.tierReason`, the lead row, the judge's verdict and the people engaged. The rules text moves behind an info icon. | The owner should never have to read the rules card to understand a row. |
-| R4 | **Tier rules unchanged.** Super / Hot / Warm / Cooled, the 30-day window anchored on `tiersAsOf`, the 90-day corroboration look-back, CEO lead + dig, ICP fit 60+, noise-vs-signal: all kept, all still what Slack posts. Triage bands are a presentation layer on top (a pure function, tested, never persisted, never posted). | Slack and the dashboard must keep agreeing (spec D10). The rules are tested and tuned on live data (PRs #3 to #6). |
-| R5 | **`24h` becomes `scan` ("This scan").** `RADAR_WINDOWS` = `scan`, `7d`, `30d`, `all`; default stays `7d`. | "24 hours before the last scan" can never show everything a Mon/Wed/Fri scan inserted (section 2.3). "What's new since the last scan" is the question the owner asks in the morning, and it is exactly what Slack's digest posted. |
-| R6 | **Every account opens in one sheet** (side on desktop, bottom on mobile) that holds the why, the people, the timeline, the CEO lead, the actions and the history. Slack's `?company=<id>` links open that sheet. | One place to decide and act; deep links from Slack keep working. |
-| R7 | **Actions are draft → approve → execute, on the Assistant plan's model.** Drafting is an agent run with Radar tools (memory, knowledge and Composio available). Approval is a click on a rendered preview. Execution is a Composio `tools.execute` under Radar's claim → `sendingAt` → confirm-or-release protocol, through the neutral `src/server/outbox/` module that `docs/assistant-mode-plan.md` D15 already plans to extract from Radar. | No second approval system. Radar becomes the first consumer of the shared outbox instead of a parallel one. |
-| R8 | **Risk classes from the Assistant plan (§5.5) apply.** R0 reads and R1 drafts need no approval. R2 private writes (snooze, CRM note, "mark done") need one click. R3 outward sends (Slack post, email send) need an explicit approval on a preview. R4+ (money, destructive) are not offered. | Same floors as the EA so the owner learns one habit. |
-| R9 | **LinkedIn touches are assisted, not automated.** Radar proposes the like, the comment text, the connection note and the DM, with a deep link; the user does it in LinkedIn and taps "Done", which logs it. | Composio's LinkedIn toolkit cannot like, comment, connect or message on the user's behalf (LinkedIn's API does not allow it), and browser automation against LinkedIn is an owner decision (open question Q3). |
-| R10 | **Team state, personal credentials.** Radar stays one team dataset: triage state (owner, snooze, done) and the action ledger are visible to every Radar user. Sends go through the acting user's own Composio connections (their Gmail, their Slack when connected, else the configured Radar sender). | Matches how the Slack sender already works (`setSlackSender`). |
-| R11 | **Everything new stays inside `src/server/radar/`, `src/server/api/routers/radar/` and the radar page folder**, except the outbox extraction, which is shared on purpose. | The Assistant plan's D35 moves Radar behind `RADAR_ENABLED` or out of the public repo; the redesign must not spread Radar code around. |
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                        | Why                                                                                                                                                                                                                                |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | **Two clocks, named on screen.** Account _state_ (tier, CEO lead) is the rolling 30 days before the last scan and never changes with the window control. _Activity_ (signals, "new") is what the window filters. Every number says which clock it uses.                                                                                                                                                                                         | Today one control pretends to rule both, which is the root of the time-range bug (section 2).                                                                                                                                      |
+| R2  | **One ranked queue replaces the four tiles, the per-tier tables and the separate CEO-leads card.** Tiers and lead status become labels on a row, not sections. Order: triage band, then tier, then ICP, then freshness (section 4).                                                                                                                                                                                                             | The page's job is "what do I look at first". A grouped layout cannot answer that when the groups are empty and the real news sits in a fifth card below the fold.                                                                  |
+| R3  | **The "why" lives in the row, built from stored data.** Reason chips (`ceo_confirmed`, `multi_competitor`, `icp_buyer`, `comment`, `strong`, ...) come from `RadarCompany.tierReason`, the lead row, the judge's verdict and the people engaged. The rules text moves behind an info icon.                                                                                                                                                      | The owner should never have to read the rules card to understand a row.                                                                                                                                                            |
+| R4  | **Tier rules unchanged.** Super / Hot / Warm / Cooled, the 30-day window anchored on `tiersAsOf`, the 90-day corroboration look-back, CEO lead + dig, ICP fit 60+, noise-vs-signal: all kept, all still what Slack posts. Triage bands are a presentation layer on top (a pure function, tested, never persisted, never posted).                                                                                                                | Slack and the dashboard must keep agreeing (spec D10). The rules are tested and tuned on live data (PRs #3 to #6).                                                                                                                 |
+| R5  | **`24h` becomes `scan` ("This scan").** `RADAR_WINDOWS` = `scan`, `7d`, `30d`, `all`; default stays `7d`.                                                                                                                                                                                                                                                                                                                                       | "24 hours before the last scan" can never show everything a Mon/Wed/Fri scan inserted (section 2.3). "What's new since the last scan" is the question the owner asks in the morning, and it is exactly what Slack's digest posted. |
+| R6  | **Every account opens in one sheet** (side on desktop, bottom on mobile) that holds the why, the people, the timeline, the CEO lead, the actions and the history. Slack's `?company=<id>` links open that sheet.                                                                                                                                                                                                                                | One place to decide and act; deep links from Slack keep working.                                                                                                                                                                   |
+| R7  | **Actions are draft → approve → execute, on the Assistant plan's model.** Drafting is an agent run with Radar tools (memory, knowledge and Composio available). Approval is a click on a rendered preview. Execution is a Composio `tools.execute` under Radar's claim → `sendingAt` → confirm-or-release protocol, through the neutral `src/server/outbox/` module that `docs/assistant-mode-plan.md` D15 already plans to extract from Radar. | No second approval system. Radar becomes the first consumer of the shared outbox instead of a parallel one.                                                                                                                        |
+| R8  | **Risk classes from the Assistant plan (§5.5) apply.** R0 reads and R1 drafts need no approval. R2 private writes (snooze, CRM note, "mark done") need one click. R3 outward sends (Slack post, email send) need an explicit approval on a preview. R4+ (money, destructive) are not offered.                                                                                                                                                   | Same floors as the EA so the owner learns one habit.                                                                                                                                                                               |
+| R9  | **LinkedIn touches are assisted, not automated.** Radar proposes the like, the comment text, the connection note and the DM, with a deep link; the user does it in LinkedIn and taps "Done", which logs it.                                                                                                                                                                                                                                     | Composio's LinkedIn toolkit cannot like, comment, connect or message on the user's behalf (LinkedIn's API does not allow it), and browser automation against LinkedIn is an owner decision (open question Q3).                     |
+| R10 | **Team state, personal credentials.** Radar stays one team dataset: triage state (owner, snooze, done) and the action ledger are visible to every Radar user. Sends go through the acting user's own Composio connections (their Gmail, their Slack when connected, else the configured Radar sender).                                                                                                                                          | Matches how the Slack sender already works (`setSlackSender`).                                                                                                                                                                     |
+| R11 | **Everything new stays inside `src/server/radar/`, `src/server/api/routers/radar/` and the radar page folder**, except the outbox extraction, which is shared on purpose.                                                                                                                                                                                                                                                                       | The Assistant plan's D35 moves Radar behind `RADAR_ENABLED` or out of the public repo; the redesign must not spread Radar code around.                                                                                             |
 
 ---
 
@@ -29,6 +31,7 @@ The owner reads this page to decide outreach. Four complaints drove the plan: th
 ### 1.1 Files
 
 **Page and components** (`src/app/(authenticated)/dashboard/radar/`, 64 files, 4,928 lines):
+
 - `page.tsx`: async RSC; access gate (`radarAccessDecision`), URL params via `parseRadarParams`, awaited prefetches per view, `<HydrateClient><RadarPageClient/>`.
 - `_components/radar-page-client.tsx`: `getSummary` query (`refetchOnMount: "always"`, 30 s poll while a scan runs), header, two banners, `Tabs` Signals / Reps / Settings.
 - `_components/accounts-view.tsx` (the Signals tab): `WindowTabs` + `IcpToggle`, then `KpiTiles`, then a 2+1 grid of `CompetitorActivityCard` and `TierRulesCard`, then `CeoLeadsCard`, then `AccountsSection` (one `TierAccountsTable` per tier), then `SignalFeed`.
@@ -65,15 +68,15 @@ The dashboard reads back from `asOf = getAsOf()` = the newest `RadarScan.tiersAs
 
 ### 1.3 What each section shows today, and which input it takes
 
-| Section (component) | Procedure | Takes `window`? | Takes `icpOnly`? | What it counts |
-|---|---|---|---|---|
-| Takeaway sentence (`radar-header.tsx`) | `getSummary` | yes | yes | Companies with `tier ∈ {super,hot,warm}` and `lastSignalAt` inside the window |
-| 4 KPI tiles (`kpi-tiles.tsx`) | `getSummary` | yes | yes | Same for the three tier tiles; "Signals" = counted rows with `actedAt` in the window |
-| Competitor activity bars | `getSummary.byCompetitor` | yes | yes | Counted rows grouped by competitor |
-| How tiers work (`tier-rules-card.tsx`) | none | n/a | n/a | Static text |
-| **CEO leads** (`ceo-leads-card.tsx`, `ceo-lead-item.tsx`) | `getCeoLeads` | **no** | **no** | Every non-expired `RadarCeoLead`, newest `firstSeenAt` first, limit 20 |
-| Accounts by tier (`tier-accounts-table.tsx`) | `getAccounts` | yes | yes | Companies per stored tier with `lastSignalAt` in the window, 200 per tier |
-| Signal feed (`signal-feed.tsx`) | `getFeed` | yes | yes | Counted rows (or unjudged / noise / excluded) with `actedAt` in the window, cursor-paged |
+| Section (component)                                       | Procedure                 | Takes `window`? | Takes `icpOnly`? | What it counts                                                                           |
+| --------------------------------------------------------- | ------------------------- | --------------- | ---------------- | ---------------------------------------------------------------------------------------- |
+| Takeaway sentence (`radar-header.tsx`)                    | `getSummary`              | yes             | yes              | Companies with `tier ∈ {super,hot,warm}` and `lastSignalAt` inside the window            |
+| 4 KPI tiles (`kpi-tiles.tsx`)                             | `getSummary`              | yes             | yes              | Same for the three tier tiles; "Signals" = counted rows with `actedAt` in the window     |
+| Competitor activity bars                                  | `getSummary.byCompetitor` | yes             | yes              | Counted rows grouped by competitor                                                       |
+| How tiers work (`tier-rules-card.tsx`)                    | none                      | n/a             | n/a              | Static text                                                                              |
+| **CEO leads** (`ceo-leads-card.tsx`, `ceo-lead-item.tsx`) | `getCeoLeads`             | **no**          | **no**           | Every non-expired `RadarCeoLead`, newest `firstSeenAt` first, limit 20                   |
+| Accounts by tier (`tier-accounts-table.tsx`)              | `getAccounts`             | yes             | yes              | Companies per stored tier with `lastSignalAt` in the window, 200 per tier                |
+| Signal feed (`signal-feed.tsx`)                           | `getFeed`                 | yes             | yes              | Counted rows (or unjudged / noise / excluded) with `actedAt` in the window, cursor-paged |
 
 ---
 
@@ -95,6 +98,7 @@ With "24 hours" selected the tiles read Super 0 / Hot 0 / Warm 1 / Signals 2 and
 ### 2.3 Fix
 
 Phase 0 (a small PR, section 8):
+
 - `getCeoLeadsInput` gains `window` and `icpOnly` (reuse `radarWindowSchema`, default `RADAR_DEFAULT_WINDOW`). A lead is inside a window when any of `ceoActedAt`, `corroboratedAt` or `statusChangedAt` is after `windowStart(asOf, window)`; `all` keeps every non-expired lead. ICP uses `icpCompanyWhere` on the company relation. `page.tsx` and `ceo-leads-card.tsx` pass `radarSummaryInput(params)`.
 - The lead row says what each badge is: "Account: Super (30 d)" with a tooltip, and "Lead: Confirmed / No rep found / Checking". Corroborating rows get the caption "within the 90-day look-back". "Watching until Nov 9" becomes "Lead expires Nov 9 (30 days after the CEO's engagement)".
 - The window control gets a helper line: "Counted back from the Oct 20 scan".
@@ -123,14 +127,14 @@ What not to change: the `asOf` anchor (Slack and the dashboard share it, D10), t
 
 ### 4.1 Inputs (all stored today)
 
-| Signal of importance | Source |
-|---|---|
-| Tier and reason | `RadarCompany.tier`, `tierReason`, `previousTier`, `tierChangedAt`, `competitors30d`, `people30d`, `signals30d`, `icpBuyers30d` |
-| CEO lead | `RadarCeoLead.status`, `ceoActedAt`, `corroboratedAt`, `tierReason`, `repsChecked`, `expiresAt`, `digSkipReason`, `corroboratingSignalIds` |
-| ICP | `RadarCompany.icpFit` (manual, 60+), `hasIcpBuyer`; `RadarPerson.isIcpBuyer`, `icpLevel` (c_level, founder, vp, head, senior_ic, architect), `title` |
-| Signal strength | `RadarSignal.qualityStrength` (1 to 3), `qualityReason`, `kind` (comment > reaction), `reactionType`, `commentText`, `postText` |
-| Freshness | `RadarSignal.actedAt`, `firstSeenScanId`, `RadarCompany.lastSignalAt`, `RadarScan.startedAt` of the latest activity scan |
-| Touch state (new, section 7) | `RadarCompany.triageStatus`, `snoozedUntil`, `ownerEmail`; `RadarAction` rows |
+| Signal of importance         | Source                                                                                                                                               |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tier and reason              | `RadarCompany.tier`, `tierReason`, `previousTier`, `tierChangedAt`, `competitors30d`, `people30d`, `signals30d`, `icpBuyers30d`                      |
+| CEO lead                     | `RadarCeoLead.status`, `ceoActedAt`, `corroboratedAt`, `tierReason`, `repsChecked`, `expiresAt`, `digSkipReason`, `corroboratingSignalIds`           |
+| ICP                          | `RadarCompany.icpFit` (manual, 60+), `hasIcpBuyer`; `RadarPerson.isIcpBuyer`, `icpLevel` (c_level, founder, vp, head, senior_ic, architect), `title` |
+| Signal strength              | `RadarSignal.qualityStrength` (1 to 3), `qualityReason`, `kind` (comment > reaction), `reactionType`, `commentText`, `postText`                      |
+| Freshness                    | `RadarSignal.actedAt`, `firstSeenScanId`, `RadarCompany.lastSignalAt`, `RadarScan.startedAt` of the latest activity scan                             |
+| Touch state (new, section 7) | `RadarCompany.triageStatus`, `snoozedUntil`, `ownerEmail`; `RadarAction` rows                                                                        |
 
 ### 4.2 Bands and order (pure, `src/server/radar/triage.ts`)
 
@@ -159,20 +163,20 @@ Why a band on top of tiers: tiers measure competitor pressure. The owner's quest
 
 Computed per account in the window, ordered by weight; the row shows the first three, the sheet shows all.
 
-| Key | Text (copy) | When |
-|---|---|---|
-| `ceo_confirmed` | "{Competitor} CEO + {Role} {Name} both engaged" | lead `corroborated`, live |
-| `ceo_checking` | "{Competitor} CEO engaged {ago} · checking {n} reps" | lead `queued` or `digging` |
-| `ceo_watch` | "{Competitor} CEO engaged {ago} · no rep yet, lead expires {date}" | lead `none_found`, live |
-| `multi_competitor` | "{n} competitors: {A}, {B}" | `competitors30d.length >= 2` |
-| `escalated` | "{Prev} → {Tier} {ago}" | `tierChangedAt` in the window and `previousTier` set |
-| `icp_buyer` | "ICP buyer: {Name}, {Title}" | a counted signal in the window on a person with `isIcpBuyer` |
-| `icp_fit` | "ICP fit {n}" | `icpFit >= 60` |
-| `comment` | "{Rep} ({Competitor}) commented" | a counted comment in the window |
-| `strong` | "Strong: {qualityReason}" | max `qualityStrength` = 3 in the window |
-| `reach` | "{Competitor} reached {n} people" | `people30d >= 2` and no stronger chip |
-| `new` | "{n} new this scan" | counted rows with `firstSeenScanId` = latest scan |
-| `touched` | "{You/Name} emailed {Person} {ago}" / "Snoozed until {date}" / "Owner: {Name}" | ledger and triage state |
+| Key                | Text (copy)                                                                    | When                                                         |
+| ------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `ceo_confirmed`    | "{Competitor} CEO + {Role} {Name} both engaged"                                | lead `corroborated`, live                                    |
+| `ceo_checking`     | "{Competitor} CEO engaged {ago} · checking {n} reps"                           | lead `queued` or `digging`                                   |
+| `ceo_watch`        | "{Competitor} CEO engaged {ago} · no rep yet, lead expires {date}"             | lead `none_found`, live                                      |
+| `multi_competitor` | "{n} competitors: {A}, {B}"                                                    | `competitors30d.length >= 2`                                 |
+| `escalated`        | "{Prev} → {Tier} {ago}"                                                        | `tierChangedAt` in the window and `previousTier` set         |
+| `icp_buyer`        | "ICP buyer: {Name}, {Title}"                                                   | a counted signal in the window on a person with `isIcpBuyer` |
+| `icp_fit`          | "ICP fit {n}"                                                                  | `icpFit >= 60`                                               |
+| `comment`          | "{Rep} ({Competitor}) commented"                                               | a counted comment in the window                              |
+| `strong`           | "Strong: {qualityReason}"                                                      | max `qualityStrength` = 3 in the window                      |
+| `reach`            | "{Competitor} reached {n} people"                                              | `people30d >= 2` and no stronger chip                        |
+| `new`              | "{n} new this scan"                                                            | counted rows with `firstSeenScanId` = latest scan            |
+| `touched`          | "{You/Name} emailed {Person} {ago}" / "Snoozed until {date}" / "Owner: {Name}" | ledger and triage state                                      |
 
 The tier reason (`RadarCompany.tierReason`, e.g. "2 competitors · Pinecone CEO + AE Jane D. engaged here") is shown verbatim as the second line when it adds something the chips do not already say.
 
@@ -183,10 +187,10 @@ The tier reason (`RadarCompany.tierReason`, e.g. "2 competitors · Pinecone CEO 
 
 ### 4.5 Rule changes proposed, with reasons
 
-| Change | Why | Risk |
-|---|---|---|
-| `24h` → `scan` (R5) | A 24-hour window anchored on the last scan drops two days of a Mon/Wed/Fri scan's own inserts; "This scan" equals the Slack digest. | `RADAR_WINDOWS` is in a zod schema and URL params; old `?window=24h` links fall back to the default through `parseRadarWindow`. `RADAR_WINDOW_HOURS["scan"]` is handled as a scan-id filter, not hours. |
-| Lead inclusion by any lead timestamp in the window (section 2.3) | A dig result is news even when the CEO engagement is older. | None to tiers. |
+| Change                                                           | Why                                                                                                                                 | Risk                                                                                                                                                                                                    |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `24h` → `scan` (R5)                                              | A 24-hour window anchored on the last scan drops two days of a Mon/Wed/Fri scan's own inserts; "This scan" equals the Slack digest. | `RADAR_WINDOWS` is in a zod schema and URL params; old `?window=24h` links fall back to the default through `parseRadarWindow`. `RADAR_WINDOW_HOURS["scan"]` is handled as a scan-id filter, not hours. |
+| Lead inclusion by any lead timestamp in the window (section 2.3) | A dig result is news even when the CEO engagement is older.                                                                         | None to tiers.                                                                                                                                                                                          |
 
 No change to Super/Hot/Warm thresholds, the 30-day window, the 90-day look-back, ICP 60+, or what Slack posts.
 
@@ -207,19 +211,19 @@ No change to Super/Hot/Warm thresholds, the 30-day window, the 90-day look-back,
 
 Component files (one per file, skeleton siblings where there is a loading state), all under `src/app/(authenticated)/dashboard/radar/_components/`:
 
-| New file | Replaces | Role |
-|---|---|---|
-| `queue-view.tsx` | `accounts-view.tsx` | Composes the Queue view |
-| `brief-strip.tsx` (+ skeleton) | `kpi-tiles.tsx`, `kpi-tile.tsx`, `buildTakeaway` | Hero figure + one sentence + secondary counts |
-| `filter-bar.tsx` | `window-tabs.tsx`, `icp-toggle.tsx` | Window `Select` with the asOf helper, ICP `Switch`, competitor and band chips |
-| `queue-list.tsx` (+ skeleton), `queue-row.tsx` | `ceo-leads-card.tsx`, `ceo-lead-item.tsx`, `accounts-section.tsx`, `tier-accounts-table.tsx` | The ranked list |
-| `reason-chips.tsx`, `band-glyph.tsx` | `ceo-lead-status-badge.tsx` (kept for the sheet) | Row explanations |
-| `account-sheet.tsx` (+ skeleton) and its parts `account-why.tsx`, `account-people.tsx`, `account-timeline.tsx`, `account-lead.tsx`, `account-actions.tsx`, `account-history.tsx` | nothing | The one account surface |
-| `competitor-pressure.tsx` (+ skeleton) | `competitor-activity-card.tsx` | Compact bars that filter the queue |
-| `rules-sheet.tsx` | `tier-rules-card.tsx` | The rules, opened from info icons and Settings |
-| `scan-status-line.tsx` | part of `radar-header.tsx` | Last scan / next scan / scanning badge |
-| `activity-view.tsx` | wraps `signal-feed.tsx` | Feed as its own view |
-| Action dialogs (section 6): `draft-email-sheet.tsx`, `linkedin-touches-card.tsx`, `share-to-slack-dialog.tsx`, `approve-action-dialog.tsx`, `triage-menu.tsx` | nothing | |
+| New file                                                                                                                                                                         | Replaces                                                                                     | Role                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `queue-view.tsx`                                                                                                                                                                 | `accounts-view.tsx`                                                                          | Composes the Queue view                                                       |
+| `brief-strip.tsx` (+ skeleton)                                                                                                                                                   | `kpi-tiles.tsx`, `kpi-tile.tsx`, `buildTakeaway`                                             | Hero figure + one sentence + secondary counts                                 |
+| `filter-bar.tsx`                                                                                                                                                                 | `window-tabs.tsx`, `icp-toggle.tsx`                                                          | Window `Select` with the asOf helper, ICP `Switch`, competitor and band chips |
+| `queue-list.tsx` (+ skeleton), `queue-row.tsx`                                                                                                                                   | `ceo-leads-card.tsx`, `ceo-lead-item.tsx`, `accounts-section.tsx`, `tier-accounts-table.tsx` | The ranked list                                                               |
+| `reason-chips.tsx`, `band-glyph.tsx`                                                                                                                                             | `ceo-lead-status-badge.tsx` (kept for the sheet)                                             | Row explanations                                                              |
+| `account-sheet.tsx` (+ skeleton) and its parts `account-why.tsx`, `account-people.tsx`, `account-timeline.tsx`, `account-lead.tsx`, `account-actions.tsx`, `account-history.tsx` | nothing                                                                                      | The one account surface                                                       |
+| `competitor-pressure.tsx` (+ skeleton)                                                                                                                                           | `competitor-activity-card.tsx`                                                               | Compact bars that filter the queue                                            |
+| `rules-sheet.tsx`                                                                                                                                                                | `tier-rules-card.tsx`                                                                        | The rules, opened from info icons and Settings                                |
+| `scan-status-line.tsx`                                                                                                                                                           | part of `radar-header.tsx`                                                                   | Last scan / next scan / scanning badge                                        |
+| `activity-view.tsx`                                                                                                                                                              | wraps `signal-feed.tsx`                                                                      | Feed as its own view                                                          |
+| Action dialogs (section 6): `draft-email-sheet.tsx`, `linkedin-touches-card.tsx`, `share-to-slack-dialog.tsx`, `approve-action-dialog.tsx`, `triage-menu.tsx`                    | nothing                                                                                      |                                                                               |
 
 `radar-format.ts` keeps the param helpers (`view` gains `queue` and `activity`; `window` gains `scan`; add `competitor`, `band`).
 
@@ -293,6 +297,7 @@ New 3 · 4 people · 2 h ago                    [Draft]
 Tapping anywhere but the button opens the sheet from the bottom. The `⋯` menu moves into the sheet.
 
 Empty states (`EmptyState` from `components/core`):
+
 - No scan yet: the existing `RadarEmptyState` (set a sender, refresh roster, run first scan).
 - Scan exists, window empty: "Nothing new in {window label}. {n} accounts are in a live state; widen to 30 days or clear the band filter." with a button that sets `30d`.
 - Filters too narrow (band or competitor set): "No {band} accounts for {competitor}." with "Clear filters".
@@ -358,16 +363,16 @@ The existing feed, with three changes: the four audit tabs become a `Select` ("S
 
 ### 5.10 States
 
-| State | Treatment |
-|---|---|
-| Page loading | `radar-page.skeleton.tsx` updated to the new layout (brief, filter row, 6 row skeletons, rail) |
-| Summary error | `ErrorDisplay` with retry (as today) |
-| Queue error | `ErrorDisplay` inside the list area, brief strip still shown |
-| Scan running | header badge; `getSummary` polls every 30 s (as today); queue refetches on summary change (`refetchOnMount: "always"`, invalidate on `activeScan` → null) |
-| Not configured | banner; Run scan disabled |
-| Slack paused / error | banner with "Open Slack settings" (as today) |
-| Sheet for an unknown or excluded company | `EmptyState` "Not an account Radar tracks" |
-| Action pending (draft running) | row and sheet show a `Spinner` chip "Drafting…"; the sheet polls `getAccount` every 5 s while any action is `drafting` |
+| State                                    | Treatment                                                                                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page loading                             | `radar-page.skeleton.tsx` updated to the new layout (brief, filter row, 6 row skeletons, rail)                                                            |
+| Summary error                            | `ErrorDisplay` with retry (as today)                                                                                                                      |
+| Queue error                              | `ErrorDisplay` inside the list area, brief strip still shown                                                                                              |
+| Scan running                             | header badge; `getSummary` polls every 30 s (as today); queue refetches on summary change (`refetchOnMount: "always"`, invalidate on `activeScan` → null) |
+| Not configured                           | banner; Run scan disabled                                                                                                                                 |
+| Slack paused / error                     | banner with "Open Slack settings" (as today)                                                                                                              |
+| Sheet for an unknown or excluded company | `EmptyState` "Not an account Radar tracks"                                                                                                                |
+| Action pending (draft running)           | row and sheet show a `Spinner` chip "Drafting…"; the sheet polls `getAccount` every 5 s while any action is `drafting`                                    |
 
 ### 5.11 Mobile layout (375 px)
 
@@ -397,7 +402,7 @@ Every action is a row in a ledger and moves through one lifecycle:
 
 ```
 draft ──(approve)──▶ approved ──(claim)──▶ sending ──▶ sent | failed | unknown
-  │                                                      
+  │
   └──(cancel)──▶ cancelled                 done_manually (LinkedIn touches, R9)
 ```
 
@@ -409,14 +414,14 @@ The protocol functions (`claim`, `markSending`, `confirm`, `release`, `classifyO
 
 ### 6.2 Destinations
 
-| Destination | Kind | Risk | Executor | Notes |
-|---|---|---|---|---|
-| **Slack** (exists) | `slack_share` | R3 | `SLACK_SEND_MESSAGE` as the clicking user when `checkSlackConnection(me.id)` passes, else the configured Radar sender; channel defaults to `RadarSettings.slackChannelId`, with a DM-to-self option | New builder `buildAccountShareMessage` in `slack-format.ts`: the account's why, people, CEO lead and last three signals, under the same escaping and limits. Threads under the account's last digest message when `RadarSignal.publishSlackTs` exists. |
-| **Email draft** | `email_draft` | R1 | Gmail toolkit "create draft" tool (slug verified against Composio's catalog at implementation time) as the clicking user | The default outward action. The draft lands in the user's Gmail drafts folder; sending from Gmail is the user's own act. |
-| **Email send** | `email_send` | R3 | Gmail "send" tool | Behind the preview + Approve. Off until Q2 is decided (mirrors the Assistant plan's Q1: drafts-only first). |
-| **CRM (HubSpot)** | `crm_upsert` | R2 | HubSpot toolkit: upsert company (by domain / LinkedIn URL), upsert contact (the person), create a note with the evidence (the chips, the three latest signals with links) | Writes `RadarCompany.domain` back when HubSpot knows it, and sets `icpFitSource = "crm"` when a fit score exists (spec section 10). The user must have HubSpot connected in Toolkits. |
-| **Shareable brief** | `brief_share` | R3 (Slack) / R1 (Gmail draft) / none (copy) | The window's brief (hero sentence + the `act` and `look` rows with their why) rendered as Slack blocks, as an email draft, or copied as Markdown | No public link: Radar data stays behind the Radar gate (D12, D35). |
-| **LinkedIn touches** | `linkedin_touch` | R2 (log only) | none; the user acts in LinkedIn | Section 6.5. |
+| Destination          | Kind             | Risk                                        | Executor                                                                                                                                                                                            | Notes                                                                                                                                                                                                                                                  |
+| -------------------- | ---------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Slack** (exists)   | `slack_share`    | R3                                          | `SLACK_SEND_MESSAGE` as the clicking user when `checkSlackConnection(me.id)` passes, else the configured Radar sender; channel defaults to `RadarSettings.slackChannelId`, with a DM-to-self option | New builder `buildAccountShareMessage` in `slack-format.ts`: the account's why, people, CEO lead and last three signals, under the same escaping and limits. Threads under the account's last digest message when `RadarSignal.publishSlackTs` exists. |
+| **Email draft**      | `email_draft`    | R1                                          | Gmail toolkit "create draft" tool (slug verified against Composio's catalog at implementation time) as the clicking user                                                                            | The default outward action. The draft lands in the user's Gmail drafts folder; sending from Gmail is the user's own act.                                                                                                                               |
+| **Email send**       | `email_send`     | R3                                          | Gmail "send" tool                                                                                                                                                                                   | Behind the preview + Approve. Off until Q2 is decided (mirrors the Assistant plan's Q1: drafts-only first).                                                                                                                                            |
+| **CRM (HubSpot)**    | `crm_upsert`     | R2                                          | HubSpot toolkit: upsert company (by domain / LinkedIn URL), upsert contact (the person), create a note with the evidence (the chips, the three latest signals with links)                           | Writes `RadarCompany.domain` back when HubSpot knows it, and sets `icpFitSource = "crm"` when a fit score exists (spec section 10). The user must have HubSpot connected in Toolkits.                                                                  |
+| **Shareable brief**  | `brief_share`    | R3 (Slack) / R1 (Gmail draft) / none (copy) | The window's brief (hero sentence + the `act` and `look` rows with their why) rendered as Slack blocks, as an email draft, or copied as Markdown                                                    | No public link: Radar data stays behind the Radar gate (D12, D35).                                                                                                                                                                                     |
+| **LinkedIn touches** | `linkedin_touch` | R2 (log only)                               | none; the user acts in LinkedIn                                                                                                                                                                     | Section 6.5.                                                                                                                                                                                                                                           |
 
 ### 6.3 Email drafting
 
@@ -444,12 +449,12 @@ The draft is shown in `draft-email-sheet.tsx`: subject and body editable (`Texta
 
 For a person at an account (the post author) the sheet offers four touches, each with a deep link and copy-ready text, and a "Done" button that writes a `linkedin_touch` row (status `done_manually`, `payload.touch`):
 
-| Touch | What Radar gives | Source |
-|---|---|---|
-| Like the post | the `postUrl` link | data only |
-| Comment | a two-sentence comment angle, drafted by the agent (`radar_propose_action` kind `linkedin_touch`, `payload.touch = "comment"`), reacting to the post's content, never to the competitor | agent |
-| Connection note | ≤ 300 characters, drafted by the agent | agent |
-| DM | 3 to 5 sentences, drafted by the agent, only offered when a connection touch is already logged | agent |
+| Touch           | What Radar gives                                                                                                                                                                        | Source    |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| Like the post   | the `postUrl` link                                                                                                                                                                      | data only |
+| Comment         | a two-sentence comment angle, drafted by the agent (`radar_propose_action` kind `linkedin_touch`, `payload.touch = "comment"`), reacting to the post's content, never to the competitor | agent     |
+| Connection note | ≤ 300 characters, drafted by the agent                                                                                                                                                  | agent     |
+| DM              | 3 to 5 sentences, drafted by the agent, only offered when a connection touch is already logged                                                                                          | agent     |
 
 The touches card groups by person and shows which touches are done and when. Nothing is automated (R9); Q3 asks whether the EA's browser capability should ever execute these.
 
@@ -519,28 +524,28 @@ model RadarAction {
 
 Reads (all `radarProcedure`, inputs in `.schema.ts` siblings):
 
-| Procedure | Input | Output (shape) |
-|---|---|---|
-| `getSummary` (changed) | `{ window, icpOnly }` | existing fields + `brief: { act, look, watch, newThisScan, sentence }`, `lastScan.id` (already) |
-| `getQueue` (new) | `{ window, icpOnly, competitorSlug?, band?, cursor?, limit=50 }` | `{ asOf, scanId, items: QueueRow[], nextCursor }` where `QueueRow = { company: { id, name, linkedinUrl, tier, tierReason, icpFit, hasIcpBuyer, previousTier, tierChangedAt }, band, reasons: ReasonChip[], counts: { newInWindow, signals30d, people30d, competitors30d }, lastSignalAt, latest: SignalLine \| null, lead: LeadSummary \| null, triage: { status, snoozedUntil, ownerEmail }, lastAction: { kind, summary, at, actorEmail } \| null }` |
-| `getAccount` (new) | `{ companyId, window }` | `{ company, band, reasons, tierHistory, people: PersonBlock[], lead: LeadDetail \| null, timeline: DayGroup[], actions: RadarActionRow[] }` |
-| `getCeoLeads` (changed, Phase 0) | `{ window, icpOnly, includeExpired, limit }` | as today |
-| `getFeed`, `getAccounts` | unchanged (`getAccounts` becomes unused by the page and can be deleted in Phase 1) |
+| Procedure                        | Input                                                                              | Output (shape)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `getSummary` (changed)           | `{ window, icpOnly }`                                                              | existing fields + `brief: { act, look, watch, newThisScan, sentence }`, `lastScan.id` (already)                                                                                                                                                                                                                                                                                                                                                        |
+| `getQueue` (new)                 | `{ window, icpOnly, competitorSlug?, band?, cursor?, limit=50 }`                   | `{ asOf, scanId, items: QueueRow[], nextCursor }` where `QueueRow = { company: { id, name, linkedinUrl, tier, tierReason, icpFit, hasIcpBuyer, previousTier, tierChangedAt }, band, reasons: ReasonChip[], counts: { newInWindow, signals30d, people30d, competitors30d }, lastSignalAt, latest: SignalLine \| null, lead: LeadSummary \| null, triage: { status, snoozedUntil, ownerEmail }, lastAction: { kind, summary, at, actorEmail } \| null }` |
+| `getAccount` (new)               | `{ companyId, window }`                                                            | `{ company, band, reasons, tierHistory, people: PersonBlock[], lead: LeadDetail \| null, timeline: DayGroup[], actions: RadarActionRow[] }`                                                                                                                                                                                                                                                                                                            |
+| `getCeoLeads` (changed, Phase 0) | `{ window, icpOnly, includeExpired, limit }`                                       | as today                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `getFeed`, `getAccounts`         | unchanged (`getAccounts` becomes unused by the page and can be deleted in Phase 1) |
 
 `getQueue` loads in three queries: companies matching `accountWhere` (plus lead-only companies whose lead timestamps fall in the window), their live leads, and the window's counted signals grouped by company (`groupBy` for counts, one `findMany` for the latest row per company via `distinct: ["companyId"]` ordered by `actedAt desc`). Bands and chips are computed in `triage.ts`. Sorting happens in SQL where it can (band is not a column, so the procedure sorts the page in memory; the cursor is `(band, newInWindow, lastSignalAt, id)` encoded as a string).
 
 Mutations:
 
-| Procedure | Risk | Does |
-|---|---|---|
-| `setTriage({ companyId, status: "snoozed" \| "done" \| "open", until? , ownerEmail? })` | R2 | updates `RadarCompany`, writes a `note` action for History |
-| `requestDraft({ companyId, kind: "email_draft" \| "linkedin_touch", personId?, touch?, instructions? })` | R1 | section 6.4 |
-| `approveAction({ actionId, previewHash, to? })` | R3 (or R2 for `crm_upsert`) | validates hash and ownership (`actorUserId = me`), sets `approved`, runs `executeRadarActionOnce` in `after()` |
-| `cancelAction({ actionId })` | - | `draft`/`approved` → `cancelled` (conditional) |
-| `markTouchDone({ companyId, personId, touch })` | R2 | writes a `linkedin_touch` row `done_manually` |
-| `shareAccountToSlack({ companyId, channel: "radar" \| "dm" })` | R3 | builds the message, creates a `slack_share` action in `draft`, returns the preview for the dialog |
-| `shareBrief({ window, icpOnly, destination: "slack" \| "gmail_draft" \| "markdown" })` | R3 / R1 / none | builds the brief; `markdown` returns text only |
-| `addToCrm({ companyId, personId? })` | R2 | creates a `crm_upsert` action and executes it on the same call (one click) |
+| Procedure                                                                                                | Risk                        | Does                                                                                                           |
+| -------------------------------------------------------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `setTriage({ companyId, status: "snoozed" \| "done" \| "open", until? , ownerEmail? })`                  | R2                          | updates `RadarCompany`, writes a `note` action for History                                                     |
+| `requestDraft({ companyId, kind: "email_draft" \| "linkedin_touch", personId?, touch?, instructions? })` | R1                          | section 6.4                                                                                                    |
+| `approveAction({ actionId, previewHash, to? })`                                                          | R3 (or R2 for `crm_upsert`) | validates hash and ownership (`actorUserId = me`), sets `approved`, runs `executeRadarActionOnce` in `after()` |
+| `cancelAction({ actionId })`                                                                             | -                           | `draft`/`approved` → `cancelled` (conditional)                                                                 |
+| `markTouchDone({ companyId, personId, touch })`                                                          | R2                          | writes a `linkedin_touch` row `done_manually`                                                                  |
+| `shareAccountToSlack({ companyId, channel: "radar" \| "dm" })`                                           | R3                          | builds the message, creates a `slack_share` action in `draft`, returns the preview for the dialog              |
+| `shareBrief({ window, icpOnly, destination: "slack" \| "gmail_draft" \| "markdown" })`                   | R3 / R1 / none              | builds the brief; `markdown` returns text only                                                                 |
+| `addToCrm({ companyId, personId? })`                                                                     | R2                          | creates a `crm_upsert` action and executes it on the same call (one click)                                     |
 
 Server modules (new): `src/server/radar/triage.ts` (pure), `src/server/radar/brief.ts` (pure), `src/server/radar/actions.ts` (ledger + `executeRadarActionOnce`), `src/server/radar/outreach-prompt.ts`, `src/server/outbox/protocol.ts` (extracted), `src/server/radar/crm-hubspot.ts` (argument builders, no SDK), `slack-format.ts` gains `buildAccountShareMessage` and `buildBriefMessage`.
 
@@ -553,6 +558,7 @@ Server modules (new): `src/server/radar/triage.ts` (pure), `src/server/radar/bri
 Scope: section 2.3's first bullet list. Files: `getCeoLeads.schema.ts`, `getCeoLeads.ts`, `radar-format.ts` (drop `RADAR_CEO_LEADS_INPUT`, add `radarCeoLeadsInput(params)`), `page.tsx`, `ceo-leads-card.tsx`, `ceo-lead-item.tsx`, `window-tabs.tsx` (helper line), `config.ts` labels.
 
 Acceptance:
+
 - Under every window, every lead returned has `ceoActedAt`, `corroboratedAt` or `statusChangedAt` after `windowStart(asOf, window)`; `all` returns all non-expired leads.
 - With `icpOnly`, every lead's company passes `icpCompanyWhere`.
 - The lead row renders "Account: Super (30 d)" and "Lead: No rep found" as two labelled badges; the expiry line reads "Lead expires {date}".
@@ -565,6 +571,7 @@ Tests: `getCeoLeads.test.ts` with the fake db (leads at 6 d, 10 d, 40 d; corrobo
 Scope: `triage.ts`, `brief.ts`, `getQueue`, `getAccount`, `getSummary.brief`, `scan` window, the Queue and Activity views, the account sheet without the Actions block, competitor pressure, rules sheet, mobile layout, skeletons, delete `getAccounts` and the replaced components.
 
 Acceptance:
+
 - The default view is the queue; the first row is the account with the highest band, then the most new signals; its why line is built from data; no tier tables, no rules card.
 - `?company=<id>` from a Slack message opens the sheet for that company on top of the queue.
 - Under `scan`, the queue's accounts are exactly the companies in the latest scan's digest (same `firstSeenScanId`), plus leads whose status changed in that scan.
@@ -580,6 +587,7 @@ Tests: `triage.test.ts` (band table, chip order, snoozed/done ordering), `brief.
 Scope: `RadarAction` + `RadarCompany` triage columns (migration), `src/server/outbox/protocol.ts` extraction with `publish.ts` switched to it, `setTriage`, `shareAccountToSlack`, `shareBrief` (Slack and Markdown), `markTouchDone`, the Actions block (Snooze, Done, Owner, Send to Slack, Share brief, LinkedIn like/"Done" touches), History, the approve dialog for Slack.
 
 Acceptance:
+
 - A snoozed account sorts last in its band and leaves the queue entirely under a band filter; `Mark done` removes it until a new counted signal arrives.
 - "Send to Slack" shows a preview; Approve posts once (the fake Composio sink receives exactly one message under a concurrent double-click), History shows `sent` with the Slack ts; a `not_delivered` outcome returns the row to `approved` with the error visible; an `unknown` outcome is never resent.
 - `publish.ts` behaviour is unchanged after the extraction (its existing tests pass untouched).
@@ -592,6 +600,7 @@ Tests: `actions.test.ts` (lifecycle, claim race via the harness, hash mismatch r
 Scope: Radar tools, `requestDraft`, the Radar conversation, `outreach-prompt.ts`, email draft sheet, LinkedIn comment / note / DM drafting, Gmail draft execution, HubSpot upsert, `runAgent` cleanup, system-prompt section, the `drafting` state in the sheet.
 
 Acceptance:
+
 - "Draft email" from the sheet produces a `draft` row within one run; the sheet shows it with subject, body and rationale; "Open in chat" lands in `Radar · {Company}` with the draft visible as the assistant's last message.
 - The draft references the person's post and the judge's reason, never names the competitor's rep to the prospect, and stays under 150 words (prompt tests with a recorded house-model fixture; a snapshot of the system prompt section as `system-prompt.test.ts` does today).
 - "Save to Gmail drafts" creates one draft (fake Composio) and stores its id; a second click is a no-op while `sent`.
@@ -618,37 +627,37 @@ Row reorder motion, reduced-motion path, prefetch on hover, `email_send` behind 
 
 ## 9. Copy deck
 
-| Element | Copy |
-|---|---|
-| Window options | "This scan · what the Oct 20 scan found", "7 days · before the Oct 20 scan", "30 days · the tier window", "All time" |
-| Band labels | "Act now", "Worth a look", "Watch" |
-| Tier tooltip | "Super · 30 days before the last scan · 2+ competitors, or a confirmed CEO lead" (from `TIER_SHORT_RULE`) |
-| Lead badges | "Lead: Confirmed", "Lead: Checking {n} reps", "Lead: No rep found", "Lead: Queued" |
-| Lead expiry | "Lead expires {MMM D} (30 days after the CEO's engagement)" |
-| Corroboration caption | "Rep engagement within the 90-day look-back" |
-| Empty window | "Nothing new in {window}. {n} accounts are in a live state." |
-| Snooze menu | "Snooze 7 days", "Snooze 30 days", "Snooze until…" |
-| Done | "Mark done · comes back when something new happens" |
-| Approve (Slack) | "Post {Company} to {channel} as {email}? This cannot be unsent." |
-| Approve (email send) | "Send to {to}? This leaves your Gmail now." |
-| Touch done | "Logged · {touch} · just now" |
+| Element               | Copy                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Window options        | "This scan · what the Oct 20 scan found", "7 days · before the Oct 20 scan", "30 days · the tier window", "All time" |
+| Band labels           | "Act now", "Worth a look", "Watch"                                                                                   |
+| Tier tooltip          | "Super · 30 days before the last scan · 2+ competitors, or a confirmed CEO lead" (from `TIER_SHORT_RULE`)            |
+| Lead badges           | "Lead: Confirmed", "Lead: Checking {n} reps", "Lead: No rep found", "Lead: Queued"                                   |
+| Lead expiry           | "Lead expires {MMM D} (30 days after the CEO's engagement)"                                                          |
+| Corroboration caption | "Rep engagement within the 90-day look-back"                                                                         |
+| Empty window          | "Nothing new in {window}. {n} accounts are in a live state."                                                         |
+| Snooze menu           | "Snooze 7 days", "Snooze 30 days", "Snooze until…"                                                                   |
+| Done                  | "Mark done · comes back when something new happens"                                                                  |
+| Approve (Slack)       | "Post {Company} to {channel} as {email}? This cannot be unsent."                                                     |
+| Approve (email send)  | "Send to {to}? This leaves your Gmail now."                                                                          |
+| Touch done            | "Logged · {touch} · just now"                                                                                        |
 
 ---
 
 ## 10. Open questions
 
-| # | Question | Default if unanswered |
-|---|---|---|
-| Q1 | Should `RadarAction` be a kind of the Assistant plan's `AssistantAction` from the start (one table, Radar as its first consumer, which pulls part of M2 forward), or a Radar table with the same columns that migrates later? | Radar table now, same columns; shared `outbox/protocol.ts` from Phase 2. |
-| Q2 | Is `email_send` (R3) in scope, or drafts only, as the Assistant plan proposes for its first milestone? | Drafts only; the Send button ships disabled with the preview. |
-| Q3 | LinkedIn execution: stay assisted (deep link + Done), or let the EA's browser capability like/comment/connect on approval? LinkedIn's terms and account-risk are the owner's call. | Assisted. |
-| Q4 | Email addresses: store none, ask the user per draft, pull from HubSpot, or add an enrichment tool (Composio has finders) as an R0 read in the drafting run? | Ask per draft; pre-fill from HubSpot when a contact exists. |
-| Q5 | Which CRM is canonical: HubSpot through Composio, or the sales-engagement MCP connected to the owner's Claude session? MCP servers are per instance and already loaded into agent runs, so the agent can read either, but the executor needs one write path. | HubSpot via Composio for `crm_upsert`; MCP reads in drafting only. |
-| Q6 | Default window: keep `7d` (covers a missed scan) or switch to `scan` (what the morning digest showed)? | `7d`, with "This scan" first in the list. |
-| Q7 | Should Hot accounts with an ICP buyer be "Act now" (4.2) or stay "Worth a look" so "Act now" means Super only? | As written in 4.2; one constant flips it. |
-| Q8 | Team triage: is one owner per account enough, or do we need per-user snoozes? | One owner, team-wide snooze. |
-| Q9 | Does the Reps tab need the same treatment now, or after the queue lands? | After. |
-| Q10 | The Assistant plan's D35 flag (`RADAR_ENABLED`): should Phase 1 add the flag so the new page ships behind it? | Yes if D35 is accepted before Phase 1 merges; otherwise unchanged gating. |
+| #   | Question                                                                                                                                                                                                                                                     | Default if unanswered                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Q1  | Should `RadarAction` be a kind of the Assistant plan's `AssistantAction` from the start (one table, Radar as its first consumer, which pulls part of M2 forward), or a Radar table with the same columns that migrates later?                                | Radar table now, same columns; shared `outbox/protocol.ts` from Phase 2.  |
+| Q2  | Is `email_send` (R3) in scope, or drafts only, as the Assistant plan proposes for its first milestone?                                                                                                                                                       | Drafts only; the Send button ships disabled with the preview.             |
+| Q3  | LinkedIn execution: stay assisted (deep link + Done), or let the EA's browser capability like/comment/connect on approval? LinkedIn's terms and account-risk are the owner's call.                                                                           | Assisted.                                                                 |
+| Q4  | Email addresses: store none, ask the user per draft, pull from HubSpot, or add an enrichment tool (Composio has finders) as an R0 read in the drafting run?                                                                                                  | Ask per draft; pre-fill from HubSpot when a contact exists.               |
+| Q5  | Which CRM is canonical: HubSpot through Composio, or the sales-engagement MCP connected to the owner's Claude session? MCP servers are per instance and already loaded into agent runs, so the agent can read either, but the executor needs one write path. | HubSpot via Composio for `crm_upsert`; MCP reads in drafting only.        |
+| Q6  | Default window: keep `7d` (covers a missed scan) or switch to `scan` (what the morning digest showed)?                                                                                                                                                       | `7d`, with "This scan" first in the list.                                 |
+| Q7  | Should Hot accounts with an ICP buyer be "Act now" (4.2) or stay "Worth a look" so "Act now" means Super only?                                                                                                                                               | As written in 4.2; one constant flips it.                                 |
+| Q8  | Team triage: is one owner per account enough, or do we need per-user snoozes?                                                                                                                                                                                | One owner, team-wide snooze.                                              |
+| Q9  | Does the Reps tab need the same treatment now, or after the queue lands?                                                                                                                                                                                     | After.                                                                    |
+| Q10 | The Assistant plan's D35 flag (`RADAR_ENABLED`): should Phase 1 add the flag so the new page ships behind it?                                                                                                                                                | Yes if D35 is accepted before Phase 1 merges; otherwise unchanged gating. |
 
 ---
 
@@ -663,12 +672,12 @@ Row reorder motion, reduced-motion path, prefetch on hover, `email_send` behind 
 
 ## Appendix B: component-to-procedure map after Phase 1
 
-| Component | Query |
-|---|---|
-| `radar-page-client.tsx`, `brief-strip.tsx`, `scan-status-line.tsx`, banners | `getSummary({ window, icpOnly })` |
-| `queue-list.tsx` | `getQueue({ window, icpOnly, competitorSlug?, band?, cursor })` (infinite) |
-| `competitor-pressure.tsx` | `getSummary.byCompetitor` |
-| `account-sheet.tsx` | `getAccount({ companyId, window })` |
-| `activity-view.tsx` → `signal-feed.tsx` | `getFeed` (unchanged) |
-| `rules-sheet.tsx` | none (`config.ts` text + `getSummary.asOfLabel`) |
-| `reps-view.tsx`, `settings-view.tsx` | unchanged |
+| Component                                                                   | Query                                                                      |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `radar-page-client.tsx`, `brief-strip.tsx`, `scan-status-line.tsx`, banners | `getSummary({ window, icpOnly })`                                          |
+| `queue-list.tsx`                                                            | `getQueue({ window, icpOnly, competitorSlug?, band?, cursor })` (infinite) |
+| `competitor-pressure.tsx`                                                   | `getSummary.byCompetitor`                                                  |
+| `account-sheet.tsx`                                                         | `getAccount({ companyId, window })`                                        |
+| `activity-view.tsx` → `signal-feed.tsx`                                     | `getFeed` (unchanged)                                                      |
+| `rules-sheet.tsx`                                                           | none (`config.ts` text + `getSummary.asOfLabel`)                           |
+| `reps-view.tsx`, `settings-view.tsx`                                        | unchanged                                                                  |

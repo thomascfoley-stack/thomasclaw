@@ -35,12 +35,17 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
   const { abortSignal, ...prepareParams } = input;
 
   const prepared = await prepareAgentRun(prepareParams);
-  const { agent, messages, conversationId } = prepared.result;
+  const { agent, messages, conversationId, closeMcp } = prepared.result;
 
-  const result = await agent.generate({
-    prompt: messages,
-    ...(abortSignal ? { abortSignal } : {}),
-  });
-
-  return { conversationId, text: result.text };
+  try {
+    const result = await agent.generate({
+      prompt: messages,
+      ...(abortSignal ? { abortSignal } : {}),
+    });
+    return { conversationId, text: result.text };
+  } finally {
+    // onFinish closes MCP on a normal finish; an abort or a zero-step
+    // provider error never reaches it (closeMcp is idempotent).
+    await closeMcp().catch(() => undefined);
+  }
 }

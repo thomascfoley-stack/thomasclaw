@@ -32,6 +32,11 @@ export const env = createEnv({
     // running worker. Unset/"false" = inline execution (current behavior), so
     // prod is unchanged until the worker is deployed and this is set to "true".
     WORKER_QUEUE_ENABLED: z.enum(["true", "false"]).optional(),
+    ASSISTANT_BRIEF_ENABLED: z.enum(["true", "false"]).optional(),
+    ASSISTANT_BRIEF_ALLOWED_EMAILS: z.string().optional(),
+    // The Assistant's only write (Gmail reply drafts). Off by default so a
+    // merge never enables a write; the owner turns it on explicitly.
+    ASSISTANT_DRAFTS_ENABLED: z.enum(["true", "false"]).optional(),
 
     // QStash push scheduling (optional). When set, each cron job's next fire
     // is a precise QStash one-shot message instead of waiting for the daily
@@ -148,6 +153,9 @@ export const env = createEnv({
     DATABASE_URL: process.env.DATABASE_URL,
     REDIS_URL: process.env.REDIS_URL,
     WORKER_QUEUE_ENABLED: process.env.WORKER_QUEUE_ENABLED,
+    ASSISTANT_BRIEF_ENABLED: process.env.ASSISTANT_BRIEF_ENABLED,
+    ASSISTANT_BRIEF_ALLOWED_EMAILS: process.env.ASSISTANT_BRIEF_ALLOWED_EMAILS,
+    ASSISTANT_DRAFTS_ENABLED: process.env.ASSISTANT_DRAFTS_ENABLED,
     QSTASH_TOKEN: process.env.QSTASH_TOKEN,
     QSTASH_CURRENT_SIGNING_KEY: process.env.QSTASH_CURRENT_SIGNING_KEY,
     QSTASH_NEXT_SIGNING_KEY: process.env.QSTASH_NEXT_SIGNING_KEY,
@@ -193,18 +201,17 @@ export const env = createEnv({
     NEXT_PUBLIC_APP_URL:
       process.env.NODE_ENV === "development"
         ? `http://localhost:${process.env.PORT ?? "3000"}`
-        : process.env.NEXT_PUBLIC_APP_URL ??
+        : (process.env.NEXT_PUBLIC_APP_URL ??
           (process.env.VERCEL_PROJECT_PRODUCTION_URL
             ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
             : process.env.VERCEL_URL
               ? `https://${process.env.VERCEL_URL}`
-              : undefined),
+              : undefined)),
   },
   // SKIP_ENV_VALIDATION is for local lint/typecheck without a full .env.
   // Never honour it in production - security-critical secrets like
   // CRON_SECRET and BETTER_AUTH_SECRET must always be present at runtime.
   skipValidation:
-    !!process.env.SKIP_ENV_VALIDATION &&
-    process.env.NODE_ENV !== "production",
+    !!process.env.SKIP_ENV_VALIDATION && process.env.NODE_ENV !== "production",
   emptyStringAsUndefined: true,
 });

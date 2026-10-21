@@ -20,6 +20,7 @@ import {
   sendTelegramMessageChunked,
 } from "~/server/clients/telegram";
 import { scheduleNextFire, cancelScheduledFire } from "~/server/clients/qstash";
+import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
 // per-instance batching, where a single poisoned job took down its batchmates
@@ -68,6 +69,7 @@ export function cronContinuePrompt(prompt: string): string {
 const jobSelect = {
   id: true,
   instanceId: true,
+  kind: true,
   expression: true,
   prompt: true,
   timezone: true,
@@ -232,10 +234,15 @@ async function runCronSegment(s: CronSegment): Promise<void> {
   let conversationId: string;
   let closeMcp: () => Promise<void> = () => Promise.resolve();
   try {
+    // The daily brief runs inside the Assistant thread, so it gets the
+    // Assistant's restricted tools and prompt; every other job runs in
+    // "Scheduled tasks" as before.
     const prepareResult = await prepareAgentRun({
       instanceId: job.instanceId,
       source: "cron",
-      dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE,
+      ...(job.kind === ASSISTANT_BRIEF_JOB_KIND
+        ? { dedicatedConversationKind: "assistant" as const }
+        : { dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE }),
       stopWhen: segmentStopConditions(s.invocationStartedAt),
       ...(s.segment === 1
         ? { userMessage: `<scheduled-task>\n${job.prompt}\n</scheduled-task>` }

@@ -69,6 +69,7 @@ const params = {
   segment: 1,
   conversationId: null,
   sentText: false,
+  assistantThread: false,
   invocationStartedAt: Date.now(),
 };
 

@@ -654,6 +654,7 @@ describe("hydraListMemories", () => {
           text: "Likes green",
           bucket: "personal",
           timestamp: "2026-09-28T00:00:00Z",
+          metadata: { bucket: "personal" },
         },
         {
           id: "mem_2",

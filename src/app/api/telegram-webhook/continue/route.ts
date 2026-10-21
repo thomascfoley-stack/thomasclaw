@@ -48,7 +48,7 @@ export async function POST(request: Request) {
   // Still linked to the same chat - an unlink mid-run ends the chain.
   const instance = await db.composioClawInstance.findFirst({
     where: { id: instanceId, telegramChatId: chatId },
-    select: { id: true },
+    select: { id: true, assistantTelegram: true },
   });
   if (!instance) {
     return new Response("Chat not linked", { status: 404 });
@@ -64,7 +64,12 @@ export async function POST(request: Request) {
   }
 
   after(() =>
-    runTelegramSegment({ ...body.data, invocationStartedAt }).catch(
+    runTelegramSegment({
+      ...body.data,
+      // Only a fallback: the segment is pinned to the run's conversation.
+      assistantThread: instance.assistantTelegram,
+      invocationStartedAt,
+    }).catch(
       async (err: unknown) => {
         // Run failures are messaged from inside runTelegramSegment - this
         // last resort covers anything around that guarded path.
