@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { Prisma } from "~/generated/prisma/client";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { requiredInputsSchema } from "./skills";
 import { updateSkillInput } from "./updateSkill.schema";
 import { indexSkillInHydra } from "./skill-retrieval";
@@ -91,6 +92,13 @@ export const updateSkill = protectedProcedure
         whenToUse: updated.whenToUse,
       });
     }
+
+    recordActivity(instance.id, {
+      kind: "skill",
+      key: `skill_${updated.id}`,
+      title: `Updated skill "${updated.name}"`,
+      text: `When to use: ${updated.whenToUse}`,
+    });
 
     return {
       ...updated,

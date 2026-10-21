@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import { setAnthropicApiKeyInput } from "./setAnthropicApiKey.schema";
 
@@ -59,6 +60,10 @@ export const setAnthropicApiKey = protectedProcedure
     await db.composioClawInstance.update({
       where: { userId },
       data: { anthropicApiKey: encryptSecret(input.apiKey) },
+    });
+    recordActivity(instance.id, {
+      kind: "integration",
+      title: "Set an Anthropic API key (Claude models available)",
     });
 
     return { ok: true as const };

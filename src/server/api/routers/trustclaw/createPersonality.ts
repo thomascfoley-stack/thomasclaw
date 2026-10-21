@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { Prisma } from "~/generated/prisma/client";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { createPersonalityInput } from "./createPersonality.schema";
 
 export const createPersonality = protectedProcedure
@@ -29,7 +30,7 @@ export const createPersonality = protectedProcedure
     }
 
     try {
-      return await db.personality.create({
+      const created = await db.personality.create({
         data: {
           instanceId: instance.id,
           name: input.name,
@@ -47,6 +48,13 @@ export const createPersonality = protectedProcedure
           isPreset: true,
         },
       });
+      recordActivity(instance.id, {
+        kind: "personality",
+        key: `personality_${created.id}`,
+        title: `Created personality "${created.name}"`,
+        text: created.prompt,
+      });
+      return created;
     } catch (err) {
       // Backstop for the create race the findFirst check above can't close.
       if (

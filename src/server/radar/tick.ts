@@ -49,6 +49,7 @@ import {
   legacyActivitySlotKeys,
   rosterSlot,
 } from "./scan-slots";
+import { syncRadarToHydra } from "./hydra-sync";
 import { getRadarSettings, scanDaysOf } from "./settings";
 import { ACTIVE_SCAN_STATUSES, type TickSource } from "./types";
 
@@ -70,6 +71,8 @@ export type TickReport = {
   publishPaused: boolean;
   qualityChecked: number;
   qualityContinued: boolean;
+  hydraSynced: number;
+  hydraSyncContinued: boolean;
   rearmed: boolean;
   elapsedMs: number;
 };
@@ -400,6 +403,8 @@ export async function runRadarTick(
     publishPaused: false,
     qualityChecked: 0,
     qualityContinued: false,
+    hydraSynced: 0,
+    hydraSyncContinued: false,
     rearmed: false,
     elapsedMs: 0,
   };
@@ -599,6 +604,23 @@ export async function runRadarTick(
         if (!hasTime(o)) break;
         const outcome = await publishScanNotice(scan.id, o);
         if (outcome === "partial") break; // a send failed: stop for this run
+      }
+    });
+  }
+
+  // 10b. Mirror what changed into HydraDB (docs/competitor-radar.md 10) so
+  //      the team's agents can search the dataset. Continues in a fresh
+  //      invocation when it ran out of time.
+  if (hasTime(o)) {
+    await step("hydra-sync", async () => {
+      const r = await syncRadarToHydra({ now, deadlineAt: o.deadlineAt });
+      report.hydraSynced = r.ingested;
+      if (r.remaining && r.skipped === null && r.error === null) {
+        report.hydraSyncContinued = await requestRadarTick({
+          delaySec: 0,
+          reason: "hydra-sync",
+          depth: o.depth,
+        });
       }
     });
   }

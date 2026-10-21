@@ -1,6 +1,7 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "../../activity-memory";
 import {
   scheduleNextFire,
   cancelScheduledFire,
@@ -52,6 +53,12 @@ export function createScheduleTool(
 
             // Push scheduling (no-op when QStash is off; the sweeper covers it).
             await scheduleNextFire(job.id, job.nextRunAt);
+            recordActivity(instanceId, {
+              kind: "schedule",
+              key: `cron_${job.id}`,
+              title: `Scheduled a task (${job.expression}, ${tz})`,
+              text: job.prompt,
+            });
 
             return {
               created: true,
@@ -112,6 +119,11 @@ export function createScheduleTool(
 
           await cancelScheduledFire(jobId).catch(() => undefined);
           await db.cronJob.delete({ where: { id: jobId } });
+          recordActivity(instanceId, {
+            kind: "schedule",
+            title: "Deleted a scheduled task",
+            text: job.prompt,
+          });
 
           return { deleted: true, jobId };
         }

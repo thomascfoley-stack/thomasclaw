@@ -65,6 +65,7 @@ agent/
     ├── hydra-search.ts / hydra-relations.ts  # Explicit HydraDB read tools (per-instance collection)
     ├── knowledge-ingest.ts / knowledge-add-url.ts  # Knowledge write tools (HydraDB), dropped in incognito
     ├── schedule.ts / .schema.ts       # Create/list/delete cron jobs
+    ├── radar/                         # Radar tools (queue, account, propose action, note, search over the HydraDB mirror)
     └── cron-utils.ts           # computeNextRunAt(), validateCronExpression()
 ```
 
@@ -131,6 +132,10 @@ When real LLM usage is available (from `result.usage` after `streamText()`), tho
 - **hydra_search / hydra_relations**: only when `HYDRADB_API_KEY` + `HYDRADB_DATABASE` are set; scoped to `hydraCollectionFor(instanceId)`. There is no separate `hydra_remember` - `memory_save` is the HydraDB write path
 - **knowledge_ingest / knowledge_add_url**: write paths into the HydraDB knowledge layer (dropped in incognito, like `memory_save`). `knowledge_ingest` takes content the agent already read through a Composio app tool plus a stable `sourceKey`; `knowledge_add_url` fetches a public page/PDF. Both go through `../knowledge-service.ts`, which records a `KnowledgeSource` row in Neon and never stores the content there. The system prompt restricts ingestion to explicit user requests (or user-created schedules) because the content is untrusted.
 - **schedule**: Create/list/delete cron jobs (see `../../../app/api/cron/trustclaw/CLAUDE.md`)
+- **radar_queue / radar_account / radar_propose_action / radar_note / radar_search**: Competitor Deal Radar, only for users who pass the Radar gate (`tools/radar/`). `radar_search` exists only when HydraDB is configured and reads the team's shared Radar collection (`hydraRadarCollection()`), never the user's own.
+
+### What a turn leaves behind
+`onFinish` persists the assistant row, then (never in incognito) calls `recordTurn` (`../activity-memory.ts`) so the whole turn - the user's words, the reply, every tool call with bounded input and output - is one `conversation_turn` document in the user's HydraDB collection (`turn_<assistantMessageId>`, upserted). It is knowledge, not memory: `hydra_search` and knowledge recall find it, per-turn memory recall does not.
 
 ## Skill selection
 

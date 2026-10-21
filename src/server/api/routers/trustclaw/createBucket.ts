@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { Prisma } from "~/generated/prisma/client";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { ensureBucketsSeeded } from "./bucket-service";
 import { slugifyBucket } from "./memory-buckets";
 import { createBucketInput } from "./createBucket.schema";
@@ -97,7 +98,7 @@ export const createBucket = protectedProcedure
     const slug = await freshBucketSlug(instance.id, baseSlug);
 
     try {
-      return await db.memoryBucket.create({
+      const bucket = await db.memoryBucket.create({
         data: {
           instanceId: instance.id,
           slug,
@@ -115,6 +116,13 @@ export const createBucket = protectedProcedure
           isSystem: true,
         },
       });
+      recordActivity(instance.id, {
+        kind: "memory",
+        key: `bucket_${bucket.id}`,
+        title: `Created memory bucket "${bucket.label}"`,
+        text: bucket.description ?? undefined,
+      });
+      return bucket;
     } catch (err) {
       // Check-then-create race: a concurrent create with the same slug lands
       // here as a unique violation - surface it as the same friendly CONFLICT.

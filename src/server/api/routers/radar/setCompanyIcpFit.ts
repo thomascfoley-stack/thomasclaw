@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { radarProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { scheduleRadarHydraSync } from "~/server/radar/hydra-sync";
 import { setCompanyIcpFitInput } from "./setCompanyIcpFit.schema";
 
 // Manual ICP fit (0-100, or null to clear). Feeds the "ICP fit only" filter;
@@ -19,5 +20,6 @@ export const setCompanyIcpFit = radarProcedure
     if (res.count === 0) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Company not found" });
     }
+    scheduleRadarHydraSync();
     return { id: input.companyId, icpFit: input.icpFit };
   });

@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { deletePersonalityInput } from "./deletePersonality.schema";
 
 export const deletePersonality = protectedProcedure
@@ -39,5 +40,9 @@ export const deletePersonality = protectedProcedure
       await tx.personality.delete({ where: { id: personality.id } });
     });
 
+    recordActivity(instance.id, {
+      kind: "personality",
+      title: "Deleted a personality",
+    });
     return { id: personality.id };
   });

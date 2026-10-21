@@ -40,6 +40,15 @@ export function hydraSkillCollectionFor(instanceId: string): string {
   return `${hydraCollectionFor(instanceId)}_skills`;
 }
 
+// Competitor Deal Radar is the team's dataset, not one user's memory, so it
+// lives in one shared collection every Radar user's agent can search
+// (docs/competitor-radar.md 10). The same HYDRADB_COLLECTION prefix keeps
+// prod and staging apart.
+export function hydraRadarCollection(): string {
+  const prefix = env.HYDRADB_COLLECTION ? `${env.HYDRADB_COLLECTION}_` : "";
+  return `${prefix}radar`;
+}
+
 // --- Wire schemas ---------------------------------------------------------
 
 const envelopeError = z
@@ -580,7 +589,13 @@ export async function hydraIngestAppKnowledge(params: {
 
 // Several app items in one request. The result is positional: one entry per
 // input source, matched by id when HydraDB echoes it and by index otherwise,
-// so a caller can record each item's outcome separately.
+// so a caller can record each item's outcome separately. An item HydraDB
+// returned nothing for comes back "failed" with HYDRA_NO_RESULT_ERROR, which
+// a resumable caller treats as "retry", not "rejected".
+export const HYDRA_MAX_APP_BATCH = 25;
+export const HYDRA_NO_RESULT_ERROR =
+  "HydraDB accepted the request but returned no result";
+
 export async function hydraIngestAppKnowledgeBatch(params: {
   collection: string;
   sources: HydraAppSource[];
@@ -592,11 +607,7 @@ export async function hydraIngestAppKnowledgeBatch(params: {
     const item =
       results.find((entry) => entry.id === source.id) ?? results[index];
     if (!item) {
-      return {
-        id: source.id,
-        status: "failed",
-        error: "HydraDB accepted the request but returned no result",
-      };
+      return { id: source.id, status: "failed", error: HYDRA_NO_RESULT_ERROR };
     }
     if (item.error)
       return { id: source.id, status: "failed", error: item.error };

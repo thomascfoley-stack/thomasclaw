@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { findClaudeModel } from "~/server/clients/anthropic-models";
 import { updateSettingsInput } from "./updateSettings.schema";
 import { instanceAnthropicKey, isHouseModel } from "./agent/resolve-model";
@@ -133,6 +134,29 @@ export const updateSettings = protectedProcedure
           ]
         : []),
     ]);
+
+    const changes = [
+      input.anthropicModel ? `model → ${input.anthropicModel}` : null,
+      input.agentAModel !== undefined
+        ? `voice model → ${input.agentAModel ?? "default"}`
+        : null,
+      input.activeMemoryBucket
+        ? `memory bucket → ${input.activeMemoryBucket}`
+        : null,
+      input.incognitoMode !== undefined
+        ? `incognito ${input.incognitoMode ? "on" : "off"}`
+        : null,
+      input.activePersonalityId !== undefined
+        ? `personality → ${input.activePersonalityId ?? "none"}`
+        : null,
+      input.timezone ? `timezone → ${input.timezone}` : null,
+    ].filter((c): c is string => c !== null);
+    if (changes.length > 0) {
+      recordActivity(updated.id, {
+        kind: "settings",
+        title: `Changed settings: ${changes.join(", ")}`,
+      });
+    }
 
     return updated;
   });

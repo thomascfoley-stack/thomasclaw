@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import {
   scheduleNextFire,
   cancelScheduledFire,
@@ -56,6 +57,12 @@ export const toggleCronJob = protectedProcedure
           enabled: true,
           nextRunAt: true,
         },
+      });
+      recordActivity(instance.id, {
+        kind: "schedule",
+        key: `cron_${updated.id}`,
+        title: `${updated.enabled ? "Resumed" : "Paused"} a scheduled task (${job.expression})`,
+        text: job.prompt,
       });
 
       return updated;

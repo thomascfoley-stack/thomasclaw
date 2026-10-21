@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { HydraError } from "~/server/clients/hydradb";
 import { removeMemory } from "./agent/tools/hydra-memory";
 
@@ -50,5 +51,9 @@ export const deleteMemory = protectedProcedure
         },
       });
     }
+    recordActivity(instance.id, {
+      kind: "memory",
+      title: "Deleted a memory",
+    });
     return { ok: true as const };
   });

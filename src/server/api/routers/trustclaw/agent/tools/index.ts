@@ -13,6 +13,7 @@ import { createRadarAccountTool } from "./radar/radar-account";
 import { createRadarNoteTool } from "./radar/radar-note";
 import { createRadarProposeActionTool } from "./radar/radar-propose-action";
 import { createRadarQueueTool } from "./radar/radar-queue";
+import { createRadarSearchTool } from "./radar/radar-search";
 export { searchMemoriesForContext, getBucketMemories } from "./memory-search";
 
 interface CustomToolOptions {
@@ -68,6 +69,9 @@ export function createCustomTools(
     tools.radar_account = createRadarAccountTool();
     tools.radar_propose_action = createRadarProposeActionTool(radar);
     tools.radar_note = createRadarNoteTool(radar);
+    // Radar's HydraDB mirror (the team's shared collection) - a read, so it
+    // stays on in incognito like hydra_search.
+    if (hydra) tools.radar_search = createRadarSearchTool();
   }
 
   return tools;

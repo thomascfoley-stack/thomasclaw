@@ -11,6 +11,7 @@ import { ScanSettingsCard } from "./scan-settings-card";
 import { CeoLeadSettingsCard } from "./ceo-lead-settings-card";
 import { SchedulingCard } from "./scheduling-card";
 import { SignalQualityCard } from "./signal-quality-card";
+import { HydraSyncCard } from "./hydra-sync-card";
 
 export function SettingsView() {
   const { data, isLoading, error, refetch } = trpc.radar.getSettings.useQuery(
@@ -66,6 +67,9 @@ export function SettingsView() {
           scheduling={data.scheduling}
           configured={data.configured}
         />
+      </ErrorBoundary>
+      <ErrorBoundary>
+        <HydraSyncCard hydra={data.hydra} />
       </ErrorBoundary>
     </div>
   );

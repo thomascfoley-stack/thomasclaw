@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import { setComposioApiKeyInput } from "./setComposioApiKey.schema";
 
@@ -55,6 +56,10 @@ export const setComposioApiKey = protectedProcedure
     await db.composioClawInstance.update({
       where: { userId },
       data: { composioApiKey: encryptSecret(input.apiKey) },
+    });
+    recordActivity(instance.id, {
+      kind: "integration",
+      title: "Set a personal Composio API key",
     });
 
     return { ok: true as const };

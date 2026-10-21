@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { cancelScheduledFire } from "~/server/clients/qstash";
 import { deleteCronJobInput } from "./deleteCronJob.schema";
 
@@ -22,7 +23,7 @@ export const deleteCronJob = protectedProcedure
 
     const job = await db.cronJob.findFirst({
       where: { id: input.jobId, instanceId: instance.id },
-      select: { id: true },
+      select: { id: true, prompt: true },
     });
     if (!job) {
       throw new TRPCError({
@@ -38,6 +39,11 @@ export const deleteCronJob = protectedProcedure
     // deleteMany: idempotent if the job vanished between check and delete.
     await db.cronJob.deleteMany({
       where: { id: job.id, instanceId: instance.id },
+    });
+    recordActivity(instance.id, {
+      kind: "schedule",
+      title: "Deleted a scheduled task",
+      text: job.prompt,
     });
 
     return { success: true };

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { recordActivity } from "./activity-memory";
 import { DEFAULT_MEMORY_BUCKET } from "./memory-buckets";
 
 export const deleteBucket = protectedProcedure
@@ -50,6 +51,10 @@ export const deleteBucket = protectedProcedure
         : []),
       db.memoryBucket.delete({ where: { id: bucket.id } }),
     ]);
+    recordActivity(instance.id, {
+      kind: "memory",
+      title: `Deleted memory bucket "${bucket.slug}" (its memories moved to General)`,
+    });
 
     return { ok: true as const };
   });
