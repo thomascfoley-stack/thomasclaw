@@ -1,0 +1,40 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const config = vi.hoisted(() => ({
+  ASSISTANT_BRIEF_ENABLED: "true" as string | undefined,
+  ASSISTANT_BRIEF_ALLOWED_EMAILS: undefined as string | undefined,
+}));
+vi.mock("~/env", () => ({ env: config }));
+import { canUseAssistantBrief } from "./access";
+
+const user = { email: "owner@example.com", emailVerified: true };
+
+beforeEach(() => {
+  config.ASSISTANT_BRIEF_ENABLED = "true";
+  config.ASSISTANT_BRIEF_ALLOWED_EMAILS = undefined;
+});
+
+describe("Assistant brief access", () => {
+  it("is off by default and requires a verified signed-in account", () => {
+    config.ASSISTANT_BRIEF_ENABLED = undefined;
+    expect(canUseAssistantBrief(user)).toBe(false);
+    config.ASSISTANT_BRIEF_ENABLED = "false";
+    expect(canUseAssistantBrief(user)).toBe(false);
+    config.ASSISTANT_BRIEF_ENABLED = "true";
+    expect(canUseAssistantBrief(null)).toBe(false);
+    expect(canUseAssistantBrief({ ...user, emailVerified: false })).toBe(false);
+    expect(canUseAssistantBrief(user)).toBe(true);
+  });
+
+  it("uses exact normalized allow-list addresses, not substrings or domains", () => {
+    config.ASSISTANT_BRIEF_ALLOWED_EMAILS =
+      " OWNER@EXAMPLE.COM, other@example.org ";
+    expect(canUseAssistantBrief(user)).toBe(true);
+    expect(
+      canUseAssistantBrief({ ...user, email: "other-owner@example.com" }),
+    ).toBe(false);
+    expect(
+      canUseAssistantBrief({ ...user, email: "someone@example.com" }),
+    ).toBe(false);
+  });
+});

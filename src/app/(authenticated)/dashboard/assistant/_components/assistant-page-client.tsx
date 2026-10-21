@@ -1,0 +1,89 @@
+"use client";
+
+import { FileText, ShieldCheck } from "lucide-react";
+import { trpc } from "~/clients/trpc";
+import { ErrorDisplay } from "~/components/core/error-display";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Card, CardContent } from "~/components/ui/card";
+import { BriefResults } from "./brief-results";
+import { BriefResultsSkeleton } from "./brief-results.skeleton";
+
+export function AssistantPageClient() {
+  const { data, error, isFetching, refetch } = trpc.assistant.getBrief.useQuery(
+    undefined,
+    {
+      enabled: false,
+      retry: false,
+      refetchOnMount: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      gcTime: 0,
+    },
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-2">
+          <Badge variant="secondary">First read-only slice</Badge>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            Assistant
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            A source review, only when you ask.
+          </p>
+        </div>
+        <Button
+          className="min-h-11"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          <FileText aria-hidden="true" className="size-4" />
+          {isFetching ? "Generating brief…" : "Generate brief"}
+        </Button>
+      </header>
+
+      <Card>
+        <CardContent className="flex gap-3 text-sm">
+          <ShieldCheck
+            aria-hidden="true"
+            className="text-muted-foreground mt-0.5 size-5 shrink-0"
+          />
+          <div className="space-y-2">
+            <p className="font-medium">
+              Read-only, on demand. No AI or model transfer.
+            </p>
+            <p className="text-muted-foreground">
+              Reviews Gmail metadata and today’s primary calendar meetings.
+              Inbox bodies are not read. No drafts, sends, memory writes, or
+              scheduling. Chat permissions are unchanged.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      {isFetching ? (
+        <BriefResultsSkeleton />
+      ) : error ? (
+        <ErrorDisplay
+          message="The brief could not be generated. Try again when you’re ready."
+          retryText="Retry brief"
+          onRetry={() => void refetch()}
+        />
+      ) : data ? (
+        <BriefResults data={data} />
+      ) : (
+        <Card>
+          <CardContent className="space-y-2 py-6 text-center">
+            <h2 className="font-medium">Your sources haven’t been reviewed</h2>
+            <p className="text-muted-foreground text-sm">
+              Generate a brief to review today’s meetings and a bounded inbox
+              sample. Nothing is fetched automatically on page load or focus.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
