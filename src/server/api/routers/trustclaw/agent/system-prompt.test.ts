@@ -44,6 +44,10 @@ describe("buildSystemPrompt", () => {
     ).toMatchSnapshot();
   });
 
+  it("renders the Radar tools section for Radar users", () => {
+    expect(buildSystemPrompt({ ...baseParams, radar: true })).toMatchSnapshot();
+  });
+
   it("renders the session-continuity note with a compaction summary", () => {
     expect(
       buildSystemPrompt({ ...baseParams, hasCompactionSummary: true }),

@@ -6,6 +6,7 @@ import { getComposioForInstance } from "~/server/clients/composio";
 import { loadMcpTools } from "~/server/clients/mcp";
 import { resolveAgentModel, isHouseModel } from "./resolve-model";
 import { buildSystemPrompt } from "./system-prompt";
+import { isRadarUser } from "~/server/radar/access";
 import {
   createCustomTools,
   searchMemoriesForContext,
@@ -150,10 +151,14 @@ export async function prepareAgentRun(
 
   const user = await db.user.findUnique({
     where: { id: instance.userId },
-    select: { timezone: true },
+    select: { timezone: true, email: true, emailVerified: true },
   });
 
   const userTimezone = user?.timezone ?? "UTC";
+  // Radar tools only for users who pass the Radar gate (D12).
+  const radarUser =
+    user !== null &&
+    isRadarUser({ email: user.email, emailVerified: user.emailVerified });
 
   // Incognito is an interactive-surface privacy mode. Cron runs are unattended
   // and depend on memory/knowledge injection - a forgotten ghost toggle must
@@ -328,6 +333,7 @@ export async function prepareAgentRun(
       uncensored: isHouseModel(instance.anthropicModel) && !personaApplies,
       incognito,
       hydra: isHydraConfigured(),
+      radar: radarUser,
     }),
   );
 
@@ -498,6 +504,10 @@ export async function prepareAgentRun(
   const customTools = createCustomTools(instanceId, userTimezone, {
     activeBucket,
     incognito,
+    radar:
+      radarUser && user
+        ? { userId: instance.userId, email: user.email, conversationId }
+        : null,
   });
 
   const allTools: ToolSet = sanitizeToolResults({

@@ -14,6 +14,7 @@ import { getSummary } from "./getSummary";
 import { markTouchDone } from "./markTouchDone";
 import { postHeldSignals } from "./postHeldSignals";
 import { recheckSignals } from "./recheckSignals";
+import { requestDraft } from "./requestDraft";
 import { restoreRep } from "./restoreRep";
 import { runRosterRefreshNow } from "./runRosterRefreshNow";
 import { runScanNow } from "./runScanNow";
@@ -24,6 +25,7 @@ import { setTriage } from "./setTriage";
 import { shareAccountToSlack } from "./shareAccountToSlack";
 import { shareBrief } from "./shareBrief";
 import { syncNow } from "./syncNow";
+import { updateDraft } from "./updateDraft";
 import { updateSettings } from "./updateSettings";
 
 // Competitor Deal Radar (docs/competitor-radar.md, WP3). Every procedure
@@ -55,4 +57,6 @@ export const radarRouter = router({
   approveAction,
   cancelAction,
   markTouchDone,
+  requestDraft,
+  updateDraft,
 });

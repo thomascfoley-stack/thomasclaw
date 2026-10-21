@@ -8,6 +8,11 @@ import { createHydraRelationsTool } from "./hydra-relations";
 import { createKnowledgeIngestTool } from "./knowledge-ingest";
 import { createKnowledgeAddUrlTool } from "./knowledge-add-url";
 import { isHydraConfigured } from "~/server/clients/hydradb";
+import type { RadarToolActor } from "./radar/actor";
+import { createRadarAccountTool } from "./radar/radar-account";
+import { createRadarNoteTool } from "./radar/radar-note";
+import { createRadarProposeActionTool } from "./radar/radar-propose-action";
+import { createRadarQueueTool } from "./radar/radar-queue";
 export { searchMemoriesForContext, getBucketMemories } from "./memory-search";
 
 interface CustomToolOptions {
@@ -17,6 +22,9 @@ interface CustomToolOptions {
   incognito?: boolean;
   // Override for tests. Defaults to isHydraConfigured() (env-driven).
   hydra?: boolean;
+  // Competitor Deal Radar tools, only for users who pass the Radar gate
+  // (docs/radar-redesign-plan.md 6.4). Null = no Radar tools.
+  radar?: RadarToolActor | null;
 }
 
 export function createCustomTools(
@@ -24,7 +32,7 @@ export function createCustomTools(
   userTimezone = "UTC",
   options: CustomToolOptions = {},
 ): ToolSet {
-  const { activeBucket, incognito = false } = options;
+  const { activeBucket, incognito = false, radar = null } = options;
   const hydra = options.hydra ?? isHydraConfigured();
 
   const tools: ToolSet = {
@@ -50,6 +58,16 @@ export function createCustomTools(
       tools.knowledge_ingest = createKnowledgeIngestTool(instanceId);
       tools.knowledge_add_url = createKnowledgeAddUrlTool(instanceId);
     }
+  }
+
+  // Radar reads are fine in incognito (the dataset is the team's, not the
+  // user's memory); the drafts and notes it writes are Radar history, not
+  // memory, so they stay on too.
+  if (radar) {
+    tools.radar_queue = createRadarQueueTool();
+    tools.radar_account = createRadarAccountTool();
+    tools.radar_propose_action = createRadarProposeActionTool(radar);
+    tools.radar_note = createRadarNoteTool(radar);
   }
 
   return tools;
