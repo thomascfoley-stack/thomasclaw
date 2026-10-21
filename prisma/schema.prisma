@@ -525,6 +525,9 @@ model Memory {
 model CronJob {
   id         String    @id @default(cuid())
   instanceId String
+  // "agent" (a prompt the agent runs in "Scheduled tasks") or
+  // "assistant_brief" (the daily brief, run in the Assistant thread).
+  kind       String    @default("agent")
   expression String
   prompt     String
   timezone   String    @default("UTC")
