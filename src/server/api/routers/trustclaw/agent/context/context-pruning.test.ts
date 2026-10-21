@@ -13,7 +13,7 @@ import { pruneContext } from "./context-pruning";
 // Constants mirrored from context-pruning.ts:
 //   soft trim at 30% of the char window (tool outputs > 4000 chars -> head/tail 1500)
 //   hard clear at 50% (oldest tool messages with >= 50k output chars replaced)
-//   last 3 assistant turns protected
+//   last 3 assistant turns protected, up to 25% of the window (newest always)
 const CONTEXT_WINDOW = 10_000; // tokens -> charWindow = 40_000 chars
 
 function user(text: string): ReconstructedMessage {
@@ -107,11 +107,12 @@ describe("pruneContext", () => {
   });
 
   it("protects tool results inside the last three assistant turns", () => {
-    const bigValue = "d".repeat(20_000);
+    const bigValue = "d".repeat(8_000);
     // The big tool result sits AFTER the 3rd-from-last assistant message, so
-    // it is inside the protected window and must survive even above 30%.
+    // it is inside the protected window and must survive even above 30% (the
+    // long user turn pushes the total there without being prunable itself).
     const messages: ReconstructedMessage[] = [
-      user("hi"),
+      user("h".repeat(5_000)),
       assistant("reply one"),
       toolMsg([bigValue]),
       assistant("reply two"),
@@ -123,6 +124,25 @@ describe("pruneContext", () => {
 
     expect(result.prunedCount).toBe(0);
     expect(toolOutputValue(result.messages[2]!)).toBe(bigValue);
+  });
+
+  it("drops older turns from protection once they pass 25% of the window", () => {
+    // Shape of a long segmented run: every assistant row carries a big batch
+    // of tool results. Protecting the last three whole would overflow.
+    const messages: ReconstructedMessage[] = [
+      user("hi"),
+      assistant("segment one"),
+      toolMsg(["o".repeat(20_000)]),
+      assistant("segment two"),
+      toolMsg(["n".repeat(30_000)]),
+    ];
+
+    const result = pruneContext(messages, CONTEXT_WINDOW);
+
+    expect(result.prunedCount).toBe(1);
+    expect(toolOutputValue(result.messages[2]!)).toContain("...[trimmed");
+    // The newest turn stays whole even though it alone is past the budget.
+    expect(toolOutputValue(result.messages[4]!)).toBe("n".repeat(30_000));
   });
 
   it("hard-clears old >=50KB tool messages at 50% of the window", () => {

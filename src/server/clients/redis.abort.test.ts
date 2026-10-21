@@ -50,6 +50,16 @@ describe("run abort flag", () => {
     expect(await isRunAbortRequested("conv_1", runB)).toBe(false);
   });
 
+  it("reaches the segment that took over a stopped claim", async () => {
+    // A stop that read segment A's claim just before A handed off to B must
+    // still land on B, which watches both claims.
+    await requestRunAbort("conv_1", runA);
+    expect(await isRunAbortRequested("conv_1", [runB, runA])).toBe(true);
+    expect(
+      await isRunAbortRequested("conv_1", [runB, new Date("2026-10-20T11:59:00.000Z")]),
+    ).toBe(false);
+  });
+
   it("is scoped to its conversation and clears", async () => {
     await requestRunAbort("conv_1", runA);
     expect(await isRunAbortRequested("conv_2", runA)).toBe(false);

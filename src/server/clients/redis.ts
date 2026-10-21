@@ -143,14 +143,21 @@ export async function requestRunAbort(
   );
 }
 
+// A segmented run (run-segments.ts) watches its own claim AND the previous
+// segment's: a stop that read the old claim just before the handoff must
+// still land on the segment that took over.
 export async function isRunAbortRequested(
   conversationId: string,
-  claimedAt: Date,
+  claimedAt: Date | readonly Date[],
 ): Promise<boolean> {
   const r = getRedis();
   if (!r) return false;
+  const claims = (claimedAt instanceof Date ? [claimedAt] : claimedAt).map(
+    (c) => c.toISOString(),
+  );
   try {
-    return (await r.get(abortKey(conversationId))) === claimedAt.toISOString();
+    const flagged = await r.get(abortKey(conversationId));
+    return flagged !== null && claims.includes(flagged);
   } catch {
     return false;
   }

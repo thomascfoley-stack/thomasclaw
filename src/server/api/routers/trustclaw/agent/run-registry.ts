@@ -48,6 +48,39 @@ export async function tryClaimRun(
   return { controller, claimedAt };
 }
 
+// Pass a segmented run's slot to its next segment (see run-segments.ts). The
+// claim is re-stamped (keeping it fresh past RUN_STALE_MS for the whole chain)
+// only while the handing-off segment still holds it, so a stop or a stale
+// takeover in between ends the chain instead of being overwritten.
+export async function handOffRun(
+  conversationId: string,
+  fromClaimedAt: Date,
+): Promise<{ controller: AbortController; claimedAt: Date } | null> {
+  const claimedAt = new Date();
+  const moved = await db.conversation.updateMany({
+    where: { id: conversationId, activeRunStartedAt: fromClaimedAt },
+    data: { activeRunStartedAt: claimedAt },
+  });
+  if (moved.count === 0) {
+    return null;
+  }
+  const controller = new AbortController();
+  controllers.set(conversationId, controller);
+  return { controller, claimedAt };
+}
+
+// Drops a handed-off segment's controller without touching the claim. The
+// next segment may run in this same process and has already registered its
+// own controller under the conversation id - only remove ours.
+export function releaseLocalController(
+  conversationId: string,
+  controller: AbortController,
+): void {
+  if (controllers.get(conversationId) === controller) {
+    controllers.delete(conversationId);
+  }
+}
+
 // With claimedAt, only THIS run's claim is released: a run that outlived
 // RUN_STALE_MS (its slot legitimately re-claimed by a successor) can no longer
 // clear the successor's flag on its way out and open the door to a third

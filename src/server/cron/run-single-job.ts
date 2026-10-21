@@ -18,10 +18,11 @@ import { scheduleNextFire, cancelScheduledFire } from "~/server/clients/qstash";
 
 // A scheduled run that hasn't finished in this long is aborted - unattended
 // runs must self-terminate, not discover provider rate limits at 3am. Must
-// stay under the execute/qstash routes' maxDuration (800s on Pro w/ Fluid)
-// with headroom for finalize + Telegram delivery. Real digest jobs were
-// observed getting killed by the previous 240s budget.
-const RUN_WALL_CLOCK_MS = 720_000;
+// stay under the execute/qstash routes' maxDuration (300s on Vercel Hobby)
+// with headroom for finalize + Telegram delivery: a budget past the ceiling
+// means the platform kills the run first, skipping finalize, so the CronRun
+// never closes and the job's lock is held until it goes stale.
+const RUN_WALL_CLOCK_MS = 270_000;
 
 // Consecutive failures before the job is disabled and the user is told.
 export const AUTO_PAUSE_THRESHOLD = 3;
