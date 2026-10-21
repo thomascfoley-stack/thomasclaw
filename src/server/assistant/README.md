@@ -1,14 +1,30 @@
-# Assistant preparation
+# Assistant: read-only brief pilot
 
-This directory is staged preparation, not an enabled Assistant feature. It has no runtime, router, database, scheduler or outbound execution wiring. The committed baseline is `643da9af23f916f9d7db132247bfcc6604385f87`; the active Signal and long-run work must be integrated before wiring it into the application.
+This is the first integrated Assistant slice on published baseline `68a53b01330794ad6cd6fa1bc3ce8a2c8f1d5c79`. It adds `/dashboard/assistant` and the protected `assistant.getBrief` query, not the full Assistant-mode plan. It makes no model calls, persists no source content, creates no drafts or sends, and changes no chat capabilities, workers, scheduling, memory or Radar execution.
 
-## Ready component
+## Activation and access
 
-`brief/selectBriefMail` selects bounded, direct-message review candidates from normalized Gmail metadata. The future Composio adapter must provide validated bare addresses (including the user's verified aliases) and messages in the desired order. Provider headers and labels are heuristics, not trusted security assertions. Missing metadata cannot prove a message is human-authored.
+The pilot is off by default. Set `ASSISTANT_BRIEF_ENABLED=true` to expose it to verified signed-in accounts. Optionally set `ASSISTANT_BRIEF_ALLOWED_EMAILS` to a comma-separated list of exact verified addresses for a staged rollout. Both the page and query enforce this gate. The query accepts no caller-selected account, owner, toolkit, tool slug, query or calendar id.
+
+The user presses **Generate brief** to authorize a read of their connected sources. There is no source prefetch, automatic retry, mount/focus/reconnect refresh or scheduled job. Results leave the query cache when the view unmounts; the existing API responds with `Cache-Control: no-store`. Source text is rendered as escaped text, never HTML, markdown instructions, automatic images or link previews.
+
+## Read boundaries
+
+- Gmail: the connected mailbox profile, at most 10 message ids from the inbox/last-seven-days query, then headers/labels in `metadata` format. No bodies or attachments are requested or returned. The sample is not guaranteed to be the latest ten messages. Identity comes from the connected mailbox profile, never the app login email. Alias-only recipients are not included in this pilot.
+- Calendar: at most 25 events from the connected primary calendar in the caller's saved local calendar day, expanding recurring events. Calendar day boundaries account for daylight saving; invalid saved timezones fall back to UTC, shown in the view. Cancelled, self-declined, duplicate and non-overlapping events are excluded.
+- Every tool execution binds both the existing per-user Composio id and the connected account id resolved from that user's session. Only four fixed read slugs are available to this code. The existing Composio provider handles credentials; none enter a model or this result.
+- Each provider operation has a 15-second wait budget inside a 60-second aggregate provider budget. Timed-out read requests may still finish at the provider, but their late data does not modify returned results. There are no automatic retries in this module.
+- Source failures are independent and content-free: an unavailable source is not called empty. Pagination and unsupported individual metadata are shown as partial results. No continuation pages are fetched.
+
+The Composio adapter follows the documented `GMAIL_GET_PROFILE`, `GMAIL_FETCH_EMAILS`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` and `GOOGLECALENDAR_EVENTS_LIST` contracts at `https://docs.composio.dev/toolkits/gmail` and `https://docs.composio.dev/toolkits/googlecalendar`. Like existing Radar execution, it uses the provider's latest tool definitions; schemas fail closed on incompatible responses. Tests use synthetic provider responses, not a live connected mailbox. Live OAuth/provider-shape verification is required before enabling this pilot in production.
+
+## Candidate selection
+
+`brief/selectBriefMail` selects bounded, direct-message review candidates from normalized Gmail metadata. The adapter conservatively parses header addresses and omits unsupported metadata; it never guesses an address. Provider headers and labels are heuristics, not trusted security assertions. Missing metadata cannot prove a message is human-authored.
 
 It excludes sent/draft/spam/trash and promotional/social labels, self-mail, standards-marked automation, mailing lists and CC-only messages. It reports skipped ids/reasons without modifying Gmail. Returned text remains tainted. A candidate is not a claim that a reply is required, permission to draft, or authorization to send. Skipped mail remains available in Gmail; this filter is not a complete inbox summary.
 
-Tests use synthetic email only. Run `pnpm exec vitest run src/server/assistant/brief/mail-candidates.test.ts`.
+Tests use synthetic data only. Run `pnpm exec vitest run src/server/assistant src/server/api/routers/assistant 'src/app/(authenticated)/dashboard/assistant'`.
 
 ## Reuse assessment
 
@@ -21,8 +37,8 @@ Inspected Clira at `e0a23372c2a1d1b9eaf562b92030dc88526dd379` and LangChain EAIA
 
 ## Integration handoff
 
-1. Confirm the current source/deployment mapping and Claude's final commit.
-2. Reuse the existing selected-model resolver, HydraDB client and integration connection ownership checks.
-3. Add a read-only on-demand brief consumer with source links and explicit unavailable sections. Keep raw mail in untrusted model context, not system instructions.
-4. Reuse and independently review the completed Signal action/continuation interfaces. The current Radar ledger is Radar-specific and is not automatically a tenant-safe general email executor.
-5. Do not enable sends or unattended outbound loops until the shared policy, approvals, ownership and unknown-outcome handling are verified. No vault, payment or financial transaction implementation is included here.
+1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.
+2. Before adding model-generated meeting prep, obtain provider consent and reuse the existing selected-model resolver. Keep source data tainted and out of system instructions.
+3. Before memory integration, reuse HydraDB and verify provenance-aware correction/forget behavior rather than adding another store.
+4. The current Radar ledger is Radar-specific, not a tenant-safe general email executor. Do not enable sends or unattended outbound loops until shared policy, approvals and unknown-outcome handling are independently verified across every tool route.
+5. Full Assistant-mode readiness, settings/consent, cross-chat policy, scheduling, drafts, memory, channel routing, vaults, payments and financial transactions are not delivered by this pilot.

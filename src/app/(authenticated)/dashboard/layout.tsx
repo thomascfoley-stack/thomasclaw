@@ -6,6 +6,7 @@ import { ComposioKeyBanner } from "./_components/composio-key-banner";
 import { AnthropicKeyBanner } from "./_components/anthropic-key-banner";
 import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
+import { canUseAssistantBrief } from "~/server/assistant/access";
 
 export default async function DashboardLayout({
   children,
@@ -19,6 +20,7 @@ export default async function DashboardLayout({
     .getSession({ headers: await headers() })
     .catch(() => null);
   const canSeeRadar = isRadarUser(session?.user ?? null);
+  const canSeeAssistant = canUseAssistantBrief(session?.user ?? null);
 
   return (
     <TooltipProvider>
@@ -28,12 +30,15 @@ export default async function DashboardLayout({
       <div className="flex h-dvh flex-col">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+          className="focus:bg-primary focus:text-primary-foreground sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:px-4 focus:py-2 focus:text-sm focus:font-medium"
         >
           Skip to content
         </a>
         <ErrorBoundary>
-          <DashboardNavbar canSeeRadar={canSeeRadar} />
+          <DashboardNavbar
+            canSeeRadar={canSeeRadar}
+            canSeeAssistant={canSeeAssistant}
+          />
         </ErrorBoundary>
         <ErrorBoundary>
           <AnthropicKeyBanner />
