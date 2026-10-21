@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 vi.mock("~/server/auth", () => ({ auth: { api: { getSession: vi.fn() } } }));
+vi.mock("~/server/clients/db", () => ({ db: {} }));
 vi.mock("~/env", () => ({ env: mocks.config }));
 // The router now also mounts the sources procedures, whose modules build the
 // Prisma client at import time; this test never touches a database.
