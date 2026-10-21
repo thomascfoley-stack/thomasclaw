@@ -1,0 +1,17 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
+    // Same lib as the server's tsconfig: the server files this config pulls in
+    // (through the AppRouter type) must see the types they were written for.
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    // The server's own alias, so `import type { AppRouter }` from ../src
+    // type-checks here. App code uses relative imports only.
+    "paths": {
+      "~/*": ["../src/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]
+}

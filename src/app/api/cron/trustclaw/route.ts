@@ -4,6 +4,7 @@ import { Prisma } from "~/generated/prisma/client";
 import { z } from "zod";
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
+import { selfUrl } from "~/server/clients/self-url";
 import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
 import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
@@ -132,10 +133,18 @@ export async function GET(request: Request) {
 
   // Orphaned run rows: the function died mid-run (deploy, crash, timeout)
   // before finalize could flip the status, so the row spins as "running"
-  // forever in run history. Runs self-abort at 240s, so anything still
-  // "running" past the lock timeout is dead - mark it failed.
+  // forever in run history. Each segment of a run ends inside the 300s
+  // ceiling and re-stamps the job's lock on handoff, so a run still "running"
+  // past the lock timeout whose job lock has gone stale too is dead - mark it
+  // failed. A long segmented run keeps its lock fresh and is left alone.
   await db.cronRun.updateMany({
-    where: { status: "running", startedAt: { lt: lockTimeout } },
+    where: {
+      status: "running",
+      startedAt: { lt: lockTimeout },
+      job: {
+        OR: [{ lockedAt: null }, { lockedAt: { lt: lockTimeout } }],
+      },
+    },
     data: {
       status: "failed",
       finishedAt: now,
@@ -143,7 +152,9 @@ export async function GET(request: Request) {
     },
   });
 
-  const executeUrl = `${env.NEXT_PUBLIC_APP_URL}/api/cron/trustclaw/execute`;
+  // Addressed to this project's own deployment (see selfUrl):
+  // NEXT_PUBLIC_APP_URL can name a host that doesn't serve this code.
+  const executeUrl = selfUrl("/api/cron/trustclaw/execute");
 
   // One execute invocation per job (isolation: a poisoned job can't take
   // down batchmates), staggered so a same-minute herd doesn't slam the

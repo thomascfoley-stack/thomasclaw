@@ -18,6 +18,7 @@ enum MessageSource {
   web
   telegram
   cron
+  whatsapp
 }
 
 enum MessageType {
@@ -93,6 +94,26 @@ model Verification {
 
   @@index([identifier])
   @@map("verification")
+}
+
+// Better Auth device authorization (RFC 8628), the native app's sign-in: the
+// app shows a code, the user approves it on the web at /device, and the app
+// polls for a session token it sends as a bearer header from then on.
+model DeviceCode {
+  id              String    @id
+  deviceCode      String    @unique
+  userCode        String
+  userId          String?
+  expiresAt       DateTime
+  // pending | approved | denied
+  status          String
+  lastPolledAt    DateTime?
+  pollingInterval Int?
+  clientId        String?
+  scope           String?
+
+  @@index([userCode])
+  @@map("device_code")
 }
 
 model ComposioClawInstance {
@@ -186,6 +207,9 @@ model ComposioClawInstance {
   generatedImages GeneratedImage[]
   knowledgeSources KnowledgeSource[]
   assistantSources AssistantSource[]
+  channelIdentities ChannelIdentity[]
+  channelLinkCodes ChannelLinkCode[]
+  pushDevices      PushDevice[]
 
   @@index([userId])
   @@map("composio_claw_instance")
@@ -426,6 +450,93 @@ model AssistantSyncRun {
 
   @@index([sourceId, startedAt(sort: Desc)])
   @@map("assistant_sync_run")
+}
+
+// A user's identity on an outside messaging channel (WhatsApp). A link code
+// sent from the channel creates it pending; only after the user confirms it
+// on the web does it route messages into the Assistant thread.
+model ChannelIdentity {
+  id             String    @id @default(cuid())
+  instanceId     String
+  // whatsapp
+  kind           String
+  // The channel's user id: for WhatsApp the sender's wa_id (digits only).
+  externalUserId String
+  // Masked for display, e.g. "+44 •••• 123".
+  displayHint    String
+  // pending | active | revoked
+  status         String    @default("pending")
+  linkedAt       DateTime?
+  lastInboundAt  DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, externalUserId])
+  @@index([instanceId, kind])
+  @@map("assistant_channel_identity")
+}
+
+// Single-use link codes for ChannelIdentity. Only a hash is stored; the code
+// is shown once on the web.
+model ChannelLinkCode {
+  id         String    @id @default(cuid())
+  instanceId String
+  kind       String
+  // sha256 of kind + code.
+  codeHash   String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, kind])
+  @@map("assistant_channel_link_code")
+}
+
+// Inbound channel messages, recorded before the webhook ACKs. The unique
+// (source, externalId) turns a provider retry into a no-op in Postgres, so
+// dedupe holds without Redis. No message text is stored.
+model InboundEvent {
+  id         String   @id @default(cuid())
+  // whatsapp
+  source     String
+  // The provider's message id (WhatsApp wamid).
+  externalId String
+  // The sender's channel id; failed link attempts are counted per sender.
+  senderId   String
+  // received | ignored | link_pending | link_failed | unlinked_sender | routed
+  status     String   @default("received")
+  createdAt  DateTime @default(now())
+
+  @@unique([source, externalId])
+  @@index([source, senderId, status, createdAt])
+  @@map("assistant_inbound_event")
+}
+
+// Native app installs that receive push notifications (Expo push tokens),
+// registered under an authenticated session. A token belongs to whoever
+// registered it last; a DeviceNotRegistered answer from Expo revokes it.
+model PushDevice {
+  id         String    @id @default(cuid())
+  instanceId String
+  // expo
+  kind       String    @default("expo")
+  token      String    @unique
+  // ios | android
+  platform   String
+  deviceName String?
+  lastSeenAt DateTime  @default(now())
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, revokedAt])
+  @@map("assistant_push_device")
 }
 
 model Conversation {

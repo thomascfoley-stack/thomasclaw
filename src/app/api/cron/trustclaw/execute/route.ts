@@ -17,7 +17,8 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb);
 }
 
-// The Vercel Hobby ceiling - the runner's 270s wall clock leaves headroom.
+// The Vercel Hobby ceiling. The runner ends each segment of a run well inside
+// it and continues longer runs in /api/cron/trustclaw/continue.
 export const maxDuration = 300;
 
 export async function POST(request: Request) {

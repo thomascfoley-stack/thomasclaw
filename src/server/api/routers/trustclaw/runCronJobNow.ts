@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { selfUrl } from "~/server/clients/self-url";
 import { runCronJobNowInput } from "./runCronJobNow.schema";
 
 const LOCK_TIMEOUT_MS = 10 * 60 * 1000;
@@ -57,22 +58,19 @@ export const runCronJobNow = protectedProcedure
     // runs the agent in the background under its own duration ceiling, so the
     // mutation returns immediately.
     try {
-      const res = await fetch(
-        `${env.NEXT_PUBLIC_APP_URL}/api/cron/trustclaw/execute`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.CRON_SECRET}`,
-          },
-          body: JSON.stringify({
-            jobId: job.id,
-            invocationId,
-            trigger: "manual",
-          }),
-          signal: AbortSignal.timeout(15_000),
+      const res = await fetch(selfUrl("/api/cron/trustclaw/execute"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${env.CRON_SECRET}`,
         },
-      );
+        body: JSON.stringify({
+          jobId: job.id,
+          invocationId,
+          trigger: "manual",
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!res.ok) {
         throw new Error(`execute dispatch returned ${res.status}`);
       }
@@ -85,10 +83,7 @@ export const runCronJobNow = protectedProcedure
           data: { lockedAt: null, lockedBy: null },
         })
         .catch(() => undefined);
-      console.error(
-        `[cron/run-now] dispatch failed for job ${job.id}:`,
-        error,
-      );
+      console.error(`[cron/run-now] dispatch failed for job ${job.id}:`, error);
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
         message: "Could not start the run. Please try again.",

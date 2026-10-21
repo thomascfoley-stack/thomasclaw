@@ -1,8 +1,11 @@
 "use client";
 
 import { createAuthClient } from "better-auth/react";
-import { usernameClient } from "better-auth/client/plugins";
+import {
+  deviceAuthorizationClient,
+  usernameClient,
+} from "better-auth/client/plugins";
 
 export const authClient = createAuthClient({
-  plugins: [usernameClient()],
+  plugins: [usernameClient(), deviceAuthorizationClient()],
 });
