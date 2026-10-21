@@ -27,12 +27,17 @@ export type RecallMemoriesInput = z.infer<typeof recallMemoriesInput>;
 export const correctMemoryInput = z.object({
   id: memoryId,
   text: memoryText,
+  // The text the user saw, used only as a recall query to check that no
+  // copy of it survives the correction.
+  previousText: memoryText.optional(),
   confirm: z.literal(true),
 });
 export type CorrectMemoryInput = z.infer<typeof correctMemoryInput>;
 
 export const forgetMemoryInput = z.object({
   id: memoryId,
+  // The text the user saw, used only as a recall query after the delete.
+  text: memoryText.optional(),
   confirm: z.literal(true),
 });
 export type ForgetMemoryInput = z.infer<typeof forgetMemoryInput>;
@@ -69,11 +74,35 @@ export const recallMemoriesOutput = z.object({
 });
 export type RecallMemoriesOutput = z.infer<typeof recallMemoriesOutput>;
 
+// Observed on the recall that follows a write, not assumed: did the new
+// text come back under this id, and did any copy of the previous text
+// (the item or anything derived from it) still come back?
+export const writeVerificationSchema = z.object({
+  status: z.enum(["verified", "stale", "unverified"]),
+  present: z.boolean(),
+  staleHits: z.number().int().nonnegative(),
+  notice: z.string().nullable(),
+});
+export type WriteVerification = z.infer<typeof writeVerificationSchema>;
+
 export const memoryWriteOutput = z.object({
   item: assistantMemoryItemSchema,
+  verification: writeVerificationSchema,
 });
+
+// Observed on the recall and the graph lookup that follow a forget: hits
+// still carrying the id or its text (derived chunks included) and relations
+// HydraDB still attributes to the id.
+export const forgetVerificationSchema = z.object({
+  status: z.enum(["gone", "residual", "unchecked"]),
+  residualHits: z.number().int().nonnegative(),
+  residualRelations: z.number().int().nonnegative(),
+  notice: z.string().nullable(),
+});
+export type ForgetVerification = z.infer<typeof forgetVerificationSchema>;
 
 export const forgetMemoryOutput = z.object({
   id: z.string(),
   forgotten: z.literal(true),
+  verification: forgetVerificationSchema,
 });

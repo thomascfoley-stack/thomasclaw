@@ -5,6 +5,7 @@ import { Brain, Pencil, Trash2 } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { AlertDialog } from "~/components/core/confirm-dialog";
 import {
+  showInfoToast,
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
@@ -88,8 +89,16 @@ export function MemoryCard() {
           onSubmit={async (event) => {
             event.preventDefault();
             if (!draft.trim()) return;
-            const { item } = await save.mutateAsync({ text: draft });
-            showSuccessToast(`Saved as ${item.id}`);
+            const { item, verification } = await save.mutateAsync({
+              text: draft,
+            });
+            if (verification.status === "verified") {
+              showSuccessToast(`Saved as ${item.id} and confirmed on recall`);
+            } else {
+              showInfoToast(
+                `Saved as ${item.id}. ${verification.notice ?? ""}`.trim(),
+              );
+            }
             setDraft("");
             await rerun();
           }}
@@ -162,15 +171,38 @@ export function MemoryCard() {
                   item={item}
                   busy={busy}
                   onCorrect={async (text) => {
-                    await correct.mutateAsync({
+                    const { verification } = await correct.mutateAsync({
                       id: item.id,
                       text,
+                      previousText: item.text,
                       confirm: true,
                     });
+                    if (verification.status === "verified") {
+                      showSuccessToast(
+                        "Corrected; the next recall returned the new text and no copy of the old one",
+                      );
+                    } else {
+                      showInfoToast(
+                        `Corrected, but not confirmed: ${verification.notice ?? verification.status}`,
+                      );
+                    }
                     await rerun();
                   }}
                   onForget={async () => {
-                    await forget.mutateAsync({ id: item.id, confirm: true });
+                    const { verification } = await forget.mutateAsync({
+                      id: item.id,
+                      text: item.text,
+                      confirm: true,
+                    });
+                    if (verification.status === "gone") {
+                      showSuccessToast(
+                        "Forgotten; the next recall and the graph returned nothing for it",
+                      );
+                    } else {
+                      showInfoToast(
+                        `Forgotten, but not confirmed: ${verification.notice ?? verification.status}`,
+                      );
+                    }
                     await rerun();
                   }}
                 />

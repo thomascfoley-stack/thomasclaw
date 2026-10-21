@@ -1,8 +1,14 @@
 import "server-only";
 import { TRPCError } from "@trpc/server";
 import { db } from "~/server/clients/db";
-import { HydraError, isHydraConfigured } from "~/server/clients/hydradb";
 import {
+  HydraError,
+  hydraCollectionFor,
+  hydraRelations,
+  isHydraConfigured,
+} from "~/server/clients/hydradb";
+import {
+  type RecalledMemory,
   removeMemory,
   searchMemories,
   storeMemory,
@@ -13,9 +19,11 @@ import {
   type AssistantMemoryItem,
   type CorrectMemoryInput,
   type ForgetMemoryInput,
+  type ForgetVerification,
   type RecallMemoriesInput,
   type RecallMemoriesOutput,
   type SaveMemoryInput,
+  type WriteVerification,
 } from "./memory.schema";
 import { provenanceTags, readProvenance } from "./provenance";
 
@@ -66,10 +74,134 @@ function gateway(verb: string, err: unknown): never {
   });
 }
 
+function sameText(a: string, b: string): boolean {
+  const norm = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
+  return norm(a) === norm(b);
+}
+
+// A fresh recall across every bucket, exactly as the page would run it.
+async function recallHits(
+  instanceId: string,
+  query: string,
+): Promise<RecalledMemory[]> {
+  const buckets = await db.memoryBucket.findMany({
+    where: { instanceId },
+    select: { slug: true },
+  });
+  return searchMemories({
+    instanceId,
+    query,
+    buckets: buckets.map((bucket) => bucket.slug),
+    limit: 10,
+  });
+}
+
+// After a save or correction: is the new text recalled under this id, and
+// does any copy of the previous text still come back (the item itself or a
+// chunk derived from it)?
+async function verifyWrite(
+  instanceId: string,
+  id: string,
+  text: string,
+  previousText: string | undefined,
+): Promise<WriteVerification> {
+  try {
+    const current = await recallHits(instanceId, text);
+    const present = current.some(
+      (hit) => hit.id === id && sameText(hit.content, text),
+    );
+    const staleHits =
+      previousText && !sameText(previousText, text)
+        ? (await recallHits(instanceId, previousText)).filter((hit) =>
+            sameText(hit.content, previousText),
+          ).length
+        : 0;
+    if (staleHits > 0) {
+      return {
+        status: "stale",
+        present,
+        staleHits,
+        notice: `${staleHits} recall hit${staleHits === 1 ? "" : "s"} still carr${staleHits === 1 ? "ies" : "y"} the previous text.`,
+      };
+    }
+    if (!present) {
+      return {
+        status: "unverified",
+        present,
+        staleHits,
+        notice:
+          "HydraDB accepted the write but a recall does not return it yet (it may still be indexing). Recall again in a moment.",
+      };
+    }
+    return { status: "verified", present, staleHits, notice: null };
+  } catch {
+    return {
+      status: "unverified",
+      present: false,
+      staleHits: 0,
+      notice: "HydraDB accepted the write but the follow-up recall failed.",
+    };
+  }
+}
+
+// After a forget: does a recall for the text still return the id or its
+// text (derived chunks share the id), and does the graph still attribute
+// relations to the id?
+async function verifyForgotten(
+  instanceId: string,
+  id: string,
+  text: string | undefined,
+): Promise<ForgetVerification> {
+  try {
+    const residualHits = text
+      ? (await recallHits(instanceId, text)).filter(
+          (hit) => hit.id === id || sameText(hit.content, text),
+        ).length
+      : 0;
+    let residualRelations = 0;
+    try {
+      const { relations } = await hydraRelations({
+        sourceId: id,
+        type: "memory",
+        collection: hydraCollectionFor(instanceId),
+        limit: 50,
+      });
+      residualRelations = relations.length;
+    } catch (err) {
+      // No source any more is the outcome we want.
+      if (!(err instanceof HydraError && err.status === 404)) throw err;
+    }
+    if (residualHits > 0 || residualRelations > 0) {
+      return {
+        status: "residual",
+        residualHits,
+        residualRelations,
+        notice: `After the delete, ${residualHits} recall hit${residualHits === 1 ? "" : "s"} and ${residualRelations} graph relation${residualRelations === 1 ? "" : "s"} still came back for this memory.`,
+      };
+    }
+    return {
+      status: "gone",
+      residualHits: 0,
+      residualRelations: 0,
+      notice: text
+        ? null
+        : "Checked the graph only; recall was not re-run because no text was supplied.",
+    };
+  } catch {
+    return {
+      status: "unchecked",
+      residualHits: 0,
+      residualRelations: 0,
+      notice:
+        "The delete succeeded but the follow-up recall could not be run. Recall again to confirm.",
+    };
+  }
+}
+
 export async function saveAssistantMemory(
   userId: string,
   input: SaveMemoryInput,
-): Promise<{ item: AssistantMemoryItem }> {
+): Promise<{ item: AssistantMemoryItem; verification: WriteVerification }> {
   const instanceId = await instanceIdFor(userId);
   await ensureBucketsSeeded(instanceId);
   const at = new Date();
@@ -91,6 +223,7 @@ export async function saveAssistantMemory(
       provenance: readProvenance(metadata, userId),
       tainted: true,
     },
+    verification: await verifyWrite(instanceId, id, input.text, undefined),
   };
 }
 
@@ -144,7 +277,7 @@ export async function recallAssistantMemories(
 export async function correctAssistantMemory(
   userId: string,
   input: CorrectMemoryInput,
-): Promise<{ item: AssistantMemoryItem }> {
+): Promise<{ item: AssistantMemoryItem; verification: WriteVerification }> {
   const instanceId = await instanceIdFor(userId);
   const at = new Date();
   const metadata = provenanceTags({ userId, at, correctedAt: at });
@@ -173,13 +306,19 @@ export async function correctAssistantMemory(
       provenance: readProvenance(metadata, userId),
       tainted: true,
     },
+    verification: await verifyWrite(
+      instanceId,
+      id,
+      input.text,
+      input.previousText,
+    ),
   };
 }
 
 export async function forgetAssistantMemory(
   userId: string,
   input: ForgetMemoryInput,
-): Promise<{ id: string; forgotten: true }> {
+): Promise<{ id: string; forgotten: true; verification: ForgetVerification }> {
   const instanceId = await instanceIdFor(userId);
   try {
     // Strict delete: a 409 (still indexing) is an error, not a silent no-op.
@@ -194,5 +333,9 @@ export async function forgetAssistantMemory(
       where: { id: input.id.slice(LEGACY_PREFIX.length), instanceId },
     });
   }
-  return { id: input.id, forgotten: true };
+  return {
+    id: input.id,
+    forgotten: true,
+    verification: await verifyForgotten(instanceId, input.id, input.text),
+  };
 }

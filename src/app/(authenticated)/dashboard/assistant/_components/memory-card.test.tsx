@@ -45,6 +45,7 @@ vi.mock("~/clients/trpc", () => ({
 vi.mock("~/components/core/toast-notifications", () => ({
   trpcToastOnError: vi.fn(),
   showSuccessToast: vi.fn(),
+  showInfoToast: vi.fn(),
 }));
 
 function recalled(): RecallMemoriesOutput {
@@ -83,10 +84,25 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.recallState.isPending = false;
   mocks.recallState.data = undefined;
-  mocks.save.mockResolvedValue({ item: { id: "mem_new" } });
+  const verification = {
+    status: "verified",
+    present: true,
+    staleHits: 0,
+    notice: null,
+  };
+  mocks.save.mockResolvedValue({ item: { id: "mem_new" }, verification });
   mocks.recall.mockResolvedValue(recalled());
-  mocks.correct.mockResolvedValue({ item: { id: "mem_one" } });
-  mocks.forget.mockResolvedValue({ id: "mem_one", forgotten: true });
+  mocks.correct.mockResolvedValue({ item: { id: "mem_one" }, verification });
+  mocks.forget.mockResolvedValue({
+    id: "mem_one",
+    forgotten: true,
+    verification: {
+      status: "gone",
+      residualHits: 0,
+      residualRelations: 0,
+      notice: null,
+    },
+  });
 });
 afterEach(cleanup);
 
@@ -144,6 +160,7 @@ describe("MemoryCard", () => {
       expect(mocks.correct).toHaveBeenCalledWith({
         id: "mem_one",
         text: "Sam prefers Thursday calls",
+        previousText: "<img src=x onerror=alert(1)> Sam prefers Tuesday calls",
         confirm: true,
       }),
     );
@@ -158,6 +175,7 @@ describe("MemoryCard", () => {
     await waitFor(() =>
       expect(mocks.forget).toHaveBeenCalledWith({
         id: "mem_two",
+        text: "Legacy note",
         confirm: true,
       }),
     );
