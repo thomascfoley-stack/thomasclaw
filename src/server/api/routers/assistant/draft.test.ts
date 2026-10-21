@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   config: {
     ASSISTANT_BRIEF_ENABLED: "true",
     ASSISTANT_BRIEF_ALLOWED_EMAILS: "owner@example.com",
+    ASSISTANT_DRAFTS_ENABLED: "true",
   },
 }));
 vi.mock("~/server/auth", () => ({ auth: { api: { getSession: vi.fn() } } }));
@@ -57,6 +58,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.config.ASSISTANT_BRIEF_ENABLED = "true";
   mocks.config.ASSISTANT_BRIEF_ALLOWED_EMAILS = "owner@example.com";
+  mocks.config.ASSISTANT_DRAFTS_ENABLED = "true";
   mocks.create.mockResolvedValue({
     outcome: "unknown",
     notice: "synthetic",
@@ -75,6 +77,20 @@ describe("assistant.createReplyDraft", () => {
       createCaller(context("other@example.com")).createReplyDraft(input),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     mocks.config.ASSISTANT_BRIEF_ENABLED = "false";
+    await expect(
+      createCaller(context()).createReplyDraft(input),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    // The brief gate alone is not enough: the write has its own flag.
+    mocks.config.ASSISTANT_BRIEF_ENABLED = "true";
+    mocks.config.ASSISTANT_DRAFTS_ENABLED = "false";
+    await expect(
+      createCaller(context()).createReplyDraft(input),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    mocks.config.ASSISTANT_DRAFTS_ENABLED = undefined as unknown as string;
     await expect(
       createCaller(context()).createReplyDraft(input),
     ).rejects.toMatchObject({

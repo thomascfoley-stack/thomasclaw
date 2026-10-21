@@ -17,7 +17,13 @@ import { ReplyDraftDialog } from "./reply-draft-dialog";
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-export function BriefResults({ data }: { data: AssistantBrief }) {
+export function BriefResults({
+  data,
+  draftsEnabled = false,
+}: {
+  data: AssistantBrief;
+  draftsEnabled?: boolean;
+}) {
   const statuses = {
     ready: "Ready",
     partial: "Partial results",
@@ -179,7 +185,7 @@ export function BriefResults({ data }: { data: AssistantBrief }) {
                           <ExternalLink aria-hidden="true" className="size-3" />
                         </a>
                       )}
-                      <ReplyDraftDialog message={message} />
+                      {draftsEnabled && <ReplyDraftDialog message={message} />}
                     </div>
                   </li>
                 ))}

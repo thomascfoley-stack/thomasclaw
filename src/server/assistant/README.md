@@ -8,6 +8,19 @@ The pilot is off by default. Set `ASSISTANT_BRIEF_ENABLED=true` to expose it to 
 
 The user presses **Generate brief** to authorize a read of their connected sources. There is no source prefetch, automatic retry, mount/focus/reconnect refresh or scheduled job. Results leave the query cache when the view unmounts; the existing API responds with `Cache-Control: no-store`. Source text is rendered as escaped text, never HTML, markdown instructions, automatic images or link previews.
 
+## Capability boundary and bypass audit
+
+Writes are gated twice. `ASSISTANT_DRAFTS_ENABLED=true` (default off) is required on top of the brief gate for `assistant.createReplyDraft`, so merging this code never enables a write; the page hides the draft UI and the procedure refuses without it. Meeting prep needs per-user consent as well; memory writes go to the user's own HydraDB collection.
+
+`boundary.test.ts` enforces that nothing outside `src/server/assistant`, `src/server/api/routers/assistant` and the Assistant page imports the prep, draft or memory modules (only `access.ts` is shared, for the nav and page gate), that the Assistant router is mounted only at the tRPC root, and that the agent runtime, `src/server/clients` and every `src/app/api` route carry no Assistant import. Every Assistant procedure is a `protectedProcedure` behind the gate; the tenant is always the session user, the Composio id and connected-account id are derived from that user, and HydraDB operations use that user's instance collection.
+
+Audit of the other paths that can act as the user (inspected 2026-10-21; none of them can reach Assistant code):
+
+- **Chat agent** (`agent/setup.ts`, used by `/api/chat`, `/api/chat/continue`, `/api/telegram-webhook`, `/api/voice-turn` and cron execution): loads `session.tools()` from Composio, i.e. the meta tools (`COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_MANAGE_CONNECTIONS`, `COMPOSIO_MULTI_EXECUTE_TOOL`) that can execute any tool on the user's own connections. That includes Gmail send tools today. This is pre-existing, outside the Assistant, and not changed by these slices. It means a draft the Assistant creates in the user's Gmail can later be sent by the user in Gmail or by the user's chat agent on their instruction; the Assistant itself has no send path (see `draft/no-send-path.test.ts`). Restricting the chat agent's send tools is a chat-policy decision for the owner (handoff step 3), not made here.
+- **MCP servers** (`server/clients/mcp.ts`): user-configured, loaded into the same chat agent; same status as above.
+- **Shell:** no shell or code-execution tool exists in the agent runtime.
+- **Radar** (`server/radar`): its own gate (`radarProcedure`) and ledger; executes `GMAIL_CREATE_EMAIL_DRAFT` for Radar users only and never imports Assistant code.
+
 ## Read boundaries
 
 - Gmail: the connected mailbox profile, at most 10 message ids from the inbox/last-seven-days query, then headers/labels in `metadata` format. No bodies or attachments are requested or returned. The sample is not guaranteed to be the latest ten messages. Identity comes from the connected mailbox profile, never the app login email. Alias-only recipients are not included in this pilot.
@@ -40,7 +53,7 @@ Tests use synthetic provider and model responses (`vi.mock("ai")`); the model is
 
 ## Reply drafts (`draft/`)
 
-The Assistant's only write, with its own boundary: `assistant.createReplyDraft` is a separate procedure with its own input contract (`confirm: true` is required), its own slug whitelist (`GMAIL_GET_PROFILE`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`, `GMAIL_CREATE_EMAIL_DRAFT`, `GMAIL_GET_DRAFT`), and a separate confirmation dialog in the UI. It reuses Radar's `GMAIL_CREATE_EMAIL_DRAFT` call shape, not its action ledger.
+The Assistant's only write, with its own boundary: `assistant.createReplyDraft` is behind `ASSISTANT_DRAFTS_ENABLED` (default off) in addition to the brief gate, and is a separate procedure with its own input contract (`confirm: true` is required), its own slug whitelist (`GMAIL_GET_PROFILE`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`, `GMAIL_CREATE_EMAIL_DRAFT`, `GMAIL_GET_DRAFT`), and a separate confirmation dialog in the UI. It reuses Radar's `GMAIL_CREATE_EMAIL_DRAFT` call shape, not its action ledger.
 
 - **Recipient from the source, never from input.** The caller names an inbox message id; the server re-reads that message's metadata as the user, takes its single `From` address as the recipient, and refuses (`PRECONDITION_FAILED`) when the sender is the user's own mailbox address, the message is labelled SENT/DRAFT/SPAM/TRASH, or the sender is ambiguous. `Reply-To` is not honoured in this slice. The user writes subject and body; no model is involved on this path.
 - **One write, then proof.** The draft is created in the user's own Gmail (`thread_id` of the source when known, plain text), then read back by its id with `GMAIL_GET_DRAFT`. The result reports `verified` (same id, DRAFT label, expected recipient and subject), `mismatch` (found but different) or `unverified` (read-back failed). A write that times out or returns no id is an `unknown` outcome: Gmail may hold the draft, and nothing retries it.
