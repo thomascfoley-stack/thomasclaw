@@ -53,6 +53,7 @@ import { updateBucket } from "./updateBucket";
 import { deleteBucket } from "./deleteBucket";
 import { getCustomModels } from "./getCustomModels";
 import { getClaudeModels } from "./getClaudeModels";
+import { getHouseModels } from "./getHouseModels";
 import { addCustomModel } from "./addCustomModel";
 import { deleteCustomModel } from "./deleteCustomModel";
 import { getMcpServers } from "./getMcpServers";
@@ -121,6 +122,7 @@ export const trustclawRouter = router({
   deleteBucket,
   getCustomModels,
   getClaudeModels,
+  getHouseModels,
   addCustomModel,
   deleteCustomModel,
   getMcpServers,

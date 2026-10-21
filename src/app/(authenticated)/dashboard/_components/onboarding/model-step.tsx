@@ -8,7 +8,6 @@ import { onboardingModelSchema } from "~/server/api/routers/trustclaw/createInst
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { HOUSE_MODELS } from "./onboarding.consts";
 import { StepLayout, itemVariants } from "./step-layout";
 import { ModelGridSkeleton } from "./model-step.skeleton";
 
@@ -85,6 +84,12 @@ export function ModelStep({
     error: claudeError,
     refetch: refetchClaude,
   } = trpc.trustclaw.getClaudeModels.useQuery();
+  const {
+    data: houseData,
+    isLoading: houseLoading,
+    error: houseError,
+    refetch: refetchHouse,
+  } = trpc.trustclaw.getHouseModels.useQuery();
 
   const handleModelChange = (val: string) => {
     const model = onboardingModelSchema.safeParse(val);
@@ -110,11 +115,29 @@ export function ModelStep({
         <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
           Free - no key needed
         </p>
-        <ModelGrid
-          options={HOUSE_MODELS}
-          value={value}
-          onSelect={handleModelChange}
-        />
+        {houseLoading ? (
+          <ModelGridSkeleton />
+        ) : houseError ? (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the free models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchHouse()}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <ModelGrid
+            options={houseData?.models ?? []}
+            value={value}
+            onSelect={handleModelChange}
+          />
+        )}
       </motion.div>
 
       <motion.div variants={itemVariants} className="space-y-2 text-left">

@@ -25,7 +25,6 @@ import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
-import { HOUSE_MODELS } from "~/app/(authenticated)/dashboard/_components/onboarding/onboarding.consts";
 import { Spinner } from "~/components/ui/spinner";
 
 interface ModelSettingsProps {
@@ -68,6 +67,12 @@ export function ModelSettings({
     refetch: refetchClaude,
   } = trpc.trustclaw.getClaudeModels.useQuery();
   const claudeModels = claudeData?.models ?? [];
+  const {
+    data: houseData,
+    error: houseError,
+    refetch: refetchHouse,
+  } = trpc.trustclaw.getHouseModels.useQuery();
+  const houseModels = houseData?.models ?? [];
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Retry transient cold-start 5xx (the write is idempotent) so a Vercel-edge
@@ -105,7 +110,7 @@ export function ModelSettings({
       </SelectGroup>
       <SelectGroup>
         <SelectLabel>On the house</SelectLabel>
-        {HOUSE_MODELS.map((m) => (
+        {houseModels.map((m) => (
           <SelectItem key={m.value} value={m.value}>
             <span>{m.label}</span>
             <span className="text-muted-foreground ml-2">
@@ -168,6 +173,21 @@ export function ModelSettings({
               variant="outline"
               size="sm"
               onClick={() => void refetchClaude()}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+        {houseError && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the free models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchHouse()}
             >
               Try again
             </Button>

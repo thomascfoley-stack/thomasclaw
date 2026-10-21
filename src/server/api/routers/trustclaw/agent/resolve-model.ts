@@ -10,7 +10,9 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { db } from "~/server/clients/db";
 import { decryptSecret } from "~/server/clients/crypto";
 import { findClaudeModel } from "~/server/clients/anthropic-models";
+import { listProviderModelIds } from "~/server/clients/provider-models";
 import { env } from "~/env";
+import { newestInLine } from "./house-model-line";
 
 // OpenAI-compatible providers (identical wire format, different base URL) - lets
 // users bring DeepSeek, Kimi/Moonshot, OpenRouter, Groq, etc. with their own key.
@@ -29,44 +31,72 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 // "House" models ride OWNER-funded keys - free to every user, billed to the
 // owner. Each prefers its native provider key (if set), else the shared
 // OpenRouter key.
-// The "house/..." ids are stable routing keys stored on instances - upgrade
-// the concrete provider model HERE and every user upgrades with it.
-// Ids verified against the providers' live catalogs 2026-07-16.
+// The "house/..." ids are stable routing keys stored on instances. A slot with
+// a `follow` line serves the provider's newest release in that line, read live
+// from the provider's /models list (house-model-line.ts), so every user
+// upgrades when DeepSeek/Moonshot ship one; nativeModel/openrouterModel are
+// its floor and what it serves if the list can't be read. Slots without
+// `follow` stay pinned. Ids verified against the providers' live catalogs
+// 2026-07-16.
 const HOUSE_MODELS: Record<
   string,
-  { nativeBaseURL: string; nativeModel: string; openrouterModel: string }
+  {
+    nativeBaseURL: string;
+    nativeModel: string;
+    openrouterModel: string;
+    follow?: { native: RegExp; openrouter: RegExp };
+  }
 > = {
   "house/kimi-k3": {
     nativeBaseURL: "https://api.moonshot.ai/v1",
-    // Moonshot's new flagship (launched 2026-07-16): 2.8T MoE, 1M ctx. Only
-    // one API model id shipped at launch - no highspeed/turbo tier yet.
+    // Moonshot's flagship line (K3 launched 2026-07-16: 2.8T MoE, 1M ctx).
     nativeModel: "kimi-k3",
     openrouterModel: "moonshotai/kimi-k3",
+    follow: {
+      native: /^kimi-k(\d+(?:\.\d+)*)$/,
+      openrouter: /^moonshotai\/kimi-k(\d+(?:\.\d+)*)$/,
+    },
   },
   "house/deepseek": {
     nativeBaseURL: "https://api.deepseek.com/v1",
     nativeModel: "deepseek-v4-flash",
     openrouterModel: "deepseek/deepseek-v4-flash",
+    follow: {
+      native: /^deepseek-v(\d+(?:\.\d+)*)-flash$/,
+      openrouter: /^deepseek\/deepseek-v(\d+(?:\.\d+)*)-flash$/,
+    },
   },
   "house/deepseek-pro": {
     nativeBaseURL: "https://api.deepseek.com/v1",
     nativeModel: "deepseek-v4-pro",
     openrouterModel: "deepseek/deepseek-v4-pro",
+    follow: {
+      native: /^deepseek-v(\d+(?:\.\d+)*)-pro$/,
+      openrouter: /^deepseek\/deepseek-v(\d+(?:\.\d+)*)-pro$/,
+    },
   },
   "house/kimi-k2": {
     nativeBaseURL: "https://api.moonshot.ai/v1",
-    // K2.7 Code - Moonshot's current flagship (256K ctx, ~30% fewer thinking
-    // tokens than the k2.6 this used to pin).
+    // Moonshot's coding line (K2.7 Code: 256K ctx, ~30% fewer thinking tokens
+    // than the k2.6 this used to pin).
     nativeModel: "kimi-k2.7-code",
     openrouterModel: "moonshotai/kimi-k2.7-code",
+    follow: {
+      native: /^kimi-k(\d+(?:\.\d+)*)-code$/,
+      openrouter: /^moonshotai\/kimi-k(\d+(?:\.\d+)*)-code$/,
+    },
   },
   "house/kimi-k2.7-highspeed": {
     nativeBaseURL: "https://api.moonshot.ai/v1",
-    // Same weights as kimi-k2.7-code served ~180-260 tok/s at 2x the price.
-    // OpenRouter doesn't carry the highspeed tier - the fallback serves the
-    // standard variant (same model, slower).
+    // The coding line served ~180-260 tok/s at 2x the price. OpenRouter
+    // doesn't carry the highspeed tier - the fallback serves the standard
+    // variant (same model, slower).
     nativeModel: "kimi-k2.7-code-highspeed",
     openrouterModel: "moonshotai/kimi-k2.7-code",
+    follow: {
+      native: /^kimi-k(\d+(?:\.\d+)*)-code-highspeed$/,
+      openrouter: /^moonshotai\/kimi-k(\d+(?:\.\d+)*)-code$/,
+    },
   },
   "house/kimi-k2.6": {
     nativeBaseURL: "https://api.moonshot.ai/v1",
@@ -90,37 +120,87 @@ function houseNativeKey(modelId: string): string | undefined {
   return undefined;
 }
 
+type HouseRoute = {
+  baseURL: string;
+  apiKey: string;
+  pinnedModel: string;
+  line: RegExp | undefined;
+};
+
 // The owner-funded route for a house model id: the native provider key if
 // set, else the shared OpenRouter key; null when neither is configured (or
-// the id is not a house model). Never throws. Also used server-side outside
-// chat (Radar's signal-quality judge, docs/competitor-radar.md 4.9).
-export function resolveHouseModel(
-  modelId: string,
-): { model: LanguageModel; providerModelId: string } | null {
-  const houseRoute = HOUSE_MODELS[modelId];
-  if (!houseRoute) return null;
+// the id is not a house model).
+function houseRoute(modelId: string): HouseRoute | null {
+  const slot = HOUSE_MODELS[modelId];
+  if (!slot) return null;
   const nativeKey = houseNativeKey(modelId);
   if (nativeKey) {
-    // .chat() = Chat Completions API. The default callable uses the OpenAI
-    // Responses API (/v1/responses), which DeepSeek/Moonshot don't implement.
     return {
-      model: createOpenAI({
-        apiKey: nativeKey,
-        baseURL: houseRoute.nativeBaseURL,
-      }).chat(houseRoute.nativeModel),
-      providerModelId: houseRoute.nativeModel,
+      baseURL: slot.nativeBaseURL,
+      apiKey: nativeKey,
+      pinnedModel: slot.nativeModel,
+      line: slot.follow?.native,
     };
   }
   if (env.OPENROUTER_API_KEY) {
     return {
-      model: createOpenAI({
-        apiKey: env.OPENROUTER_API_KEY,
-        baseURL: OPENROUTER_BASE_URL,
-      }).chat(houseRoute.openrouterModel),
-      providerModelId: houseRoute.openrouterModel,
+      baseURL: OPENROUTER_BASE_URL,
+      apiKey: env.OPENROUTER_API_KEY,
+      pinnedModel: slot.openrouterModel,
+      line: slot.follow?.openrouter,
     };
   }
   return null;
+}
+
+// The provider model a route serves now: the newest in its line, else pinned.
+async function currentModel(route: HouseRoute): Promise<string> {
+  if (!route.line) return route.pinnedModel;
+  const available = await listProviderModelIds(route.baseURL, route.apiKey);
+  return newestInLine(route.pinnedModel, route.line, available);
+}
+
+function houseLanguageModel(
+  route: HouseRoute,
+  providerModelId: string,
+): { model: LanguageModel; providerModelId: string } {
+  // .chat() = Chat Completions API. The default callable uses the OpenAI
+  // Responses API (/v1/responses), which DeepSeek/Moonshot don't implement.
+  return {
+    model: createOpenAI({ apiKey: route.apiKey, baseURL: route.baseURL }).chat(
+      providerModelId,
+    ),
+    providerModelId,
+  };
+}
+
+// A house model on its PINNED provider model. Never throws. Radar's
+// signal-quality judge (docs/competitor-radar.md 4.9) uses this so its scoring
+// doesn't shift under it when a provider ships a new release; chat uses
+// resolveCurrentHouseModel.
+export function resolveHouseModel(
+  modelId: string,
+): { model: LanguageModel; providerModelId: string } | null {
+  const route = houseRoute(modelId);
+  return route ? houseLanguageModel(route, route.pinnedModel) : null;
+}
+
+// A house model on the newest release in its line. Never throws.
+export async function resolveCurrentHouseModel(
+  modelId: string,
+): Promise<{ model: LanguageModel; providerModelId: string } | null> {
+  const route = houseRoute(modelId);
+  return route ? houseLanguageModel(route, await currentModel(route)) : null;
+}
+
+// The provider model each house slot serves right now, for the pickers'
+// labels. A slot with no key configured reports its pinned native model.
+export async function currentHouseProviderModelId(
+  modelId: string,
+): Promise<string | null> {
+  const route = houseRoute(modelId);
+  if (route) return currentModel(route);
+  return HOUSE_MODELS[modelId]?.nativeModel ?? null;
 }
 
 // First-party + OpenAI-compatible providers we can call directly with a user's key.
@@ -205,7 +285,7 @@ export async function resolveAgentModel(
   // isn't treated as a BYO custom model below. Prefer the native provider key;
   // fall back to the shared OpenRouter key.
   if (isHouseModel(modelId)) {
-    const house = resolveHouseModel(modelId);
+    const house = await resolveCurrentHouseModel(modelId);
     if (house) return house.model;
     missingKey(
       "This house model isn't set up yet - the owner needs to add its API key.",

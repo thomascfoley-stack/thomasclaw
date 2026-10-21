@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { getRedis } from "~/server/clients/redis";
+import { createCatalogCache } from "~/server/clients/catalog-cache";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
 
 // Live Claude catalog from Anthropic's Models API (GET /v1/models - free,
@@ -9,12 +9,7 @@ import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createIn
 // static list below only covers keyless users and API outages.
 
 const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models";
-const CACHE_TTL_SECONDS = 60 * 60;
-// A failed listing falls back to the static list - retry it sooner than a
-// successful one so a transient outage doesn't hide new models for an hour.
-const FAILURE_TTL_SECONDS = 5 * 60;
 const MAX_PAGES = 10;
-const MEMORY_CACHE_LIMIT = 1_000;
 
 const claudeModelSchema = z.object({
   id: z.string(),
@@ -25,11 +20,7 @@ const claudeModelSchema = z.object({
 });
 export type ClaudeModel = z.infer<typeof claudeModelSchema>;
 
-const claudeCatalogSchema = z.object({
-  models: z.array(claudeModelSchema),
-  live: z.boolean(),
-});
-export type ClaudeCatalog = z.infer<typeof claudeCatalogSchema>;
+export type ClaudeCatalog = { models: ClaudeModel[]; live: boolean };
 
 const modelsPageSchema = z.object({
   data: z.array(
@@ -146,20 +137,16 @@ const FALLBACK_CLAUDE_MODELS: ClaudeModel[] = [
   },
 ];
 
-const FALLBACK_CATALOG: ClaudeCatalog = {
-  models: FALLBACK_CLAUDE_MODELS,
-  live: false,
-};
-
-const memoryCache = new Map<
-  string,
-  { catalog: ClaudeCatalog; expiresAt: number }
->();
+const catalogCache = createCatalogCache({
+  name: "claude-models",
+  schema: z.array(claudeModelSchema),
+  ttlSeconds: 60 * 60,
+  failureTtlSeconds: 5 * 60,
+});
 
 // Never the raw key: cache entries are addressed by a hash of it.
 function cacheKey(apiKey: string): string {
-  const digest = createHash("sha256").update(apiKey).digest("hex");
-  return `claude-models:v1:${digest.slice(0, 32)}`;
+  return createHash("sha256").update(apiKey).digest("hex").slice(0, 32);
 }
 
 async function fetchCatalog(apiKey: string): Promise<ClaudeModel[]> {
@@ -193,65 +180,19 @@ async function fetchCatalog(apiKey: string): Promise<ClaudeModel[]> {
   return models;
 }
 
-function remember(key: string, catalog: ClaudeCatalog, ttlSeconds: number) {
-  if (memoryCache.size >= MEMORY_CACHE_LIMIT) memoryCache.clear();
-  memoryCache.set(key, { catalog, expiresAt: Date.now() + ttlSeconds * 1000 });
-}
-
 // The Claude models this key can use, newest first as Anthropic lists them.
-// Cached per key (memory, then Redis) for an hour. Never throws: without a
-// key, or when listing fails, returns the static fallback (live: false).
+// Cached per key for an hour. Never throws: without a key, or when listing
+// fails, returns the static fallback (live: false).
 export async function getClaudeCatalog(
   apiKey: string | null,
 ): Promise<ClaudeCatalog> {
-  if (!apiKey) return FALLBACK_CATALOG;
-
-  const key = cacheKey(apiKey);
-  const cached = memoryCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.catalog;
-
-  const redis = getRedis();
-  if (redis) {
-    try {
-      const raw = await redis.get(key);
-      if (raw) {
-        const catalog = claudeCatalogSchema.parse(JSON.parse(raw));
-        remember(key, catalog, CACHE_TTL_SECONDS);
-        return catalog;
-      }
-    } catch (err) {
-      console.error(
-        "[anthropic-models] cache read failed",
-        err instanceof Error ? err.message : err,
-      );
-    }
-  }
-
-  try {
-    const catalog: ClaudeCatalog = {
-      models: await fetchCatalog(apiKey),
-      live: true,
-    };
-    remember(key, catalog, CACHE_TTL_SECONDS);
-    if (redis) {
-      try {
-        await redis.set(key, JSON.stringify(catalog), "EX", CACHE_TTL_SECONDS);
-      } catch (err) {
-        console.error(
-          "[anthropic-models] cache write failed",
-          err instanceof Error ? err.message : err,
-        );
-      }
-    }
-    return catalog;
-  } catch (err) {
-    console.error(
-      "[anthropic-models] listing failed, using fallback",
-      err instanceof Error ? err.message : err,
-    );
-    remember(key, FALLBACK_CATALOG, FAILURE_TTL_SECONDS);
-    return FALLBACK_CATALOG;
-  }
+  if (!apiKey) return { models: FALLBACK_CLAUDE_MODELS, live: false };
+  const { value, live } = await catalogCache(
+    cacheKey(apiKey),
+    () => fetchCatalog(apiKey),
+    FALLBACK_CLAUDE_MODELS,
+  );
+  return { models: value, live };
 }
 
 export async function findClaudeModel(

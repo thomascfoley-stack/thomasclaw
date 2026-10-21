@@ -13,8 +13,8 @@ export const claudeModelIdSchema = z
   .regex(CLAUDE_MODEL_ID_PATTERN, "Not a Claude model id");
 
 // Owner-funded house models selectable during onboarding (no user key needed).
-// Keep in sync with HOUSE_MODELS in agent/resolve-model.ts and the UI list in
-// onboarding.consts.ts.
+// Keep in sync with HOUSE_MODELS in agent/resolve-model.ts and the
+// descriptions in getHouseModels.ts.
 export const HOUSE_MODEL_IDS = [
   "house/kimi-k3",
   "house/kimi-k2",

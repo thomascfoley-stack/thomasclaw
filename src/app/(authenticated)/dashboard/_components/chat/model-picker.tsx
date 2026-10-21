@@ -11,19 +11,22 @@ import {
   PopoverTrigger,
 } from "~/components/ui/popover";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
-import { HOUSE_MODELS } from "../onboarding/onboarding.consts";
 import { ModelPickerRowsSkeleton } from "./model-picker.skeleton";
 
-type ClaudeModel =
+type ListedModel =
   RouterOutputs["trustclaw"]["getClaudeModels"]["models"][number];
 
 const DEFAULT_MODEL = "house/kimi-k3";
 
 // Short trigger label, e.g. "Opus 4.8" / "gpt-4o".
-function shortLabel(modelId: string, claudeModels: ClaudeModel[]): string {
+function shortLabel(
+  modelId: string,
+  claudeModels: ListedModel[],
+  houseModels: ListedModel[],
+): string {
   const preset = claudeModels.find((m) => m.value === modelId);
   if (preset) return preset.label.replace(/^Claude /, "");
-  const house = HOUSE_MODELS.find((m) => m.value === modelId);
+  const house = houseModels.find((m) => m.value === modelId);
   if (house) return house.label;
   return modelId.includes("/") ? (modelId.split("/")[1] ?? modelId) : modelId;
 }
@@ -47,13 +50,20 @@ export function ModelPicker() {
     error: claudeError,
     refetch: refetchClaude,
   } = trpc.trustclaw.getClaudeModels.useQuery();
+  const {
+    data: houseData,
+    isLoading: houseLoading,
+    error: houseError,
+    refetch: refetchHouse,
+  } = trpc.trustclaw.getHouseModels.useQuery();
   const current = instanceData?.instance?.anthropicModel ?? DEFAULT_MODEL;
   const customModels = customData?.models ?? [];
   const claudeModels = claudeData?.models ?? [];
+  const houseModels = houseData?.models ?? [];
   const [open, setOpen] = useState(false);
   // A failed fetch would otherwise show the default model as selected and an
   // empty Custom section - indistinguishable from having none.
-  const loadError = instanceError ?? customError ?? claudeError;
+  const loadError = instanceError ?? customError ?? claudeError ?? houseError;
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Cold-starting the heavy tRPC function can 503 at the Vercel edge even
@@ -102,7 +112,7 @@ export function ModelPicker() {
           size="sm"
           className="text-muted-foreground hover:text-foreground h-7 gap-1 rounded-lg px-2 text-xs font-medium"
         >
-          {shortLabel(current, claudeModels)}
+          {shortLabel(current, claudeModels, houseModels)}
           <ChevronDown className="size-3 opacity-60" />
         </Button>
       </PopoverTrigger>
@@ -123,6 +133,7 @@ export function ModelPicker() {
                 if (instanceError) void refetchInstance();
                 if (customError) void refetchCustom();
                 if (claudeError) void refetchClaude();
+                if (houseError) void refetchHouse();
               }}
             >
               Try again
@@ -159,7 +170,8 @@ export function ModelPicker() {
         <div className="text-muted-foreground mt-1 px-2 py-1.5 text-xs font-semibold">
           On the house
         </div>
-        {HOUSE_MODELS.map((m) => (
+        {houseLoading && <ModelPickerRowsSkeleton />}
+        {houseModels.map((m) => (
           <button
             key={m.value}
             type="button"
