@@ -38,6 +38,17 @@ The first model-backed slice, behind the same gate. `assistant.prepareMeetings` 
 
 Tests use synthetic provider and model responses (`vi.mock("ai")`); the model is never called in tests. The live shape of Gmail `full` messages and Calendar attendee fields through Composio has not been verified by this slice.
 
+## Reply drafts (`draft/`)
+
+The Assistant's only write, with its own boundary: `assistant.createReplyDraft` is a separate procedure with its own input contract (`confirm: true` is required), its own slug whitelist (`GMAIL_GET_PROFILE`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`, `GMAIL_CREATE_EMAIL_DRAFT`, `GMAIL_GET_DRAFT`), and a separate confirmation dialog in the UI. It reuses Radar's `GMAIL_CREATE_EMAIL_DRAFT` call shape, not its action ledger.
+
+- **Recipient from the source, never from input.** The caller names an inbox message id; the server re-reads that message's metadata as the user, takes its single `From` address as the recipient, and refuses (`PRECONDITION_FAILED`) when the sender is the user's own mailbox address, the message is labelled SENT/DRAFT/SPAM/TRASH, or the sender is ambiguous. `Reply-To` is not honoured in this slice. The user writes subject and body; no model is involved on this path.
+- **One write, then proof.** The draft is created in the user's own Gmail (`thread_id` of the source when known, plain text), then read back by its id with `GMAIL_GET_DRAFT`. The result reports `verified` (same id, DRAFT label, expected recipient and subject), `mismatch` (found but different) or `unverified` (read-back failed). A write that times out or returns no id is an `unknown` outcome: Gmail may hold the draft, and nothing retries it.
+- **No send path.** `draft/no-send-path.test.ts` scans every non-test source file under `src/server/assistant`, `src/server/api/routers/assistant` and the Assistant page for `GMAIL_SEND_EMAIL`, `GMAIL_SEND_DRAFT`, `GMAIL_REPLY_TO_THREAD` and `GMAIL_FORWARD_MESSAGE`.
+- **Not in this slice:** no model-drafted text, no attachments or HTML, no updating or deleting drafts, no sends, no ledger, no scheduling.
+
+Tests use synthetic provider responses. The live `GMAIL_GET_DRAFT` response shape through Composio has not been verified by this slice; `mismatch`/`unverified` exist so a shape difference is reported rather than mistaken for success.
+
 ## Reuse assessment
 
 Inspected Clira at `e0a23372c2a1d1b9eaf562b92030dc88526dd379` and LangChain EAIA at `758db7174223da7864feea7c9f8d1aba12923037`. Both inspected repositories carry MIT licences. No upstream code or prompt text is copied into this preparation; any later substantial copying must retain the applicable copyright and licence notice.
@@ -74,5 +85,5 @@ One conversation per instance with `kind: "assistant"` (`thread/conversation.ts`
 1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.
 2. Meeting prep now exists (above). Live verification against a consenting test account is still required before relying on it.
 3. Before memory integration, reuse HydraDB and verify provenance-aware correction/forget behavior rather than adding another store.
-4. The current Radar ledger is Radar-specific, not a tenant-safe general email executor. Do not enable sends or unattended outbound loops until shared policy, approvals and unknown-outcome handling are independently verified across every tool route.
+4. The current Radar ledger is Radar-specific, not a tenant-safe general email executor. Reply drafts (above) deliberately reuse only its Gmail call shape. Do not enable sends or unattended outbound loops until shared policy, approvals and unknown-outcome handling are independently verified across every tool route.
 5. Full Assistant-mode readiness, settings/consent, cross-chat policy, scheduling, drafts, memory, channel routing, vaults, payments and financial transactions are not delivered by this pilot.

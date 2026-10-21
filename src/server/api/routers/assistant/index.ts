@@ -1,4 +1,5 @@
 import { router } from "~/server/api/trpc";
+import { createReplyDraft } from "./createReplyDraft";
 import { getBrief } from "./getBrief";
 import { getPrepConsent } from "./getPrepConsent";
 import { grantPrepConsent } from "./grantPrepConsent";
@@ -15,4 +16,5 @@ export const assistantRouter = router({
   grantPrepConsent,
   revokePrepConsent,
   prepareMeetings,
+  createReplyDraft,
 });
