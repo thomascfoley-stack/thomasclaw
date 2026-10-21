@@ -1,4 +1,5 @@
 import moment from "moment-timezone";
+import { ASSISTANT_THREAD_DESCRIPTION } from "~/server/assistant/thread/prompt";
 import { PERSONA_CONTINUITY } from "../personalities";
 import { renderSkillsSection, type SkillForPrompt } from "../skills";
 
@@ -21,6 +22,9 @@ interface SystemPromptParams {
   hydra?: boolean;
   // Competitor Deal Radar tools, for users who pass the Radar gate.
   radar?: boolean;
+  // The Assistant thread: restricted tool set (reads plus Gmail drafts), no
+  // schedule/image tools, its own role section.
+  assistant?: boolean;
 }
 
 const DEFAULT_CONTINUITY = `### Continuity
@@ -182,7 +186,10 @@ const CUSTOM_TOOLS_DESCRIPTION = `## Your Custom Tools
 
 Beyond the Composio Tool Router, you have these built-in capabilities:
 
-{{MEMORY_SECTION}}{{HYDRA_SECTION}}### generate_image
+{{MEMORY_SECTION}}{{HYDRA_SECTION}}{{GENERAL_TOOLS_SECTION}}`;
+
+// Tools every ordinary chat has and the Assistant thread does not.
+const GENERAL_TOOLS_DESCRIPTION = `### generate_image
 Generate an image from a text prompt (returns a URL that's displayed inline in the chat). Use this when the user asks you to create, draw, design, or make an image, mockup, logo, or visual. Write a detailed prompt; pick a size (square/landscape/portrait) that fits the request.
 
 ### schedule
@@ -317,10 +324,17 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
         : params.hydra
           ? MEMORY_TOOLS_DESCRIPTION
           : MEMORY_UNAVAILABLE_NOTE,
-    ).replace("{{HYDRA_SECTION}}", hydraSection),
+    )
+      .replace("{{HYDRA_SECTION}}", hydraSection)
+      .replace(
+        "{{GENERAL_TOOLS_SECTION}}",
+        params.assistant ? "" : GENERAL_TOOLS_DESCRIPTION,
+      ),
   );
 
-  if (params.radar) {
+  if (params.assistant) {
+    sections.push(ASSISTANT_THREAD_DESCRIPTION);
+  } else if (params.radar) {
     sections.push(RADAR_TOOLS_DESCRIPTION);
   }
 
