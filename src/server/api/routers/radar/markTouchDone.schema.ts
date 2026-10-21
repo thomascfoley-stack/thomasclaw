@@ -9,6 +9,12 @@ export const markTouchDoneInput = z.object({
   touch: linkedinTouchSchema,
   personName: z.string().max(200).nullable().default(null),
   url: z.string().url().max(1000).nullable().default(null),
+  // A drafted touch (from the assistant) the user just did: that row is
+  // marked done instead of a new one being added.
+  draftActionId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
 });
 
 export type MarkTouchDoneInput = z.infer<typeof markTouchDoneInput>;

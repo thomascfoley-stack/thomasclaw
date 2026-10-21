@@ -9,6 +9,19 @@ vi.mock("~/server/clients/radar-slack", async (orig) => ({
   ...(await orig<typeof RadarSlackModule>()),
   ...(await import("./testing/harness")).slackMock,
 }));
+const composioMock = vi.hoisted(() => ({
+  execute:
+    vi.fn<
+      (
+        slug: string,
+        body: { userId: string; arguments: Record<string, string | boolean> },
+      ) => Promise<{ successful: boolean; data: unknown; error: string | null }>
+    >(),
+  getComposioForUser: vi.fn<(userId: string) => Promise<unknown>>(),
+}));
+vi.mock("~/server/clients/composio", () => ({
+  getComposioForUser: composioMock.getComposioForUser,
+}));
 
 import { RadarSlackError } from "~/server/clients/radar-slack";
 import type { SlackSharePayload } from "./action-payloads";
@@ -209,6 +222,103 @@ describe("executeRadarActionOnce", () => {
     const views = await listCompanyActions("company_1");
     expect(views.find((v) => v.id === b.id)?.status).toBe("unknown");
     expect(slackMock.sendRadarSlackMessage).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("email drafts through Gmail", () => {
+  async function emailDraft(to: string | null) {
+    return createAction({
+      kind: "email_draft",
+      riskClass: "r1",
+      status: "draft",
+      companyId: "company_1",
+      payload: {
+        to,
+        subject: "Your post on recall",
+        body: "Hi Priya",
+        rationale: "answers her post",
+      },
+      summary: "Email draft to Priya",
+      actor: ME,
+      previewHash: previewHashOf("Your post on recall\n\nHi Priya"),
+    });
+  }
+
+  beforeEach(() => {
+    composioMock.execute.mockReset();
+    composioMock.getComposioForUser.mockReset();
+    composioMock.getComposioForUser.mockResolvedValue({
+      client: { tools: { execute: composioMock.execute } },
+      composioUserId: "trustclaw_user_me",
+      instanceId: "inst_me",
+    });
+  });
+
+  it("creates the draft in the actor's Gmail once and records its id", async () => {
+    const row = await emailDraft("priya@example.com");
+    await approveAction({
+      actionId: row.id,
+      actor: ME,
+      previewHash: row.previewHash ?? "",
+    });
+    composioMock.execute.mockResolvedValue({
+      successful: true,
+      data: { id: "r-draft-1" },
+      error: null,
+    });
+    expect(await executeRadarActionOnce(row.id)).toEqual({
+      outcome: "sent",
+      externalId: "r-draft-1",
+    });
+    const [slug, body] = composioMock.execute.mock.calls[0] ?? [];
+    expect(slug).toBe("GMAIL_CREATE_EMAIL_DRAFT");
+    expect(body).toEqual({
+      userId: "trustclaw_user_me",
+      arguments: {
+        recipient_email: "priya@example.com",
+        subject: "Your post on recall",
+        body: "Hi Priya",
+        is_html: false,
+      },
+      dangerouslySkipVersionCheck: true,
+    });
+    expect(await executeRadarActionOnce(row.id)).toEqual({
+      outcome: "skipped",
+      reason: "not_approved",
+    });
+  });
+
+  it("releases when the recipient is missing or Gmail is not connected, freezes on a network error", async () => {
+    const noTo = await emailDraft(null);
+    await approveAction({
+      actionId: noTo.id,
+      actor: ME,
+      previewHash: noTo.previewHash ?? "",
+    });
+    expect(await executeRadarActionOnce(noTo.id)).toEqual({
+      outcome: "released",
+      error: "no_recipient",
+    });
+    expect(composioMock.execute).not.toHaveBeenCalled();
+
+    const row = await emailDraft("priya@example.com");
+    await approveAction({
+      actionId: row.id,
+      actor: ME,
+      previewHash: row.previewHash ?? "",
+    });
+    composioMock.execute.mockResolvedValueOnce({
+      successful: false,
+      data: null,
+      error: "No connected account found for gmail",
+    });
+    const released = await executeRadarActionOnce(row.id);
+    expect(released.outcome).toBe("released");
+    composioMock.execute.mockRejectedValueOnce(new Error("ECONNRESET"));
+    const unknown = await executeRadarActionOnce(row.id);
+    expect(unknown.outcome).toBe("unknown");
+    const views = await listCompanyActions("company_1");
+    expect(views.find((v) => v.id === row.id)?.status).toBe("unknown");
   });
 });
 

@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlarmClock,
   CheckCheck,
+  Mail,
+  MessageSquare,
   RotateCcw,
   Send,
   UserRound,
@@ -11,9 +14,11 @@ import {
 import type { RouterOutputs } from "~/clients/trpc";
 import { trpc } from "~/clients/trpc";
 import {
+  showInfoToast,
   showSuccessToast,
   showTrpcErrorToast,
 } from "~/components/core/toast-notifications";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
@@ -62,6 +67,7 @@ export function AccountActions({
   params: RadarParams;
 }) {
   const utils = trpc.useUtils();
+  const router = useRouter();
   const [draft, setDraft] = useState<ActionDraft | null>(null);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
@@ -69,6 +75,8 @@ export function AccountActions({
 
   const share = trpc.radar.shareAccountToSlack.useMutation();
   const setTriage = trpc.radar.setTriage.useMutation();
+  const requestDraft = trpc.radar.requestDraft.useMutation();
+  const setActive = trpc.trustclaw.setActiveConversation.useMutation();
 
   const companyId = account.company.id;
   const windowLabel = params.window;
@@ -105,6 +113,29 @@ export function AccountActions({
   const snoozed = account.triage.status === "snoozed";
   const done = account.triage.status === "done";
   const line = stateLine(account.triage);
+  const drafting = account.drafting.active;
+  const hasAssistant = account.drafting.hasAssistant;
+
+  const handleDraftEmail = async () => {
+    try {
+      await requestDraft.mutateAsync({ companyId, kind: "email_draft" });
+      showInfoToast("Drafting… this takes about a minute");
+      await utils.radar.getAccount.invalidate();
+    } catch (error) {
+      showTrpcErrorToast(error);
+    }
+  };
+
+  const handleOpenChat = async () => {
+    const id = account.drafting.conversationId;
+    if (!id) return;
+    try {
+      await setActive.mutateAsync({ id });
+      router.push("/dashboard");
+    } catch (error) {
+      showTrpcErrorToast(error);
+    }
+  };
 
   return (
     <section aria-label="Actions" className="space-y-2">
@@ -120,6 +151,40 @@ export function AccountActions({
           {share.isPending ? <Spinner /> : <Send />}
           Send to Slack
         </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          className={BUTTON_CLASS}
+          disabled={!hasAssistant || drafting || requestDraft.isPending}
+          title={
+            hasAssistant ? undefined : "Open Chat once to set up your assistant"
+          }
+          onClick={() => void handleDraftEmail()}
+        >
+          {requestDraft.isPending ? <Spinner /> : <Mail />}
+          Draft email
+        </Button>
+
+        {drafting && (
+          <Badge variant="secondary" className="gap-1.5">
+            <Spinner size="sm" />
+            Drafting…
+          </Badge>
+        )}
+
+        {account.drafting.conversationId && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={BUTTON_CLASS}
+            disabled={setActive.isPending}
+            onClick={() => void handleOpenChat()}
+          >
+            <MessageSquare />
+            Open in chat
+          </Button>
+        )}
 
         <Popover open={snoozeOpen} onOpenChange={setSnoozeOpen}>
           <PopoverTrigger asChild>
