@@ -23,6 +23,7 @@ vi.mock("./meeting-prep-card", () => ({ MeetingPrepCard: () => null }));
 vi.mock("./reply-draft-dialog", () => ({
   ReplyDraftDialog: () => <button type="button">Draft reply</button>,
 }));
+vi.mock("./memory-card", () => ({ MemoryCard: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 // The thread controls have their own queries and mutations; this file only
 // exercises the brief.

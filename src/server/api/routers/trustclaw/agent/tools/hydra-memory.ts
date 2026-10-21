@@ -6,6 +6,7 @@ import {
   hydraCollectionFor,
   hydraDeleteMemories,
   hydraIngestMemories,
+  type HydraMemoryMetadata,
   hydraQuery,
   hydraSaveMemories,
   hydraSaveMemory,
@@ -56,6 +57,12 @@ export async function storeMemory(
   instanceId: string,
   content: string,
   bucket: string,
+  options: {
+    // A caller-chosen stable id (an upsert replaces the item in place);
+    // default is a fresh one.
+    id?: string;
+    metadata?: Omit<HydraMemoryMetadata, "bucket">;
+  } = {},
 ): Promise<string> {
   requireMemoryLayer();
   const text = content.trim().slice(0, MAX_MEMORY_CHARS);
@@ -64,9 +71,10 @@ export async function storeMemory(
   // and a migration problem must never block a save.
   return hydraSaveMemory({
     collection: hydraCollectionFor(instanceId),
-    id: `mem_${randomUUID()}`,
+    id: options.id ?? `mem_${randomUUID()}`,
     text,
     bucket,
+    ...(options.metadata ? { metadata: options.metadata } : {}),
   });
 }
 
@@ -92,6 +100,7 @@ export interface RecalledMemory {
   content: string;
   bucket: string;
   relevance?: number;
+  metadata?: HydraMemoryMetadata;
 }
 
 // How many extra candidates to pull when filtering happens here rather than
@@ -159,7 +168,11 @@ export async function searchMemories(params: {
   // Rejection reasons are untyped; keep only real Errors.
   const failures: Error[] = settled.flatMap((r) =>
     r.status === "rejected"
-      ? [r.reason instanceof Error ? r.reason : new Error("memory search failed")]
+      ? [
+          r.reason instanceof Error
+            ? r.reason
+            : new Error("memory search failed"),
+        ]
       : [],
   );
   if (lists.length === 0) {
@@ -199,6 +212,7 @@ export async function searchMemories(params: {
       content: hit.content,
       bucket,
       relevance: hit.relevance,
+      ...(hit.metadata ? { metadata: hit.metadata } : {}),
     });
     if (out.length >= limit) break;
   }
