@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   sendTelegramMessageChunked: vi.fn(),
   scheduleNextFire: vi.fn(),
   cancelScheduledFire: vi.fn(),
+  notifyInstanceDevices: vi.fn(),
   fetch: vi.fn(),
 }));
 
@@ -49,6 +50,9 @@ vi.mock("~/server/clients/telegram", () => ({
 vi.mock("~/server/clients/qstash", () => ({
   scheduleNextFire: mocks.scheduleNextFire,
   cancelScheduledFire: mocks.cancelScheduledFire,
+}));
+vi.mock("~/server/assistant/push/devices", () => ({
+  notifyInstanceDevices: mocks.notifyInstanceDevices,
 }));
 
 import {
@@ -132,6 +136,7 @@ beforeEach(() => {
   mocks.sendTelegramMessageChunked.mockResolvedValue(undefined);
   mocks.scheduleNextFire.mockResolvedValue(undefined);
   mocks.cancelScheduledFire.mockResolvedValue(undefined);
+  mocks.notifyInstanceDevices.mockResolvedValue({ sent: 1, revoked: 0 });
 });
 
 afterEach(() => {
@@ -212,6 +217,24 @@ describe("runSingleCronJob", () => {
       "Here's the report.",
     );
     expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.notifyInstanceDevices).not.toHaveBeenCalled();
+  });
+
+  it("pushes a content-free notice when the daily brief is done", async () => {
+    mocks.jobFindUnique.mockResolvedValue({
+      ...job,
+      kind: ASSISTANT_BRIEF_JOB_KIND,
+    });
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob(params);
+
+    expect(finalizedRunStatus()).toBe("succeeded");
+    expect(mocks.notifyInstanceDevices).toHaveBeenCalledWith("inst_1", {
+      title: "Your daily brief is ready",
+      body: "Open your Assistant to read it.",
+      url: "/",
+    });
   });
 
   it("hands a budget-cut run to the continue route and keeps the run open", async () => {

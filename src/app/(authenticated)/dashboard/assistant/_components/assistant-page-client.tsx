@@ -13,6 +13,7 @@ import { BriefResults } from "./brief-results";
 import { BriefResultsSkeleton } from "./brief-results.skeleton";
 import { MeetingPrepCard } from "./meeting-prep-card";
 import { MemoryCard } from "./memory-card";
+import { WhatsAppLinkCard } from "./whatsapp-link-card";
 
 // draftsEnabled comes from the server page (ASSISTANT_DRAFTS_ENABLED plus the
 // brief gate); the procedure enforces the same flag, this only hides the UI.
@@ -85,6 +86,8 @@ export function AssistantPageClient({
       </Card>
 
       <AssistantThreadControls />
+
+      <WhatsAppLinkCard />
 
       <DailyBriefSchedule />
 

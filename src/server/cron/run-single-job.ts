@@ -21,6 +21,7 @@ import {
 } from "~/server/clients/telegram";
 import { scheduleNextFire, cancelScheduledFire } from "~/server/clients/qstash";
 import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
+import { notifyInstanceDevices } from "~/server/assistant/push/devices";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
 // per-instance batching, where a single poisoned job took down its batchmates
@@ -303,6 +304,17 @@ async function runCronSegment(s: CronSegment): Promise<void> {
     if (job.instance.telegramChatId && text) {
       await sendTelegramMessageChunked(job.instance.telegramChatId, text).catch(
         (error) => console.error("[cron/run] telegram delivery failed:", error),
+      );
+    }
+    // The brief itself stays in the Assistant thread; the push only says
+    // it's there (Expo, APNs and FCM see push payloads).
+    if (job.kind === ASSISTANT_BRIEF_JOB_KIND && text) {
+      await notifyInstanceDevices(job.instanceId, {
+        title: "Your daily brief is ready",
+        body: "Open your Assistant to read it.",
+        url: "/",
+      }).catch((error) =>
+        console.error("[cron/run] push delivery failed:", error),
       );
     }
     return;
