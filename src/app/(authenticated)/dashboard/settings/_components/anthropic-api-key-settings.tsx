@@ -35,6 +35,8 @@ export function AnthropicApiKeySettings() {
       setApiKey("");
       setEditing(false);
       void utils.trustclaw.getAnthropicKeyStatus.invalidate();
+      // The Claude list is per key - reload what the new key can use.
+      void utils.trustclaw.getClaudeModels.invalidate();
     },
     onError: trpcToastOnError,
   });
@@ -43,6 +45,7 @@ export function AnthropicApiKeySettings() {
     onSuccess: () => {
       showSuccessToast("Anthropic API key removed");
       void utils.trustclaw.getAnthropicKeyStatus.invalidate();
+      void utils.trustclaw.getClaudeModels.invalidate();
     },
     onError: trpcToastOnError,
   });

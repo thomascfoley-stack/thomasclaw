@@ -1,7 +1,10 @@
+import { TRPCError } from "@trpc/server";
 import { Prisma } from "~/generated/prisma/client";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { findClaudeModel } from "~/server/clients/anthropic-models";
 import { createInstanceInput } from "./createInstance.schema";
+import { isHouseModel } from "./agent/resolve-model";
 
 const WRITING_STYLE_PROMPT_LABELS: Record<string, string> = {
   lowercase: "Casual & lowercase",
@@ -152,6 +155,18 @@ export const createInstance = protectedProcedure
     });
     if (existing) {
       return existing;
+    }
+
+    // No instance means no Anthropic key yet, so a Claude pick is checked
+    // against the keyless catalog - the same list the onboarding step shows.
+    if (
+      !isHouseModel(input.anthropicModel) &&
+      !(await findClaudeModel(null, input.anthropicModel))
+    ) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "That Claude model isn't available.",
+      });
     }
 
     const onboardingState = await db.onboardingState.findUnique({

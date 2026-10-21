@@ -25,10 +25,6 @@ import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
-import {
-  MODELS,
-  HOUSE_MODELS,
-} from "~/app/(authenticated)/dashboard/_components/onboarding/onboarding.consts";
 import { Spinner } from "~/components/ui/spinner";
 
 interface ModelSettingsProps {
@@ -65,6 +61,18 @@ export function ModelSettings({
     refetch: refetchCustom,
   } = trpc.trustclaw.getCustomModels.useQuery();
   const customModels = customData?.models ?? [];
+  const {
+    data: claudeData,
+    error: claudeError,
+    refetch: refetchClaude,
+  } = trpc.trustclaw.getClaudeModels.useQuery();
+  const claudeModels = claudeData?.models ?? [];
+  const {
+    data: houseData,
+    error: houseError,
+    refetch: refetchHouse,
+  } = trpc.trustclaw.getHouseModels.useQuery();
+  const houseModels = houseData?.models ?? [];
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Retry transient cold-start 5xx (the write is idempotent) so a Vercel-edge
@@ -91,19 +99,23 @@ export function ModelSettings({
     <>
       <SelectGroup>
         <SelectLabel>Claude</SelectLabel>
-        {MODELS.map((m) => (
+        {claudeModels.map((m) => (
           <SelectItem key={m.value} value={m.value}>
             <span>{m.label}</span>
-            <span className="text-muted-foreground ml-2">- {m.description}</span>
+            <span className="text-muted-foreground ml-2">
+              - {m.description}
+            </span>
           </SelectItem>
         ))}
       </SelectGroup>
       <SelectGroup>
         <SelectLabel>On the house</SelectLabel>
-        {HOUSE_MODELS.map((m) => (
+        {houseModels.map((m) => (
           <SelectItem key={m.value} value={m.value}>
             <span>{m.label}</span>
-            <span className="text-muted-foreground ml-2">- {m.description}</span>
+            <span className="text-muted-foreground ml-2">
+              - {m.description}
+            </span>
           </SelectItem>
         ))}
       </SelectGroup>
@@ -146,6 +158,36 @@ export function ModelSettings({
               variant="outline"
               size="sm"
               onClick={() => void refetchCustom()}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+        {claudeError && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the Claude models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchClaude()}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+        {houseError && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the free models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchHouse()}
             >
               Try again
             </Button>
@@ -199,8 +241,7 @@ export function ModelSettings({
           onClick={() =>
             void updateSettings.mutateAsync({
               anthropicModel: selectedB,
-              agentAModel:
-                selectedA === AGENT_A_DEFAULT ? null : selectedA,
+              agentAModel: selectedA === AGENT_A_DEFAULT ? null : selectedA,
             })
           }
         >

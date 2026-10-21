@@ -36,104 +36,10 @@ export const CURATED_EMOJIS = [
   "\u2728", "\u{1F4AB}", "\u{1F338}", "\u{1F340}", "\u2600\uFE0F", "\u{1F308}",
 ] as const;
 
-export const MODELS = [
-  {
-    value: "claude-fable-5" as const,
-    label: "Claude Fable 5",
-    description: "Most intelligent",
-    cost: "$$$$",
-  },
-  {
-    value: "claude-opus-4-8" as const,
-    label: "Claude Opus 4.8",
-    description: "Most capable Opus",
-    cost: "$$$",
-  },
-  {
-    value: "claude-opus-4-7" as const,
-    label: "Claude Opus 4.7",
-    description: "Highly capable",
-    cost: "$$$",
-  },
-  {
-    value: "claude-opus-4-6" as const,
-    label: "Claude Opus 4.6",
-    description: "Very capable",
-    cost: "$$$",
-  },
-  {
-    value: "claude-sonnet-5" as const,
-    label: "Claude Sonnet 5",
-    description: "Near-Opus, Sonnet price",
-    cost: "$$",
-  },
-  {
-    value: "claude-sonnet-4-6" as const,
-    label: "Claude Sonnet 4.6",
-    description: "Fast & balanced",
-    cost: "$$",
-  },
-  {
-    value: "claude-sonnet-4-5-20250929" as const,
-    label: "Claude Sonnet 4.5",
-    description: "Balanced",
-    cost: "$$",
-  },
-  {
-    value: "claude-haiku-4-5-20251001" as const,
-    label: "Claude Haiku 4.5",
-    description: "Fast & affordable",
-    cost: "$",
-  },
-] as const;
-
-// House models: owner-funded, free to every user, no key needed - they run an
-// uncensored persona. Ids are stable routing keys (stored on instances); the
-// concrete provider model behind each lives in agent/resolve-model.ts.
-export const HOUSE_MODELS = [
-  {
-    value: "house/kimi-k3" as const,
-    label: "Kimi K3",
-    description: "Free · uncensored · new flagship, 1M context",
-    cost: "free",
-  },
-  {
-    value: "house/kimi-k2" as const,
-    label: "Kimi K2.7 Code",
-    description: "Free · uncensored · on the house",
-    cost: "free",
-  },
-  {
-    value: "house/kimi-k2.7-highspeed" as const,
-    label: "Kimi K2.7 Highspeed",
-    description: "Free · uncensored · fastest output",
-    cost: "free",
-  },
-  {
-    value: "house/kimi-k2.6" as const,
-    label: "Kimi K2.6",
-    description: "Free · uncensored · vision + thinking",
-    cost: "free",
-  },
-  {
-    value: "house/kimi-k2.5" as const,
-    label: "Kimi K2.5",
-    description: "Free · uncensored · vision",
-    cost: "free",
-  },
-  {
-    value: "house/deepseek" as const,
-    label: "DeepSeek V4 Flash",
-    description: "Free · uncensored · on the house",
-    cost: "free",
-  },
-  {
-    value: "house/deepseek-pro" as const,
-    label: "DeepSeek V4 Pro",
-    description: "Free · uncensored · on the house",
-    cost: "free",
-  },
-] as const;
+// Model lists aren't kept here: Claude models come live from Anthropic
+// (trpc.trustclaw.getClaudeModels) and the free house models from their
+// providers (trpc.trustclaw.getHouseModels), so new releases appear on their
+// own.
 
 export const INTEGRATION_DESCRIPTIONS: Record<string, string> = {
   gmail: "Read and send emails",

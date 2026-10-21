@@ -1,9 +1,35 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { findClaudeModel } from "~/server/clients/anthropic-models";
 import { updateSettingsInput } from "./updateSettings.schema";
-import { ALLOWED_ANTHROPIC_MODELS } from "./createInstance.schema";
-import { isHouseModel } from "./agent/resolve-model";
+import { instanceAnthropicKey, isHouseModel } from "./agent/resolve-model";
+
+// A model id must be a house model, a Claude model the caller's Anthropic key
+// can use (live catalog), or one of the caller's own custom models - don't let
+// a client point the agent at an arbitrary id.
+async function assertSelectableModel(
+  instanceId: string,
+  modelId: string,
+  notCustomMessage: string,
+): Promise<void> {
+  if (isHouseModel(modelId)) return;
+  if (!modelId.includes("/")) {
+    const apiKey = await instanceAnthropicKey(instanceId);
+    if (await findClaudeModel(apiKey, modelId)) return;
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "That Claude model isn't available on your Anthropic key.",
+    });
+  }
+  const owned = await db.customModel.findFirst({
+    where: { instanceId, modelId },
+    select: { id: true },
+  });
+  if (!owned) {
+    throw new TRPCError({ code: "NOT_FOUND", message: notCustomMessage });
+  }
+}
 
 export const updateSettings = protectedProcedure
   .input(updateSettingsInput)
@@ -21,47 +47,22 @@ export const updateSettings = protectedProcedure
       });
     }
 
-    // A non-preset model id must be either a built-in house model or one of the
-    // caller's own custom models - don't let a client point the agent at an
-    // arbitrary id.
-    if (
-      input.anthropicModel &&
-      !isHouseModel(input.anthropicModel) &&
-      !(ALLOWED_ANTHROPIC_MODELS as readonly string[]).includes(
+    if (input.anthropicModel) {
+      await assertSelectableModel(
+        instance.id,
         input.anthropicModel,
-      )
-    ) {
-      const owned = await db.customModel.findFirst({
-        where: { instanceId: instance.id, modelId: input.anthropicModel },
-        select: { id: true },
-      });
-      if (!owned) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "That model isn't in your custom models.",
-        });
-      }
+        "That model isn't in your custom models.",
+      );
     }
 
     // Same guard for the Agent A (voice/conversation) model override. A null
     // value clears the override and is always allowed.
-    if (
-      input.agentAModel &&
-      !isHouseModel(input.agentAModel) &&
-      !(ALLOWED_ANTHROPIC_MODELS as readonly string[]).includes(
+    if (input.agentAModel) {
+      await assertSelectableModel(
+        instance.id,
         input.agentAModel,
-      )
-    ) {
-      const owned = await db.customModel.findFirst({
-        where: { instanceId: instance.id, modelId: input.agentAModel },
-        select: { id: true },
-      });
-      if (!owned) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "That voice model isn't in your custom models.",
-        });
-      }
+        "That voice model isn't in your custom models.",
+      );
     }
 
     // Don't let a client point activePersonalityId at a personality that
@@ -124,7 +125,12 @@ export const updateSettings = protectedProcedure
         },
       }),
       ...(input.timezone
-        ? [db.user.update({ where: { id: userId }, data: { timezone: input.timezone } })]
+        ? [
+            db.user.update({
+              where: { id: userId },
+              data: { timezone: input.timezone },
+            }),
+          ]
         : []),
     ]);
 
