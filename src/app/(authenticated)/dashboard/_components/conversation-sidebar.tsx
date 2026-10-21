@@ -68,15 +68,17 @@ export function ConversationSidebarContent({
     });
 
   // When a background run finishes, pull its result into the chat history.
-  const prevRunningRef = useRef<Set<string>>(new Set());
+  // A long run re-stamps its claim each time it checkpoints into a new
+  // segment, so a changed claim also means fresh work to show.
+  const prevRunningRef = useRef<Map<string, number>>(new Map());
   useEffect(() => {
-    const running = new Set(
+    const running = new Map(
       (data?.conversations ?? [])
         .filter((c) => runningNow(c.activeRunStartedAt))
-        .map((c) => c.id),
+        .map((c) => [c.id, new Date(c.activeRunStartedAt!).getTime()]),
     );
-    for (const id of prevRunningRef.current) {
-      if (!running.has(id)) {
+    for (const [id, claimedAt] of prevRunningRef.current) {
+      if (running.get(id) !== claimedAt) {
         void utils.trustclaw.getHistory.invalidate();
       }
     }

@@ -78,7 +78,7 @@ Runs **before** every LLM call. Trims large tool results to save tokens.
 | Soft trim | Context chars > 30% of window | Tool results > 4KB: keep first 1500 + `...[trimmed]...` + last 1500 chars |
 | Hard clear | Context chars > 50% of window | Replace oldest tool results (> 50KB total) with `[Old tool result content cleared]` |
 
-Protected zone: last 3 assistant turns are never pruned.
+Protected zone: the last 3 assistant turns, capped at 25% of the window - past that, older protected turns become prunable (a segmented long run packs dozens of tool results into each row). The newest turn is never pruned.
 
 ### Layer 2: Memory Flush (`compaction/memory-flush.ts`)
 
@@ -160,7 +160,9 @@ Built by `system-prompt.ts`. Sections:
 | Reserve tokens | 20,000 | `context/token-estimation.ts` |
 | Keep recent tokens | 20,000 | `context/token-estimation.ts` |
 | Message safety cap | 200 | `context/build-context.ts` |
-| Max tool steps | 100 | `setup.ts` (via `stepCountIs(100)`) |
+| Max tool steps | 100 (per segment for web chat) | `setup.ts` default `stopWhen`; `run-segments.ts` |
+| Web segment budget | 200s soft / 255s hard, 30 segments | `run-segments.ts` |
+| Protected tail cap | 25% of window (newest turn always whole) | `context/context-pruning.ts` |
 | Soft trim ratio | 0.3 | `context/context-pruning.ts` |
 | Hard clear ratio | 0.5 | `context/context-pruning.ts` |
 | Soft trim head/tail | 1,500 chars each | `context/context-pruning.ts` |
@@ -188,6 +190,7 @@ The compaction system is adapted from two open-source projects. All prompts and 
 
 | File | Imports |
 |------|---------|
-| `app/api/chat/route.ts` | `prepareAgentRun` - web streaming via `agent.stream()` |
+| `app/api/chat/route.ts` | `prepareAgentRun` - web streaming via `agent.stream()`, first segment |
+| `app/api/chat/continue/route.ts` | `prepareAgentRun` - later segments of a long web run (hidden continuation prompt, `recallQuery` = the task) |
 | `app/api/telegram-webhook/route.ts` | `prepareAgentRun` - telegram via `agent.generate()` |
 | `app/api/cron/trustclaw/execute/route.ts` | `prepareAgentRun`, `computeNextRunAt` - cron via `agent.generate()` |

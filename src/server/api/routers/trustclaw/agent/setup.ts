@@ -1,5 +1,5 @@
 import { ToolLoopAgent, stepCountIs } from "ai";
-import type { ToolSet, SystemModelMessage } from "ai";
+import type { ToolSet, SystemModelMessage, StopCondition } from "ai";
 import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import { getComposioForInstance } from "~/server/clients/composio";
@@ -86,6 +86,12 @@ interface PrepareAgentRunParams {
   // the DB, so don't persist it again or append it to the built context (the
   // loaded history already ends with it). The caller removes the old reply.
   regenerate?: boolean;
+  // Replaces the default step cap - the web chat bounds each segment of a
+  // long run by time as well (see run-segments.ts).
+  stopWhen?: Array<StopCondition<ToolSet>>;
+  // What memory recall and skill selection match against, when the turn's
+  // message isn't the user's words (a continuation segment's hidden prompt).
+  recallQuery?: string;
 }
 
 interface PrepareAgentRunResult {
@@ -97,6 +103,10 @@ interface PrepareAgentRunResult {
   // but aborted runs (Stop) and zero-step provider errors never reach onFinish
   // - callers MUST also invoke this from their own cleanup (it's idempotent).
   closeMcp: () => Promise<void>;
+  // The pre-created assistant row this run fills.
+  assistantMessageId: string;
+  // Incognito turns load no history, so a later segment can't pick this one up.
+  canResume: boolean;
 }
 
 type PrepareResult = { status: "ready"; result: PrepareAgentRunResult };
@@ -113,6 +123,8 @@ export async function prepareAgentRun(
     dedicatedConversationTitle,
     attachments = [],
     regenerate = false,
+    stopWhen = [stepCountIs(100)],
+    recallQuery = userMessage,
   } = params;
 
   // Select only what this function reads - the full row drags every prompt
@@ -281,20 +293,20 @@ export async function prepareAgentRun(
   const [relevantMemories, productKnowledge, skills] = await Promise.all([
     incognito
       ? Promise.resolve<string[]>([])
-      : searchMemoriesForContext(instanceId, userMessage, activeBucket),
+      : searchMemoriesForContext(instanceId, recallQuery, activeBucket),
     incognito
       ? Promise.resolve<string[]>([])
       : getAlwaysInjectBucketSlugs(instanceId).then((buckets) =>
           Promise.all(
             buckets.map((bucket) =>
-              getBucketMemories(instanceId, bucket, userMessage),
+              getBucketMemories(instanceId, bucket, recallQuery),
             ),
           ).then((lists) => lists.flat()),
         ),
     incognito
       ? Promise.resolve([])
       : getEnabledSkills(instanceId).then((enabled) =>
-          selectSkillsForTurn(enabled, instanceId, userMessage),
+          selectSkillsForTurn(enabled, instanceId, recallQuery),
         ),
   ]);
 
@@ -529,7 +541,7 @@ export async function prepareAgentRun(
           }),
     } satisfies SystemModelMessage,
     tools: allTools,
-    stopWhen: stepCountIs(100),
+    stopWhen,
     onFinish: async (result) => {
       let executorText = "";
       try {
@@ -666,6 +678,8 @@ export async function prepareAgentRun(
       messages: prunedMessages,
       conversationId,
       closeMcp: () => mcp.close(),
+      assistantMessageId: assistantMessageRow.id,
+      canResume: !incognito,
     },
   };
 }

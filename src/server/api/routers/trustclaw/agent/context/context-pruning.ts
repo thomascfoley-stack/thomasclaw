@@ -6,6 +6,11 @@ import { sanitizeString } from "./build-context";
 const SOFT_TRIM_RATIO = 0.3;
 const HARD_CLEAR_RATIO = 0.5;
 const KEEP_LAST_ASSISTANTS = 3;
+// A segmented long run (run-segments.ts) packs dozens of tool results into
+// each assistant row, so "the last 3 turns" alone can overflow the window.
+// Past this share of the window, older protected turns become prunable - the
+// newest turn always stays whole.
+const PROTECTED_MAX_RATIO = 0.25;
 const SOFT_TRIM_MAX_CHARS = 4_000;
 const SOFT_TRIM_HEAD_CHARS = 1_500;
 const SOFT_TRIM_TAIL_CHARS = 1_500;
@@ -65,14 +70,25 @@ function deepCloneMessages(
   return structuredClone(messages);
 }
 
-function findProtectedBoundary(messages: ReconstructedMessage[]): number {
+function findProtectedBoundary(
+  messages: ReconstructedMessage[],
+  charWindow: number,
+): number {
+  const budget = charWindow * PROTECTED_MAX_RATIO;
   let assistantCount = 0;
+  let protectedChars = 0;
+  let boundary = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]!.role === "assistant") {
-      assistantCount++;
-      if (assistantCount >= KEEP_LAST_ASSISTANTS) {
-        return i;
-      }
+    const msg = messages[i]!;
+    protectedChars += estimateMessageChars(msg);
+    if (msg.role !== "assistant") continue;
+    if (assistantCount > 0 && protectedChars > budget) {
+      return boundary;
+    }
+    assistantCount++;
+    boundary = i;
+    if (assistantCount >= KEEP_LAST_ASSISTANTS) {
+      return i;
     }
   }
   return 0;
@@ -97,7 +113,7 @@ export function pruneContext(
   const result = deepCloneMessages(messages);
   let prunedCount = 0;
 
-  const protectedBoundary = findProtectedBoundary(result);
+  const protectedBoundary = findProtectedBoundary(result, charWindow);
 
   if (ratio >= SOFT_TRIM_RATIO) {
     for (let i = 0; i < protectedBoundary; i++) {
