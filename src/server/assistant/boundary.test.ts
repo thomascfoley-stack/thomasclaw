@@ -2,11 +2,15 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The Assistant's capabilities are reachable only through its own gated tRPC
-// procedures and page. No agent tool, chat/cron/telegram/voice route, MCP
-// loader or other router may import its prep, draft or memory modules, so
-// nothing can perform an Assistant write (or bypass its read bounds) from
-// another path. The gate helper (access.ts) is the one shared export.
+// The Assistant's prep, draft and memory capabilities are reachable only
+// through its own gated tRPC procedures and page. No agent tool,
+// chat/cron/telegram/voice route, MCP loader or other router may import
+// those modules, so nothing can perform an Assistant write (or bypass its
+// read bounds) from another path. The thread and sources modules (the
+// Assistant thread's policy, the sources sweeper) integrate with the agent
+// and cron by design and carry their own boundaries; they are not covered
+// here.
+const guarded = /server\/assistant\/(?:prep|draft|memory)(?:\/|["'])/;
 
 const root = join(process.cwd(), "src");
 const assistantRoots = [
@@ -30,14 +34,14 @@ describe("Assistant capability boundary", () => {
     (file) => !assistantRoots.some((dir) => file.startsWith(dir)),
   );
 
-  it("exposes only the access gate outside the Assistant module", () => {
+  it("keeps the prep, draft and memory modules private to the Assistant", () => {
     const offenders: string[] = [];
     for (const file of outside) {
       const text = readFileSync(file, "utf8");
       for (const match of text.matchAll(
         /from\s+["']~\/server\/assistant\/([^"']+)["']/g,
       )) {
-        if (match[1] !== "access") {
+        if (guarded.test(`server/assistant/${match[1]}"`)) {
           offenders.push(`${relative(process.cwd(), file)} -> ${match[1]}`);
         }
       }
@@ -56,7 +60,7 @@ describe("Assistant capability boundary", () => {
     ]);
   });
 
-  it("keeps the agent runtime and its entry routes free of Assistant imports", () => {
+  it("keeps the agent runtime and its entry routes free of prep, draft, memory and router imports", () => {
     const runtime = [
       "src/server/api/routers/trustclaw/agent",
       "src/server/clients",
@@ -65,10 +69,11 @@ describe("Assistant capability boundary", () => {
     for (const file of sourceFiles(root).filter((f) =>
       runtime.some((dir) => f.startsWith(dir)),
     )) {
-      expect(
-        readFileSync(file, "utf8"),
-        relative(process.cwd(), file),
-      ).not.toMatch(/server\/assistant|routers\/assistant/);
+      const text = readFileSync(file, "utf8");
+      expect(text, relative(process.cwd(), file)).not.toMatch(guarded);
+      expect(text, relative(process.cwd(), file)).not.toMatch(
+        /routers\/assistant/,
+      );
     }
   });
 });
