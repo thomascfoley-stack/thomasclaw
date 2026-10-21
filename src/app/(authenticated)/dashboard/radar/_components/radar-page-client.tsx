@@ -10,7 +10,9 @@ import { RadarPageSkeleton } from "./radar-page.skeleton";
 import { RadarHeader } from "./radar-header";
 import { SlackStatusBanner } from "./slack-status-banner";
 import { NotConfiguredBanner } from "./not-configured-banner";
-import { AccountsView } from "./accounts-view";
+import { AccountSheet } from "./account-sheet";
+import { ActivityView } from "./activity-view";
+import { QueueView } from "./queue-view";
 import { RepsView } from "./reps-view";
 import { SettingsView } from "./settings-view";
 
@@ -39,7 +41,7 @@ export function RadarPageClient() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 p-4 md:space-y-6 md:p-6">
-      <RadarHeader summary={data} window={params.window} />
+      <RadarHeader summary={data} />
 
       <NotConfiguredBanner configured={data.configured} />
       <SlackStatusBanner
@@ -52,21 +54,31 @@ export function RadarPageClient() {
         onValueChange={(v) => update({ view: parseRadarView(v) })}
         className="gap-4"
       >
-        <TabsList className="w-full sm:w-fit">
-          <TabsTrigger value="accounts" className="px-3">
-            Signals
-          </TabsTrigger>
-          <TabsTrigger value="reps" className="px-3">
-            Reps
-          </TabsTrigger>
-          <TabsTrigger value="settings" className="px-3">
-            Settings
-          </TabsTrigger>
-        </TabsList>
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <TabsList className="w-max sm:w-fit">
+            <TabsTrigger value="queue" className="px-3">
+              Queue
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="px-3">
+              Activity
+            </TabsTrigger>
+            <TabsTrigger value="reps" className="px-3">
+              Reps
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="px-3">
+              Settings
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
-        <TabsContent value="accounts">
+        <TabsContent value="queue">
           <ErrorBoundary>
-            <AccountsView summary={data} params={params} update={update} />
+            <QueueView summary={data} params={params} update={update} />
+          </ErrorBoundary>
+        </TabsContent>
+        <TabsContent value="activity">
+          <ErrorBoundary>
+            <ActivityView summary={data} params={params} update={update} />
           </ErrorBoundary>
         </TabsContent>
         <TabsContent value="reps">
@@ -80,6 +92,17 @@ export function RadarPageClient() {
           </ErrorBoundary>
         </TabsContent>
       </Tabs>
+
+      {/* The one account surface: opened by ?company=<id> over any view, so
+          Slack's links land here (docs/radar-redesign-plan.md R6). */}
+      <ErrorBoundary>
+        <AccountSheet
+          companyId={params.companyId}
+          params={params}
+          onClose={() => update({ companyId: null })}
+          update={update}
+        />
+      </ErrorBoundary>
     </div>
   );
 }

@@ -116,9 +116,34 @@ export const feedFilterSchema = z.enum(FEED_FILTERS);
 export const TIERS = ["super", "hot", "warm", "cooled"] as const;
 export type Tier = (typeof TIERS)[number];
 
-export const RADAR_WINDOWS = ["24h", "7d", "30d", "all"] as const;
+// Dashboard windows (docs/radar-redesign-plan.md R5): "scan" is what the
+// latest finalized activity scan inserted (the same rows as its Slack
+// digest); the day windows count back from that scan's tiersAsOf.
+export const RADAR_WINDOWS = ["scan", "7d", "30d", "all"] as const;
 export type RadarWindow = (typeof RADAR_WINDOWS)[number];
 export const radarWindowSchema = z.enum(RADAR_WINDOWS);
+
+// Triage bands (docs/radar-redesign-plan.md 4.2): a presentation layer over
+// the tiers, computed per read, never stored, never posted to Slack.
+export const TRIAGE_BANDS = ["act", "look", "watch"] as const;
+export type TriageBand = (typeof TRIAGE_BANDS)[number];
+export const triageBandSchema = z.enum(TRIAGE_BANDS);
+
+// Why an account sits where it does in the queue (4.3), by weight.
+export const REASON_KEYS = [
+  "ceo_confirmed",
+  "ceo_checking",
+  "ceo_watch",
+  "multi_competitor",
+  "escalated",
+  "icp_buyer",
+  "icp_fit",
+  "comment",
+  "strong",
+  "reach",
+  "new",
+] as const;
+export type ReasonKey = (typeof REASON_KEYS)[number];
 
 export const SCAN_KINDS = ["activity", "roster"] as const;
 export type ScanKind = (typeof SCAN_KINDS)[number];

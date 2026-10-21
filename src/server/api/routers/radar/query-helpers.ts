@@ -60,25 +60,60 @@ export const RADAR_VERCEL_CRONS: ReadonlyArray<{
 
 // ---- asOf and windows -------------------------------------------------------
 
-// Latest activity scan with tiersAsOf set. Every finalize (completed, partial
-// or failed) recomputes tiers and records tiersAsOf.
-export async function getAsOf(): Promise<{
-  asOf: Date | null;
-  scanId: string | null;
-}> {
+// The dashboard's clock: the latest activity scan with tiersAsOf set (every
+// finalize, completed, partial or failed, recomputes tiers and records it).
+// Its id and start time scope the "scan" window.
+export type AsOfScan = { asOf: Date; scanId: string; scanStartedAt: Date };
+export type AsOfResult =
+  | AsOfScan
+  | { asOf: null; scanId: null; scanStartedAt: null };
+
+export async function getAsOf(): Promise<AsOfResult> {
   const scan = await db.radarScan.findFirst({
     where: { kind: "activity", tiersAsOf: { not: null } },
     orderBy: { tiersAsOf: "desc" },
-    select: { id: true, tiersAsOf: true },
+    select: { id: true, tiersAsOf: true, startedAt: true },
   });
-  if (!scan?.tiersAsOf) return { asOf: null, scanId: null };
-  return { asOf: scan.tiersAsOf, scanId: scan.id };
+  if (!scan?.tiersAsOf) {
+    return { asOf: null, scanId: null, scanStartedAt: null };
+  }
+  return {
+    asOf: scan.tiersAsOf,
+    scanId: scan.id,
+    scanStartedAt: scan.startedAt,
+  };
 }
 
 export function windowStart(asOf: Date, window: RadarWindow): Date | null {
   const hours = RADAR_WINDOW_HOURS[window];
   if (hours === null) return null;
   return new Date(asOf.getTime() - hours * 3_600_000);
+}
+
+// What a window means for a where clause (docs/radar-redesign-plan.md R5):
+// "scan" = rows the latest scan inserted; day windows count back from asOf.
+export type WindowScope =
+  | { kind: "all" }
+  | { kind: "since"; start: Date }
+  | { kind: "scan"; scanId: string; start: Date };
+
+export type WindowArgs = {
+  asOf: Date;
+  window: RadarWindow;
+  // Required for the "scan" window (from getAsOf).
+  scanId?: string | null;
+  scanStartedAt?: Date | null;
+};
+
+export function windowScope(a: WindowArgs): WindowScope {
+  if (a.window === "scan") {
+    if (!a.scanId || !a.scanStartedAt) {
+      throw new Error("The scan window needs the latest scan's id and start");
+    }
+    return { kind: "scan", scanId: a.scanId, start: a.scanStartedAt };
+  }
+  const start = windowStart(a.asOf, a.window);
+  return start ? { kind: "since", start } : { kind: "all" };
 }
 
 export function icpCompanyWhere(
@@ -99,18 +134,19 @@ export function icpCompanyWhere(
 //   unjudged - ready, not judged yet or the judge was unavailable
 //   noise    - excluded by the quality stage (noise_* reasons), to audit
 //   excluded - every other exclusion (non-technical author, colleague, ...)
-export function feedSignalWhere(a: {
-  asOf: Date;
-  window: RadarWindow;
-  icpOnly: boolean;
-  companyId?: string;
-  competitorSlug?: string;
-  filter?: FeedFilter;
-}): Prisma.RadarSignalWhereInput {
-  const start = windowStart(a.asOf, a.window);
+export function feedSignalWhere(
+  a: WindowArgs & {
+    icpOnly: boolean;
+    companyId?: string;
+    competitorSlug?: string;
+    filter?: FeedFilter;
+  },
+): Prisma.RadarSignalWhereInput {
+  const scope = windowScope(a);
   const base: Prisma.RadarSignalWhereInput = {
     firstSeenAt: { lte: a.asOf },
-    ...(start ? { actedAt: { gt: start } } : {}),
+    ...(scope.kind === "since" ? { actedAt: { gt: scope.start } } : {}),
+    ...(scope.kind === "scan" ? { firstSeenScanId: scope.scanId } : {}),
     ...(a.companyId ? { companyId: a.companyId } : {}),
     ...(a.competitorSlug ? { competitor: { slug: a.competitorSlug } } : {}),
   };
@@ -145,17 +181,23 @@ export function feedSignalWhere(a: {
 export const NOISE_REASON_PREFIX = "noise_";
 
 // Accounts shown for a window: never an excluded company, tiered, with a
-// ready signal inside the window. Cooled only appears under "all".
-export function accountWhere(a: {
-  asOf: Date;
-  window: RadarWindow;
-  icpOnly: boolean;
-}): Prisma.RadarCompanyWhereInput {
-  const start = windowStart(a.asOf, a.window);
+// counted signal inside the window (for "scan": one the latest scan
+// inserted). Cooled only appears under "all".
+export function accountWhere(
+  a: WindowArgs & { icpOnly: boolean },
+): Prisma.RadarCompanyWhereInput {
+  const scope = windowScope(a);
   return {
     excludedAs: null,
     tier: a.window === "all" ? { not: null } : { in: ["super", "hot", "warm"] },
-    ...(start ? { lastSignalAt: { gt: start } } : {}),
+    ...(scope.kind === "since" ? { lastSignalAt: { gt: scope.start } } : {}),
+    ...(scope.kind === "scan"
+      ? {
+          signals: {
+            some: { firstSeenScanId: scope.scanId, ...COUNTED_SIGNAL_WHERE },
+          },
+        }
+      : {}),
     ...icpCompanyWhere(a.icpOnly),
   };
 }
@@ -178,25 +220,33 @@ export function accountTiersFor(window: RadarWindow): Tier[] {
 // CEO leads shown for a window (docs/radar-redesign-plan.md 2.3): on a
 // non-excluded company, live unless includeExpired, and with the CEO's
 // engagement, the confirmation or the latest status change inside the
-// window. "all" keeps every lead the status filter allows.
-export function ceoLeadWhere(a: {
-  asOf: Date;
-  window: RadarWindow;
-  icpOnly: boolean;
-  includeExpired: boolean;
-}): Prisma.RadarCeoLeadWhereInput {
-  const start = windowStart(a.asOf, a.window);
-  return {
-    ...(a.includeExpired ? {} : { status: { not: "expired" } }),
-    ...(start
+// window (for "scan": opened by that scan's CEO engagement, or changed since
+// the scan started). "all" keeps every lead the status filter allows.
+export function ceoLeadWhere(
+  a: WindowArgs & { icpOnly: boolean; includeExpired: boolean },
+): Prisma.RadarCeoLeadWhereInput {
+  const scope = windowScope(a);
+  const inWindow: Prisma.RadarCeoLeadWhereInput =
+    scope.kind === "since"
       ? {
           OR: [
-            { ceoActedAt: { gt: start } },
-            { corroboratedAt: { gt: start } },
-            { statusChangedAt: { gt: start } },
+            { ceoActedAt: { gt: scope.start } },
+            { corroboratedAt: { gt: scope.start } },
+            { statusChangedAt: { gt: scope.start } },
           ],
         }
-      : {}),
+      : scope.kind === "scan"
+        ? {
+            OR: [
+              { triggeringSignal: { is: { firstSeenScanId: scope.scanId } } },
+              { corroboratedAt: { gte: scope.start } },
+              { statusChangedAt: { gte: scope.start } },
+            ],
+          }
+        : {};
+  return {
+    ...(a.includeExpired ? {} : { status: { not: "expired" } }),
+    ...inWindow,
     company: { is: { excludedAs: null, ...icpCompanyWhere(a.icpOnly) } },
   };
 }

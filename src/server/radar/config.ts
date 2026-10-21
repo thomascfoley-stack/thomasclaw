@@ -13,6 +13,7 @@ import type {
   SignalKind,
   Tier,
   TrackedRole,
+  TriageBand,
 } from "./types";
 
 // Client-safe constants for the Competitor Deal Radar
@@ -354,8 +355,10 @@ export const TIER_SHORT_RULE: Record<Tier, string> = {
   cooled: "No activity in 30 days",
 };
 
+// Hours counted back from asOf; null = not an hour window ("scan" filters on
+// the latest scan's id, "all" has no bound).
 export const RADAR_WINDOW_HOURS: Record<RadarWindow, number | null> = {
-  "24h": 24,
+  scan: null,
   "7d": 168,
   "30d": 720,
   all: null,
@@ -363,20 +366,53 @@ export const RADAR_WINDOW_HOURS: Record<RadarWindow, number | null> = {
 
 export const RADAR_WINDOW_LABELS: Record<
   RadarWindow,
-  { button: string; label: string; lead: string }
+  { button: string; label: string; lead: string; hint: string }
 > = {
-  "24h": {
-    button: "24 hours",
-    label: "last 24 hours",
-    lead: "In the last 24 hours",
+  scan: {
+    button: "This scan",
+    label: "this scan",
+    lead: "In this scan",
+    hint: "What the latest scan found: the same rows as its Slack digest",
   },
-  "7d": { button: "7 days", label: "last 7 days", lead: "In the last 7 days" },
+  "7d": {
+    button: "7 days",
+    label: "last 7 days",
+    lead: "In the last 7 days",
+    hint: "Counted back from the latest scan",
+  },
   "30d": {
     button: "30 days",
     label: "last 30 days",
     lead: "In the last 30 days",
+    hint: "The tier window, counted back from the latest scan",
   },
-  all: { button: "All time", label: "all time", lead: "Across all scans" },
+  all: {
+    button: "All time",
+    label: "all time",
+    lead: "Across all scans",
+    hint: "Every scan, Cooled accounts included",
+  },
+};
+
+// Triage bands (docs/radar-redesign-plan.md 4.2): a presentation layer over
+// the tiers.
+export const TRIAGE_BAND_LABELS: Record<TriageBand, string> = {
+  act: "Act now",
+  look: "Worth a look",
+  watch: "Watch",
+};
+export const TRIAGE_BAND_RULE: Record<TriageBand, string> = {
+  act: "Super, a confirmed CEO lead, or Hot with an ICP buyer or a strong signal",
+  look: "Hot, or Warm with an ICP buyer, a comment, a strong signal or an open CEO lead",
+  watch: "Everything else with competitor activity",
+};
+export const ICP_LEVEL_LABELS: Record<IcpBuyerLevel, string> = {
+  c_level: "C-level",
+  founder: "Founder",
+  vp: "VP",
+  head: "Head of",
+  senior_ic: "Staff/Principal",
+  architect: "Architect",
 };
 
 // 7 days, not 24 hours: scheduled scans run only on RadarSettings.scanDays

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   barWidthPct,
-  buildTakeaway,
   parseRadarParams,
   personLabel,
-  radarCeoLeadsInput,
+  radarAccountInput,
   radarFeedInput,
   radarParamsToQuery,
+  radarQueueInput,
   repLabel,
   safeLinkedInHref,
   type RadarParams,
@@ -17,170 +17,154 @@ function getter(q: string) {
   return (k: string) => sp.get(k);
 }
 
+const DEFAULTS: RadarParams = {
+  view: "queue",
+  window: "7d",
+  icpOnly: false,
+  companyId: null,
+  competitorSlug: null,
+  band: null,
+  feed: "signals",
+};
+
 describe("parseRadarParams", () => {
   it("falls back to defaults for missing or invalid values", () => {
-    expect(parseRadarParams(getter(""))).toEqual({
-      view: "accounts",
-      window: "7d",
-      icpOnly: false,
-      companyId: null,
-      feed: "signals",
-    });
+    expect(parseRadarParams(getter(""))).toEqual(DEFAULTS);
     expect(
       parseRadarParams(
-        getter("view=admin&window=90d&icp=yes&excluded=true&feed=everything"),
+        getter(
+          "view=admin&window=24h&icp=yes&excluded=true&feed=everything&band=hot&competitor=Pine%20cone",
+        ),
       ),
-    ).toEqual({
-      view: "accounts",
-      window: "7d",
-      icpOnly: false,
-      companyId: null,
-      feed: "signals",
-    });
+    ).toEqual(DEFAULTS);
   });
 
-  it("reads every supported key", () => {
+  it("reads every parameter", () => {
     expect(
       parseRadarParams(
-        getter("view=reps&window=24h&icp=1&company=cmp_example01&feed=noise"),
+        getter(
+          "view=reps&window=scan&icp=1&company=cmp_example01&competitor=pinecone&band=act&feed=noise",
+        ),
       ),
     ).toEqual({
       view: "reps",
-      window: "24h",
+      window: "scan",
       icpOnly: true,
       companyId: "cmp_example01",
+      competitorSlug: "pinecone",
+      band: "act",
       feed: "noise",
     });
   });
 
-  it("maps the legacy excluded=1 link to the excluded filter", () => {
+  it("maps the old Signals tab and the old excluded flag", () => {
+    expect(parseRadarParams(getter("view=accounts")).view).toBe("queue");
     expect(parseRadarParams(getter("excluded=1")).feed).toBe("excluded");
-    expect(parseRadarParams(getter("excluded=1&feed=unjudged")).feed).toBe(
-      "unjudged",
+    expect(parseRadarParams(getter("excluded=1&feed=signals")).feed).toBe(
+      "signals",
     );
   });
 
-  it("drops company ids that are not plain ids", () => {
-    expect(parseRadarParams(getter("company=a%20b%3Cscript")).companyId).toBe(
+  it("rejects unsafe company ids and competitor slugs", () => {
+    expect(parseRadarParams(getter("company=../x")).companyId).toBeNull();
+    expect(parseRadarParams(getter("competitor=Pinecone")).competitorSlug).toBe(
       null,
     );
     expect(
-      parseRadarParams(getter(`company=${"x".repeat(65)}`)).companyId,
-    ).toBe(null);
-  });
-
-  it("round-trips through radarParamsToQuery", () => {
-    const p: RadarParams = {
-      view: "settings",
-      window: "all",
-      icpOnly: true,
-      companyId: "cmp_1",
-      feed: "noise",
-    };
-    expect(parseRadarParams(getter(radarParamsToQuery(p)))).toEqual(p);
-  });
-
-  it("omits defaults from the query string", () => {
-    expect(radarParamsToQuery(parseRadarParams(getter("")))).toBe("");
-    expect(radarParamsToQuery(parseRadarParams(getter("window=30d")))).toBe(
-      "window=30d",
-    );
-    expect(radarParamsToQuery(parseRadarParams(getter("window=24h")))).toBe(
-      "window=24h",
-    );
-    expect(radarParamsToQuery(parseRadarParams(getter("window=7d")))).toBe("");
+      parseRadarParams(getter(`company=${"a".repeat(65)}`)).companyId,
+    ).toBeNull();
   });
 });
 
-describe("radarFeedInput", () => {
-  it("matches between server prefetch and client query (no companyId key when unset)", () => {
-    const base = parseRadarParams(getter("window=7d"));
-    expect(radarFeedInput(base)).toEqual({
+describe("radarParamsToQuery", () => {
+  it("omits defaults and round-trips the rest", () => {
+    expect(radarParamsToQuery(DEFAULTS)).toBe("");
+    const full: RadarParams = {
+      view: "activity",
+      window: "scan",
+      icpOnly: true,
+      companyId: "cmp_1",
+      competitorSlug: "pinecone",
+      band: "look",
+      feed: "noise",
+    };
+    const q = radarParamsToQuery(full);
+    expect(q).toBe(
+      "view=activity&window=scan&icp=1&competitor=pinecone&band=look&company=cmp_1&feed=noise",
+    );
+    expect(parseRadarParams(getter(q))).toEqual(full);
+  });
+});
+
+describe("query inputs", () => {
+  it("queue input carries the window, ICP, competitor and band filters", () => {
+    expect(radarQueueInput(DEFAULTS)).toEqual({
+      window: "7d",
+      icpOnly: false,
+      limit: 300,
+    });
+    expect(
+      radarQueueInput({
+        ...DEFAULTS,
+        window: "scan",
+        icpOnly: true,
+        competitorSlug: "qdrant",
+        band: "act",
+      }),
+    ).toEqual({
+      window: "scan",
+      icpOnly: true,
+      competitorSlug: "qdrant",
+      band: "act",
+      limit: 300,
+    });
+  });
+
+  it("feed input never filters by company (the sheet does), only by competitor", () => {
+    expect(radarFeedInput({ ...DEFAULTS, companyId: "cmp_2" })).toEqual({
       window: "7d",
       icpOnly: false,
       filter: "signals",
       limit: 50,
     });
-    expect("companyId" in radarFeedInput(base)).toBe(false);
     expect(
-      radarFeedInput({ ...base, companyId: "cmp_2", feed: "noise" }),
+      radarFeedInput({ ...DEFAULTS, competitorSlug: "neo4j", feed: "noise" }),
     ).toEqual({
       window: "7d",
       icpOnly: false,
       filter: "noise",
-      companyId: "cmp_2",
+      competitorSlug: "neo4j",
       limit: 50,
     });
   });
-});
 
-describe("radarCeoLeadsInput", () => {
-  it("carries the same window and ICP filters as the tiles", () => {
-    const base = parseRadarParams(getter("window=24h&icp=1"));
-    expect(radarCeoLeadsInput(base)).toEqual({
-      window: "24h",
-      icpOnly: true,
-      limit: 20,
+  it("account input pins the company and shares the window", () => {
+    expect(radarAccountInput({ ...DEFAULTS, window: "30d" }, "cmp_3")).toEqual({
+      companyId: "cmp_3",
+      window: "30d",
     });
-    expect(radarCeoLeadsInput(parseRadarParams(getter("")))).toEqual({
-      window: "7d",
-      icpOnly: false,
-      limit: 20,
-    });
-  });
-});
-
-describe("buildTakeaway", () => {
-  it("leads with super and hot accounts", () => {
-    expect(
-      buildTakeaway({ window: "24h", tiers: { super: 2, hot: 1, warm: 4 } }),
-    ).toBe(
-      "In the last 24 hours, 2 super and 1 hot accounts showed competitor rep activity. Chase those first.",
-    );
-  });
-
-  it("falls back to warm accounts", () => {
-    expect(
-      buildTakeaway({ window: "7d", tiers: { super: 0, hot: 0, warm: 3 } }),
-    ).toBe(
-      "In the last 7 days, no super or hot accounts. 3 warm accounts to watch.",
-    );
-    expect(
-      buildTakeaway({ window: "7d", tiers: { super: 0, hot: 0, warm: 1 } }),
-    ).toBe(
-      "In the last 7 days, no super or hot accounts. 1 warm account to watch.",
-    );
-  });
-
-  it("says when there is nothing", () => {
-    expect(
-      buildTakeaway({ window: "all", tiers: { super: 0, hot: 0, warm: 0 } }),
-    ).toBe("Across all scans, no competitor activity on tracked accounts.");
   });
 });
 
 describe("safeLinkedInHref", () => {
-  it("allows only https LinkedIn URLs", () => {
-    expect(
-      safeLinkedInHref("https://www.linkedin.com/in/jordan-example-0001"),
-    ).toBe("https://www.linkedin.com/in/jordan-example-0001");
-    expect(safeLinkedInHref("https://linkedin.com/company/example-ai")).toBe(
-      "https://linkedin.com/company/example-ai",
+  it("accepts only linkedin.com https URLs", () => {
+    expect(safeLinkedInHref("https://www.linkedin.com/in/x")).toBe(
+      "https://www.linkedin.com/in/x",
     );
-    expect(safeLinkedInHref("http://www.linkedin.com/in/x")).toBe(null);
-    expect(safeLinkedInHref("javascript:alert(1)")).toBe(null);
-    expect(safeLinkedInHref("https://www.linkedin.com.evil.example/in/x")).toBe(
-      null,
+    expect(safeLinkedInHref("https://linkedin.com/in/x")).toBe(
+      "https://linkedin.com/in/x",
     );
-    expect(safeLinkedInHref(null)).toBe(null);
-    expect(safeLinkedInHref("")).toBe(null);
+    expect(safeLinkedInHref("http://www.linkedin.com/in/x")).toBeNull();
+    expect(safeLinkedInHref("https://evil.example/linkedin.com")).toBeNull();
+    expect(safeLinkedInHref("javascript:alert(1)")).toBeNull();
+    expect(safeLinkedInHref(null)).toBeNull();
   });
 });
 
 describe("barWidthPct", () => {
-  it("scales against the max with a visible minimum", () => {
-    expect(barWidthPct(10, 10)).toBe(100);
+  it("scales to the max with a visible floor", () => {
     expect(barWidthPct(5, 10)).toBe(50);
+    expect(barWidthPct(10, 10)).toBe(100);
     expect(barWidthPct(1, 1000)).toBe(2);
     expect(barWidthPct(0, 10)).toBe(0);
     expect(barWidthPct(3, 0)).toBe(0);
@@ -188,30 +172,22 @@ describe("barWidthPct", () => {
 });
 
 describe("labels", () => {
-  it("formats the rep as Name, Competitor Role", () => {
+  it("formats reps and people", () => {
     expect(
       repLabel({
-        name: "Jordan Example",
-        competitorName: "Example Vectors",
+        name: "Jo Example",
+        competitorName: "Pinecone",
         roleLabel: "AE",
       }),
-    ).toBe("Jordan Example, Example Vectors AE");
+    ).toBe("Jo Example, Pinecone AE");
     expect(
       repLabel({
-        name: "Jordan Example",
-        competitorName: "Example Vectors",
+        name: "Jo Example",
+        competitorName: "Pinecone",
         roleLabel: null,
       }),
-    ).toBe("Jordan Example, Example Vectors");
-  });
-
-  it("formats the engaged person as Name, Title", () => {
-    expect(personLabel({ name: "Riley Sample", title: "Staff Engineer" })).toBe(
-      "Riley Sample, Staff Engineer",
-    );
-    expect(personLabel({ name: "Riley Sample", title: null })).toBe(
-      "Riley Sample",
-    );
-    expect(personLabel({ name: null, title: " " })).toBe("Unknown person");
+    ).toBe("Jo Example, Pinecone");
+    expect(personLabel({ name: " Sam ", title: "CTO" })).toBe("Sam, CTO");
+    expect(personLabel({ name: "", title: null })).toBe("Unknown person");
   });
 });
