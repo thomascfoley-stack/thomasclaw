@@ -12,7 +12,13 @@ import { BriefResults } from "./brief-results";
 import { BriefResultsSkeleton } from "./brief-results.skeleton";
 import { MeetingPrepCard } from "./meeting-prep-card";
 
-export function AssistantPageClient() {
+// draftsEnabled comes from the server page (ASSISTANT_DRAFTS_ENABLED plus the
+// brief gate); the procedure enforces the same flag, this only hides the UI.
+export function AssistantPageClient({
+  draftsEnabled = false,
+}: {
+  draftsEnabled?: boolean;
+}) {
   const { data, error, isFetching, refetch } = trpc.assistant.getBrief.useQuery(
     undefined,
     {
@@ -86,7 +92,7 @@ export function AssistantPageClient() {
           onRetry={() => void refetch()}
         />
       ) : data ? (
-        <BriefResults data={data} />
+        <BriefResults data={data} draftsEnabled={draftsEnabled} />
       ) : (
         <Card>
           <CardContent className="space-y-2 py-6 text-center">

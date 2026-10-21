@@ -20,6 +20,9 @@ vi.mock("~/clients/trpc", () => ({
   trpc: { assistant: { getBrief: { useQuery } } },
 }));
 vi.mock("./meeting-prep-card", () => ({ MeetingPrepCard: () => null }));
+vi.mock("./reply-draft-dialog", () => ({
+  ReplyDraftDialog: () => <button type="button">Draft reply</button>,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 // The thread controls have their own queries and mutations; this file only
 // exercises the brief.
@@ -199,5 +202,27 @@ describe("AssistantPageClient", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry brief" }));
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the draft write only when the server says the flag is on", () => {
+    const data = brief();
+    data.mail.items = [
+      {
+        id: "mail",
+        from: "sender@example.com",
+        subject: "Hi",
+        url: "https://mail.google.com/mail/u/0/#inbox/mail",
+        tainted: true,
+      },
+    ];
+    useQuery.mockReturnValue({ data, error: null, isFetching: false, refetch });
+    const { rerender } = render(<AssistantPageClient />);
+    expect(
+      screen.queryByRole("button", { name: "Draft reply" }),
+    ).not.toBeInTheDocument();
+    rerender(<AssistantPageClient draftsEnabled />);
+    expect(
+      screen.getByRole("button", { name: "Draft reply" }),
+    ).toBeInTheDocument();
   });
 });

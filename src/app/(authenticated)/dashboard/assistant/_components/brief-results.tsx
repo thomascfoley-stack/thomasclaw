@@ -12,11 +12,18 @@ import {
 } from "~/components/ui/card";
 import dayjs from "~/lib/dayjs";
 import type { AssistantBrief } from "~/server/assistant/brief/brief.schema";
+import { ReplyDraftDialog } from "./reply-draft-dialog";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-export function BriefResults({ data }: { data: AssistantBrief }) {
+export function BriefResults({
+  data,
+  draftsEnabled = false,
+}: {
+  data: AssistantBrief;
+  draftsEnabled?: boolean;
+}) {
   const statuses = {
     ready: "Ready",
     partial: "Partial results",
@@ -166,17 +173,20 @@ export function BriefResults({ data }: { data: AssistantBrief }) {
                     <p className="text-muted-foreground text-sm break-words">
                       From: {message.from || "Unknown sender"}
                     </p>
-                    {message.url.startsWith("https://") && (
-                      <a
-                        className="text-primary inline-flex min-h-11 items-center gap-1 text-sm underline underline-offset-4"
-                        href={message.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Open in Gmail
-                        <ExternalLink aria-hidden="true" className="size-3" />
-                      </a>
-                    )}
+                    <div className="flex flex-wrap items-center gap-3">
+                      {message.url.startsWith("https://") && (
+                        <a
+                          className="text-primary inline-flex min-h-11 items-center gap-1 text-sm underline underline-offset-4"
+                          href={message.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Open in Gmail
+                          <ExternalLink aria-hidden="true" className="size-3" />
+                        </a>
+                      )}
+                      {draftsEnabled && <ReplyDraftDialog message={message} />}
+                    </div>
                   </li>
                 ))}
               </ul>
