@@ -51,6 +51,17 @@ interface DriveRunSegmentParams {
 
 type Handoff = "handed-off" | "stopped" | "failed";
 
+// The next segment has to run on THIS project. On Vercel the auto-injected
+// production domain always does; NEXT_PUBLIC_APP_URL can name another host
+// (a legacy or custom domain serving other code), so it is only the self-host
+// fallback.
+function continueUrl(): string {
+  const base = env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : env.NEXT_PUBLIC_APP_URL;
+  return `${base}/api/chat/continue`;
+}
+
 // Drive one segment of a run to completion independently of any viewer, then
 // settle its pre-created assistant row: onFinish fills it on success; on
 // failure it becomes a visible error bubble (silent no-reply failures are
@@ -221,7 +232,7 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
 
 async function requestContinuation(p: DriveRunSegmentParams): Promise<Handoff> {
   try {
-    const res = await fetch(`${env.NEXT_PUBLIC_APP_URL}/api/chat/continue`, {
+    const res = await fetch(continueUrl(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
