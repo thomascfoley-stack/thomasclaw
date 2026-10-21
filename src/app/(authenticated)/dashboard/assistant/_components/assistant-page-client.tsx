@@ -8,6 +8,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { AssistantThreadControls } from "./assistant-thread-controls";
+import { DailyBriefSchedule } from "./daily-brief-schedule";
 import { BriefResults } from "./brief-results";
 import { BriefResultsSkeleton } from "./brief-results.skeleton";
 import { MeetingPrepCard } from "./meeting-prep-card";
@@ -84,6 +85,8 @@ export function AssistantPageClient({
       </Card>
 
       <AssistantThreadControls />
+
+      <DailyBriefSchedule />
 
       {isFetching ? (
         <BriefResultsSkeleton />
