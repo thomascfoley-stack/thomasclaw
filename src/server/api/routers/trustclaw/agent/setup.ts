@@ -30,6 +30,7 @@ import {
   type CompactionSettings,
 } from "./context/token-estimation";
 import { stripToolResultEchoes } from "./strip-tool-echoes";
+import { settleOnAbort } from "./settle-on-abort";
 import type { ReconstructedMessage } from "./types";
 
 type MessageSource = "web" | "telegram" | "cron";
@@ -50,7 +51,10 @@ function sanitizeToolResults(tools: ToolSet): ToolSet {
         ...tool,
         execute: async (...args: Parameters<typeof originalExecute>) => {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- tool execute returns unknown/any; deepSanitize preserves the shape
-          const result = await originalExecute(...args);
+          const result = await settleOnAbort(
+            originalExecute(...args),
+            args[1]?.abortSignal,
+          );
           // eslint-disable-next-line @typescript-eslint/no-unsafe-return
           return deepSanitize(result);
         },

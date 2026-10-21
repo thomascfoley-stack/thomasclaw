@@ -429,7 +429,7 @@ const createItem = trpc.items.create.useMutation({
 Agent chat streams through a dedicated Route Handler at `app/api/chat/route.ts` using the AI SDK's UI message stream, not tRPC. The client consumes it via `useChat` from `@ai-sdk/react` with a `DefaultChatTransport` pinned to the conversation (see `_components/use-chat-hook.ts`). Key properties of this path:
 
 - The run is driven server-side by `after()` and survives the viewer disconnecting; reconnection goes through the resumable-stream store (`app/api/chat/stream-store.ts`, Redis-backed) via the route's GET handler.
-- Stop is explicit: `POST /api/chat/stop` aborts a run in the same process directly, or sets a Redis `abort:<conversationId>` flag that the run's driver polls for cross-instance stops.
+- Stop is explicit: `POST /api/chat/stop` aborts a run in the same process directly, or sets a Redis `abort:<conversationId>` flag that the run's driver polls (1s) for cross-instance stops, then waits (≤8s) for the run to release its claim before answering so the client's refetch shows it idle. The flag's value is the run's claim time (`activeRunStartedAt`), so a stale stop can't abort the next run. Tool calls go through `settleOnAbort` (`agent/settle-on-abort.ts`) because Composio/MCP tools ignore the abort signal and the agent loop would otherwise wait for them.
 - Run claims are atomic per conversation (`agent/run-registry.ts` + `Conversation.activeRunStartedAt`).
 
 Everything else (queries, mutations) stays on tRPC. Do not add tRPC subscriptions for streaming - the Route Handler pattern above is the house pattern.
