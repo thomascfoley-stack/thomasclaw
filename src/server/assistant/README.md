@@ -66,6 +66,18 @@ The Assistant's only write, with its own boundary: `assistant.createReplyDraft` 
 
 Tests use synthetic provider responses. The live `GMAIL_GET_DRAFT` response shape through Composio has not been verified by this slice; `mismatch`/`unverified` exist so a shape difference is reported rather than mistaken for success.
 
+## Memory (`memory/`)
+
+Explicit save, recall, correct and forget from the Assistant page, on the existing HydraDB memory layer (`agent/tools/hydra-memory.ts`, one collection per instance). No new store, no cache, no derived copy: every recall is a live HydraDB query, so what the page shows after a correction or a forget is what HydraDB holds now. Chat's own memory tools are unchanged.
+
+- **Positive provenance.** Every item saved here carries `origin: assistant`, `source: assistant_page`, `authorized_by: <user id>`, `authorized_at` (and `corrected_at` after a correction) in HydraDB `additional_metadata`, next to `bucket`. `readProvenance` returns provenance only when every field reads back and the authorizer is the caller; everything else (chat-saved items, legacy copies, compaction summaries) is shown as "Provenance unknown". A `mem_` prefix or a substring proves nothing.
+- **Deterministic binding.** `correctMemory` and `forgetMemory` take the exact item id the user chose from a recall, plus `confirm: true`. Correct upserts the same id with the user's text and a fresh authorization, and fails (`BAD_GATEWAY`) if HydraDB answers with a different id. Forget uses the strict delete: still indexing is `CONFLICT`, not a claimed success; a legacy `mem_<row>` id also drops the Neon row. No model proposes, chooses or performs any of these.
+- **Recall is bounded to items.** Hits without an item id cannot be corrected or forgotten by id, so they are left out and counted (`unbound`). Saves go to the General bucket; recall covers every bucket the instance has.
+- **Every write is checked on the next recall, derived content included.** A save or correction returns `verification` from a fresh recall: `verified` (the new text came back under this id and no copy of the previous text did), `stale` (a hit still carries the previous text) or `unverified` (not yet recalled, or the recall failed). A forget returns `verification` from a fresh recall for the item's text plus `hydraRelations` for its id: `gone` (no hit with the id or its text, and no relations), `residual` (counts of what still came back) or `unchecked`. Derived chunks share the item's id in HydraDB, so the id check covers them; the UI reports the outcome and never claims more than was observed.
+- **Not in this slice:** no bucket choice, no graph view, no automatic save from prep or chat, no bulk operations, no tombstones or deletion fencing beyond HydraDB's strict delete.
+
+`memory/memory-service.test.ts` proves against an in-memory fake HydraDB (items plus derived chunks and relations) that a correction replaces the text under the same id with its derived chunk following and the old text gone from the next recall, that a forget removes exactly that id and its derived content from the next recall, that leftover derived content or relations are reported as `residual` rather than hidden, and that every recall hits the store afresh. `memory/live-proof.test.ts` runs the same sequence against a real HydraDB in a throwaway collection and prints the observed recalls; it is skipped unless `ASSISTANT_MEMORY_LIVE_PROOF=1` and the HydraDB variables are set. Real indexing latency and real cascade of derived content are only proven by that live run.
+
 ## Reuse assessment
 
 Inspected Clira at `e0a23372c2a1d1b9eaf562b92030dc88526dd379` and LangChain EAIA at `758db7174223da7864feea7c9f8d1aba12923037`. Both inspected repositories carry MIT licences. No upstream code or prompt text is copied into this preparation; any later substantial copying must retain the applicable copyright and licence notice.
@@ -101,6 +113,6 @@ One conversation per instance with `kind: "assistant"` (`thread/conversation.ts`
 
 1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.
 2. Meeting prep now exists (above). Live verification against a consenting test account is still required before relying on it.
-3. Before memory integration, reuse HydraDB and verify provenance-aware correction/forget behavior rather than adding another store.
+3. Explicit memory now exists (above) on HydraDB with provenance. Live verification of correction/forget against real HydraDB indexing is still required.
 4. The current Radar ledger is Radar-specific, not a tenant-safe general email executor. Reply drafts (above) deliberately reuse only its Gmail call shape. Do not enable sends or unattended outbound loops until shared policy, approvals and unknown-outcome handling are independently verified across every tool route.
 5. Full Assistant-mode readiness, settings/consent, cross-chat policy, scheduling, drafts, memory, channel routing, vaults, payments and financial transactions are not delivered by this pilot.
