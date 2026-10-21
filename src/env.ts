@@ -34,6 +34,9 @@ export const env = createEnv({
     WORKER_QUEUE_ENABLED: z.enum(["true", "false"]).optional(),
     ASSISTANT_BRIEF_ENABLED: z.enum(["true", "false"]).optional(),
     ASSISTANT_BRIEF_ALLOWED_EMAILS: z.string().optional(),
+    // The Assistant's only write (Gmail reply drafts). Off by default so a
+    // merge never enables a write; the owner turns it on explicitly.
+    ASSISTANT_DRAFTS_ENABLED: z.enum(["true", "false"]).optional(),
 
     // QStash push scheduling (optional). When set, each cron job's next fire
     // is a precise QStash one-shot message instead of waiting for the daily
@@ -152,6 +155,7 @@ export const env = createEnv({
     WORKER_QUEUE_ENABLED: process.env.WORKER_QUEUE_ENABLED,
     ASSISTANT_BRIEF_ENABLED: process.env.ASSISTANT_BRIEF_ENABLED,
     ASSISTANT_BRIEF_ALLOWED_EMAILS: process.env.ASSISTANT_BRIEF_ALLOWED_EMAILS,
+    ASSISTANT_DRAFTS_ENABLED: process.env.ASSISTANT_DRAFTS_ENABLED,
     QSTASH_TOKEN: process.env.QSTASH_TOKEN,
     QSTASH_CURRENT_SIGNING_KEY: process.env.QSTASH_CURRENT_SIGNING_KEY,
     QSTASH_NEXT_SIGNING_KEY: process.env.QSTASH_NEXT_SIGNING_KEY,

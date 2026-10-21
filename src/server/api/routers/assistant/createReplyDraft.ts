@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
-import { canUseAssistantBrief } from "~/server/assistant/access";
+import { canUseAssistantDrafts } from "~/server/assistant/access";
 import { createReplyDraft as create } from "~/server/assistant/draft/create-reply-draft";
 import {
   createReplyDraftInput,
@@ -14,10 +14,10 @@ export const createReplyDraft = protectedProcedure
   .input(createReplyDraftInput)
   .output(createReplyDraftOutput)
   .mutation(async ({ ctx, input }) => {
-    if (!canUseAssistantBrief(ctx.session.user)) {
+    if (!canUseAssistantDrafts(ctx.session.user)) {
       throw new TRPCError({
         code: "FORBIDDEN",
-        message: "Assistant briefs are not enabled for this account.",
+        message: "Assistant drafts are not enabled for this account.",
       });
     }
     return create(ctx.session.user.id, input);
