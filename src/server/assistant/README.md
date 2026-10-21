@@ -66,6 +66,17 @@ The Assistant's only write, with its own boundary: `assistant.createReplyDraft` 
 
 Tests use synthetic provider responses. The live `GMAIL_GET_DRAFT` response shape through Composio has not been verified by this slice; `mismatch`/`unverified` exist so a shape difference is reported rather than mistaken for success.
 
+## Memory (`memory/`)
+
+Explicit save, recall, correct and forget from the Assistant page, on the existing HydraDB memory layer (`agent/tools/hydra-memory.ts`, one collection per instance). No new store, no cache, no derived copy: every recall is a live HydraDB query, so what the page shows after a correction or a forget is what HydraDB holds now. Chat's own memory tools are unchanged.
+
+- **Positive provenance.** Every item saved here carries `origin: assistant`, `source: assistant_page`, `authorized_by: <user id>`, `authorized_at` (and `corrected_at` after a correction) in HydraDB `additional_metadata`, next to `bucket`. `readProvenance` returns provenance only when every field reads back and the authorizer is the caller; everything else (chat-saved items, legacy copies, compaction summaries) is shown as "Provenance unknown". A `mem_` prefix or a substring proves nothing.
+- **Deterministic binding.** `correctMemory` and `forgetMemory` take the exact item id the user chose from a recall, plus `confirm: true`. Correct upserts the same id with the user's text and a fresh authorization, and fails (`BAD_GATEWAY`) if HydraDB answers with a different id. Forget uses the strict delete: still indexing is `CONFLICT`, not a claimed success; a legacy `mem_<row>` id also drops the Neon row. No model proposes, chooses or performs any of these.
+- **Recall is bounded to items.** Hits without an item id cannot be corrected or forgotten by id, so they are left out and counted (`unbound`). Saves go to the General bucket; recall covers every bucket the instance has.
+- **Not in this slice:** no bucket choice, no graph view, no automatic save from prep or chat, no bulk operations, no tombstones or deletion fencing beyond HydraDB's strict delete.
+
+`memory/memory-service.test.ts` proves against an in-memory fake HydraDB that a correction replaces the text under the same id (the old text is gone from the next recall) and that a forget removes exactly that id from the next recall, with every recall hitting the store afresh. HydraDB's real indexing latency, its upsert-by-id semantics and whether graph context still surfaces a forgotten item's facts are not proven here and need the owner's live check.
+
 ## Reuse assessment
 
 Inspected Clira at `e0a23372c2a1d1b9eaf562b92030dc88526dd379` and LangChain EAIA at `758db7174223da7864feea7c9f8d1aba12923037`. Both inspected repositories carry MIT licences. No upstream code or prompt text is copied into this preparation; any later substantial copying must retain the applicable copyright and licence notice.
@@ -101,6 +112,6 @@ One conversation per instance with `kind: "assistant"` (`thread/conversation.ts`
 
 1. Verify the production deployment mapping and live Composio responses before enabling the pilot; publishing a branch does not enable or deploy it.
 2. Meeting prep now exists (above). Live verification against a consenting test account is still required before relying on it.
-3. Before memory integration, reuse HydraDB and verify provenance-aware correction/forget behavior rather than adding another store.
+3. Explicit memory now exists (above) on HydraDB with provenance. Live verification of correction/forget against real HydraDB indexing is still required.
 4. The current Radar ledger is Radar-specific, not a tenant-safe general email executor. Reply drafts (above) deliberately reuse only its Gmail call shape. Do not enable sends or unattended outbound loops until shared policy, approvals and unknown-outcome handling are independently verified across every tool route.
 5. Full Assistant-mode readiness, settings/consent, cross-chat policy, scheduling, drafts, memory, channel routing, vaults, payments and financial transactions are not delivered by this pilot.

@@ -47,6 +47,19 @@ const envelopeError = z
   .nullable()
   .optional();
 
+// The free-form tags we write on memory items. `bucket` routes recall; the
+// rest is the provenance the Assistant records (who authorized a memory,
+// from which surface, when). Unknown keys are stripped on read.
+const hydraMemoryMetadata = z.object({
+  bucket: z.string().optional(),
+  origin: z.string().optional(),
+  source: z.string().optional(),
+  authorized_by: z.string().optional(),
+  authorized_at: z.string().optional(),
+  corrected_at: z.string().optional(),
+});
+export type HydraMemoryMetadata = z.infer<typeof hydraMemoryMetadata>;
+
 const hydraChunk = z.object({
   chunk_uuid: z.string().optional(),
   id: z.string().optional(),
@@ -55,11 +68,7 @@ const hydraChunk = z.object({
   source_title: z.string().optional(),
   source_last_updated_time: z.string().optional(),
   relevancy_score: z.number().optional(),
-  // Only the key we write is read back; everything else is stripped.
-  additional_metadata: z
-    .object({ bucket: z.string().optional() })
-    .nullable()
-    .optional(),
+  additional_metadata: hydraMemoryMetadata.nullable().optional(),
 });
 
 const hydraSource = z.object({
@@ -145,6 +154,8 @@ export interface HydraSearchHit {
   updatedAt?: string;
   // The memory bucket we tagged it with; absent on untagged items.
   bucket?: string;
+  // Every tag we know on the item (bucket included); absent when none.
+  metadata?: HydraMemoryMetadata;
 }
 
 export interface HydraRelation {
@@ -311,6 +322,7 @@ export async function hydraQuery(params: {
           : Math.round(c.relevancy_score * 100) / 100,
       updatedAt: c.source_last_updated_time,
       bucket: c.additional_metadata?.bucket,
+      ...(c.additional_metadata ? { metadata: c.additional_metadata } : {}),
     }));
 
   return { hits };
@@ -734,6 +746,9 @@ export interface HydraMemoryWrite {
   id: string;
   text: string;
   bucket: string;
+  // Extra tags stored next to the bucket (provenance). The bucket wins on
+  // a key clash.
+  metadata?: Omit<HydraMemoryMetadata, "bucket">;
 }
 
 // Up to HYDRA_MAX_MEMORY_BATCH memories in one request. Returns the ids that
@@ -762,7 +777,7 @@ export async function hydraSaveMemories(params: {
         text: item.text,
         // Saved memories are already distilled facts - store them verbatim.
         infer: false,
-        additional_metadata: { bucket: item.bucket },
+        additional_metadata: { ...item.metadata, bucket: item.bucket },
       })),
     ),
   );
@@ -816,10 +831,7 @@ const memoryListEnvelope = z.object({
             title: z.string().nullable().optional(),
             description: z.string().nullable().optional(),
             timestamp: z.string().nullable().optional(),
-            additional_metadata: z
-              .object({ bucket: z.string().optional() })
-              .nullable()
-              .optional(),
+            additional_metadata: hydraMemoryMetadata.nullable().optional(),
           }),
         )
         .nullable()
@@ -840,6 +852,7 @@ export interface HydraMemoryItem {
   text: string;
   bucket?: string;
   timestamp?: string;
+  metadata?: HydraMemoryMetadata;
 }
 
 export const HYDRA_MAX_LIST_PAGE_SIZE = 100;
@@ -879,6 +892,7 @@ export async function hydraListMemories(params: {
       text: row.title ?? row.description ?? "",
       bucket: row.additional_metadata?.bucket,
       timestamp: row.timestamp ?? undefined,
+      ...(row.additional_metadata ? { metadata: row.additional_metadata } : {}),
     });
   }
   return {

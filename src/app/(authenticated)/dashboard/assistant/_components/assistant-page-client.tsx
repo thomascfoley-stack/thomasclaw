@@ -11,6 +11,7 @@ import { AssistantThreadControls } from "./assistant-thread-controls";
 import { BriefResults } from "./brief-results";
 import { BriefResultsSkeleton } from "./brief-results.skeleton";
 import { MeetingPrepCard } from "./meeting-prep-card";
+import { MemoryCard } from "./memory-card";
 
 // draftsEnabled comes from the server page (ASSISTANT_DRAFTS_ENABLED plus the
 // brief gate); the procedure enforces the same flag, this only hides the UI.
@@ -73,9 +74,10 @@ export function AssistantPageClient({
             </p>
             <p className="text-muted-foreground">
               Reviews Gmail metadata and today’s primary calendar meetings.
-              Inbox bodies are not read. No drafts, sends, memory writes, or
-              scheduling. Chat permissions are unchanged. Meeting prep below is
-              separate and runs only with your consent.
+              Inbox bodies are not read. The brief itself creates no drafts,
+              sends nothing, writes no memory and schedules nothing. Chat
+              permissions are unchanged. Meeting prep, reply drafts and memory
+              below are separate and act only when you ask.
             </p>
           </div>
         </CardContent>
@@ -106,6 +108,7 @@ export function AssistantPageClient({
       )}
 
       <MeetingPrepCard />
+      <MemoryCard />
     </div>
   );
 }
