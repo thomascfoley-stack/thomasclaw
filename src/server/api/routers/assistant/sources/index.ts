@@ -1,0 +1,20 @@
+import { router } from "~/server/api/trpc";
+import { enableSource } from "./enableSource";
+import { getInventory } from "./getInventory";
+import { listSources } from "./listSources";
+import { pauseSource } from "./pauseSource";
+import { removeSource } from "./removeSource";
+import { resumeSource } from "./resumeSource";
+import { syncSourceNow } from "./syncSourceNow";
+import { updateSource } from "./updateSource";
+
+export const sourcesRouter = router({
+  list: listSources,
+  inventory: getInventory,
+  enable: enableSource,
+  update: updateSource,
+  pause: pauseSource,
+  resume: resumeSource,
+  syncNow: syncSourceNow,
+  remove: removeSource,
+});

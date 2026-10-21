@@ -7,6 +7,7 @@ import { db } from "~/server/clients/db";
 import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
 import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
+import { syncDueAssistantSources } from "~/server/assistant/sources/sync-due";
 
 // Constant-time compare so the bearer check can't leak CRON_SECRET via timing.
 function safeEqual(a: string, b: string): boolean {
@@ -53,6 +54,7 @@ function parseNowOverride(request: Request): Date {
 // sync can take ~70s (25s fetch + 45s HydraDB write), so stop starting new
 // ones well before the function's end, counted from its start.
 const KNOWLEDGE_SYNC_START_BY_MS = 215_000;
+const ASSISTANT_SYNC_HARD_DEADLINE_MS = 285_000;
 
 export async function GET(request: Request) {
   const startedAt = Date.now();
@@ -112,7 +114,9 @@ export async function GET(request: Request) {
     const values = staleJobs
       .map((job) => {
         const nextRunAt = computeNextRunSafe(job.expression, job.timezone);
-        return nextRunAt ? Prisma.sql`(${job.id}, ${nextRunAt}::timestamptz)` : null;
+        return nextRunAt
+          ? Prisma.sql`(${job.id}, ${nextRunAt}::timestamptz)`
+          : null;
       })
       .filter((v): v is Prisma.Sql => v !== null);
 
@@ -222,6 +226,18 @@ export async function GET(request: Request) {
   // slow or dead pages can never delay job dispatch; syncDueUrlSources records
   // per-source failures itself and never throws.
   after(() => syncDueUrlSources(now, startedAt + KNOWLEDGE_SYNC_START_BY_MS));
+
+  // Daily reconciliation of Assistant sources (opt-in connected-app
+  // monitoring). Each source is time-boxed and resumes from its checkpoint;
+  // the sweep stops starting new ones at the same point as the link re-sync
+  // and nothing may run past the function's own ceiling.
+  after(() =>
+    syncDueAssistantSources(
+      now,
+      startedAt + KNOWLEDGE_SYNC_START_BY_MS,
+      startedAt + ASSISTANT_SYNC_HARD_DEADLINE_MS,
+    ),
+  );
 
   return NextResponse.json({
     dispatched: claimedJobs.length,
