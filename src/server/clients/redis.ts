@@ -118,8 +118,10 @@ export async function clearStreamingMessage(
 // /api/chat/stop and /api/chat are separate routes, so on serverless they land
 // on different instances and the in-process AbortController map can't reach
 // the run. The stop route sets this flag; the run's driver polls it and aborts
-// its local controller. TTL covers the route's maxDuration so a flag for a
-// run that already died can't linger into a future run.
+// its local controller. The flag's value is the stopped run's claim time
+// (Conversation.activeRunStartedAt), so a flag that outlives its run - a stop
+// clicked just as the run finished - can never abort the conversation's NEXT
+// run, which has a different claim.
 
 const ABORT_FLAG_TTL = 300; // seconds - matches /api/chat maxDuration
 
@@ -127,19 +129,28 @@ function abortKey(conversationId: string): string {
   return `abort:${conversationId}`;
 }
 
-export async function requestRunAbort(conversationId: string): Promise<void> {
+export async function requestRunAbort(
+  conversationId: string,
+  claimedAt: Date,
+): Promise<void> {
   const r = getRedis();
   if (!r) return;
-  await r.set(abortKey(conversationId), "1", "EX", ABORT_FLAG_TTL);
+  await r.set(
+    abortKey(conversationId),
+    claimedAt.toISOString(),
+    "EX",
+    ABORT_FLAG_TTL,
+  );
 }
 
 export async function isRunAbortRequested(
   conversationId: string,
+  claimedAt: Date,
 ): Promise<boolean> {
   const r = getRedis();
   if (!r) return false;
   try {
-    return (await r.get(abortKey(conversationId))) === "1";
+    return (await r.get(abortKey(conversationId))) === claimedAt.toISOString();
   } catch {
     return false;
   }

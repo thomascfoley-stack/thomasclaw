@@ -127,8 +127,17 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ conversationId }),
-    }).catch(() => undefined);
-  }, [conversationId]);
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        // The stop route answers once the run has wound down. Without this
+        // refetch the cached run flag keeps the thinking indicator and stop
+        // button up (and Send disabled) as if nothing stopped.
+        void utils.trustclaw.getConversations.invalidate();
+        void utils.trustclaw.getStreamingMessage.invalidate();
+        void utils.trustclaw.getHistory.invalidate();
+      });
+  }, [conversationId, utils]);
 
   return {
     sendMessage,
