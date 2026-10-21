@@ -1,7 +1,10 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { auth } from "~/server/auth";
-import { canUseAssistantBrief } from "~/server/assistant/access";
+import {
+  canUseAssistantBrief,
+  canUseAssistantDrafts,
+} from "~/server/assistant/access";
 import { AssistantPageClient } from "./_components/assistant-page-client";
 
 export default async function AssistantPage() {
@@ -10,5 +13,9 @@ export default async function AssistantPage() {
     .catch(() => null);
   if (!canUseAssistantBrief(session?.user ?? null)) notFound();
 
-  return <AssistantPageClient />;
+  return (
+    <AssistantPageClient
+      draftsEnabled={canUseAssistantDrafts(session?.user ?? null)}
+    />
+  );
 }
