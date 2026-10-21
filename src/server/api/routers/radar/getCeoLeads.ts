@@ -12,7 +12,7 @@ import {
   type CeoLeadStatus,
 } from "~/server/radar/types";
 import { getCeoLeadsInput } from "./getCeoLeads.schema";
-import { member } from "./query-helpers";
+import { ceoLeadWhere, getAsOf, member } from "./query-helpers";
 
 // Active first: digging, confirmed, queued, then the watched "none found".
 const STATUS_ORDER: Record<CeoLeadStatus, number> = {
@@ -37,13 +37,31 @@ function engagementLabel(s: {
 
 // CEO leads (docs/competitor-radar.md 4.8) for the Signals tab: who the
 // competitor's CEO engaged with, the lead's dig status, and the rep
-// engagements that confirmed it.
+// engagements that confirmed it. Windowed like every other read: a lead is
+// listed when its CEO engagement, its confirmation or its latest status
+// change falls inside the window counted back from asOf.
 export const getCeoLeads = radarProcedure
   .input(getCeoLeadsInput)
   .query(async ({ input }) => {
-    const settings = await getRadarSettings();
+    const [{ asOf }, settings] = await Promise.all([
+      getAsOf(),
+      getRadarSettings(),
+    ]);
+    if (!asOf) {
+      return {
+        asOf: null,
+        items: [],
+        corroborationWindowDays: settings.corroborationWindowDays,
+      };
+    }
+
     const rows = await db.radarCeoLead.findMany({
-      where: input.includeExpired ? {} : { status: { not: "expired" } },
+      where: ceoLeadWhere({
+        asOf,
+        window: input.window,
+        icpOnly: input.icpOnly,
+        includeExpired: input.includeExpired,
+      }),
       orderBy: [{ firstSeenAt: "desc" }, { id: "asc" }],
       take: input.limit,
       select: {
@@ -186,6 +204,7 @@ export const getCeoLeads = radarProcedure
     );
 
     return {
+      asOf,
       items,
       corroborationWindowDays: settings.corroborationWindowDays,
     };

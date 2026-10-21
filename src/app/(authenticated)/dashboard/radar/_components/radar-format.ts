@@ -106,7 +106,20 @@ export const RADAR_REPS_DEFAULT_INPUT = { status: "active" } as const;
 export const RADAR_REP_EVENTS_INPUT = {
   limit: RADAR_REP_EVENTS_PAGE_SIZE,
 } as const;
-export const RADAR_CEO_LEADS_INPUT = { limit: 20 } as const;
+export const RADAR_CEO_LEADS_LIMIT = 20;
+
+// Same window and ICP filters as the tiles, so the CEO leads agree with them.
+export function radarCeoLeadsInput(p: RadarParams): {
+  window: RadarWindow;
+  icpOnly: boolean;
+  limit: number;
+} {
+  return {
+    window: p.window,
+    icpOnly: p.icpOnly,
+    limit: RADAR_CEO_LEADS_LIMIT,
+  };
+}
 
 export function buildTakeaway(a: {
   window: RadarWindow;

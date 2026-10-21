@@ -4,6 +4,7 @@ import {
   buildTakeaway,
   parseRadarParams,
   personLabel,
+  radarCeoLeadsInput,
   radarFeedInput,
   radarParamsToQuery,
   repLabel,
@@ -109,6 +110,22 @@ describe("radarFeedInput", () => {
       filter: "noise",
       companyId: "cmp_2",
       limit: 50,
+    });
+  });
+});
+
+describe("radarCeoLeadsInput", () => {
+  it("carries the same window and ICP filters as the tiles", () => {
+    const base = parseRadarParams(getter("window=24h&icp=1"));
+    expect(radarCeoLeadsInput(base)).toEqual({
+      window: "24h",
+      icpOnly: true,
+      limit: 20,
+    });
+    expect(radarCeoLeadsInput(parseRadarParams(getter("")))).toEqual({
+      window: "7d",
+      icpOnly: false,
+      limit: 20,
     });
   });
 });

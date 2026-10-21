@@ -175,6 +175,32 @@ export function accountTiersFor(window: RadarWindow): Tier[] {
     : ["super", "hot", "warm"];
 }
 
+// CEO leads shown for a window (docs/radar-redesign-plan.md 2.3): on a
+// non-excluded company, live unless includeExpired, and with the CEO's
+// engagement, the confirmation or the latest status change inside the
+// window. "all" keeps every lead the status filter allows.
+export function ceoLeadWhere(a: {
+  asOf: Date;
+  window: RadarWindow;
+  icpOnly: boolean;
+  includeExpired: boolean;
+}): Prisma.RadarCeoLeadWhereInput {
+  const start = windowStart(a.asOf, a.window);
+  return {
+    ...(a.includeExpired ? {} : { status: { not: "expired" } }),
+    ...(start
+      ? {
+          OR: [
+            { ceoActedAt: { gt: start } },
+            { corroboratedAt: { gt: start } },
+            { statusChangedAt: { gt: start } },
+          ],
+        }
+      : {}),
+    company: { is: { excludedAs: null, ...icpCompanyWhere(a.icpOnly) } },
+  };
+}
+
 // ---- String columns -> typed values ----------------------------------------
 
 // The radar_* kind/status columns are plain strings (docs D11). Narrow them to

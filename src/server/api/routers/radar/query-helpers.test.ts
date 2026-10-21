@@ -22,6 +22,7 @@ vi.mock("~/server/radar/settings", () => ({
 import {
   accountTiersFor,
   accountWhere,
+  ceoLeadWhere,
   clampFeedText,
   feedSignalWhere,
   formatPtLabel,
@@ -185,6 +186,55 @@ describe("accountWhere / accountTiersFor", () => {
       },
     );
     expect(accountTiersFor("all")).toEqual(["super", "hot", "warm", "cooled"]);
+  });
+});
+
+describe("ceoLeadWhere", () => {
+  it("keeps live leads whose engagement, confirmation or status change is in the window", () => {
+    const start = new Date(AS_OF.getTime() - 168 * HOUR);
+    expect(
+      ceoLeadWhere({
+        asOf: AS_OF,
+        window: "7d",
+        icpOnly: false,
+        includeExpired: false,
+      }),
+    ).toEqual({
+      status: { not: "expired" },
+      OR: [
+        { ceoActedAt: { gt: start } },
+        { corroboratedAt: { gt: start } },
+        { statusChangedAt: { gt: start } },
+      ],
+      company: { is: { excludedAs: null } },
+    });
+  });
+
+  it("has no time bound for all and no status filter with includeExpired", () => {
+    expect(
+      ceoLeadWhere({
+        asOf: AS_OF,
+        window: "all",
+        icpOnly: false,
+        includeExpired: true,
+      }),
+    ).toEqual({ company: { is: { excludedAs: null } } });
+  });
+
+  it("applies the ICP filter to the lead's company", () => {
+    expect(
+      ceoLeadWhere({
+        asOf: AS_OF,
+        window: "24h",
+        icpOnly: true,
+        includeExpired: false,
+      }).company,
+    ).toEqual({
+      is: {
+        excludedAs: null,
+        OR: [{ icpFit: { gte: 60 } }, { icpFit: null, hasIcpBuyer: true }],
+      },
+    });
   });
 });
 
