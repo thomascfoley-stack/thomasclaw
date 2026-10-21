@@ -14,12 +14,14 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
-vi.mock("~/env", () => ({
+const mockEnv = vi.hoisted(() => ({
   env: {
     NEXT_PUBLIC_APP_URL: "https://app.test",
     CRON_SECRET: "cron-secret",
+    VERCEL_PROJECT_PRODUCTION_URL: undefined as string | undefined,
   },
 }));
+vi.mock("~/env", () => mockEnv);
 vi.mock("~/server/clients/db", () => ({
   db: {
     message: {
@@ -95,6 +97,7 @@ const step = { type: "finish-step" };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mockEnv.env.VERCEL_PROJECT_PRODUCTION_URL = undefined;
   vi.stubGlobal("fetch", mocks.fetch);
   for (const fn of [
     mocks.messageUpdateMany,
@@ -157,6 +160,19 @@ describe("driveRunSegment", () => {
       controller,
     );
     expect(mocks.markRunEnded).not.toHaveBeenCalled();
+  });
+
+  it("hands off to this project's Vercel production domain when deployed", async () => {
+    mockEnv.env.VERCEL_PROJECT_PRODUCTION_URL = "thomasclaw-liard.vercel.app";
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await driveRunSegment(
+      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+    );
+
+    expect(mocks.fetch.mock.calls[0]![0]).toBe(
+      "https://thomasclaw-liard.vercel.app/api/chat/continue",
+    );
   });
 
   it("pauses with a visible notice when the handoff fails", async () => {

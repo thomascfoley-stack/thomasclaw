@@ -126,6 +126,11 @@ export const env = createEnv({
     AUTH_SSO_ONLY: z.enum(["true", "false"]).optional(),
     SSO_VERCEL_CLIENT_ID: z.string().optional(),
     SSO_VERCEL_CLIENT_SECRET: z.string().optional(),
+
+    // Auto-injected by Vercel: this project's production domain (no scheme).
+    // Server-to-server calls back into the app use it, because
+    // NEXT_PUBLIC_APP_URL can name a different host (a legacy or custom one).
+    VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),
   },
   client: {
     NEXT_PUBLIC_APP_URL: z.string().url(),
@@ -177,6 +182,7 @@ export const env = createEnv({
     AUTH_SSO_ONLY: process.env.AUTH_SSO_ONLY,
     SSO_VERCEL_CLIENT_ID: process.env.SSO_VERCEL_CLIENT_ID,
     SSO_VERCEL_CLIENT_SECRET: process.env.SSO_VERCEL_CLIENT_SECRET,
+    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
 
     // Client URL resolution:
     //  - dev: derive from PORT so `PORT=3001 pnpm dev` just works
