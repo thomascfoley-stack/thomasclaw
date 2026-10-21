@@ -217,6 +217,7 @@ describe("reasonChips", () => {
 describe("compareQueueRows", () => {
   const base = {
     band: "look" as const,
+    snoozed: false,
     newInWindow: 1,
     people30d: 1,
     icpQualified: false,
@@ -225,6 +226,9 @@ describe("compareQueueRows", () => {
   };
   it("orders by band, then new, then people, then fit, then recency, then name", () => {
     expect(compareQueueRows({ ...base, band: "act" }, base)).toBeLessThan(0);
+    expect(compareQueueRows({ ...base, snoozed: true }, base)).toBeGreaterThan(
+      0,
+    );
     expect(compareQueueRows({ ...base, newInWindow: 3 }, base)).toBeLessThan(0);
     expect(compareQueueRows({ ...base, people30d: 4 }, base)).toBeLessThan(0);
     expect(

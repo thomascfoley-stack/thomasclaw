@@ -3,6 +3,7 @@ import "server-only";
 import moment from "moment-timezone";
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
+import { listCompanyActions } from "~/server/radar/actions";
 import { RADAR_TIMING } from "~/server/radar/config";
 import { liveLeadWhere } from "~/server/radar/tiers";
 import {
@@ -29,7 +30,7 @@ import {
   toLeadSummary,
   type LeadSummary,
 } from "./lead-summary";
-import { toTriageSignal } from "./queue-loader";
+import { toTriageSignal, triageStateOf } from "./queue-loader";
 import { signalLineSelect, toSignalLine, type SignalLine } from "./signal-line";
 
 // One account for the sheet (docs/radar-redesign-plan.md 5.6): the why, the
@@ -55,6 +56,11 @@ const accountCompanySelect = {
   icpBuyers30d: true,
   firstSignalAt: true,
   lastSignalAt: true,
+  triageStatus: true,
+  snoozedUntil: true,
+  triageUpdatedAt: true,
+  triageByEmail: true,
+  ownerEmail: true,
 } satisfies Prisma.RadarCompanySelect;
 
 export type AccountPerson = {
@@ -127,7 +133,7 @@ export async function loadAccount(a: {
   });
   if (!company) return null;
 
-  const [leadRows, timelineRows] = await Promise.all([
+  const [leadRows, timelineRows, actions] = await Promise.all([
     db.radarCeoLead.findMany({
       where: { companyId: company.id, ...liveLeadWhere(a.now) },
       select: leadSummarySelect,
@@ -143,6 +149,7 @@ export async function loadAccount(a: {
       take: MAX_ACCOUNT_SIGNALS + 1,
       select: signalLineSelect,
     }),
+    listCompanyActions(company.id),
   ]);
   const truncated = timelineRows.length > MAX_ACCOUNT_SIGNALS;
   const timeline = timelineRows.slice(0, MAX_ACCOUNT_SIGNALS).map(toSignalLine);
@@ -186,6 +193,10 @@ export async function loadAccount(a: {
   ).map(toTriageSignal);
   const tier = member(TIERS, company.tier);
   const lead = leadDetails[0] ?? null;
+  const triage = triageStateOf(company);
+  const last = actions.find(
+    (x) => x.status === "sent" || x.status === "done_manually",
+  );
   const input: TriageInput = {
     company: {
       id: company.id,
@@ -204,6 +215,15 @@ export async function loadAccount(a: {
     signals: triageSignals,
     latestScanId: a.asOf.scanId,
     windowStart: start,
+    triage,
+    lastAction: last
+      ? {
+          summary: last.summary,
+          actorEmail: last.actorEmail,
+          at: last.createdAt,
+        }
+      : null,
+    now: a.now,
   };
 
   return {
@@ -237,6 +257,12 @@ export async function loadAccount(a: {
     days: groupDays(timeline),
     signalCount: timeline.length,
     truncated,
+    triage: {
+      ...triage,
+      updatedAt: company.triageUpdatedAt,
+      byEmail: company.triageByEmail,
+    },
+    actions,
   };
 }
 

@@ -1,7 +1,13 @@
 import "server-only";
 
 import type { Prisma } from "~/generated/prisma/client";
-import { actionLabel } from "~/server/radar/config";
+import moment from "moment-timezone";
+import {
+  DIG_SKIP_REASON_LABELS,
+  RADAR_TIER_RULES,
+  RADAR_TIMING,
+  actionLabel,
+} from "~/server/radar/config";
 import {
   CEO_LEAD_STATUSES,
   DIG_SKIP_REASONS,
@@ -112,3 +118,33 @@ export function toLeadSummary(r: LeadSummaryRow) {
 }
 
 export type LeadSummary = NonNullable<ReturnType<typeof toLeadSummary>>;
+
+// The lead's status as the Slack share says it (the UI's lead-copy.ts has
+// the same words).
+export function leadStatusLine(
+  lead: Pick<
+    LeadSummary,
+    "status" | "competitorName" | "skipReason" | "tierReason" | "expiresAt"
+  >,
+  windowDays: number,
+): string {
+  const expires = moment(lead.expiresAt)
+    .tz(RADAR_TIMING.timeZone)
+    .format("MMM D");
+  switch (lead.status) {
+    case "queued":
+      return lead.skipReason
+        ? DIG_SKIP_REASON_LABELS[lead.skipReason]
+        : "Waiting for the next dig";
+    case "digging":
+      return `Checking ${lead.competitorName}'s reps for engagement here`;
+    case "corroborated":
+      return lead.tierReason ?? "Confirmed by another rep";
+    case "none_found":
+      return `No ${lead.competitorName} rep engagement in ${windowDays} days${
+        lead.skipReason ? ` (${DIG_SKIP_REASON_LABELS[lead.skipReason]})` : ""
+      }. Lead expires ${expires} (${RADAR_TIER_RULES.windowDays} days after the CEO's engagement).`;
+    case "expired":
+      return `Lead expired ${expires}.`;
+  }
+}

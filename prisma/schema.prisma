@@ -718,12 +718,19 @@ model RadarCompany {
   alertClaimToken   String? // "esc_<cuid>" of the open escalation message; null = no open claim
   alertClaimedAt    DateTime? // lease start
   alertSendingAt    DateTime? // written immediately before the Composio call
+  // Team triage state (docs/radar-redesign-plan.md 6.6): null = open.
+  triageStatus      String? // "snoozed" | "done"
+  snoozedUntil      DateTime?
+  triageUpdatedAt   DateTime? // when the status was last set; "done" lifts when newer activity arrives
+  triageByEmail     String?
+  ownerEmail        String? // the Radar user working the account
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   persons  RadarPerson[]
   signals  RadarSignal[]
   ceoLeads RadarCeoLead[]
+  actions  RadarAction[]
 
   @@index([tier, lastSignalAt(sort: Desc)])
   @@index([lastSignalAt(sort: Desc)])
@@ -965,6 +972,44 @@ model RadarCeoLead {
   @@index([digScanId])
   @@index([announceClaimToken])
   @@map("radar_ceo_lead")
+}
+
+// Radar's action ledger (docs/radar-redesign-plan.md 6, 7.1): one row per
+// draft, approval and send, with Radar's claim -> sendingAt -> confirm-or-
+// release protocol. Column names follow the Assistant plan's AssistantAction
+// so a later move is a copy.
+model RadarAction {
+  id             String    @id @default(cuid())
+  companyId      String? // null for a brief share (not about one account)
+  personId       String? // RadarPerson
+  leadId         String? // RadarCeoLead
+  kind           String // "slack_share" | "brief_share" | "email_draft" | "email_send" | "crm_upsert" | "linkedin_touch" | "note"
+  riskClass      String // "r1" (draft) | "r2" (private write) | "r3" (outward send)
+  status         String // "draft" | "approved" | "sending" | "sent" | "failed" | "unknown" | "cancelled" | "done_manually"
+  payload        Json // kind-specific, validated with zod on read (action-payloads.ts)
+  previewHash    String? // sha256 of the rendered preview the user approved
+  summary        String // one line for History
+  actorUserId    String // app User.id of the Radar user who owns the action (their Composio connections send)
+  actorEmail     String
+  conversationId String? // the Radar conversation a draft came from
+  draftedByRunId String?
+  supersedesId   String?
+  approvedAt     DateTime?
+  claimToken     String? // "act_<cuid>" of the open execution; null = not executing
+  claimedAt      DateTime?
+  sendingAt      DateTime? // written immediately before the Composio call
+  sentAt         DateTime?
+  externalId     String? // Slack ts, Gmail draft id, HubSpot object id
+  error          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company RadarCompany? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([status, claimToken])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@map("radar_action")
 }
 
 // LLM judge verdict cache (docs/competitor-radar.md 4.9): one row per

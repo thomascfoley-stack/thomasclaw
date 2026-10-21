@@ -13,6 +13,7 @@ import { FilterBar } from "./filter-bar";
 import { QueueList } from "./queue-list";
 import { RadarEmptyState } from "./radar-empty-state";
 import { RulesSheet } from "./rules-sheet";
+import { ShareBriefDialog } from "./share-brief-dialog";
 
 type Summary = RouterOutputs["radar"]["getSummary"];
 
@@ -28,6 +29,7 @@ export function QueueView({
   update: (patch: Partial<RadarParams>) => void;
 }) {
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const queue = trpc.radar.getQueue.useQuery(radarQueueInput(params), {
     refetchOnMount: "always",
     enabled: summary.asOf !== null,
@@ -51,6 +53,7 @@ export function QueueView({
           queue={queue.data}
           window={params.window}
           onOpenRules={() => setRulesOpen(true)}
+          onShare={() => setShareOpen(true)}
         />
       ) : (
         <BriefStripSkeleton />
@@ -91,6 +94,11 @@ export function QueueView({
         open={rulesOpen}
         onOpenChange={setRulesOpen}
         asOfLabel={summary.asOfLabel}
+      />
+      <ShareBriefDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        params={params}
       />
     </div>
   );
