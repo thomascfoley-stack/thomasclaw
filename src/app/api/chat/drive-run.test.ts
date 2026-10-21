@@ -1,0 +1,254 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  messageUpdateMany: vi.fn(),
+  messageDeleteMany: vi.fn(),
+  messageFindUnique: vi.fn(),
+  messageUpdate: vi.fn(),
+  conversationFindUnique: vi.fn(),
+  markRunEnded: vi.fn(),
+  releaseLocalController: vi.fn(),
+  isRunAbortRequested: vi.fn(),
+  clearRunAbortRequest: vi.fn(),
+  clearStreamingMessage: vi.fn(),
+  fetch: vi.fn(),
+}));
+
+vi.mock("~/env", () => ({
+  env: {
+    NEXT_PUBLIC_APP_URL: "https://app.test",
+    CRON_SECRET: "cron-secret",
+  },
+}));
+vi.mock("~/server/clients/db", () => ({
+  db: {
+    message: {
+      updateMany: mocks.messageUpdateMany,
+      deleteMany: mocks.messageDeleteMany,
+      findUnique: mocks.messageFindUnique,
+      update: mocks.messageUpdate,
+    },
+    conversation: { findUnique: mocks.conversationFindUnique },
+  },
+}));
+vi.mock("~/server/api/routers/trustclaw/agent/run-registry", () => ({
+  markRunEnded: mocks.markRunEnded,
+  releaseLocalController: mocks.releaseLocalController,
+}));
+vi.mock("~/server/clients/redis", () => ({
+  isRedisConfigured: () => false,
+  isRunAbortRequested: mocks.isRunAbortRequested,
+  clearRunAbortRequest: mocks.clearRunAbortRequest,
+  clearStreamingMessage: mocks.clearStreamingMessage,
+}));
+vi.mock("~/server/api/routers/trustclaw/agent/context/build-context", () => ({
+  toPlainRecordSafe: (v: Record<string, unknown>) => v,
+  toPrismaJson: (v: unknown) => v,
+}));
+
+import { driveRunSegment } from "./drive-run";
+import { SEGMENT_NOTICES } from "~/server/api/routers/trustclaw/agent/run-segments";
+
+type Part = Record<string, unknown> & { type: string };
+const claimedAt = new Date("2026-10-21T19:00:00.000Z");
+
+function fakeResult(parts: Part[], opts: { hangUntil?: AbortSignal } = {}) {
+  return {
+    fullStream: (async function* () {
+      for (const part of parts) yield part;
+      if (opts.hangUntil) {
+        const signal = opts.hangUntil;
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          signal.addEventListener("abort", () => resolve());
+        });
+        yield { type: "abort" };
+      }
+    })(),
+  } as unknown as Parameters<typeof driveRunSegment>[0]["result"];
+}
+
+function params(
+  result: Parameters<typeof driveRunSegment>[0]["result"],
+  runController = new AbortController(),
+  overrides: Partial<Parameters<typeof driveRunSegment>[0]> = {},
+) {
+  return {
+    result,
+    runController,
+    instanceId: "inst_1",
+    conversationId: "conv_1",
+    claimedAt,
+    previousClaimedAt: null,
+    streamId: "stream_1",
+    assistantMessageId: "msg_1",
+    canResume: true,
+    closeMcp: () => Promise.resolve(),
+    capturedError: () => null,
+    segment: 3,
+    invocationStartedAt: Date.now(),
+    ...overrides,
+  };
+}
+
+const step = { type: "finish-step" };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("fetch", mocks.fetch);
+  for (const fn of [
+    mocks.messageUpdateMany,
+    mocks.messageDeleteMany,
+    mocks.messageUpdate,
+    mocks.clearRunAbortRequest,
+    mocks.clearStreamingMessage,
+    mocks.markRunEnded,
+  ]) {
+    fn.mockResolvedValue(undefined);
+  }
+  mocks.isRunAbortRequested.mockResolvedValue(false);
+  mocks.messageFindUnique.mockResolvedValue({
+    content: [{ type: "text", text: "rows 1-20 done" }],
+  });
+  mocks.conversationFindUnique.mockResolvedValue({
+    activeRunStartedAt: claimedAt,
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("driveRunSegment", () => {
+  it("releases the run when the model finished on its own", async () => {
+    await driveRunSegment(
+      params(fakeResult([step, { type: "finish", finishReason: "stop" }])),
+    );
+
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
+  });
+
+  it("hands a budget-cut run to the next segment and keeps the claim", async () => {
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+    const controller = new AbortController();
+
+    await driveRunSegment(
+      params(
+        fakeResult([step, step, { type: "finish", finishReason: "tool-calls" }]),
+        controller,
+      ),
+    );
+
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mocks.fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://app.test/api/chat/continue");
+    expect(new Headers(init.headers).get("authorization")).toBe(
+      "Bearer cron-secret",
+    );
+    expect(JSON.parse(init.body as string)).toEqual({
+      conversationId: "conv_1",
+      instanceId: "inst_1",
+      claimedAt: claimedAt.toISOString(),
+      segment: 4,
+    });
+    expect(mocks.releaseLocalController).toHaveBeenCalledWith(
+      "conv_1",
+      controller,
+    );
+    expect(mocks.markRunEnded).not.toHaveBeenCalled();
+  });
+
+  it("pauses with a visible notice when the handoff fails", async () => {
+    mocks.fetch.mockRejectedValue(new Error("network down"));
+
+    await driveRunSegment(
+      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+    );
+
+    expect(mocks.messageUpdate).toHaveBeenCalledWith({
+      where: { id: "msg_1" },
+      data: {
+        content: [
+          { type: "text", text: "rows 1-20 done" },
+          { type: "text", text: SEGMENT_NOTICES.handoffFailed },
+        ],
+      },
+    });
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
+  });
+
+  it("treats a timed-out handoff whose claim moved on as handed off", async () => {
+    mocks.fetch.mockRejectedValue(new Error("timeout"));
+    mocks.conversationFindUnique.mockResolvedValue({
+      activeRunStartedAt: new Date("2026-10-21T19:04:00.000Z"),
+    });
+
+    await driveRunSegment(
+      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+    );
+
+    expect(mocks.messageUpdate).not.toHaveBeenCalled();
+    expect(mocks.markRunEnded).not.toHaveBeenCalled();
+  });
+
+  it("does not continue when a stop landed after the last poll", async () => {
+    mocks.isRunAbortRequested.mockResolvedValue(true);
+
+    await driveRunSegment(
+      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+    );
+
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
+  });
+
+  it("never continues a run the user stopped", async () => {
+    const controller = new AbortController();
+    const result = fakeResult([step], { hangUntil: controller.signal });
+    setTimeout(() => controller.abort(), 10);
+
+    await driveRunSegment(params(result, controller));
+
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
+  });
+
+  it("cuts a step still running at the hard deadline, then continues", async () => {
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+    const controller = new AbortController();
+    const result = fakeResult(
+      [
+        step,
+        {
+          type: "tool-call",
+          toolCallId: "call_1",
+          toolName: "SHEETS_UPDATE",
+          input: { row: 21 },
+        },
+      ],
+      { hangUntil: controller.signal },
+    );
+
+    // Started long enough ago that the hard deadline is already due.
+    await driveRunSegment(
+      params(result, controller, { invocationStartedAt: Date.now() - 600_000 }),
+    );
+
+    expect(controller.signal.aborted).toBe(true);
+    // The interrupted call is checkpointed so the next segment sees it.
+    expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+      where: { id: "msg_1", content: { equals: [] } },
+      data: {
+        content: [
+          expect.objectContaining({
+            toolCallId: "call_1",
+            state: "input-available",
+          }),
+        ],
+      },
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.markRunEnded).not.toHaveBeenCalled();
+  });
+});

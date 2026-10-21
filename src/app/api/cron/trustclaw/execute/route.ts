@@ -17,7 +17,7 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb);
 }
 
-// Pro + Fluid Compute ceiling - the runner's 720s wall clock needs headroom.
+// The Vercel Hobby ceiling - the runner's 270s wall clock leaves headroom.
 export const maxDuration = 300;
 
 export async function POST(request: Request) {

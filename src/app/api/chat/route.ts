@@ -14,18 +14,16 @@ import {
   markRunEnded,
   RUN_STALE_MS,
 } from "~/server/api/routers/trustclaw/agent/run-registry";
+import { segmentStopConditions } from "~/server/api/routers/trustclaw/agent/run-segments";
 import {
   setStreamingMessage,
   getStreamingMessage,
   clearStreamingMessage,
   isRedisConfigured,
   slidingWindowAllow,
-  isRunAbortRequested,
-  clearRunAbortRequest,
 } from "~/server/clients/redis";
-import { stripToolResultEchoes } from "~/server/api/routers/trustclaw/agent/strip-tool-echoes";
-import { toPlainRecordSafe, toPrismaJson } from "~/server/api/routers/trustclaw/agent/context/build-context";
 import { getStreamContext } from "./stream-store";
+import { driveRunSegment } from "./drive-run";
 
 const MAX_MESSAGE_CHARS = 32_000;
 const MAX_ATTACHMENTS = 8;
@@ -107,11 +105,12 @@ async function getAuthenticatedInstance(request: Request) {
 // exists only on the voice plane (/api/voice-turn + the realtime worker), where
 // replies must be short enough to speak.
 
-// Long enough for tool-heavy agent runs to finish in the background after the
-// viewer navigates away (Vercel fluid compute honors this via after()).
+// The Vercel Hobby ceiling, after() work included. Runs that need longer are
+// segmented and continue in /api/chat/continue (see run-segments.ts).
 export const maxDuration = 300;
 
 export async function POST(request: Request) {
+  const invocationStartedAt = Date.now();
   const authResult = await getAuthenticatedInstance(request);
   if (!authResult) {
     return new Response("Unauthorized", { status: 401 });
@@ -234,6 +233,8 @@ export async function POST(request: Request) {
   }
   const { controller: runController, claimedAt } = claim;
   let closeMcp: () => Promise<void> = () => Promise.resolve();
+  let assistantMessageId = "";
+  let canResume = false;
 
   // Regenerate re-runs the conversation's last user turn: drop the replies it
   // already got (so the new one doesn't stack on the old) and skip
@@ -276,10 +277,13 @@ export async function POST(request: Request) {
       conversationId,
       attachments,
       regenerate: isRegenerate,
+      stopWhen: segmentStopConditions(invocationStartedAt),
     });
 
     const { agent, messages } = prepareResult.result;
     closeMcp = prepareResult.result.closeMcp;
+    assistantMessageId = prepareResult.result.assistantMessageId;
+    canResume = prepareResult.result.canResume;
 
     await setStreamingMessage(instanceId, conversationId, streamId);
 
@@ -323,129 +327,23 @@ export async function POST(request: Request) {
     throw error;
   }
 
-  // Drive the run to completion independently of the client connection, then
-  // settle the pre-created assistant row: onFinish fills it on success; on
-  // failure it becomes a visible error bubble (silent no-reply failures are
-  // worse than ugly ones); on user-initiated stop the partial streamed so far
-  // is persisted (the UI keeps showing it, so a reload must not lose it).
-  after(async () => {
-    let runError: unknown = null;
-    // Everything streamed so far, in persisted-message shape. On abort this is
-    // the ground truth for the partial reply: onFinish never fires, and
-    // onAbort's steps miss the in-flight step's text.
-    const partialToolParts: Array<Record<string, unknown>> = [];
-    const toolPartByCallId = new Map<string, Record<string, unknown>>();
-    let partialText = "";
-    // Stop must reach runs on other serverless instances: /api/chat/stop sets
-    // a Redis flag (it can't touch this process's AbortController), and this
-    // poller turns the flag into a local abort. Only a flag naming THIS run's
-    // claim counts. The stop route holds its response until the run winds
-    // down, so this interval is most of the stop button's latency.
-    const abortPoll = isRedisConfigured()
-      ? setInterval(() => {
-          isRunAbortRequested(conversationId, claimedAt)
-            .then((requested) => {
-              if (requested) runController.abort();
-            })
-            .catch(() => undefined);
-        }, 1000)
-      : null;
-    try {
-      // Drive the run to completion ourselves and read provider errors
-      // directly off the source stream (they arrive as 'error' PARTS, which
-      // consumeStream's onError does not surface).
-      for await (const part of result.fullStream) {
-        switch (part.type) {
-          case "text-start":
-            if (partialText) partialText += "\n\n";
-            break;
-          case "text-delta":
-            partialText += part.text;
-            break;
-          case "tool-call": {
-            const toolPart: Record<string, unknown> = {
-              type: "dynamic-tool",
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              state: "input-available",
-              input: toPlainRecordSafe(part.input),
-              output: {},
-            };
-            partialToolParts.push(toolPart);
-            toolPartByCallId.set(part.toolCallId, toolPart);
-            break;
-          }
-          case "tool-result": {
-            const toolPart = toolPartByCallId.get(part.toolCallId);
-            if (toolPart) {
-              toolPart.state = "output-available";
-              toolPart.output = toPlainRecordSafe(part.output);
-            }
-            break;
-          }
-          case "error":
-            runError = part.error ?? part;
-            break;
-          default:
-            break;
-        }
-      }
-    } catch (error) {
-      runError = error;
-    } finally {
-      if (abortPoll) clearInterval(abortPoll);
-      runError = runError ?? capturedError;
-      const emptyRowFilter = {
-        conversationId,
-        role: "assistant" as const,
-        source: "web" as const,
-        content: { equals: [] },
-      };
-      // Branch on ROW STATE, not error plumbing: onFinish fills the row on
-      // success, so a still-empty row means the run either produced nothing or
-      // was stopped mid-stream.
-      if (runController.signal.aborted) {
-        // Persist the partial the user watched stream in. The empty-row filter
-        // makes this a no-op if onAbort already settled the row.
-        const text = stripToolResultEchoes(partialText).trim();
-        const stoppedParts: Array<Record<string, unknown>> = [
-          ...partialToolParts,
-          ...(text ? [{ type: "text", text }] : []),
-        ];
-        if (stoppedParts.length > 0) {
-          await db.message
-            .updateMany({
-              where: emptyRowFilter,
-              data: { content: toPrismaJson(stoppedParts) },
-            })
-            .catch(() => undefined);
-        } else {
-          // Stopped before anything streamed - nothing to keep.
-          await db.message
-            .deleteMany({ where: emptyRowFilter })
-            .catch(() => undefined);
-        }
-      } else {
-        const text = runError
-          ? parseAgentError(runError)
-          : "The model didn't return a response. Please try again.";
-        await db.message
-          .updateMany({
-            where: emptyRowFilter,
-            data: { content: [{ type: "text", text }] },
-          })
-          .catch(() => undefined);
-      }
-      // Abort and zero-step failures never reach onFinish's mcp.close -
-      // idempotent, so double-close on the happy path is fine.
-      await closeMcp().catch(() => undefined);
-      await clearRunAbortRequest(conversationId).catch(() => undefined);
-      await clearStreamingMessage(instanceId, conversationId, streamId).catch(
-        () => undefined,
-      );
-      await markRunEnded(conversationId, claimedAt);
-    }
-  });
+  after(() =>
+    driveRunSegment({
+      result,
+      runController,
+      instanceId,
+      conversationId,
+      claimedAt,
+      previousClaimedAt: null,
+      streamId,
+      assistantMessageId,
+      canResume,
+      closeMcp,
+      capturedError: () => capturedError,
+      segment: 1,
+      invocationStartedAt,
+    }),
+  );
 
   const streamContext = getStreamContext();
   // The agent's UI stream, text and tools alike, with the error parser
