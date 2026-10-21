@@ -42,7 +42,7 @@ import { settleOnAbort } from "./settle-on-abort";
 import { assistantPartsFromSteps } from "./step-parts";
 import type { ReconstructedMessage } from "./types";
 
-type MessageSource = "web" | "telegram" | "cron";
+type MessageSource = "web" | "telegram" | "cron" | "whatsapp";
 
 /**
  * Wraps every tool's execute function to sanitize its return value,

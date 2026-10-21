@@ -38,6 +38,26 @@ export const env = createEnv({
     // merge never enables a write; the owner turns it on explicitly.
     ASSISTANT_DRAFTS_ENABLED: z.enum(["true", "false"]).optional(),
 
+    // WhatsApp Cloud API as an Assistant channel. Off unless "true", and even
+    // then only senders in WHATSAPP_ALLOWED_NUMBERS (comma-separated, digits
+    // with country code) are answered: Meta's Business terms bar general-
+    // purpose AI assistants, so this is the owner's own number on the owner's
+    // own Meta app. The app secret checks X-Hub-Signature-256; the verify
+    // token answers Meta's webhook handshake.
+    WHATSAPP_ENABLED: z.enum(["true", "false"]).optional(),
+    WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+    WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+    WHATSAPP_APP_SECRET: z.string().min(16).optional(),
+    WHATSAPP_VERIFY_TOKEN: z.string().min(16).optional(),
+    WHATSAPP_ALLOWED_NUMBERS: z.string().optional(),
+    // The business number users message (digits), for the wa.me link button.
+    WHATSAPP_BUSINESS_NUMBER: z.string().optional(),
+    WHATSAPP_GRAPH_VERSION: z.string().optional(),
+
+    // Expo push. Optional: needed only when "enhanced push security" is on for
+    // the Expo project.
+    EXPO_ACCESS_TOKEN: z.string().optional(),
+
     // QStash push scheduling (optional). When set, each cron job's next fire
     // is a precise QStash one-shot message instead of waiting for the daily
     // sweeper; the sweeper stays on as the self-healing backstop. Signing keys
@@ -156,6 +176,15 @@ export const env = createEnv({
     ASSISTANT_BRIEF_ENABLED: process.env.ASSISTANT_BRIEF_ENABLED,
     ASSISTANT_BRIEF_ALLOWED_EMAILS: process.env.ASSISTANT_BRIEF_ALLOWED_EMAILS,
     ASSISTANT_DRAFTS_ENABLED: process.env.ASSISTANT_DRAFTS_ENABLED,
+    WHATSAPP_ENABLED: process.env.WHATSAPP_ENABLED,
+    WHATSAPP_ACCESS_TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
+    WHATSAPP_PHONE_NUMBER_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
+    WHATSAPP_APP_SECRET: process.env.WHATSAPP_APP_SECRET,
+    WHATSAPP_VERIFY_TOKEN: process.env.WHATSAPP_VERIFY_TOKEN,
+    WHATSAPP_ALLOWED_NUMBERS: process.env.WHATSAPP_ALLOWED_NUMBERS,
+    WHATSAPP_BUSINESS_NUMBER: process.env.WHATSAPP_BUSINESS_NUMBER,
+    WHATSAPP_GRAPH_VERSION: process.env.WHATSAPP_GRAPH_VERSION,
+    EXPO_ACCESS_TOKEN: process.env.EXPO_ACCESS_TOKEN,
     QSTASH_TOKEN: process.env.QSTASH_TOKEN,
     QSTASH_CURRENT_SIGNING_KEY: process.env.QSTASH_CURRENT_SIGNING_KEY,
     QSTASH_NEXT_SIGNING_KEY: process.env.QSTASH_NEXT_SIGNING_KEY,
