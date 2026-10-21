@@ -19,7 +19,6 @@ import { pruneContext } from "./context/context-pruning";
 import {
   loadContextMessages,
   buildContext,
-  toPlainRecordSafe,
   toPrismaJson,
   runPostResponseTasks,
   sanitizeString,
@@ -29,8 +28,8 @@ import {
   DEFAULT_COMPACTION_SETTINGS,
   type CompactionSettings,
 } from "./context/token-estimation";
-import { stripToolResultEchoes } from "./strip-tool-echoes";
 import { settleOnAbort } from "./settle-on-abort";
+import { assistantPartsFromSteps } from "./step-parts";
 import type { ReconstructedMessage } from "./types";
 
 type MessageSource = "web" | "telegram" | "cron";
@@ -543,7 +542,6 @@ export async function prepareAgentRun(
     tools: allTools,
     stopWhen,
     onFinish: async (result) => {
-      let executorText = "";
       try {
         const { totalUsage, steps } = result;
         const inputTokens = totalUsage.inputTokens ?? 0;
@@ -553,45 +551,7 @@ export async function prepareAgentRun(
         const cacheWriteTokens =
           totalUsage.inputTokenDetails?.cacheWriteTokens ?? 0;
 
-        // Build the agent's tool parts (the cockpit's source of truth) +
-        // collect its full text. TEXT CHAT IS SINGLE-AGENT: the persisted
-        // message is [tool parts] + [the agent's FULL text] - no Agent A
-        // narration/condensing. The two-agent split exists only on the voice
-        // plane (the realtime worker narrates aloud; /api/voice-turn returns
-        // this same full text for it to speak from).
-        const assistantParts: Array<Record<string, unknown>> = [];
-
-        for (const step of steps) {
-          for (const tc of step.toolCalls) {
-            // Match by toolCallId, never by index: toolResults excludes
-            // tool-ERROR parts, so with calls [A, B] where A errored, index
-            // pairing would persist A with B's output - and that corrupted
-            // transcript feeds back into the model on every later turn.
-            const tr = step.toolResults.find(
-              (r) => r.toolCallId === tc.toolCallId,
-            );
-            const tcInput = toPlainRecordSafe(tc.input);
-            const tcResult = tr ? toPlainRecordSafe(tr.output) : null;
-
-            assistantParts.push({
-              type: "dynamic-tool" as const,
-              toolCallId: tc.toolCallId,
-              toolName: tc.toolName,
-              state: tcResult ? "output-available" : "input-available",
-              input: tcInput,
-              output: tcResult ?? {},
-            });
-          }
-
-          const stepText = stripToolResultEchoes(step.text);
-          if (stepText) {
-            executorText += (executorText ? "\n\n" : "") + stepText;
-          }
-        }
-
-        if (executorText.trim()) {
-          assistantParts.push({ type: "text" as const, text: executorText });
-        }
+        const assistantParts = assistantPartsFromSteps(steps);
 
         // Update the pre-created assistant message with final content + totals
         await db.message.update({

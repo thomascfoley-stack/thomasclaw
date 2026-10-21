@@ -4,7 +4,7 @@
 
 This is the AI agent runtime for TrustClaw. It orchestrates LLM calls (the owner-funded house models - default `house/kimi-k3` - or Anthropic Claude with the user's own key) with Composio tools (external service integrations) and custom tools (memory, scheduling), while managing the context window through a 3-layer system adapted from [pi-mono](https://github.com/nicholasgasior/pi-mono) and [OpenClaw](https://github.com/nicholasgasior/openclaw).
 
-Entry point: `prepareAgentRun()` in `setup.ts`, consumed by `app/api/chat/route.ts` (web), `app/api/telegram-webhook/route.ts`, and `app/api/cron/trustclaw/execute/route.ts`.
+Entry point: `prepareAgentRun()` in `setup.ts`, consumed by `app/api/chat/route.ts` (web), `app/api/telegram-webhook/telegram-segment.ts`, and `server/cron/run-single-job.ts` (plus their `continue` routes for later segments of a long run).
 
 ## Architecture
 
@@ -43,6 +43,9 @@ agent/
 ├── strip-tool-echoes.ts        # Strips echoed tool results from assistant text
 ├── system-prompt.ts            # Builds system prompt from identity + soul + user + memory
 ├── error-parser.ts             # Parses Composio/Anthropic errors into user-friendly messages
+├── run-segments.ts             # Segment budgets, continuation prompt, decideSegmentEnd (long runs)
+├── generate-segment.ts         # One segment via agent.generate() - cron and Telegram
+├── step-parts.ts               # Steps -> persisted assistant parts (onFinish + aborted segments)
 │
 ├── context/                    # Context window management
 │   ├── build-context.ts        # DB loading, message reconstruction, post-response orchestration
@@ -160,8 +163,8 @@ Built by `system-prompt.ts`. Sections:
 | Reserve tokens | 20,000 | `context/token-estimation.ts` |
 | Keep recent tokens | 20,000 | `context/token-estimation.ts` |
 | Message safety cap | 200 | `context/build-context.ts` |
-| Max tool steps | 100 (per segment for web chat) | `setup.ts` default `stopWhen`; `run-segments.ts` |
-| Web segment budget | 200s soft / 255s hard, 30 segments | `run-segments.ts` |
+| Max tool steps | 100 (per segment for web, cron, Telegram) | `setup.ts` default `stopWhen`; `run-segments.ts` |
+| Segment budget (web, cron, Telegram) | 200s soft / 255s hard, 30 segments | `run-segments.ts` |
 | Protected tail cap | 25% of window (newest turn always whole) | `context/context-pruning.ts` |
 | Soft trim ratio | 0.3 | `context/context-pruning.ts` |
 | Hard clear ratio | 0.5 | `context/context-pruning.ts` |
@@ -192,5 +195,5 @@ The compaction system is adapted from two open-source projects. All prompts and 
 |------|---------|
 | `app/api/chat/route.ts` | `prepareAgentRun` - web streaming via `agent.stream()`, first segment |
 | `app/api/chat/continue/route.ts` | `prepareAgentRun` - later segments of a long web run (hidden continuation prompt, `recallQuery` = the task) |
-| `app/api/telegram-webhook/route.ts` | `prepareAgentRun` - telegram via `agent.generate()` |
-| `app/api/cron/trustclaw/execute/route.ts` | `prepareAgentRun`, `computeNextRunAt` - cron via `agent.generate()` |
+| `app/api/telegram-webhook/telegram-segment.ts` | `prepareAgentRun` + `generateSegment` - telegram via `agent.generate()`, one segment per webhook / `telegram-webhook/continue` invocation |
+| `server/cron/run-single-job.ts` | `prepareAgentRun` + `generateSegment`, `computeNextRunAt` - cron via `agent.generate()`, one segment per `execute` / `cron/trustclaw/continue` invocation (cron prompt re-attached to the continuation, since scheduled runs share one conversation) |

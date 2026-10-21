@@ -1,0 +1,383 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  jobFindUnique: vi.fn(),
+  jobUpdateMany: vi.fn(),
+  runCreate: vi.fn(),
+  runUpdate: vi.fn(),
+  runUpdateMany: vi.fn(),
+  transaction: vi.fn(),
+  prepareAgentRun: vi.fn(),
+  generateSegment: vi.fn(),
+  sendTelegramMessage: vi.fn(),
+  sendTelegramMessageChunked: vi.fn(),
+  scheduleNextFire: vi.fn(),
+  cancelScheduledFire: vi.fn(),
+  fetch: vi.fn(),
+}));
+
+vi.mock("~/env", () => ({
+  env: { NEXT_PUBLIC_APP_URL: "https://app.test", CRON_SECRET: "cron-secret" },
+}));
+vi.mock("~/server/clients/db", () => ({
+  db: {
+    cronJob: {
+      findUnique: mocks.jobFindUnique,
+      updateMany: mocks.jobUpdateMany,
+    },
+    cronRun: {
+      create: mocks.runCreate,
+      update: mocks.runUpdate,
+      updateMany: mocks.runUpdateMany,
+    },
+    $transaction: mocks.transaction,
+  },
+}));
+vi.mock("~/server/api/routers/trustclaw/agent/setup", () => ({
+  prepareAgentRun: mocks.prepareAgentRun,
+}));
+vi.mock("~/server/api/routers/trustclaw/agent/generate-segment", () => ({
+  generateSegment: mocks.generateSegment,
+}));
+vi.mock("~/server/api/routers/trustclaw/agent/tools/cron-utils", () => ({
+  computeNextRunSafe: () => new Date("2026-10-22T09:00:00.000Z"),
+}));
+vi.mock("~/server/clients/telegram", () => ({
+  sendTelegramMessage: mocks.sendTelegramMessage,
+  sendTelegramMessageChunked: mocks.sendTelegramMessageChunked,
+}));
+vi.mock("~/server/clients/qstash", () => ({
+  scheduleNextFire: mocks.scheduleNextFire,
+  cancelScheduledFire: mocks.cancelScheduledFire,
+}));
+
+import {
+  AUTO_PAUSE_THRESHOLD,
+  CRON_SEGMENT_ERRORS,
+  continueCronJob,
+  cronContinuePrompt,
+  decideCronSegmentAction,
+  handOffCronLock,
+  runSingleCronJob,
+} from "./run-single-job";
+import type { SegmentEnd } from "~/server/api/routers/trustclaw/agent/run-segments";
+
+const lockedAt = new Date("2026-10-21T19:00:00.000Z");
+
+const job = {
+  id: "job_1",
+  instanceId: "inst_1",
+  expression: "0 9 * * *",
+  prompt: "Research all 109 rows",
+  timezone: "UTC",
+  enabled: true,
+  lockedAt,
+  lockedBy: "inv_1",
+  consecutiveFailures: 0,
+  instance: { telegramChatId: "chat_1" },
+};
+
+function segmentOutcome(end: SegmentEnd, errorMessage: string | null = null) {
+  return {
+    end,
+    text: "Here's the report.",
+    inputTokens: 100,
+    outputTokens: 20,
+    stopped: false,
+    errorMessage,
+  };
+}
+
+function prepared(conversationId = "conv_sched") {
+  return {
+    status: "ready",
+    result: {
+      agent: {},
+      messages: [],
+      conversationId,
+      closeMcp: () => Promise.resolve(),
+      assistantMessageId: "msg_1",
+      canResume: true,
+    },
+  };
+}
+
+type RunUpdate = { data: { status?: string; error?: string } };
+
+// The run row's finalize write (the one that sets a status).
+function finalizedRun(): RunUpdate["data"] | undefined {
+  const calls = mocks.runUpdate.mock.calls as Array<[RunUpdate]>;
+  return calls.find(([arg]) => arg.data.status)?.[0].data;
+}
+
+function finalizedRunStatus(): string | undefined {
+  return finalizedRun()?.status;
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("fetch", mocks.fetch);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  mocks.jobFindUnique.mockResolvedValue(job);
+  mocks.jobUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.runCreate.mockResolvedValue({ id: "run_1" });
+  mocks.runUpdate.mockResolvedValue({});
+  mocks.runUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.transaction.mockImplementation((ops: Array<Promise<unknown>>) =>
+    Promise.all(ops),
+  );
+  mocks.prepareAgentRun.mockResolvedValue(prepared());
+  mocks.sendTelegramMessage.mockResolvedValue(undefined);
+  mocks.sendTelegramMessageChunked.mockResolvedValue(undefined);
+  mocks.scheduleNextFire.mockResolvedValue(undefined);
+  mocks.cancelScheduledFire.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("decideCronSegmentAction", () => {
+  it("finalizes a finished run as a success", () => {
+    expect(decideCronSegmentAction(segmentOutcome({ kind: "done" }))).toEqual({
+      kind: "succeed",
+    });
+  });
+
+  it("hands a budget-cut run on", () => {
+    expect(
+      decideCronSegmentAction(segmentOutcome({ kind: "continue" })),
+    ).toEqual({ kind: "continue" });
+  });
+
+  it("fails a run whose segment errored, even mid-task", () => {
+    expect(
+      decideCronSegmentAction(segmentOutcome({ kind: "done" }, "Rate limited")),
+    ).toEqual({ kind: "fail", error: "Rate limited" });
+  });
+
+  it.each(["cap", "stalled", "noHistory"] as const)(
+    "fails a chain that ended unfinished (%s)",
+    (kind) => {
+      expect(decideCronSegmentAction(segmentOutcome({ kind }))).toEqual({
+        kind: "fail",
+        error: CRON_SEGMENT_ERRORS[kind],
+      });
+    },
+  );
+});
+
+describe("handOffCronLock", () => {
+  it("re-stamps the lock only from the handing-off segment's stamp", async () => {
+    const next = await handOffCronLock("job_1", "inv_1", lockedAt);
+
+    expect(next).toBeInstanceOf(Date);
+    expect(mocks.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: "job_1", lockedBy: "inv_1", lockedAt },
+      data: { lockedAt: next },
+    });
+  });
+
+  it("refuses when the lock moved on", async () => {
+    mocks.jobUpdateMany.mockResolvedValue({ count: 0 });
+
+    expect(await handOffCronLock("job_1", "inv_1", lockedAt)).toBeNull();
+  });
+});
+
+describe("runSingleCronJob", () => {
+  const params = {
+    jobId: "job_1",
+    invocationId: "inv_1",
+    trigger: "schedule" as const,
+  };
+
+  it("skips a job whose lock isn't ours", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...job, lockedBy: "inv_other" });
+
+    await runSingleCronJob(params);
+
+    expect(mocks.runCreate).not.toHaveBeenCalled();
+  });
+
+  it("finalizes and delivers on the last segment", async () => {
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob(params);
+
+    expect(finalizedRunStatus()).toBe("succeeded");
+    expect(mocks.sendTelegramMessageChunked).toHaveBeenCalledWith(
+      "chat_1",
+      "Here's the report.",
+    );
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("hands a budget-cut run to the continue route and keeps the run open", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob(params);
+
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mocks.fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://app.test/api/cron/trustclaw/continue");
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      runId: "run_1",
+      conversationId: "conv_sched",
+      lockedAt: lockedAt.toISOString(),
+      segment: 2,
+    });
+    expect(finalizedRunStatus()).toBeUndefined();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.sendTelegramMessageChunked).not.toHaveBeenCalled();
+    // The segment's tokens are banked on the open run row.
+    expect(mocks.runUpdate).toHaveBeenCalledWith({
+      where: { id: "run_1" },
+      data: {
+        inputTokens: { increment: 100 },
+        outputTokens: { increment: 20 },
+      },
+    });
+  });
+
+  it("closes the run without touching the job when the lock was lost", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 409 }));
+
+    await runSingleCronJob(params);
+
+    expect(mocks.runUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: { id: "run_1", status: "running" },
+      data: { status: "failed" },
+    });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("treats a timed-out handoff that re-stamped the lock as handed off", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+    mocks.fetch.mockRejectedValue(new Error("timeout"));
+    mocks.jobFindUnique.mockResolvedValueOnce(job).mockResolvedValueOnce({
+      lockedBy: "inv_1",
+      lockedAt: new Date("2026-10-21T19:04:00.000Z"),
+    });
+
+    await runSingleCronJob(params);
+
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.runUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("fails the run when the handoff never landed", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+    mocks.fetch.mockRejectedValue(new Error("timeout"));
+    mocks.jobFindUnique
+      .mockResolvedValueOnce(job)
+      .mockResolvedValueOnce({ lockedBy: "inv_1", lockedAt });
+
+    await runSingleCronJob(params);
+
+    expect(finalizedRun()).toMatchObject({
+      status: "failed",
+      error: CRON_SEGMENT_ERRORS.handoffFailed,
+    });
+  });
+
+  it("counts an unfinished chain toward auto-pause", async () => {
+    mocks.jobFindUnique.mockResolvedValue({
+      ...job,
+      consecutiveFailures: AUTO_PAUSE_THRESHOLD - 1,
+    });
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "cap" }));
+
+    await runSingleCronJob(params);
+
+    expect(finalizedRunStatus()).toBe("failed");
+    expect(mocks.jobUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: { id: "job_1", lockedBy: "inv_1" },
+      data: { enabled: false, lockedBy: null },
+    });
+    expect(mocks.cancelScheduledFire).toHaveBeenCalledWith("job_1");
+  });
+
+  it("runs every segment in-process on the worker", async () => {
+    mocks.generateSegment
+      .mockResolvedValueOnce(segmentOutcome({ kind: "continue" }))
+      .mockResolvedValueOnce(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob({ ...params, continueInline: true });
+
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    const handoff = mocks.jobUpdateMany.mock.calls[0]![0] as {
+      where: object;
+      data: { lockedAt: Date };
+    };
+    expect(handoff.where).toEqual({
+      id: "job_1",
+      lockedBy: "inv_1",
+      lockedAt,
+    });
+    expect(handoff.data.lockedAt).toBeInstanceOf(Date);
+    expect(mocks.prepareAgentRun).toHaveBeenCalledTimes(2);
+    expect(mocks.prepareAgentRun.mock.calls[1]![0]).toMatchObject({
+      userMessage: cronContinuePrompt(job.prompt),
+      userMessageType: "hidden",
+      recallQuery: job.prompt,
+      conversationId: "conv_sched",
+    });
+    expect(mocks.generateSegment.mock.calls[1]![0]).toMatchObject({
+      segment: 2,
+    });
+    expect(finalizedRunStatus()).toBe("succeeded");
+  });
+});
+
+describe("continueCronJob", () => {
+  const params = {
+    jobId: "job_1",
+    invocationId: "inv_1",
+    runId: "run_1",
+    now: new Date("2026-10-21T18:59:00.000Z"),
+    lockedAt,
+    segment: 3,
+    conversationId: "conv_sched",
+    invocationStartedAt: Date.now(),
+  };
+
+  it("resumes the run from the persisted transcript", async () => {
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await continueCronJob(params);
+
+    expect(mocks.runCreate).not.toHaveBeenCalled();
+    expect(mocks.prepareAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userMessageType: "hidden",
+        conversationId: "conv_sched",
+        source: "cron",
+      }),
+    );
+    expect(finalizedRunStatus()).toBe("succeeded");
+  });
+
+  it("closes the run when the lock changed hands before it started", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...job, lockedBy: null });
+
+    await continueCronJob(params);
+
+    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+    expect(mocks.runUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "run_1", status: "running" } }),
+    );
+  });
+});

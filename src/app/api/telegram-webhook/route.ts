@@ -3,68 +3,23 @@ import { after, NextResponse } from "next/server";
 import { env } from "~/env";
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import {
-  sendTelegramMessage,
-  sendTelegramMessageChunked,
-  sendChatAction,
-} from "~/server/clients/telegram";
-import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
+import { sendTelegramMessage } from "~/server/clients/telegram";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
-import { stripToolResultEchoes } from "~/server/api/routers/trustclaw/agent/strip-tool-echoes";
-import { toPlainRecordSafe } from "~/server/api/routers/trustclaw/agent/context/build-context";
-import { parseManageConnectionsResult } from "~/app/(authenticated)/dashboard/_components/tool-results/connections/schema";
 import {
   claimTelegramUpdate,
   setTelegramActive,
-  getTelegramActive,
 } from "~/server/clients/redis";
 import { telegramUpdateInput } from "./_telegram-webhook.schema";
-
-function describeToolCall(tc: {
-  toolName: string;
-  input: Record<string, unknown>;
-  result?: { output: unknown };
-}): string | null {
-  const name = tc.toolName;
-
-  if (name.endsWith("WAIT_FOR_CONNECTIONS")) return null;
-  if (name.endsWith("SEARCH_TOOLS")) return "Searching for tools...";
-  if (name.endsWith("REMOTE_BASH_TOOL")) return "Running a command...";
-  if (name === "schedule") return "Managing schedule...";
-
-  if (name.endsWith("MANAGE_CONNECTIONS")) {
-    if (tc.result) {
-      const parsed = parseManageConnectionsResult(tc.result.output, tc.input);
-      if (parsed) {
-        const urls = Object.entries(parsed.results)
-          .filter(([, entry]) => entry.redirect_url?.startsWith("https://"))
-          .map(
-            ([toolkit, entry]) =>
-              `Connect your ${toolkit}: ${entry.redirect_url}`,
-          );
-        if (urls.length > 0) return urls.join("\n");
-      }
-    }
-    return "Setting up connections...";
-  }
-
-  if (
-    name.endsWith("MULTI_EXECUTE_TOOL") ||
-    name.endsWith("REMOTE_WORKBENCH")
-  ) {
-    const thought =
-      typeof tc.input.thought === "string" ? tc.input.thought : null;
-    return thought ?? "Working on it...";
-  }
-
-  return "Working on it...";
-}
+import { runTelegramSegment } from "./telegram-segment";
 
 // The route ACKs 200 immediately and runs the agent in after(); the budget
 // must cover the background run, not the ACK. 60s killed long agent turns.
+// Runs that need longer than this Vercel Hobby ceiling are segmented and
+// continue in /api/telegram-webhook/continue (see telegram-segment.ts).
 export const maxDuration = 300;
 
 export async function POST(request: Request) {
+  const invocationStartedAt = Date.now();
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) {
     return new Response("Telegram not configured", { status: 503 });
   }
@@ -111,7 +66,7 @@ export async function POST(request: Request) {
   // Agent runs can take 30-120+ seconds - exceeding Telegram's ~60s webhook
   // timeout - which previously caused Telegram to retry and duplicate messages.
   after(
-    handleRegularMessage(chatId, text, update_id).catch(
+    handleRegularMessage(chatId, text, update_id, invocationStartedAt).catch(
       async (err: unknown) => {
         // The 200 is already sent; log so a failed turn can't surface as an
         // unhandled rejection. Run failures are messaged from inside
@@ -192,6 +147,7 @@ async function handleRegularMessage(
   chatId: string,
   text: string,
   updateId: number,
+  invocationStartedAt: number,
 ): Promise<void> {
   const instance = await db.composioClawInstance.findUnique({
     where: { telegramChatId: chatId },
@@ -211,91 +167,14 @@ async function handleRegularMessage(
   // in its onStepFinish and abort.
   await setTelegramActive(instance.id, updateId);
 
-  await sendChatAction(chatId, "typing");
-
-  let accumulatedText = "";
-  const abortController = new AbortController();
-  let closeMcp: (() => Promise<void>) | null = null;
-
-  try {
-    // prepareAgentRun lives INSIDE the guarded path: its failures (including
-    // PRECONDITION_FAILED when no Anthropic key is set) must reach the user
-    // as a Telegram message, not die silently in the background.
-    // Telegram chats live in their own dedicated session so phone messages
-    // never teleport into whatever web chat the user has open.
-    const prepareResult = await prepareAgentRun({
-      instanceId: instance.id,
-      userMessage: text,
-      source: "telegram",
-      dedicatedConversationTitle: "Telegram",
-    });
-
-    const { agent, messages } = prepareResult.result;
-    closeMcp = prepareResult.result.closeMcp;
-
-    const result = await agent.generate({
-      prompt: messages,
-      abortSignal: abortController.signal,
-      onStepFinish: async (step) => {
-        // Check if a newer message has superseded this one
-        const activeUpdateId = await getTelegramActive(instance.id);
-        if (activeUpdateId !== null && activeUpdateId !== updateId) {
-          abortController.abort();
-          return;
-        }
-
-        // Send tool call descriptions (with results for connection URLs).
-        // Match results by toolCallId - toolResults excludes tool-error parts,
-        // so index pairing mislabels calls after an errored one.
-        for (const tc of step.toolCalls) {
-          const tr = step.toolResults.find(
-            (r) => r.toolCallId === tc.toolCallId,
-          );
-          const tcInput = toPlainRecordSafe(tc.input);
-          const desc = describeToolCall({
-            toolName: tc.toolName,
-            input: tcInput,
-            ...(tr ? { result: { output: tr.output } } : {}),
-          });
-          if (desc) {
-            await sendTelegramMessage(chatId, desc);
-          }
-        }
-
-        // Send any text generated in this step
-        const stepText = stripToolResultEchoes(step.text).trim();
-        if (stepText) {
-          accumulatedText += stepText;
-          await sendTelegramMessage(chatId, stepText.slice(0, 4096));
-          await sendChatAction(chatId, "typing");
-        }
-      },
-    });
-
-    // Send final text only if it wasn't already sent via onStepFinish
-    const finalText = stripToolResultEchoes(result.text).trim();
-    if (!accumulatedText && finalText) {
-      await sendTelegramMessageChunked(chatId, finalText);
-    } else if (!accumulatedText && !finalText) {
-      await sendTelegramMessage(chatId, "I processed your request.");
-    }
-  } catch (error) {
-    // If aborted by a newer message, send "-" to indicate truncation
-    if (abortController.signal.aborted) {
-      await sendTelegramMessage(chatId, "-");
-      return;
-    }
-    // Tell the user the run failed - parseAgentError passes our own
-    // precondition messages through verbatim ("Add your Anthropic API key in
-    // Settings to start chatting.") and maps provider errors to plain
-    // sentences. Without this the failure only ever reached the server logs.
-    console.error(
-      "[telegram] agent run failed",
-      error instanceof Error ? error.message : error,
-    );
-    await sendTelegramMessage(chatId, parseAgentError(error));
-  } finally {
-    // Aborted/errored runs never reach onFinish's mcp.close - idempotent.
-    await closeMcp?.().catch(() => undefined);
-  }
+  await runTelegramSegment({
+    instanceId: instance.id,
+    chatId,
+    updateId,
+    text,
+    segment: 1,
+    conversationId: null,
+    sentText: false,
+    invocationStartedAt,
+  });
 }
