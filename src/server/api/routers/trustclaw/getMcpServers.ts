@@ -23,7 +23,7 @@ export const getMcpServers = protectedProcedure.query(async ({ ctx }) => {
 
   const rows = await db.mcpServer.findMany({
     where: { instanceId: instance.id },
-    select: { id: true, label: true, url: true },
+    select: { id: true, label: true, url: true, headers: true },
     orderBy: { createdAt: "asc" },
   });
 
@@ -35,7 +35,12 @@ export const getMcpServers = protectedProcedure.query(async ({ ctx }) => {
       } catch {
         maskedUrl = "…";
       }
-      return { id: r.id, label: r.label, maskedUrl };
+      return {
+        id: r.id,
+        label: r.label,
+        maskedUrl,
+        hasAuth: r.headers !== null,
+      };
     }),
   };
 });

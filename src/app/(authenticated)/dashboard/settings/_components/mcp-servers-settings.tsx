@@ -3,11 +3,13 @@
 import { McpServersSettingsSkeleton } from "./mcp-servers-settings.skeleton";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plug, Plus, Trash2 } from "lucide-react";
+import { KeyRound, Plug, Plus, Trash2 } from "lucide-react";
 import { EmptyState } from "~/components/core/empty-state";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Textarea } from "~/components/ui/textarea";
+import { Badge } from "~/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -43,7 +45,7 @@ export function McpServersSettings() {
 
   const form = useForm<AddMcpServerInput>({
     resolver: zodResolver(addMcpServerInput),
-    defaultValues: { label: "", url: "" },
+    defaultValues: { label: "", url: "", authToken: "", headerLines: "" },
   });
 
   const add = trpc.trustclaw.addMcpServer.useMutation({
@@ -77,8 +79,9 @@ export function McpServersSettings() {
         </CardTitle>
         <CardDescription>
           Paste a Composio (or any) MCP server URL and your agent gains its
-          tools. We connect to validate it before saving, and the URL is
-          encrypted at rest.
+          tools. Servers that want a bearer token or API-key header take it
+          below. We connect to validate before saving, and the URL and
+          credentials are encrypted at rest.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -98,7 +101,15 @@ export function McpServersSettings() {
                 className="border-border bg-muted/30 flex items-center justify-between gap-3 rounded-md border px-3 py-2"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{s.label}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-sm font-medium">{s.label}</p>
+                    {s.hasAuth ? (
+                      <Badge variant="secondary" className="shrink-0 gap-1">
+                        <KeyRound className="h-3 w-3" />
+                        auth
+                      </Badge>
+                    ) : null}
+                  </div>
                   <p className="text-muted-foreground truncate font-mono text-xs">
                     {s.maskedUrl}
                   </p>
@@ -168,6 +179,47 @@ export function McpServersSettings() {
                         type="password"
                         autoComplete="off"
                         placeholder="https://mcp.composio.dev/…"
+                        disabled={add.isPending}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="authToken"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Bearer token (optional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        placeholder="Sent as Authorization: Bearer …"
+                        disabled={add.isPending}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="headerLines"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Extra headers (optional)</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        rows={2}
+                        autoComplete="off"
+                        placeholder={"X-API-Key: …\none per line"}
+                        className="font-mono text-xs"
                         disabled={add.isPending}
                         {...field}
                       />
