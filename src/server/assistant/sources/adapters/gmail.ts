@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { gmailId } from "../../brief/provider.schema";
 import { SourceReadError } from "../composio-reader";
+import {
+  formatPeople,
+  parseAddressList,
+  peopleTag,
+} from "~/server/knowledge/people";
 import { boundText } from "../ids";
 import type { SourceExclusions } from "../sources.schema";
 import type { SourceAdapter, SourceItem, SourcePage } from "./types";
@@ -159,8 +164,12 @@ export function normalizeGmailMessage(
     value.snippet ??
     ""
   ).trim();
-  const from = (value.sender ?? "").trim();
-  const to = (value.to ?? "").trim();
+  // People anchors (src/server/knowledge/people.ts): the same person reads
+  // the same way here as in a calendar invite or a chat turn.
+  const fromPeople = parseAddressList(value.sender);
+  const toPeople = parseAddressList(value.to);
+  const from = fromPeople.length > 0 ? formatPeople(fromPeople) : (value.sender ?? "").trim();
+  const to = toPeople.length > 0 ? formatPeople(toPeople) : (value.to ?? "").trim();
   const header = [
     from ? `From: ${from}` : null,
     to ? `To: ${to}` : null,
@@ -180,6 +189,7 @@ export function normalizeGmailMessage(
       from: from.slice(0, 200),
       labels: labels.join(",").slice(0, 200),
       ...(value.threadId ? { thread: value.threadId.slice(0, 64) } : {}),
+      ...peopleTag([...fromPeople, ...toPeople].map((p) => p.email)),
     },
   };
 }

@@ -8,9 +8,12 @@
 //
 // Run locally:  SKIP_ENV_VALIDATION=1 REDIS_URL=... pnpm exec tsx src/workers/agent/index.ts
 //
+import { env } from "~/env";
 import { createAgentWorker } from "~/server/clients/job-queue";
 import { runAgent } from "~/server/workers/agent-runner";
 import { runSingleCronJob } from "~/server/cron/run-single-job";
+import { syncDueAssistantSources } from "~/server/assistant/sources/sync-due";
+import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
 
 const worker = createAgentWorker(async (job) => {
   const data = job.data;
@@ -46,6 +49,40 @@ worker.on("error", (err) => {
 
 console.log("[worker] agent worker started - waiting for jobs");
 
+// Hourly knowledge sweep (docs/knowledge-sync-plan.md 2.2). Vercel Hobby
+// crons fire once a day, so source kinds with an hourly cadence only get it
+// from here. Same bounded sweep the daily cron runs; a pass that overruns is
+// cut by its own deadlines, and the next tick waits for it to finish.
+const SWEEP_MS = (env.SOURCES_SWEEP_MINUTES ?? 60) * 60_000;
+const SWEEP_BUDGET_MS = 20 * 60_000;
+let sweeping = false;
+async function sweepKnowledge() {
+  if (sweeping) return;
+  sweeping = true;
+  const started = Date.now();
+  const now = new Date();
+  try {
+    const sources = await syncDueAssistantSources(
+      now,
+      started + SWEEP_BUDGET_MS,
+      started + SWEEP_BUDGET_MS + 90_000,
+    );
+    await syncDueUrlSources(now, started + SWEEP_BUDGET_MS);
+    console.log(
+      `[worker] knowledge sweep: ${sources.synced} source(s) synced, ${sources.purged} record(s) purged in ${Date.now() - started}ms`,
+    );
+  } catch (err) {
+    console.error("[worker] knowledge sweep failed:", err);
+  } finally {
+    sweeping = false;
+  }
+}
+const sweepTimer =
+  SWEEP_MS > 0 ? setInterval(() => void sweepKnowledge(), SWEEP_MS) : null;
+if (sweepTimer) {
+  console.log(`[worker] knowledge sweep every ${SWEEP_MS / 60_000} min`);
+}
+
 // Graceful shutdown: stop accepting new jobs and let in-flight ones finish
 // (within the platform's grace period) before the process exits, so a deploy
 // or scale-down can't sever a run mid-tool-call.
@@ -54,6 +91,7 @@ async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[worker] ${signal} received - draining…`);
+  if (sweepTimer) clearInterval(sweepTimer);
   try {
     await worker.close();
   } catch (err) {

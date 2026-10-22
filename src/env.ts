@@ -32,6 +32,10 @@ export const env = createEnv({
     // running worker. Unset/"false" = inline execution (current behavior), so
     // prod is unchanged until the worker is deployed and this is set to "true".
     WORKER_QUEUE_ENABLED: z.enum(["true", "false"]).optional(),
+    // The standalone worker re-syncs due Assistant sources and knowledge links
+    // on this interval (minutes). Vercel Hobby crons run once a day, so this
+    // timer is what makes hourly source kinds hourly. "0" turns it off.
+    SOURCES_SWEEP_MINUTES: z.coerce.number().int().min(0).max(1440).optional(),
     ASSISTANT_BRIEF_ENABLED: z.enum(["true", "false"]).optional(),
     ASSISTANT_BRIEF_ALLOWED_EMAILS: z.string().optional(),
     // The Assistant's only write (Gmail reply drafts). Off by default so a
@@ -173,6 +177,7 @@ export const env = createEnv({
     DATABASE_URL: process.env.DATABASE_URL,
     REDIS_URL: process.env.REDIS_URL,
     WORKER_QUEUE_ENABLED: process.env.WORKER_QUEUE_ENABLED,
+    SOURCES_SWEEP_MINUTES: process.env.SOURCES_SWEEP_MINUTES,
     ASSISTANT_BRIEF_ENABLED: process.env.ASSISTANT_BRIEF_ENABLED,
     ASSISTANT_BRIEF_ALLOWED_EMAILS: process.env.ASSISTANT_BRIEF_ALLOWED_EMAILS,
     ASSISTANT_DRAFTS_ENABLED: process.env.ASSISTANT_DRAFTS_ENABLED,

@@ -111,6 +111,22 @@ describe("recordTurn", () => {
     });
   });
 
+  it("tags everyone the turn names by email", async () => {
+    await recordTurn({
+      instanceId: "inst_1",
+      conversationId: "conv_1",
+      conversationTitle: "Chat",
+      assistantMessageId: "msg_2",
+      source: "web",
+      userText: "Email Sam <Sam+x@acme.example> and priya@acme.example",
+      parts: [{ type: "text", text: "Done, sent to sam@acme.example." }],
+      at,
+    });
+    expect(hydra.ingest.mock.calls[0]![0].source.additionalMetadata).toMatchObject({
+      people: "sam@acme.example,priya@acme.example",
+    });
+  });
+
   it("never throws when HydraDB fails", async () => {
     hydra.ingest.mockRejectedValue(new Error("down"));
     await expect(

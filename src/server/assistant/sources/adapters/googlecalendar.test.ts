@@ -64,6 +64,10 @@ describe("normalizeCalendarEvent", () => {
     expect(item.text.endsWith("Bring the mockups.")).toBe(true);
     expect(item.occurredAt?.toISOString()).toBe("2026-10-22T17:00:00.000Z");
     expect(item.metadata.organizer).toBe("lead@example.com");
+    expect(item.text).toContain("me@example.com (me) (accepted)");
+    expect(item.metadata.people).toBe(
+      "lead@example.com,me@example.com,pm@example.com",
+    );
   });
 
   it("rejects links that are not calendar.google.com", () => {
