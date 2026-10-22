@@ -165,9 +165,9 @@ model ComposioClawInstance {
   telegramLinkTokenExpiresAt DateTime?
 
   // Agent identity, stored as text
-  soulPrompt      String?
-  identityPrompt  String?
-  userPrompt      String?
+  soulPrompt     String?
+  identityPrompt String?
+  userPrompt     String?
 
   // Context compaction
   compactionCount       Int       @default(0)
@@ -183,7 +183,7 @@ model ComposioClawInstance {
 
   // Set once the instance's legacy Neon memories have been copied into HydraDB,
   // which is now the only memory store.
-  hydraMemoryMigratedAt DateTime?
+  hydraMemoryMigratedAt      DateTime?
   // Last legacy row id copied so far, so an interrupted copy resumes instead
   // of starting over.
   hydraMemoryMigrationCursor String?
@@ -195,21 +195,21 @@ model ComposioClawInstance {
   assistantPrepConsentAt    DateTime?
   assistantPrepConsentModel String?
 
-  messages        Message[]
-  memories        Memory[]
-  cronJobs        CronJob[]
-  personalities   Personality[]
-  conversations   Conversation[]
-  memoryBuckets   MemoryBucket[]
-  customModels    CustomModel[]
-  skills          Skill[]
-  mcpServers      McpServer[]
-  generatedImages GeneratedImage[]
-  knowledgeSources KnowledgeSource[]
-  assistantSources AssistantSource[]
+  messages          Message[]
+  memories          Memory[]
+  cronJobs          CronJob[]
+  personalities     Personality[]
+  conversations     Conversation[]
+  memoryBuckets     MemoryBucket[]
+  customModels      CustomModel[]
+  skills            Skill[]
+  mcpServers        McpServer[]
+  generatedImages   GeneratedImage[]
+  knowledgeSources  KnowledgeSource[]
+  assistantSources  AssistantSource[]
   channelIdentities ChannelIdentity[]
-  channelLinkCodes ChannelLinkCode[]
-  pushDevices      PushDevice[]
+  channelLinkCodes  ChannelLinkCode[]
+  pushDevices       PushDevice[]
 
   @@index([userId])
   @@map("composio_claw_instance")
@@ -282,6 +282,9 @@ model McpServer {
   instanceId String
   label      String
   url        String
+  // Encrypted JSON map of request headers (bearer token / API key) sent on
+  // every call to the server. Null when the server needs none.
+  headers    String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -354,25 +357,25 @@ model KnowledgeSource {
 // ingested into the instance's HydraDB collection under stable ids; this row
 // holds the checkpoint, the lock and the status the UI shows.
 model AssistantSource {
-  id                 String @id @default(cuid())
-  instanceId         String
-  toolkitSlug        String
+  id                  String    @id @default(cuid())
+  instanceId          String
+  toolkitSlug         String
   // Composio connected account the reads are bound to. A sync refuses to run
   // when the account is no longer active for this user (revoked).
-  connectedAccountId String
+  connectedAccountId  String
   // Source kind from the adapter registry, e.g. "gmail_mail",
   // "googlecalendar_events".
-  kind               String
+  kind                String
   // active | paused | revoked | disconnected
-  status             String @default("active")
-  backfillDays       Int    @default(7)
+  status              String    @default("active")
+  backfillDays        Int       @default(7)
   // Adapter-specific exclusions (labels, senders, domains).
-  exclusions         Json?
+  exclusions          Json?
   // Adapter-specific cursor. Advanced only after the page it covers is
   // durably recorded, so a killed sync resumes instead of skipping.
-  checkpoint         Json?
+  checkpoint          Json?
   backfillCompletedAt DateTime?
-  recordCount        Int       @default(0)
+  recordCount         Int       @default(0)
 
   // Sync claim, same shape as CronJob: a stale lock (>10 min) is reclaimed.
   syncLockedAt      DateTime?
@@ -400,25 +403,25 @@ model AssistantSource {
 // Dedup ledger for ingested source records: the provider's stable id, the
 // version/hash we last wrote, and the HydraDB id it lives under. No content.
 model AssistantSourceRecord {
-  id          String  @id @default(cuid())
-  sourceId    String
-  instanceId  String
-  externalId  String
-  hydraId     String
-  version     String
-  contentHash String
-  title       String
-  url         String?
-  occurredAt  DateTime?
+  id            String    @id @default(cuid())
+  sourceId      String
+  instanceId    String
+  externalId    String
+  hydraId       String
+  version       String
+  contentHash   String
+  title         String
+  url           String?
+  occurredAt    DateTime?
   // queued | processing | completed | failed | deleted
-  status        String   @default("queued")
+  status        String    @default("queued")
   // Set when the provider reported the item gone (or the source was revoked)
   // and HydraDB has not yet confirmed the strict delete.
-  deletePending Boolean  @default(false)
+  deletePending Boolean   @default(false)
   deletedAt     DateTime?
   error         String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   source AssistantSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
@@ -691,21 +694,21 @@ model CronRun {
 }
 
 model OnboardingState {
-  id             String   @id @default(cuid())
-  userId         String   @unique
+  id              String   @id @default(cuid())
+  userId          String   @unique
   currentStep     String
   name            String   @default("")
   writingStyle    String? // the professional/primary voice
   funWritingStyle String? // the second, fun voice
   personality     String?
   emoji           String?
-  lore           String   @default("") @db.Text
-  anthropicModel String   @default("house/kimi-k3")
+  lore            String   @default("") @db.Text
+  anthropicModel  String   @default("house/kimi-k3")
   // Set by Settings -> "Re-run setup": the dashboard shows the wizard again
   // (answers above are preserved) even though the instance already exists.
-  redoRequested Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  redoRequested   Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -845,14 +848,14 @@ model RadarRep {
 // Audit trail of every rep lifecycle change, automatic or manual. Roster
 // changes are posted to Slack in the roster digest (section 7.3).
 model RadarRepEvent {
-  id         String   @id @default(cuid())
-  repId      String
-  type       String // RepEventType: "joined" | "departed" | "role_changed" | "out_of_scope" | "excluded" | "restored" | "ceo_changed"
-  fromValue  String? // previous status / role / title / "ceo" ...
-  toValue    String? // new status / role / title / company joined ...
-  at         DateTime @default(now())
-  source     String // "auto" | "manual"
-  actorEmail String? // manual changes
+  id           String   @id @default(cuid())
+  repId        String
+  type         String // RepEventType: "joined" | "departed" | "role_changed" | "out_of_scope" | "excluded" | "restored" | "ceo_changed"
+  fromValue    String? // previous status / role / title / "ceo" ...
+  toValue      String? // new status / role / title / company joined ...
+  at           DateTime @default(now())
+  source       String // "auto" | "manual"
+  actorEmail   String? // manual changes
   scanId       String? // roster scan that produced an automatic change
   competitorId String? // the competitor the change is about, at the time (a move writes departed under the old one, joined under the new one)
   createdAt    DateTime @default(now())
