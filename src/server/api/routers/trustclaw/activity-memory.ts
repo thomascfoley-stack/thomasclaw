@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import moment from "moment-timezone";
 import { db } from "~/server/clients/db";
+import { extractEmails, peopleTag } from "~/server/knowledge/people";
 import {
   hydraCollectionFor,
   hydraIngestAppKnowledge,
@@ -70,6 +71,10 @@ async function ingestActivity(
 ): Promise<void> {
   const at = a.at ?? new Date();
   const title = clamp(a.title, TITLE_MAX);
+  const text = clamp(
+    `${stamp(at)} UTC - ${title}.${a.text ? `\n${a.text}` : ""}`,
+    TEXT_MAX,
+  );
   await hydraIngestAppKnowledge({
     collection: hydraCollectionFor(instanceId),
     source: {
@@ -78,11 +83,12 @@ async function ingestActivity(
       title,
       ...(a.url ? { url: a.url } : {}),
       timestamp: at.toISOString(),
-      text: clamp(
-        `${stamp(at)} UTC - ${title}.${a.text ? `\n${a.text}` : ""}`,
-        TEXT_MAX,
-      ),
-      additionalMetadata: { entity: "activity", kind: a.kind },
+      text,
+      additionalMetadata: {
+        entity: "activity",
+        kind: a.kind,
+        ...peopleTag(extractEmails(text)),
+      },
     },
   });
 }
@@ -220,6 +226,9 @@ export async function recordTurn(t: {
           entity: "turn",
           source: t.source,
           conversation: t.conversationId,
+          // Everyone the turn names by address: the anchor that joins this
+          // turn to their mail, meetings and CRM rows in the graph.
+          ...peopleTag(extractEmails(text)),
         },
       },
     });

@@ -1,6 +1,7 @@
 import moment from "moment-timezone";
 import { z } from "zod";
 import { SourceReadError, type ReadArgument } from "../composio-reader";
+import { normalizeEmail, peopleTag } from "~/server/knowledge/people";
 import { boundText } from "../ids";
 import type { SourceAdapter, SourceItem, SourcePage } from "./types";
 
@@ -103,10 +104,12 @@ function describeTime(
 
 function describePerson(value: z.infer<typeof person>): string {
   const name = (value.displayName ?? "").trim();
-  const email = (value.email ?? "").trim();
+  // Same spelling as every other source (people.ts), so the graph joins.
+  const email = normalizeEmail(value.email ?? "") ?? (value.email ?? "").trim();
   const base =
     name && email ? `${name} <${email}>` : name || email || "unknown";
-  return value.responseStatus ? `${base} (${value.responseStatus})` : base;
+  const marked = value.self ? `${base} (me)` : base;
+  return value.responseStatus ? `${marked} (${value.responseStatus})` : marked;
 }
 
 export function normalizeCalendarEvent(
@@ -141,6 +144,11 @@ export function normalizeCalendarEvent(
       ...(value.organizer?.email
         ? { organizer: value.organizer.email.slice(0, 200) }
         : {}),
+      ...peopleTag(
+        [value.organizer, ...(value.attendees ?? [])]
+          .map((p) => (p?.email ? normalizeEmail(p.email) : null))
+          .filter((e): e is string => e !== null),
+      ),
     },
   };
 }

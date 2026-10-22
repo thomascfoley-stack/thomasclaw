@@ -85,6 +85,7 @@ describe("normalizeGmailMessage", () => {
       from: "Ann <ann@example.com>",
       labels: "IMPORTANT,INBOX",
       thread: "t1",
+      people: "ann@example.com,me@example.com",
     });
   });
 

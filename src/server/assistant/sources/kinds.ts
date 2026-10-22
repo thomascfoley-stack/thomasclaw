@@ -16,6 +16,10 @@ export interface SourceKindInfo {
   // Composio trigger types that could wake this source early. Informational
   // until a webhook secret is configured; polling is the baseline.
   triggerSlugs: string[];
+  // How often a sweep re-syncs this kind. The daily Vercel cron syncs every
+  // kind; the hourly worker sweep (and any other caller) only takes kinds
+  // whose last sync is older than this.
+  syncEveryMin: number;
 }
 
 export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
@@ -31,6 +35,7 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
       "Deletions are picked up from Gmail's history feed on the next sync.",
     ],
     triggerSlugs: ["GMAIL_NEW_GMAIL_MESSAGE", "GMAIL_EMAIL_SENT_TRIGGER"],
+    syncEveryMin: 60,
   },
   googlecalendar_events: {
     kind: "googlecalendar_events",
@@ -47,6 +52,7 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
       "GOOGLECALENDAR_GOOGLE_CALENDAR_EVENT_SYNC_TRIGGER",
       "GOOGLECALENDAR_EVENT_CANCELED_DELETED_TRIGGER",
     ],
+    syncEveryMin: 60,
   },
 };
 
