@@ -38,7 +38,7 @@ function fakeReader(responses: Responses) {
 const now = new Date("2026-10-21T20:00:00Z");
 const base = {
   backfillDays: 7,
-  exclusions: { labels: [], senders: [] },
+  exclusions: { labels: [], senders: [], channels: [] },
   now,
   timezone: "America/Los_Angeles",
 };
@@ -48,6 +48,7 @@ describe("buildGmailQuery", () => {
     const query = buildGmailQuery(1_700_000_000, {
       labels: ["CATEGORY_PROMOTIONS", "My Label"],
       senders: ["news@example.com", "example.org"],
+      channels: [],
     });
     expect(query).toBe(
       'after:1700000000 -in:spam -in:trash -in:drafts -label:CATEGORY_PROMOTIONS -label:"My Label" -from:news@example.com -from:example.org',
@@ -56,7 +57,11 @@ describe("buildGmailQuery", () => {
 
   it("drops exclusion entries that cannot be quoted", () => {
     expect(
-      buildGmailQuery(10, { labels: ["x".repeat(101)], senders: [] }),
+      buildGmailQuery(10, {
+        labels: ["x".repeat(101)],
+        senders: [],
+        channels: [],
+      }),
     ).toBe("after:10 -in:spam -in:trash -in:drafts");
   });
 });

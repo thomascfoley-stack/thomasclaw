@@ -10,6 +10,7 @@ import {
 import { instanceIdForUser } from "~/server/api/routers/trustclaw/knowledge-service";
 import { kindInfo, sourceKind } from "./kinds";
 import {
+  emptyExclusions,
   sourceExclusions,
   sourceStatus,
   syncRunStatus,
@@ -86,7 +87,7 @@ export async function listSources(userId: string): Promise<ListSourcesOutput> {
       backfillDays: row.backfillDays,
       backfillCompletedAt: row.backfillCompletedAt?.toISOString() ?? null,
       exclusions: sourceExclusions
-        .catch({ labels: [], senders: [] })
+        .catch(emptyExclusions)
         .parse(row.exclusions ?? {}),
       recordCount: row.recordCount,
       pendingDeletes,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sourceKind } from "~/server/assistant/sources/kinds";
 import {
   backfillDays,
+  emptyExclusions,
   sourceExclusions,
 } from "~/server/assistant/sources/sources.schema";
 
@@ -9,7 +10,7 @@ export const enableSourceInput = z.object({
   connectedAccountId: z.string().trim().min(1).max(200),
   kind: sourceKind,
   backfillDays: backfillDays.default(7),
-  exclusions: sourceExclusions.default({ labels: [], senders: [] }),
+  exclusions: sourceExclusions.default(emptyExclusions),
 });
 export type EnableSourceInput = z.infer<typeof enableSourceInput>;
 

@@ -135,6 +135,12 @@ export function SourceCard({ source }: { source: Source }) {
               </dd>
             </>
           ) : null}
+          {source.exclusions.channels.length > 0 ? (
+            <>
+              <dt className="text-muted-foreground">Channels</dt>
+              <dd>{source.exclusions.channels.length} selected</dd>
+            </>
+          ) : null}
           {source.exclusions.senders.length > 0 ? (
             <>
               <dt className="text-muted-foreground">Skipped senders</dt>

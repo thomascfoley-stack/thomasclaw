@@ -1,0 +1,587 @@
+import moment from "moment-timezone";
+import { z } from "zod";
+import { SourceReadError, type SourceReader } from "../composio-reader";
+import {
+  formatPerson,
+  normalizeEmail,
+  peopleTag,
+} from "~/server/knowledge/people";
+import { boundText } from "../ids";
+import type { SourceAdapter, SourceItem, SourcePage } from "./types";
+
+// One document per thread root (a message without replies is a thread of
+// one): the root, then every reply in order. A reply arriving later changes
+// the root's version, so the whole thread is re-ingested in place.
+const PAGE_SIZE = 50;
+const THREAD_LIMIT = 200;
+const CHANNEL_LIST_LIMIT = 1000;
+const CHANNEL_LIST_PAGES = 3;
+const USER_LOOKUPS_PER_PAGE = 40;
+// A pass re-reads this much before its own start so edits and replies on
+// recent threads are picked up.
+const OVERLAP_SECONDS = 24 * 60 * 60;
+
+export const slackReadSlugs = [
+  "SLACK_LIST_ALL_CHANNELS",
+  "SLACK_FETCH_CONVERSATION_HISTORY",
+  "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION",
+  "SLACK_FIND_USERS",
+] as const;
+
+// Only the channel listing: used by the enable dialog's picker.
+export const slackChannelListSlugs = ["SLACK_LIST_ALL_CHANNELS"] as const;
+
+const SKIPPED_SUBTYPES = new Set([
+  "channel_join",
+  "channel_leave",
+  "channel_topic",
+  "channel_purpose",
+  "channel_name",
+  "channel_archive",
+  "channel_unarchive",
+  "group_join",
+  "group_leave",
+  "pinned_item",
+  "unpinned_item",
+  "bot_add",
+  "bot_remove",
+  "tombstone",
+]);
+
+const slackTs = z.string().regex(/^\d{1,12}(\.\d{1,6})?$/);
+const slackUserId = z.string().regex(/^[UW][A-Z0-9]{1,20}$/);
+
+const message = z.object({
+  ts: slackTs,
+  user: z.string().max(40).nullish(),
+  username: z.string().max(200).nullish(),
+  bot_id: z.string().max(40).nullish(),
+  text: z.string().max(200_000).nullish(),
+  subtype: z.string().max(64).nullish(),
+  thread_ts: slackTs.nullish(),
+  reply_count: z.number().int().nonnegative().nullish(),
+  latest_reply: slackTs.nullish(),
+  edited: z.object({ ts: slackTs.nullish() }).nullish(),
+  files: z
+    .array(z.object({ name: z.string().max(500).nullish() }))
+    .max(100)
+    .nullish(),
+});
+type SlackMessage = z.infer<typeof message>;
+
+const history = z.object({
+  messages: z.array(message.nullable().catch(null)).max(1000).nullish(),
+  has_more: z.boolean().nullish(),
+  response_metadata: z
+    .object({ next_cursor: z.string().max(4000).nullish() })
+    .nullish(),
+});
+
+export const channelList = z.object({
+  channels: z
+    .array(
+      z
+        .object({
+          id: z.string().min(1).max(64),
+          name: z.string().max(200).nullish(),
+          is_private: z.boolean().nullish(),
+          is_archived: z.boolean().nullish(),
+          is_member: z.boolean().nullish(),
+          num_members: z.number().int().nullish(),
+        })
+        .nullable()
+        .catch(null),
+    )
+    .max(2000)
+    .nullish(),
+  response_metadata: z
+    .object({ next_cursor: z.string().max(4000).nullish() })
+    .nullish(),
+});
+
+const user = z.object({
+  id: z.string().max(40),
+  name: z.string().max(200).nullish(),
+  real_name: z.string().max(300).nullish(),
+  deleted: z.boolean().nullish(),
+  is_bot: z.boolean().nullish(),
+  profile: z
+    .object({
+      email: z.string().max(320).nullish(),
+      real_name: z.string().max(300).nullish(),
+      display_name: z.string().max(300).nullish(),
+    })
+    .nullish(),
+});
+
+// Composio's user search answers with one of several envelopes; take any
+// list of user objects it offers, or a single `user`.
+const userLookup = z
+  .custom<object>((value) => typeof value === "object" && value !== null)
+  .transform((value) => {
+    const record = value as Record<string, unknown>;
+    if (Array.isArray(record.users)) return { users: record.users };
+    if (Array.isArray(record.members)) return { users: record.members };
+    if (Array.isArray(record.results)) return { users: record.results };
+    if (typeof record.user === "object" && record.user !== null)
+      return { users: [record.user] };
+    return { users: [] };
+  })
+  .pipe(z.object({ users: z.array(user.nullable().catch(null)).max(50) }));
+
+export const slackCheckpoint = z.object({
+  v: z.literal(1),
+  // Epoch seconds the next pass starts from (null = backfill window).
+  since: z.number().int().nullable(),
+  pass: z
+    .object({
+      since: z.number().int(),
+      startedAt: z.number().int(),
+      channels: z.array(z.string().max(64)).max(100),
+      names: z.record(z.string().max(64), z.string().max(200)),
+      index: z.number().int().nonnegative(),
+      cursor: z.string().max(4000).nullable(),
+    })
+    .nullable(),
+});
+export type SlackCheckpoint = z.infer<typeof slackCheckpoint>;
+type UserLookup = z.infer<typeof userLookup>;
+type ChannelList = z.infer<typeof channelList>;
+
+// Slack's cursors are empty strings when there is no next page.
+export function nextCursor(value: string | null | undefined): string | null {
+  if (value === null || value === undefined || value.length === 0) return null;
+  return value;
+}
+
+const initialCheckpoint: SlackCheckpoint = { v: 1, since: null, pass: null };
+
+export interface SlackAuthor {
+  name: string | null;
+  email: string | null;
+}
+
+// Authors resolved during one sync, shared by every page of it. Keyed by the
+// reader so nothing outlives the sync.
+const authorCaches = new WeakMap<SourceReader, Map<string, SlackAuthor>>();
+
+function authorCache(reader: SourceReader): Map<string, SlackAuthor> {
+  let cache = authorCaches.get(reader);
+  if (!cache) {
+    cache = new Map();
+    authorCaches.set(reader, cache);
+  }
+  return cache;
+}
+
+export function authorFromUser(value: z.infer<typeof user>): SlackAuthor {
+  const name =
+    (value.profile?.real_name ?? "").trim() ||
+    (value.real_name ?? "").trim() ||
+    (value.profile?.display_name ?? "").trim() ||
+    (value.name ?? "").trim() ||
+    null;
+  const email = value.profile?.email
+    ? normalizeEmail(value.profile.email)
+    : null;
+  return { name, email };
+}
+
+async function resolveAuthors(
+  reader: SourceReader,
+  userIds: Iterable<string>,
+  notices: string[],
+): Promise<Map<string, SlackAuthor>> {
+  const cache = authorCache(reader);
+  let lookups = 0;
+  for (const id of userIds) {
+    if (cache.has(id)) continue;
+    if (!slackUserId.safeParse(id).success) {
+      cache.set(id, { name: null, email: null });
+      continue;
+    }
+    if (lookups >= USER_LOOKUPS_PER_PAGE) break;
+    lookups += 1;
+    try {
+      const found = await reader.execute<UserLookup>(
+        "SLACK_FIND_USERS",
+        { search_query: id, limit: 1, include_bots: true },
+        userLookup,
+      );
+      const match =
+        found.users.find((u) => u?.id === id) ?? found.users[0] ?? null;
+      cache.set(
+        id,
+        match ? authorFromUser(match) : { name: null, email: null },
+      );
+    } catch (error) {
+      // An unknown or hidden user is not a failed page; time and transport
+      // errors still stop the sync.
+      if (error instanceof SourceReadError && error.code === "rejected") {
+        cache.set(id, { name: null, email: null });
+        continue;
+      }
+      throw error;
+    }
+  }
+  if (lookups >= USER_LOOKUPS_PER_PAGE)
+    notices.push(
+      "Some Slack authors were left as user ids this page; they resolve on a later sync.",
+    );
+  return cache;
+}
+
+export function describeAuthor(
+  id: string | null | undefined,
+  message: SlackMessage,
+  authors: ReadonlyMap<string, SlackAuthor>,
+): { label: string; email: string | null } {
+  const resolved = id ? authors.get(id) : undefined;
+  if (resolved?.email)
+    return {
+      label: formatPerson({ name: resolved.name, email: resolved.email }),
+      email: resolved.email,
+    };
+  if (resolved?.name) return { label: resolved.name, email: null };
+  if (message.username) return { label: message.username.trim(), email: null };
+  if (message.bot_id) return { label: `bot ${message.bot_id}`, email: null };
+  return { label: id ? `<@${id}>` : "unknown", email: null };
+}
+
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+};
+
+// Slack's mrkdwn references: <@U1> -> @Name, <#C1|name> -> #name,
+// <url|label> -> label (url), <url> -> url.
+export function renderSlackText(
+  text: string,
+  authors: ReadonlyMap<string, SlackAuthor>,
+  channelNames: Readonly<Record<string, string>>,
+): string {
+  return text
+    .replace(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g, (_m, id: string) => {
+      const label = authors.get(id)?.name ?? authors.get(id)?.email;
+      return label ? `@${label}` : `<@${id}>`;
+    })
+    .replace(
+      /<#([CG][A-Z0-9]+)(?:\|([^>]*))?>/g,
+      (_m, id: string, name?: string) => {
+        const label =
+          name !== undefined && name.length > 0 ? name : channelNames[id];
+        return label ? `#${label}` : `<#${id}>`;
+      },
+    )
+    .replace(/<!([a-z]+)(?:\|([^>]*))?>/g, (_m, kw: string, label?: string) =>
+      label ? `@${label}` : `@${kw}`,
+    )
+    .replace(/<((?:https?|mailto):[^|>]+)\|([^>]*)>/g, "$2 ($1)")
+    .replace(/<((?:https?|mailto):[^>]+)>/g, "$1")
+    .replace(/&(amp|lt|gt);/g, (m) => ENTITIES[m] ?? m)
+    .trim();
+}
+
+function tsToDate(ts: string): Date {
+  return new Date(Math.round(Number(ts) * 1000));
+}
+
+function formatTs(ts: string, timezone: string): string {
+  return moment(tsToDate(ts)).tz(timezone).format("YYYY-MM-DD HH:mm z");
+}
+
+function isSystemMessage(value: SlackMessage): boolean {
+  return value.subtype ? SKIPPED_SUBTYPES.has(value.subtype) : false;
+}
+
+export function normalizeSlackThread(params: {
+  channelId: string;
+  channelName: string;
+  root: SlackMessage;
+  replies: readonly SlackMessage[];
+  repliesTruncated: boolean;
+  authors: ReadonlyMap<string, SlackAuthor>;
+  channelNames: Readonly<Record<string, string>>;
+  timezone: string;
+}): SourceItem {
+  const { root, channelId } = params;
+  const rootAuthor = describeAuthor(root.user, root, params.authors);
+  const emails: string[] = [];
+  if (rootAuthor.email) emails.push(rootAuthor.email);
+  const channelLabel = params.channelName
+    ? `#${params.channelName}`
+    : `#${channelId}`;
+  const rootText = renderSlackText(
+    root.text ?? "",
+    params.authors,
+    params.channelNames,
+  );
+  const files = (root.files ?? [])
+    .map((file) => (file.name ?? "").trim())
+    .filter((name) => name.length > 0);
+  const lines = [
+    `Channel: ${channelLabel}`,
+    `Date: ${formatTs(root.ts, params.timezone)}`,
+    `Author: ${rootAuthor.label}`,
+    files.length > 0 ? `Files: ${files.join(", ")}` : null,
+    "",
+    rootText || "(no text)",
+  ].filter((line): line is string => line !== null);
+  const replies = params.replies.filter(
+    (reply) => reply.ts !== root.ts && !isSystemMessage(reply),
+  );
+  if (replies.length > 0) {
+    lines.push("", `Replies (${replies.length}):`);
+    for (const reply of replies) {
+      const author = describeAuthor(reply.user, reply, params.authors);
+      if (author.email) emails.push(author.email);
+      lines.push(
+        `- ${formatTs(reply.ts, params.timezone)} ${author.label}: ${
+          renderSlackText(
+            reply.text ?? "",
+            params.authors,
+            params.channelNames,
+          ) || "(no text)"
+        }`,
+      );
+    }
+    if (params.repliesTruncated) lines.push("- … more replies not shown");
+  }
+  const firstLine = rootText.split("\n")[0]?.trim() ?? "";
+  const title = `${channelLabel}: ${firstLine || "(no text)"}`.slice(0, 200);
+  const day = moment(tsToDate(root.ts))
+    .tz(params.timezone)
+    .format("YYYY-MM-DD");
+  const latest = replies.at(-1)?.ts ?? root.latest_reply ?? "";
+  return {
+    externalId: `${channelId}:${root.ts}`,
+    version: `${root.edited?.ts ?? root.ts}|${replies.length}|${latest}`,
+    title,
+    text: boundText(lines.join("\n")),
+    url: `https://slack.com/archives/${channelId}/p${root.ts.replace(".", "")}`,
+    occurredAt: tsToDate(root.ts),
+    metadata: {
+      channel: channelLabel.slice(0, 200),
+      day,
+      thread: root.ts,
+      ...peopleTag(emails),
+    },
+  };
+}
+
+async function loadChannelNames(
+  reader: SourceReader,
+  wanted: ReadonlySet<string>,
+): Promise<Record<string, string>> {
+  const names: Record<string, string> = {};
+  let cursor: string | null = null;
+  for (let page = 0; page < CHANNEL_LIST_PAGES; page += 1) {
+    const listing = await reader.execute<ChannelList>(
+      "SLACK_LIST_ALL_CHANNELS",
+      {
+        types: "public_channel,private_channel",
+        exclude_archived: false,
+        limit: CHANNEL_LIST_LIMIT,
+        ...(cursor ? { cursor } : {}),
+      },
+      channelList,
+    );
+    for (const channel of listing.channels ?? []) {
+      if (channel && wanted.has(channel.id) && channel.name)
+        names[channel.id] = channel.name;
+    }
+    cursor = nextCursor(listing.response_metadata?.next_cursor);
+    if (!cursor || Object.keys(names).length === wanted.size) break;
+  }
+  return names;
+}
+
+function completedPage(
+  checkpoint: SlackCheckpoint,
+  items: SourceItem[],
+  notices: string[],
+): SourcePage {
+  const startedAt = checkpoint.pass?.startedAt ?? Date.now();
+  return {
+    items,
+    deletedExternalIds: [],
+    checkpoint: {
+      v: 1,
+      since: Math.floor(startedAt / 1000) - OVERLAP_SECONDS,
+      pass: null,
+    },
+    hasMore: false,
+    passCompleted: true,
+    notices,
+  };
+}
+
+export const slackAdapter: SourceAdapter = {
+  kind: "slack_channel_history",
+  toolkitSlug: "slack",
+  readSlugs: slackReadSlugs,
+  async fetchPage(input): Promise<SourcePage> {
+    const parsed = slackCheckpoint.safeParse(input.checkpoint);
+    let checkpoint: SlackCheckpoint = parsed.success
+      ? parsed.data
+      : initialCheckpoint;
+    const notices: string[] = [];
+    const nowSeconds = Math.floor(input.now.getTime() / 1000);
+
+    if (!checkpoint.pass) {
+      const channels = [...new Set(input.exclusions.channels)];
+      if (channels.length === 0) {
+        return {
+          ...completedPage(
+            { ...checkpoint, pass: null },
+            [],
+            [
+              "No Slack channels are selected for this source; nothing was read.",
+            ],
+          ),
+          checkpoint: { v: 1, since: checkpoint.since, pass: null },
+        };
+      }
+      const names = await loadChannelNames(input.reader, new Set(channels));
+      const since =
+        checkpoint.since ?? nowSeconds - input.backfillDays * 24 * 60 * 60;
+      checkpoint = {
+        ...checkpoint,
+        pass: {
+          since,
+          startedAt: input.now.getTime(),
+          channels,
+          names,
+          index: 0,
+          cursor: null,
+        },
+      };
+    }
+
+    const pass = checkpoint.pass!;
+    if (pass.index >= pass.channels.length)
+      return completedPage(checkpoint, [], notices);
+    const channelId = pass.channels[pass.index]!;
+    const channelName = pass.names[channelId] ?? "";
+
+    let page: z.infer<typeof history>;
+    try {
+      page = await input.reader.execute(
+        "SLACK_FETCH_CONVERSATION_HISTORY",
+        {
+          channel: channelId,
+          oldest: `${pass.since}.000000`,
+          latest: `${Math.floor(pass.startedAt / 1000)}.999999`,
+          inclusive: true,
+          limit: PAGE_SIZE,
+          ...(pass.cursor ? { cursor: pass.cursor } : {}),
+        },
+        history,
+      );
+    } catch (error) {
+      // A channel the user left or that was archived is skipped, not fatal.
+      if (error instanceof SourceReadError && error.code === "rejected") {
+        notices.push(
+          `Channel ${channelName ? `#${channelName}` : channelId} could not be read (${error.message}); skipped.`,
+        );
+        return {
+          items: [],
+          deletedExternalIds: [],
+          checkpoint: {
+            ...checkpoint,
+            pass: { ...pass, index: pass.index + 1, cursor: null },
+          },
+          hasMore: true,
+          passCompleted: false,
+          notices,
+        };
+      }
+      throw error;
+    }
+
+    const roots: SlackMessage[] = [];
+    let skipped = 0;
+    for (const raw of page.messages ?? []) {
+      if (!raw) {
+        skipped += 1;
+        continue;
+      }
+      if (isSystemMessage(raw)) continue;
+      // Replies broadcast to the channel belong to their thread's document.
+      if (raw.thread_ts && raw.thread_ts !== raw.ts) continue;
+      roots.push(raw);
+    }
+    if (skipped > 0)
+      notices.push(
+        `${skipped} Slack message(s) had an unsupported shape and were skipped.`,
+      );
+
+    const threads: {
+      root: SlackMessage;
+      replies: SlackMessage[];
+      truncated: boolean;
+    }[] = [];
+    for (const root of roots) {
+      if (!root.reply_count || root.reply_count <= 0) {
+        threads.push({ root, replies: [], truncated: false });
+        continue;
+      }
+      const thread = await input.reader.execute(
+        "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION",
+        { channel: channelId, ts: root.ts, limit: THREAD_LIMIT },
+        history,
+      );
+      const replies = (thread.messages ?? []).filter(
+        (reply): reply is SlackMessage => reply !== null,
+      );
+      threads.push({
+        root,
+        replies,
+        truncated: Boolean(thread.response_metadata?.next_cursor),
+      });
+    }
+
+    const userIds = new Set<string>();
+    for (const thread of threads) {
+      if (thread.root.user) userIds.add(thread.root.user);
+      for (const reply of thread.replies)
+        if (reply.user) userIds.add(reply.user);
+      for (const text of [
+        thread.root.text ?? "",
+        ...thread.replies.map((r) => r.text ?? ""),
+      ])
+        for (const mention of text.matchAll(/<@([UW][A-Z0-9]+)/g))
+          userIds.add(mention[1]!);
+    }
+    const authors = await resolveAuthors(input.reader, userIds, notices);
+
+    const items = threads.map((thread) =>
+      normalizeSlackThread({
+        channelId,
+        channelName,
+        root: thread.root,
+        replies: thread.replies,
+        repliesTruncated: thread.truncated,
+        authors,
+        channelNames: pass.names,
+        timezone: input.timezone,
+      }),
+    );
+
+    const cursor = nextCursor(page.response_metadata?.next_cursor);
+    const nextPass = cursor
+      ? { ...pass, cursor }
+      : { ...pass, index: pass.index + 1, cursor: null };
+    if (!cursor && nextPass.index >= pass.channels.length)
+      return completedPage(checkpoint, items, notices);
+    return {
+      items,
+      deletedExternalIds: [],
+      checkpoint: { ...checkpoint, pass: nextPass },
+      hasMore: true,
+      passCompleted: false,
+      notices,
+    };
+  },
+};

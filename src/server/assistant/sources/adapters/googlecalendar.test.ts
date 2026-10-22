@@ -26,7 +26,7 @@ function fakeReader(respond: (args: Record<string, unknown>) => object) {
 const now = new Date("2026-10-21T20:00:00Z");
 const base = {
   backfillDays: 14,
-  exclusions: { labels: [], senders: [] },
+  exclusions: { labels: [], senders: [], channels: [] },
   now,
   timezone: "America/Los_Angeles",
 };

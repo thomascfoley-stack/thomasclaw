@@ -3,7 +3,16 @@ import { z } from "zod";
 // Source kinds the ingestion pipeline knows how to read. One kind = one
 // adapter = one fixed allow-list of Composio read slugs. Adding a kind means
 // adding an adapter under ./adapters and listing it here.
-export const sourceKind = z.enum(["gmail_mail", "googlecalendar_events"]);
+export const sourceKind = z.enum([
+  "gmail_mail",
+  "googlecalendar_events",
+  "slack_channel_history",
+  "fireflies_transcripts",
+  "hubspot_contacts",
+  "hubspot_companies",
+  "hubspot_deals",
+  "hubspot_notes",
+]);
 export type SourceKind = z.infer<typeof sourceKind>;
 
 export interface SourceKindInfo {
@@ -54,6 +63,88 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     syncEveryMin: 60,
   },
+  slack_channel_history: {
+    kind: "slack_channel_history",
+    toolkitSlug: "slack",
+    label: "Slack channel history",
+    description:
+      "Messages in the channels you pick, one document per thread (root plus replies), with authors resolved to name and email where the workspace allows.",
+    bounds: [
+      "Channels only, chosen when enabling; direct messages are never read.",
+      "Thread replies are read with their root; replies to threads older than a day are only picked up when the root is re-read.",
+      "Deleted messages are not detected; edits within the last day are.",
+      "Files are named, never downloaded.",
+    ],
+    triggerSlugs: ["SLACK_RECEIVE_MESSAGE"],
+    syncEveryMin: 60,
+  },
+  fireflies_transcripts: {
+    kind: "fireflies_transcripts",
+    toolkitSlug: "fireflies",
+    label: "Fireflies meeting transcripts",
+    description:
+      "Every meeting Fireflies transcribed, one document per meeting: participants, summary, action items and the transcript text.",
+    bounds: [
+      "Meetings are listed by date; a transcript still processing is picked up on a later sync.",
+      "Long transcripts are cut at the record size limit after the summary.",
+      "Deleted meetings are not detected.",
+    ],
+    triggerSlugs: ["FIREFLIES_TRANSCRIPTION_COMPLETE"],
+    syncEveryMin: 60,
+  },
+  hubspot_contacts: {
+    kind: "hubspot_contacts",
+    toolkitSlug: "hubspot",
+    label: "HubSpot contacts",
+    description:
+      "Contacts by last-modified date, named email-first with their company's domain.",
+    bounds: [
+      "Standard properties only (name, email, company, title, lifecycle, owner).",
+      "Archived contacts are removed when they show up archived in a search.",
+      "Owners appear as HubSpot owner ids.",
+    ],
+    triggerSlugs: ["HUBSPOT_CONTACT_CREATED_TRIGGER"],
+    syncEveryMin: 1440,
+  },
+  hubspot_companies: {
+    kind: "hubspot_companies",
+    toolkitSlug: "hubspot",
+    label: "HubSpot companies",
+    description: "Companies by last-modified date, named by domain.",
+    bounds: [
+      "Standard properties only (name, domain, industry, size, lifecycle, owner, description).",
+      "Archived companies are removed when they show up archived in a search.",
+    ],
+    triggerSlugs: [],
+    syncEveryMin: 1440,
+  },
+  hubspot_deals: {
+    kind: "hubspot_deals",
+    toolkitSlug: "hubspot",
+    label: "HubSpot deals",
+    description:
+      "Deals by last-modified date with stage, pipeline, amount and close date.",
+    bounds: [
+      "The search API returns no associations, so a deal document does not name its contacts or company.",
+      "Stage and pipeline appear as HubSpot ids unless the portal uses readable ids.",
+    ],
+    triggerSlugs: ["HUBSPOT_DEAL_STAGE_UPDATED_TRIGGER"],
+    syncEveryMin: 1440,
+  },
+  hubspot_notes: {
+    kind: "hubspot_notes",
+    toolkitSlug: "hubspot",
+    label: "HubSpot notes and logged activity",
+    description:
+      "Notes, logged calls, meetings and emails by last-modified date, naming their associated contacts email-first and companies by domain.",
+    bounds: [
+      "Read from HubSpot's recently-modified engagements feed; tasks are skipped.",
+      "Associated contacts and companies are looked up per sync so names and domains match the other sources.",
+      "Deleted engagements are not detected.",
+    ],
+    triggerSlugs: [],
+    syncEveryMin: 1440,
+  },
 };
 
 export function kindsForToolkit(toolkitSlug: string): SourceKindInfo[] {
@@ -69,8 +160,6 @@ export function kindInfo(kind: SourceKind): SourceKindInfo {
 // still reads the live catalog for them; these notes add what the catalog
 // alone doesn't say.
 export const TOOLKIT_NOTES: Record<string, string> = {
-  slack:
-    "Conversation history can be read per channel with a cursor; an adapter would need a channel allow-list. Not built yet.",
   googledrive:
     "Files can be listed by modified time and exported as text; a Drive changes feed exists. Not built yet.",
   googledocs:

@@ -18,7 +18,15 @@ export class SourceReadError extends Error {
   }
 }
 
-export type ReadArgument = string | number | boolean | string[];
+// Provider arguments are plain JSON: HubSpot's search filters and sorts are
+// nested objects, everything else is scalars or string lists.
+export type ReadArgument =
+  | string
+  | number
+  | boolean
+  | null
+  | ReadArgument[]
+  | { [key: string]: ReadArgument };
 
 export interface SourceReader {
   readonly accountId: string;
