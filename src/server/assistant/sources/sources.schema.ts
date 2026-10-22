@@ -1,13 +1,21 @@
 import { z } from "zod";
 import { sourceKind } from "./kinds";
 
-// Exclusions are adapter-specific but share one shape so the UI stays simple:
-// `labels` (Gmail label ids or names) and `senders` (addresses or domains).
+// Per-source scope is adapter-specific but shares one shape so the UI stays
+// simple: `labels` (Gmail label ids or names) and `senders` (addresses or
+// domains) are exclusions; `channels` is the Slack channel allow-list (ids),
+// which the Slack adapter requires to be non-empty before it reads anything.
 export const sourceExclusions = z.object({
   labels: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
   senders: z.array(z.string().trim().min(1).max(320)).max(200).default([]),
+  channels: z.array(z.string().trim().min(1).max(64)).max(100).default([]),
 });
 export type SourceExclusions = z.infer<typeof sourceExclusions>;
+export const emptyExclusions: SourceExclusions = {
+  labels: [],
+  senders: [],
+  channels: [],
+};
 
 export const backfillDays = z.union([
   z.literal(7),
@@ -104,6 +112,20 @@ export const inventoryAccount = z.object({
   notes: z.array(z.string()),
 });
 export type InventoryAccount = z.infer<typeof inventoryAccount>;
+
+export const slackChannelOption = z.object({
+  id: z.string(),
+  name: z.string(),
+  isPrivate: z.boolean(),
+  memberCount: z.number().int().nullable(),
+});
+export type SlackChannelOption = z.infer<typeof slackChannelOption>;
+
+export const listSlackChannelsOutput = z.object({
+  channels: z.array(slackChannelOption),
+  truncated: z.boolean(),
+});
+export type ListSlackChannelsOutput = z.infer<typeof listSlackChannelsOutput>;
 
 export const inventoryOutput = z.object({
   accounts: z.array(inventoryAccount),

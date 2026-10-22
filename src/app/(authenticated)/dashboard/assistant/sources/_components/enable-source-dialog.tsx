@@ -43,6 +43,7 @@ import {
   splitEntries,
   type EnableSourceFormInput,
 } from "./enable-source-dialog.schema";
+import { SlackChannelPicker } from "./slack-channel-picker";
 
 const BACKFILL_OPTIONS = [7, 14, 30, 90] as const;
 
@@ -62,12 +63,14 @@ export function EnableSourceDialog({
   const [open, setOpen] = useState(false);
   const utils = trpc.useUtils();
   const isGmail = toolkitSlug === "gmail";
+  const isSlack = kind === "slack_channel_history";
   const form = useForm<EnableSourceFormInput>({
     resolver: zodResolver(enableSourceFormInput),
     defaultValues: {
       backfillDays: 7,
       labels: isGmail ? "CATEGORY_PROMOTIONS\nCATEGORY_SOCIAL" : "",
       senders: "",
+      channels: [],
     },
   });
   const enable = trpc.assistant.sources.enable.useMutation({
@@ -78,6 +81,10 @@ export function EnableSourceDialog({
   });
 
   const onSubmit = async (values: EnableSourceFormInput) => {
+    if (isSlack && values.channels.length === 0) {
+      form.setError("channels", { message: "Pick at least one channel." });
+      return;
+    }
     try {
       await enable.mutateAsync({
         connectedAccountId,
@@ -86,6 +93,7 @@ export function EnableSourceDialog({
         exclusions: {
           labels: splitEntries(values.labels),
           senders: splitEntries(values.senders),
+          channels: isSlack ? values.channels : [],
         },
       });
       showSuccessToast(
@@ -185,6 +193,28 @@ export function EnableSourceDialog({
                   )}
                 />
               </>
+            ) : null}
+            {isSlack ? (
+              <FormField
+                control={form.control}
+                name="channels"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Channels</FormLabel>
+                    <FormControl>
+                      <SlackChannelPicker
+                        connectedAccountId={connectedAccountId}
+                        value={field.value}
+                        onChange={field.onChange}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Only these channels are read. Direct messages never are.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             ) : null}
             <DialogFooter>
               <Button
