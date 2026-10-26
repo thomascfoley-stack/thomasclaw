@@ -107,6 +107,27 @@ export const RADAR_COMPETITORS: readonly CompetitorConfig[] = [
   },
 ];
 
+// Competitor rows and categories (docs/radar-competitors-plan.md): the
+// limits the dialogs and schemas share. The services (competitors.ts,
+// categories.ts) are server-only; the UI imports these from here.
+export const COMPETITOR_SOURCES = ["seed", "manual", "agent"] as const;
+export type CompetitorSource = (typeof COMPETITOR_SOURCES)[number];
+export const COMPETITOR_NAME_MAX = 80;
+export const COMPETITOR_NOTES_MAX = 1000;
+export const COMPETITOR_ALIASES_MAX = 12;
+
+export const CATEGORY_COLORS = [
+  "chart-1",
+  "chart-2",
+  "chart-3",
+  "chart-4",
+  "chart-5",
+] as const;
+export type CategoryColor = (typeof CATEGORY_COLORS)[number];
+export const CATEGORY_LABEL_MAX = 40;
+export const CATEGORY_DESCRIPTION_MAX = 200;
+export const CATEGORY_MAX = 50;
+
 // Verify HydraDB's LinkedIn slug on first run (runbook) and add it here.
 export const RADAR_SELF_COMPANY = {
   name: "HydraDB",

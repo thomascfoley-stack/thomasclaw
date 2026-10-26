@@ -2,7 +2,13 @@ import "server-only";
 
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import { RADAR_COMPETITORS } from "./config";
+import {
+  COMPETITOR_ALIASES_MAX,
+  COMPETITOR_NAME_MAX,
+  COMPETITOR_NOTES_MAX,
+  RADAR_COMPETITORS,
+  type CompetitorSource,
+} from "./config";
 import { canonicalCompanyUrl, companySlugFromUrl } from "./linkedin";
 
 // The competitor list (docs/radar-competitors-plan.md C1, C5). The table is
@@ -11,12 +17,6 @@ import { canonicalCompanyUrl, companySlugFromUrl } from "./linkedin";
 // added from Settings or by the agent survive every scan. Competitors are
 // paused (active=false), never deleted: reps, signals and history stay.
 
-export const COMPETITOR_SOURCES = ["seed", "manual", "agent"] as const;
-export type CompetitorSource = (typeof COMPETITOR_SOURCES)[number];
-
-export const COMPETITOR_NAME_MAX = 80;
-export const COMPETITOR_NOTES_MAX = 1000;
-export const COMPETITOR_ALIASES_MAX = 12;
 const ALIAS_MAX = 60;
 const SLUG_MAX = 40;
 const SLUG_ATTEMPTS = 20;

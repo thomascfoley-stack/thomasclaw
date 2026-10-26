@@ -3,7 +3,7 @@ import {
   COMPETITOR_ALIASES_MAX,
   COMPETITOR_NAME_MAX,
   COMPETITOR_NOTES_MAX,
-} from "~/server/radar/competitors";
+} from "~/server/radar/config";
 
 export const competitorUrlSchema = z
   .string()

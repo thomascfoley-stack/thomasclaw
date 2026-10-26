@@ -1,6 +1,6 @@
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
-import type { CategoryColor } from "~/server/radar/categories";
+import type { CategoryColor } from "~/server/radar/config";
 
 // A category's colour is one of the chart tokens so it reads in both themes.
 const COLOR_CLASS: Record<CategoryColor, string> = {

@@ -3,7 +3,7 @@ import {
   CATEGORY_COLORS,
   CATEGORY_DESCRIPTION_MAX,
   CATEGORY_LABEL_MAX,
-} from "~/server/radar/categories";
+} from "~/server/radar/config";
 
 export const categoryColorSchema = z.enum(CATEGORY_COLORS);
 

@@ -1,7 +1,7 @@
 import { radarProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { categoriesByCompetitor } from "~/server/radar/categories";
-import { COMPETITOR_SOURCES } from "~/server/radar/competitors";
+import { COMPETITOR_SOURCES } from "~/server/radar/config";
 import { getRadarSettings, monitoredRolesOf } from "~/server/radar/settings";
 import { member } from "./query-helpers";
 
