@@ -108,11 +108,18 @@ export type CompetitorRow = Prisma.RadarCompetitorGetPayload<{
     linkedinUrl: true;
     aliases: true;
     active: true;
+    notes: true;
     updatedAt: true;
   };
 }>;
 
-export function competitorDocument(r: CompetitorRow): HydraAppSource {
+// categories: the competitor's category labels ("Memory Company", "Graph
+// Database"), so "which graph database competitors are active at Acme" is
+// answerable from the text and the categories tag.
+export function competitorDocument(
+  r: CompetitorRow,
+  categories: readonly string[] = [],
+): HydraAppSource {
   return {
     id: radarHydraId("competitor", r.id),
     type: "radar_competitor",
@@ -120,11 +127,17 @@ export function competitorDocument(r: CompetitorRow): HydraAppSource {
     url: r.linkedinUrl,
     timestamp: r.updatedAt.toISOString(),
     text: lines([
-      `${r.name} is a competitor HydraDB's Competitor Deal Radar tracks${r.active ? "" : " (no longer active)"}.`,
+      `${r.name} is a competitor HydraDB's Competitor Deal Radar tracks${r.active ? "" : " (paused: not scanned)"}.`,
+      categories.length > 0 ? `Category: ${categories.join(", ")}.` : null,
       r.aliases.length > 0 ? `Also known as: ${r.aliases.join(", ")}.` : null,
+      r.notes ? `Notes: ${r.notes}` : null,
       `LinkedIn: ${r.linkedinUrl}`,
     ]),
-    additionalMetadata: tags("competitor", { competitor: r.name, slug: r.slug }),
+    additionalMetadata: tags("competitor", {
+      competitor: r.name,
+      slug: r.slug,
+      categories: categories.length > 0 ? categories.join(", ") : null,
+    }),
   };
 }
 

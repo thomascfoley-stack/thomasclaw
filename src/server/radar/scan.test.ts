@@ -335,7 +335,7 @@ describe("startRosterScan", () => {
       trigger: "manual",
       requestedBy: "thomas@hydradb.com",
       now,
-      competitorIds: [String(vespa.id)],
+      competitorIds: [str(vespa.id)],
     });
     expect(res).toMatchObject({ status: "started", runsPlanned: 4 });
     const scan = fakeDb.tables.radarScan.find((r) => r.status === "starting");
@@ -356,7 +356,7 @@ describe("startRosterScan", () => {
       await startRosterScan({
         trigger: "manual",
         now: new Date(now.getTime() + 3_600_000),
-        competitorIds: [String(paused.id)],
+        competitorIds: [str(paused.id)],
       }),
     ).toMatchObject({ status: "skipped", reason: "no_reps" });
   });

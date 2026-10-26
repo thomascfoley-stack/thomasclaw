@@ -55,6 +55,7 @@ function input(o: {
   lead?: TriageLead | null;
   signals?: TriageSignal[];
   windowStart?: Date | null;
+  topCompetitorCategory?: string | null;
 }): TriageInput {
   return {
     company: {
@@ -69,6 +70,7 @@ function input(o: {
       competitors30d: o.competitors ?? ["Example Vector"],
       people30d: o.people ?? 1,
       lastSignalAt: new Date(T0.getTime() - DAY),
+      topCompetitorCategory: o.topCompetitorCategory ?? null,
     },
     lead: o.lead ?? null,
     signals: o.signals ?? [signal()],
@@ -170,6 +172,29 @@ describe("reasonChips", () => {
     expect(chips[5]?.text).toBe("Jordan Example (Example Vector) commented");
     expect(chips[6]?.text).toBe("Strong: Technical buyer on a retrieval post");
     expect(chips[7]?.text).toBe("1 new this scan");
+  });
+
+  it("names the most active competitor's category after the signal chips", () => {
+    const chips = reasonChips(
+      input({
+        tier: "hot",
+        competitors: ["Example Graph", "Example Vector"],
+        topCompetitorCategory: "Graph Database",
+        signals: [signal({ kind: "comment" })],
+      }),
+    );
+    expect(chips.map((c) => c.key)).toEqual([
+      "multi_competitor",
+      "comment",
+      "category",
+      "new",
+    ]);
+    expect(chips[2]?.text).toBe("Graph Database: Example Graph");
+    expect(
+      reasonChips(input({ topCompetitorCategory: null })).some(
+        (c) => c.key === "category",
+      ),
+    ).toBe(false);
   });
 
   it("describes a watched or checking lead with its dates", () => {

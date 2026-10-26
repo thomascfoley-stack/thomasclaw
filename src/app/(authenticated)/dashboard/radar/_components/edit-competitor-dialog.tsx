@@ -32,12 +32,13 @@ import {
   showTrpcErrorToast,
 } from "~/components/core/toast-notifications";
 import { updateCompetitorInput } from "~/server/api/routers/radar/updateCompetitor.schema";
+import { CategoryPicker } from "./category-picker";
 import { joinAliases, splitAliases } from "./competitor-form-fields";
 
 type Competitor = RouterOutputs["radar"]["getCompetitors"]["competitors"][number];
 
 const formSchema = updateCompetitorInput
-  .pick({ name: true, notes: true })
+  .pick({ name: true, notes: true, categoryIds: true })
   .extend({ aliases: z.string().max(400) });
 type FormValues = z.infer<typeof formSchema>;
 
@@ -65,6 +66,7 @@ export function EditCompetitorDialog({
         competitor.aliases.filter((a) => a !== competitor.name.toLowerCase()),
       ),
       notes: competitor.notes ?? "",
+      categoryIds: competitor.categories.map((c) => c.id),
     },
   });
 
@@ -75,6 +77,7 @@ export function EditCompetitorDialog({
         name: values.name,
         aliases: splitAliases(values.aliases),
         notes: values.notes,
+        categoryIds: values.categoryIds,
       });
       showSuccessToast(`Saved ${values.name}.`);
       onOpenChange(false);
@@ -122,6 +125,25 @@ export function EditCompetitorDialog({
                   <FormDescription>
                     Comma-separated. The name itself is always matched.
                   </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="categoryIds"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel htmlFor="edit-competitor-categories">
+                    Categories
+                  </FormLabel>
+                  <FormControl>
+                    <CategoryPicker
+                      id="edit-competitor-categories"
+                      value={field.value}
+                      onChange={field.onChange}
+                    />
+                  </FormControl>
                   <FormMessage />
                 </FormItem>
               )}

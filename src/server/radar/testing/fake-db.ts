@@ -31,6 +31,8 @@ export const FAKE_MODELS = [
   "radarPostVerdict",
   "radarJudgeCall",
   "radarAction",
+  "radarCategory",
+  "radarCompetitorCategory",
 ] as const;
 export type FakeModel = (typeof FAKE_MODELS)[number];
 
@@ -60,6 +62,8 @@ const UNIQUES: Record<FakeModel, string[][]> = {
   radarPostVerdict: [["id"], ["postKey", "authorPersonId"]],
   radarJudgeCall: [["id"]],
   radarAction: [["id"]],
+  radarCategory: [["id"], ["slug"]],
+  radarCompetitorCategory: [["competitorId", "categoryId"]],
 };
 
 const ALL_ROLES = [
@@ -386,6 +390,15 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         externalId: null,
         error: null,
       };
+    case "radarCategory":
+      return {
+        ...base,
+        description: null,
+        color: null,
+        createdByEmail: null,
+      };
+    case "radarCompetitorCategory":
+      return { createdAt: now };
   }
 }
 
@@ -853,6 +866,8 @@ export function createFakeDb() {
     radarPostVerdict: delegate("radarPostVerdict"),
     radarJudgeCall: delegate("radarJudgeCall"),
     radarAction: delegate("radarAction"),
+    radarCategory: delegate("radarCategory"),
+    radarCompetitorCategory: delegate("radarCompetitorCategory"),
   };
 
   const client = {

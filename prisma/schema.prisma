@@ -799,12 +799,46 @@ model RadarCompetitor {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  reps      RadarRep[]
-  signals   RadarSignal[]
-  repEvents RadarRepEvent[]
-  ceoLeads  RadarCeoLead[]
+  reps       RadarRep[]
+  signals    RadarSignal[]
+  repEvents  RadarRepEvent[]
+  ceoLeads   RadarCeoLead[]
+  categories RadarCompetitorCategory[]
 
   @@map("radar_competitor")
+}
+
+// A competitor category (docs/radar-competitors-plan.md C4): a team-made
+// classification such as "Memory Company" or "Graph Database". Filters the
+// queue, feed and reps, names the competitor kind in reason chips and tags
+// the competitor's HydraDB document. Created from the competitor dialogs or
+// the Manage categories sheet; deleting one only detaches it.
+model RadarCategory {
+  id             String   @id @default(cuid())
+  slug           String   @unique // "memory-company"
+  label          String // "Memory Company"
+  description    String?
+  color          String? // CategoryColor: "chart-1" .. "chart-5"
+  createdByEmail String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  competitors RadarCompetitorCategory[]
+
+  @@map("radar_category")
+}
+
+model RadarCompetitorCategory {
+  competitorId String
+  categoryId   String
+  createdAt    DateTime @default(now())
+
+  competitor RadarCompetitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+  category   RadarCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([competitorId, categoryId])
+  @@index([categoryId])
+  @@map("radar_competitor_category")
 }
 
 // A sales-facing person at a competitor. Created by the weekly roster refresh

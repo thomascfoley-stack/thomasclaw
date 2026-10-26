@@ -1,6 +1,7 @@
 "use client";
 
 import { Info, X } from "lucide-react";
+import { trpc } from "~/clients/trpc";
 import { Badge } from "~/components/ui/badge";
 import { Label } from "~/components/ui/label";
 import {
@@ -33,6 +34,8 @@ import { useCompetitorName } from "./use-competitor-name";
 // The filter bar (docs/radar-redesign-plan.md 5.4): the window as a Select
 // with its anchor named, the ICP switch, the band chips and the competitor
 // chip. One scrollable row on phones.
+const ALL_CATEGORIES = "all";
+
 export function windowAnchorText(
   window: RadarWindow,
   asOfLabel: string | null,
@@ -57,6 +60,8 @@ export function FilterBar({
 }) {
   const anchor = windowAnchorText(params.window, asOfLabel);
   const competitorName = useCompetitorName(params.competitorSlug);
+  const { data: categoryData } = trpc.radar.getCategories.useQuery();
+  const categories = categoryData?.categories ?? [];
 
   return (
     <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0">
@@ -143,6 +148,30 @@ export function FilterBar({
               );
             })}
           </div>
+        )}
+
+        {(categories.length > 0 || params.categorySlug) && (
+          <Select
+            value={params.categorySlug ?? ALL_CATEGORIES}
+            onValueChange={(v) =>
+              update({ categorySlug: v === ALL_CATEGORIES ? null : v })
+            }
+          >
+            <SelectTrigger
+              className="h-11 w-44 sm:h-9"
+              aria-label="Competitor category"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_CATEGORIES}>All categories</SelectItem>
+              {categories.map((c) => (
+                <SelectItem key={c.id} value={c.slug}>
+                  {c.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
 
         {params.competitorSlug && (

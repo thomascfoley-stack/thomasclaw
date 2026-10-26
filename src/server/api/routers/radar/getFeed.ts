@@ -44,6 +44,7 @@ export const getFeed = radarProcedure
         icpOnly: input.icpOnly,
         companyId: input.companyId,
         competitorSlug: input.competitorSlug,
+        categorySlug: input.categorySlug,
         filter: input.filter,
       }),
       orderBy: [{ actedAt: "desc" }, { id: "desc" }],

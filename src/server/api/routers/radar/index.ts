@@ -3,8 +3,10 @@ import { addCompetitor } from "./addCompetitor";
 import { addRep } from "./addRep";
 import { approveAction } from "./approveAction";
 import { cancelAction } from "./cancelAction";
+import { deleteCategory } from "./deleteCategory";
 import { excludeRep } from "./excludeRep";
 import { getAccount } from "./getAccount";
+import { getCategories } from "./getCategories";
 import { getCompetitors } from "./getCompetitors";
 import { getFeed } from "./getFeed";
 import { getQueue } from "./getQueue";
@@ -31,6 +33,7 @@ import { shareBrief } from "./shareBrief";
 import { syncNow } from "./syncNow";
 import { updateCompetitor } from "./updateCompetitor";
 import { updateDraft } from "./updateDraft";
+import { upsertCategory } from "./upsertCategory";
 import { updateSettings } from "./updateSettings";
 
 // Competitor Deal Radar (docs/competitor-radar.md, WP3). Every procedure
@@ -57,6 +60,9 @@ export const radarRouter = router({
   updateCompetitor,
   setCompetitorActive,
   refreshCompetitorRoster,
+  getCategories,
+  upsertCategory,
+  deleteCategory,
   setCompanyIcpFit,
   getSignalQuality,
   recheckSignals,

@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { radarProcedure } from "~/server/api/trpc";
+import { setCompetitorCategories } from "~/server/radar/categories";
 import { addCompetitor as addCompetitorRow } from "~/server/radar/competitors";
 import { scheduleRadarHydraSync } from "~/server/radar/hydra-sync";
 import { recordActivityForUser } from "../trustclaw/activity-memory";
@@ -24,6 +25,9 @@ export const addCompetitor = radarProcedure
     });
     if (!result.ok) {
       throw new TRPCError({ code: result.code, message: result.message });
+    }
+    if (input.categoryIds.length > 0 || result.kind === "resumed") {
+      await setCompetitorCategories(result.id, input.categoryIds);
     }
     recordActivityForUser(ctx.session.user.id, {
       kind: "radar",

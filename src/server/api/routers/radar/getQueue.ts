@@ -1,5 +1,6 @@
 import { radarProcedure } from "~/server/api/trpc";
 import { buildBrief } from "~/server/radar/brief";
+import { competitorSlugsInCategory } from "~/server/radar/categories";
 import type { TriageBand } from "~/server/radar/types";
 import { getQueueInput } from "./getQueue.schema";
 import { formatPtLabel, getAsOf } from "./query-helpers";
@@ -38,6 +39,13 @@ export const getQueue = radarProcedure
     if (input.competitorSlug) {
       const slug = input.competitorSlug;
       items = items.filter((r) => r.competitorSlugs.includes(slug));
+    }
+    if (input.categorySlug) {
+      // An unknown category matches nothing rather than everything.
+      const slugs = new Set(
+        (await competitorSlugsInCategory(input.categorySlug)) ?? [],
+      );
+      items = items.filter((r) => r.competitorSlugs.some((s) => slugs.has(s)));
     }
     if (input.band) {
       const band = input.band;

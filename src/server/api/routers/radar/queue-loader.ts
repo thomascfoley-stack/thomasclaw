@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { buildBrief, type BriefRow } from "~/server/radar/brief";
+import { categoriesByCompetitor } from "~/server/radar/categories";
 import { liveLeadWhere } from "~/server/radar/tiers";
 import {
   compareQueueRows,
@@ -174,6 +175,8 @@ export function assembleQueue(a: {
   latestScanId: string;
   scope: WindowScope;
   lastActions?: ReadonlyMap<string, TriageLastAction>;
+  // competitor display name -> category labels (first one is shown).
+  categoriesByCompetitorName?: ReadonlyMap<string, readonly string[]>;
   now?: Date;
 }): QueueRow[] {
   const now = a.now ?? new Date();
@@ -213,6 +216,10 @@ export function assembleQueue(a: {
         competitors30d: c.competitors30d,
         people30d: c.people30d,
         lastSignalAt: c.lastSignalAt,
+        topCompetitorCategory:
+          (c.competitors30d[0] &&
+            a.categoriesByCompetitorName?.get(c.competitors30d[0])?.[0]) ??
+          null,
       },
       lead,
       signals: signals.map(toTriageSignal),
@@ -280,6 +287,22 @@ export function assembleQueue(a: {
     ),
   );
   return rows;
+}
+
+// competitor display name (what competitors30d holds) -> category labels.
+async function loadCategoriesByCompetitorName(): Promise<
+  Map<string, string[]>
+> {
+  const [competitors, categories] = await Promise.all([
+    db.radarCompetitor.findMany({ select: { id: true, name: true } }),
+    categoriesByCompetitor(),
+  ]);
+  const out = new Map<string, string[]>();
+  for (const c of competitors) {
+    const labels = (categories.get(c.id) ?? []).map((cat) => cat.label);
+    if (labels.length > 0) out.set(c.name, labels);
+  }
+  return out;
 }
 
 export async function loadQueue(a: {
@@ -396,6 +419,7 @@ export async function loadQueue(a: {
     latestScanId: a.asOf.scanId,
     scope,
     lastActions,
+    categoriesByCompetitorName: await loadCategoriesByCompetitorName(),
     now: a.now,
   });
   const counts = countBands(rows);

@@ -34,16 +34,27 @@ import {
   showTrpcErrorToast,
 } from "~/components/core/toast-notifications";
 import { addCompetitorInput } from "~/server/api/routers/radar/addCompetitor.schema";
+import { CategoryPicker } from "./category-picker";
 import { splitAliases } from "./competitor-form-fields";
 
 // The dialog's own shape: aliases as one text field, mapped onto
 // addCompetitorInput on submit.
 const formSchema = addCompetitorInput
   .pick({ linkedinUrl: true, name: true, notes: true })
-  .extend({ aliases: z.string().max(400) });
+  .extend({
+    aliases: z.string().max(400),
+    // No default here: react-hook-form wants input and output to agree.
+    categoryIds: z.array(z.string().min(1)).max(20),
+  });
 type FormValues = z.infer<typeof formSchema>;
 
-const EMPTY: FormValues = { linkedinUrl: "", name: "", aliases: "", notes: "" };
+const EMPTY: FormValues = {
+  linkedinUrl: "",
+  name: "",
+  aliases: "",
+  notes: "",
+  categoryIds: [],
+};
 
 export function AddCompetitorDialog() {
   const [open, setOpen] = useState(false);
@@ -67,6 +78,7 @@ export function AddCompetitorDialog() {
         name: values.name?.trim() ? values.name.trim() : undefined,
         aliases: splitAliases(values.aliases),
         notes: values.notes?.trim() ? values.notes.trim() : undefined,
+        categoryIds: values.categoryIds,
         refreshRoster: true,
       });
       const verb = result.kind === "resumed" ? "Resumed" : "Added";
@@ -170,6 +182,29 @@ export function AddCompetitorDialog() {
                   <FormDescription>
                     Other names the company goes by, comma-separated. Used to
                     recognise its people and posts.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="categoryIds"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel htmlFor="add-competitor-categories">
+                    Categories (optional)
+                  </FormLabel>
+                  <FormControl>
+                    <CategoryPicker
+                      id="add-competitor-categories"
+                      value={field.value}
+                      onChange={field.onChange}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    &ldquo;Memory Company&rdquo;, &ldquo;Graph Database&rdquo;,
+                    ... Type to create one.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
+import { categoriesByCompetitor } from "./categories";
 import {
   HYDRA_MAX_APP_BATCH,
   HYDRA_NO_RESULT_ERROR,
@@ -156,13 +157,18 @@ async function loadBatch(
           linkedinUrl: true,
           aliases: true,
           active: true,
+          notes: true,
           updatedAt: true,
         },
       });
+      const categories = await categoriesByCompetitor(rows.map((r) => r.id));
       return {
         items: rows.map((r) => ({
           cursor: { at: r.updatedAt.toISOString(), id: r.id },
-          source: competitorDocument(r),
+          source: competitorDocument(
+            r,
+            (categories.get(r.id) ?? []).map((c) => c.label),
+          ),
         })),
       };
     }
