@@ -43,7 +43,17 @@ export class ApifyError extends Error {
   }
 }
 
+// Apify refuses a start when the account has too many runs going at once
+// (actor-memory-limit-exceeded / concurrent-runs limit, HTTP 402). Unlike the
+// monthly usage limit it clears as other runs finish.
+const CAPACITY_ERROR = /memory-limit|concurrent/i;
+
+export function isApifyCapacityError(e: ApifyError): boolean {
+  return CAPACITY_ERROR.test(`${e.errorType ?? ""} ${e.message}`);
+}
+
 export function isApifyPlanLimitError(e: ApifyError): boolean {
+  if (isApifyCapacityError(e)) return false;
   if (e.status === 402) return true;
   if (e.status === 429) return false;
   const text = `${e.errorType ?? ""} ${e.message}`;

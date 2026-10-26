@@ -549,6 +549,22 @@ describe("selectRecheckCandidates", () => {
     expect(m.db.radarRep.updateMany).not.toHaveBeenCalled();
   });
 
+  it("a failed run only stops re-checks for its own competitor", async () => {
+    m.db.radarApifyRun.findMany.mockResolvedValue([
+      { status: "processed", apifyStatus: "SUCCEEDED", competitorId: "cmp_alpha" },
+      { status: "failed", apifyStatus: "TIMED-OUT", competitorId: "cmp_beta" },
+    ]);
+    m.db.radarRep.findMany
+      .mockResolvedValueOnce([{ competitorId: "cmp_alpha" }])
+      .mockResolvedValueOnce([{ id: "rep_7", linkedinUrl: urlOf(7) }]);
+    const out = await selectRecheckCandidates("scan_roster_1", NOW);
+    expect(out.map((r) => r.id)).toEqual(["rep_7"]);
+    const q = m.db.radarRep.findMany.mock.calls[1]?.[0];
+    expect(q).toMatchObject({
+      where: { competitorId: { notIn: ["cmp_beta"] } },
+    });
+  });
+
   it("selects unseen active reps of seen competitors (or pinned), capped, and marks them requested", async () => {
     m.db.radarRep.findMany
       .mockResolvedValueOnce([{ competitorId: "cmp_alpha" }])
@@ -602,6 +618,29 @@ describe("selectRecheckCandidates", () => {
     const q = m.db.radarRep.findMany.mock.calls[1]?.[0];
     expect(q).toMatchObject({
       where: { status: "active", competitorId: { in: ["cmp_beta"] } },
+    });
+  });
+
+  it("a scoped scan keeps its scope when another run of it failed", async () => {
+    m.db.radarScan.findUnique.mockResolvedValue({
+      id: "scan_roster_1",
+      kind: "roster",
+      startedAt: SCAN_STARTED,
+      competitorIds: ["cmp_alpha", "cmp_beta"],
+    });
+    m.db.radarApifyRun.findMany.mockResolvedValue([
+      { status: "processed", apifyStatus: "SUCCEEDED", competitorId: "cmp_alpha" },
+      { status: "failed", apifyStatus: "FAILED", competitorId: "cmp_beta" },
+    ]);
+    m.db.radarRep.findMany
+      .mockResolvedValueOnce([{ competitorId: "cmp_alpha" }])
+      .mockResolvedValueOnce([]);
+    await selectRecheckCandidates("scan_roster_1", NOW);
+    const q = m.db.radarRep.findMany.mock.calls[1]?.[0];
+    expect(q).toMatchObject({
+      where: {
+        competitorId: { in: ["cmp_alpha", "cmp_beta"], notIn: ["cmp_beta"] },
+      },
     });
   });
 

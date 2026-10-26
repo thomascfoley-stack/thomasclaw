@@ -229,6 +229,10 @@ export const RADAR_ROSTER = {
       maxItems: 100,
     },
   },
+  // Roster runs in flight per scan (four per competitor would otherwise all
+  // start at once and hit Apify's account memory limit); the tick starts
+  // the rest as runs finish.
+  maxConcurrentRuns: 8,
   recheckMaxPerScan: 200,
   recheckBatchSize: RADAR_PROFILE_SCRAPER_BATCH,
   bulkNoticeThreshold: 40,

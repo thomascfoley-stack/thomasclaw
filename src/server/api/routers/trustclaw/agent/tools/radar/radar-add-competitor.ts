@@ -117,7 +117,9 @@ export function createRadarAddCompetitorTool(
       const cats = input.categories
         ? await categoryIdsFor(input.categories, actor.email)
         : { ids: [], created: [] };
-      if (cats.ids.length > 0 || result.kind === "resumed") {
+      // Omitted categories mean "unspecified": a resumed competitor keeps
+      // the ones it had.
+      if (input.categories !== undefined) {
         await setCompetitorCategories(result.id, cats.ids);
       }
       recordActivityForUser(actor.userId, {

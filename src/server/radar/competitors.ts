@@ -142,7 +142,9 @@ export async function addCompetitor(a: {
   source: Exclude<CompetitorSource, "seed">;
   actorEmail: string | null;
 }): Promise<AddCompetitorResult> {
-  const universalName = companySlugFromUrl(a.linkedinUrl);
+  // LinkedIn company slugs are case-insensitive: /company/Pinecone-IO is
+  // the same page as /company/pinecone-io.
+  const universalName = companySlugFromUrl(a.linkedinUrl)?.toLowerCase() ?? null;
   if (!universalName) {
     return {
       ok: false,

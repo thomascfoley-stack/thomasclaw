@@ -26,7 +26,8 @@ export const addCompetitor = radarProcedure
     if (!result.ok) {
       throw new TRPCError({ code: result.code, message: result.message });
     }
-    if (input.categoryIds.length > 0 || result.kind === "resumed") {
+    // A resumed competitor keeps its categories unless new ones are picked.
+    if (input.categoryIds.length > 0) {
       await setCompetitorCategories(result.id, input.categoryIds);
     }
     recordActivityForUser(ctx.session.user.id, {
