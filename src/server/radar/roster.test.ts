@@ -55,6 +55,7 @@ const m = vi.hoisted(() => {
     db,
     loadCompetitorMatchers: vi.fn(),
     buildRosterMessages: vi.fn(),
+    categoriesByCompetitor: vi.fn(),
   };
 });
 
@@ -64,6 +65,9 @@ vi.mock("./ingest", () => ({
 }));
 vi.mock("./slack-format", () => ({
   buildRosterMessages: m.buildRosterMessages,
+}));
+vi.mock("./categories", () => ({
+  categoriesByCompetitor: m.categoriesByCompetitor,
 }));
 vi.mock("./runtime", () => ({
   radarDashboardUrl: () =>
@@ -1104,6 +1108,7 @@ describe("buildRosterDigestParts", () => {
       kind: "roster",
       startedAt: SCAN_STARTED,
       completedAt,
+      competitorIds: [],
     });
     m.db.radarScan.findFirst.mockResolvedValue({
       completedAt: previousCompletedAt,
@@ -1172,7 +1177,7 @@ describe("buildRosterDigestParts", () => {
     };
     expect(prevWhere.where).toMatchObject({
       kind: "roster",
-      error: null,
+      OR: [{ error: null }, { error: { startsWith: "apify_plan_limit" } }],
       noticeSentAt: { not: null },
     });
 
@@ -1226,6 +1231,8 @@ describe("buildRosterDigestParts", () => {
         { name: "Betagraph", active: 2 },
       ],
       runsFailed: 1,
+      planRefusedRuns: 0,
+      newCompetitors: [],
       truncation: null,
       scanLabel: rosterSlot(SCAN_STARTED).label,
       dashboardUrl: "https://radar.example.com/dashboard/radar?view=reps",
@@ -1238,6 +1245,7 @@ describe("buildRosterDigestParts", () => {
       kind: "roster",
       startedAt: SCAN_STARTED,
       completedAt: NOW,
+      competitorIds: [],
     });
     m.db.radarScan.findFirst.mockResolvedValue(null);
     const rep = {
@@ -1292,6 +1300,7 @@ describe("buildRosterDigestParts", () => {
       kind: "roster",
       startedAt: SCAN_STARTED,
       completedAt: NOW,
+      competitorIds: [],
     });
     m.db.radarScan.findFirst.mockResolvedValue(null);
     m.db.radarRepEvent.findMany.mockResolvedValue([]);
@@ -1327,6 +1336,126 @@ describe("buildRosterDigestParts", () => {
       planCapped: 1,
       queries: [{ purpose: "roster_sales", returned: 25, available: 365 }],
     });
+  });
+
+  it("reports competitors added in the last day that a scoped scan covered", async () => {
+    const completedAt = new Date("2026-10-26T13:40:00.000Z");
+    m.db.radarScan.findUnique.mockResolvedValue({
+      id: "scan_roster_1",
+      kind: "roster",
+      startedAt: SCAN_STARTED,
+      completedAt,
+      competitorIds: ["comp_new_1", "comp_new_2"],
+    });
+    m.db.radarScan.findFirst.mockResolvedValue(null);
+    m.db.radarRepEvent.findMany.mockResolvedValue([]);
+    m.db.radarCompetitor.findMany.mockImplementation(
+      async (a: { where?: { id?: object } }) =>
+        a.where?.id
+          ? [
+              { id: "comp_new_1", name: "Exampla" },
+              { id: "comp_new_2", name: "Zeta Search" },
+            ]
+          : [],
+    );
+    m.db.radarRep.findMany.mockResolvedValue([
+      { competitorId: "comp_new_1", role: "ae", isCeo: false },
+      { competitorId: "comp_new_1", role: "ceo_founder", isCeo: false },
+      { competitorId: "comp_new_1", role: "sales_leader", isCeo: true },
+      { competitorId: "comp_new_2", role: "sdr_bdr", isCeo: false },
+    ]);
+    m.categoriesByCompetitor.mockResolvedValue(
+      new Map([
+        [
+          "comp_new_1",
+          [
+            {
+              id: "cat_1",
+              slug: "graph-db",
+              label: "Graph Database",
+              color: null,
+            },
+            {
+              id: "cat_2",
+              slug: "vector-db",
+              label: "Vector Database",
+              color: null,
+            },
+          ],
+        ],
+      ]),
+    );
+    m.db.radarApifyRun.count.mockResolvedValue(1);
+    m.db.radarApifyRun.findMany.mockResolvedValue([
+      {
+        purpose: "roster_leaders",
+        status: "failed",
+        error: "apify_plan_limit",
+        itemCount: 0,
+        maxItems: 60,
+        totalAvailable: null,
+        apifyRunId: null,
+      },
+    ]);
+    m.buildRosterMessages.mockReturnValue([]);
+    await buildRosterDigestParts("scan_roster_1");
+
+    const newWhere = m.db.radarCompetitor.findMany.mock.calls.find(
+      (c) => (c[0] as { where?: { id?: object } }).where?.id,
+    )?.[0] as { where: object };
+    expect(newWhere.where).toEqual({
+      id: { in: ["comp_new_1", "comp_new_2"] },
+      source: { in: ["manual", "agent"] },
+      createdAt: { gte: new Date("2026-10-25T13:40:00.000Z") },
+    });
+    expect(m.db.radarRep.findMany).toHaveBeenCalledWith({
+      where: {
+        competitorId: { in: ["comp_new_1", "comp_new_2"] },
+        status: "active",
+      },
+      select: { competitorId: true, role: true, isCeo: true },
+    });
+    expect(m.categoriesByCompetitor).toHaveBeenCalledWith([
+      "comp_new_1",
+      "comp_new_2",
+    ]);
+    const arg = m.buildRosterMessages.mock.calls[0]?.[0] as {
+      newCompetitors: object[];
+      planRefusedRuns: number;
+    };
+    expect(arg.newCompetitors).toEqual([
+      {
+        name: "Exampla",
+        categories: ["Graph Database", "Vector Database"],
+        reps: 3,
+        ceos: 2,
+      },
+      { name: "Zeta Search", categories: [], reps: 1, ceos: 0 },
+    ]);
+    expect(arg.planRefusedRuns).toBe(1);
+  });
+
+  it("an unscoped roster scan reports no new competitors", async () => {
+    m.db.radarScan.findUnique.mockResolvedValue({
+      id: "scan_roster_1",
+      kind: "roster",
+      startedAt: SCAN_STARTED,
+      completedAt: NOW,
+      competitorIds: [],
+    });
+    m.db.radarScan.findFirst.mockResolvedValue(null);
+    m.db.radarRepEvent.findMany.mockResolvedValue([]);
+    m.db.radarCompetitor.findMany.mockResolvedValue([]);
+    m.db.radarApifyRun.count.mockResolvedValue(0);
+    m.db.radarApifyRun.findMany.mockResolvedValue([]);
+    m.buildRosterMessages.mockReturnValue([]);
+    await buildRosterDigestParts("scan_roster_1");
+    expect(m.db.radarCompetitor.findMany).toHaveBeenCalledTimes(1);
+    expect(m.categoriesByCompetitor).not.toHaveBeenCalled();
+    const arg = m.buildRosterMessages.mock.calls[0]?.[0] as {
+      newCompetitors: object[];
+    };
+    expect(arg.newCompetitors).toEqual([]);
   });
 
   it("returns no parts for a non-roster scan", async () => {
