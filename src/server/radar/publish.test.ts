@@ -636,6 +636,25 @@ describe("publishScanNotice", () => {
     );
   });
 
+  it("a roster scan Apify refused still gets the roster digest", async () => {
+    const refused = fakeDb.seed("radarScan", {
+      kind: "roster",
+      trigger: "cron",
+      slotKey: "roster:2026-W46",
+      status: "failed",
+      completedAt: new Date(),
+      runsTotal: 4,
+      error:
+        "apify_plan_limit: Apify refused to start 4 runs (monthly usage limit)",
+    });
+    rosterParts([part(1)]);
+    expect(await publishScanNotice(str(refused.id), deadline())).toBe("sent");
+    expect(roster.buildRosterDigestParts).toHaveBeenCalledWith(str(refused.id));
+    expect(sent().map((m) => m.fallbackText)).toEqual([
+      "Roster refresh part 1",
+    ]);
+  });
+
   it("does not claim an active scan's notice", async () => {
     const active = fakeDb.seed("radarScan", {
       kind: "roster",

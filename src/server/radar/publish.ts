@@ -15,6 +15,7 @@ import {
   TRACKED_ROLE_LABELS,
   actionLabel,
 } from "./config";
+import { isPlanLimitScanError } from "./plan-limit";
 import { buildRosterDigestParts } from "./roster";
 import { summarizeRosterTruncation } from "./roster-truncation";
 import { errorMessage, hasTime, newToken, type Deadline } from "./runs";
@@ -1013,7 +1014,12 @@ type NoticeScan = {
 async function buildNoticeParts(scan: NoticeScan): Promise<SlackMessage[]> {
   // A roster refresh that never ran (budget) gets the plain notice; every
   // other roster scan gets the roster digest (WP2b).
-  if (scan.kind === "roster" && scan.error === null) {
+  // A plan-limit error (finalize.ts) marks refused runs, not a skipped
+  // scan: it still gets the digest.
+  if (
+    scan.kind === "roster" &&
+    (scan.error === null || isPlanLimitScanError(scan.error))
+  ) {
     return buildRosterDigestParts(scan.id);
   }
   const runs = await db.radarApifyRun.findMany({

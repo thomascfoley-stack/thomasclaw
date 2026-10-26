@@ -426,6 +426,8 @@ const ROSTER_BASE = {
     { name: "ExampleGraph", active: 41 },
   ],
   runsFailed: 0,
+  planRefusedRuns: 0,
+  newCompetitors: [],
   truncation: null,
   scanLabel: "Roster week 42",
   dashboardUrl: `${DASH}?view=reps`,
@@ -628,6 +630,81 @@ describe("buildRosterMessages", () => {
     );
   });
 
+  it("adds a line per newly added competitor with its first roster counts", () => {
+    const [m, ...rest] = buildRosterMessages({
+      ...ROSTER_BASE,
+      changes: [change(2)],
+      newCompetitors: [
+        {
+          name: "Zeta Search",
+          categories: [],
+          reps: 1,
+          ceos: 0,
+        },
+        {
+          name: "Exampla",
+          categories: ["Graph Database", "Vector Database"],
+          reps: 14,
+          ceos: 3,
+        },
+      ],
+    });
+    expect(rest).toHaveLength(0);
+    if (!m) throw new Error("no message");
+    expectValid(m);
+    const text = allText(m);
+    expect(text).toContain(
+      "Added Exampla (Graph Database, Vector Database): 14 reps found, 3 CEOs/founders",
+    );
+    expect(text).toContain("Added Zeta Search: 1 rep found, 0 CEOs/founders");
+    expect(text.indexOf("Added Exampla")).toBeLessThan(
+      text.indexOf("Added Zeta Search"),
+    );
+    expect(text.indexOf("Added Zeta Search")).toBeLessThan(
+      text.indexOf("*ExampleVector*"),
+    );
+  });
+
+  it("escapes a new competitor's name and categories", () => {
+    const [m] = buildRosterMessages({
+      ...ROSTER_BASE,
+      changes: [],
+      newCompetitors: [
+        { name: "<!here> Co", categories: ["A & B"], reps: 2, ceos: 1 },
+      ],
+    });
+    if (!m) throw new Error("no message");
+    const text = allText(m);
+    expect(text).toContain(
+      "Added &lt;!here&gt; Co (A &amp; B): 2 reps found, 1 CEO/founder",
+    );
+    expect(text).not.toContain("<!here>");
+  });
+
+  it("says when Apify refused roster runs on the usage limit", () => {
+    const [m] = buildRosterMessages({
+      ...ROSTER_BASE,
+      changes: [],
+      runsFailed: 4,
+      planRefusedRuns: 4,
+    });
+    if (!m) throw new Error("no message");
+    expectValid(m);
+    const text = allText(m);
+    expect(text).toContain(":warning: 4 of 4 roster runs failed");
+    expect(text).toContain(
+      ":no_entry: Apify refused to start 4 runs: the account hit its monthly usage limit. Raise the limit or upgrade at <https://console.apify.com/billing|console.apify.com/billing>.",
+    );
+    const [plain] = buildRosterMessages({
+      ...ROSTER_BASE,
+      changes: [],
+      runsFailed: 1,
+    });
+    expect(allText(plain ?? { fallbackText: "", blocks: [] })).not.toContain(
+      "monthly usage limit",
+    );
+  });
+
   it("no changes still reports", () => {
     const [m, ...rest] = buildRosterMessages({ ...ROSTER_BASE, changes: [] });
     expect(rest).toHaveLength(0);
@@ -718,6 +795,28 @@ describe("buildScanNoticeMessage", () => {
     const text = allText(both ?? { fallbackText: "", blocks: [] });
     expect(text).toContain(":x: Radar scan failed");
     expect(text).toContain(":no_entry: 1 Apify run was refused");
+  });
+
+  it("a plan-limit scan error reads as the usage limit with the billing link", () => {
+    const m = buildScanNoticeMessage(
+      notice({
+        status: "failed",
+        runsFailed: 6,
+        planLimitRuns: 6,
+        error:
+          "apify_plan_limit: Apify refused to start 6 runs (monthly usage limit)",
+      }),
+    );
+    if (!m) throw new Error("no message");
+    expectValid(m);
+    const text = allText(m);
+    expect(text).toContain(
+      ":x: Radar scan failed (Oct 14 scan): Apify refused to start 6 runs (monthly usage limit). Next scan about Fri, Oct 16, 7 AM PT.",
+    );
+    expect(text).not.toContain("apify_plan_limit");
+    expect(text).toContain(
+      ":no_entry: 6 Apify runs were refused: the Apify account hit its monthly usage limit. Raise the limit or upgrade at <https://console.apify.com/billing|console.apify.com/billing>; this is not a scraper failure.",
+    );
   });
 
   it("a roster notice carries the truncation warning", () => {
