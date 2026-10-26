@@ -1270,6 +1270,7 @@ describe("buildRosterDigestParts", () => {
         { name: "Betagraph", active: 2 },
       ],
       runsFailed: 1,
+        runsTotal: 0,
       planRefusedRuns: 0,
       newCompetitors: [],
       truncation: null,
