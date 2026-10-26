@@ -1,5 +1,6 @@
 import { radarProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { apifyBlockedStreak } from "~/server/radar/plan-limit";
 import {
   countUnconfirmedSlack,
   countWaitingSignals,
@@ -30,6 +31,9 @@ import {
   slackStatusOf,
 } from "./query-helpers";
 
+// Recent terminal scans read to date an Apify plan-limit streak.
+const APIFY_BLOCKED_LOOKBACK = 50;
+
 // Header, KPI tiles, competitor bars and the Slack banner in one query.
 // Everything counts back from asOf (the latest finalized scan's tiersAsOf).
 export const getSummary = radarProcedure
@@ -46,6 +50,7 @@ export const getSummary = radarProcedure
       activeScanRow,
       waitingSignals,
       unconfirmed,
+      recentScans,
     ] = await Promise.all([
       getAsOf(),
       getRadarSettings(),
@@ -73,6 +78,12 @@ export const getSummary = radarProcedure
       }),
       countWaitingSignals(),
       countUnconfirmedSlack(now),
+      db.radarScan.findMany({
+        where: { status: { in: [...TERMINAL_SCAN_STATUSES] } },
+        orderBy: { startedAt: "desc" },
+        take: APIFY_BLOCKED_LOOKBACK,
+        select: { startedAt: true, error: true },
+      }),
     ]);
 
     const tiers: {
@@ -196,6 +207,9 @@ export const getSummary = radarProcedure
             startedAt: activeScanRow.startedAt,
           }
         : null,
+      // The latest scans failed because Apify refused to start their runs
+      // (plan / monthly usage limit): since = the first scan of that streak.
+      apifyBlocked: apifyBlockedStreak(recentScans),
       nextScanAt: nextScheduledScanAt(now, schedule),
       nextScanLabel: nextScanLabel(now, schedule),
       tiers,

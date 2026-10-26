@@ -11,6 +11,7 @@ import {
   publishPendingSignals,
   publishScanNotice,
 } from "./publish";
+import { countPlanRefusedRuns, planLimitScanError } from "./plan-limit";
 import { runQualityStage } from "./quality";
 import { isTruncatedRosterRun } from "./roster-truncation";
 import { errorMessage, newToken, type Deadline } from "./runs";
@@ -35,6 +36,19 @@ const MINUTE_MS = 60_000;
 
 function activityPurposeOf(purpose: string): ActivityPurpose | null {
   return ACTIVITY_PURPOSES.find((p) => p === purpose) ?? null;
+}
+
+// Apify refused some runs at start (plan / monthly usage limit): the scan
+// says so in its own error; nothing else about the scan changes.
+function planLimitErrorData(
+  runs: ReadonlyArray<{
+    status: string;
+    error: string | null;
+    apifyRunId: string | null;
+  }>,
+): { error?: string } {
+  const refused = countPlanRefusedRuns(runs);
+  return refused > 0 ? { error: planLimitScanError(refused) } : {};
 }
 
 function terminalStatusFor(
@@ -102,7 +116,14 @@ export async function finalizeActivityScan(
   // 2. Baseline/freshness per (rep, kind), from runs that SUCCEEDED only.
   const runs = await db.radarApifyRun.findMany({
     where: { scanId },
-    select: { purpose: true, status: true, apifyStatus: true, repIds: true },
+    select: {
+      purpose: true,
+      status: true,
+      apifyStatus: true,
+      repIds: true,
+      error: true,
+      apifyRunId: true,
+    },
   });
   for (const run of runs) {
     const purpose = activityPurposeOf(run.purpose);
@@ -153,6 +174,7 @@ export async function finalizeActivityScan(
       runsFailed: runs.filter((r) => r.status === "failed").length,
       signalsReady,
       signalsExcluded,
+      ...planLimitErrorData(runs),
     },
   });
   if (done.count !== 1) {
@@ -181,7 +203,7 @@ export async function finalizeRosterScan(
   const [runs, events] = await Promise.all([
     db.radarApifyRun.findMany({
       where: { scanId },
-      select: { purpose: true, status: true, error: true },
+      select: { purpose: true, status: true, error: true, apifyRunId: true },
     }),
     db.radarRepEvent.findMany({
       where: { scanId },
@@ -212,6 +234,7 @@ export async function finalizeRosterScan(
       repsJoined: count("joined"),
       repsDeparted: count("departed"),
       repsOutOfScope: count("out_of_scope"),
+      ...planLimitErrorData(runs),
     },
   });
   if (done.count !== 1) {

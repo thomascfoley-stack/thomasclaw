@@ -10,6 +10,7 @@ import { RadarPageSkeleton } from "./radar-page.skeleton";
 import { RadarHeader } from "./radar-header";
 import { SlackStatusBanner } from "./slack-status-banner";
 import { NotConfiguredBanner } from "./not-configured-banner";
+import { ApifyLimitBanner } from "./apify-limit-banner";
 import { AccountSheet } from "./account-sheet";
 import { ActivityView } from "./activity-view";
 import { QueueView } from "./queue-view";
@@ -44,6 +45,7 @@ export function RadarPageClient() {
       <RadarHeader summary={data} />
 
       <NotConfiguredBanner configured={data.configured} />
+      <ApifyLimitBanner apifyBlocked={data.apifyBlocked} />
       <SlackStatusBanner
         slack={data.slack}
         onOpenSettings={() => update({ view: "settings" })}

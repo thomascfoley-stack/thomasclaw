@@ -13,6 +13,7 @@ import {
   type SlackMessage,
 } from "~/server/clients/radar-slack";
 import {
+  APIFY_BILLING_URL,
   QUALITY_STRENGTH_LABELS,
   RADAR_PUBLISH,
   RADAR_ROSTER,
@@ -23,6 +24,7 @@ import {
   TRACKED_ROLE_LABELS,
 } from "./config";
 import { shortPersonName } from "./linkedin";
+import { isPlanLimitScanError, planLimitScanDetail } from "./plan-limit";
 import {
   ROSTER_TRUNCATION_IMPACT,
   rosterTruncationBreakdown,
@@ -755,10 +757,34 @@ function byName(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+// A competitor added in Settings or by the agent in the last day, covered by
+// this roster scan (docs/radar-competitors-plan.md section 5).
+export type NewCompetitorItem = {
+  name: string;
+  categories: readonly string[];
+  reps: number;
+  ceos: number;
+};
+
+function newCompetitorLine(c: NewCompetitorItem): string {
+  const categories =
+    c.categories.length > 0
+      ? ` (${c.categories.map((label) => esc(label, 40)).join(", ")})`
+      : "";
+  return `Added ${esc(c.name, 60)}${categories}: ${plural(c.reps, "rep", "reps")} found, ${plural(c.ceos, "CEO/founder", "CEOs/founders")}`;
+}
+
+function apifyBillingLink(): string {
+  return slackLink(APIFY_BILLING_URL, "console.apify.com/billing");
+}
+
 export function buildRosterMessages(i: {
   changes: readonly RosterChangeItem[];
   activeByCompetitor: ReadonlyArray<{ name: string; active: number }>;
   runsFailed: number;
+  // Roster runs Apify refused to start (plan / monthly usage limit).
+  planRefusedRuns: number;
+  newCompetitors: readonly NewCompetitorItem[];
   // Roster runs that returned fewer people than their search has (Apify
   // free plan cap): null when every run was complete.
   truncation: RosterTruncationSummary | null;
@@ -780,7 +806,15 @@ export function buildRosterMessages(i: {
         ids: [],
       },
       contHead: null,
-      lines: [],
+      lines:
+        i.planRefusedRuns > 0
+          ? [
+              {
+                text: `:no_entry: Apify refused to start ${plural(i.planRefusedRuns, "run", "runs")}: the account hit its monthly usage limit. Raise the limit or upgrade at ${apifyBillingLink()}.`,
+                ids: [],
+              },
+            ]
+          : [],
     });
   }
   if (i.truncation) {
@@ -817,6 +851,16 @@ export function buildRosterMessages(i: {
         text: `Loaded ${plural(joinedN, "rep", "reps")}: ${parts.join(" · ")}`,
         ids: [],
       },
+      contHead: null,
+      lines: [],
+    });
+  }
+
+  for (const c of [...i.newCompetitors].sort((a, b) =>
+    byName(a.name, b.name),
+  )) {
+    groups.push({
+      head: { text: newCompetitorLine(c), ids: [] },
       contHead: null,
       lines: [],
     });
@@ -936,9 +980,12 @@ export function buildScanNoticeMessage(n: ScanNotice): SlackMessage | null {
     );
     fallback = `${scanName} skipped: monthly Apify budget reached`;
   } else if (n.status === "failed") {
-    const why = n.error
-      ? esc(n.error, 300)
-      : `all ${n.runsTotal} Apify runs failed`;
+    const planDetail = planLimitScanDetail(n.error);
+    const why = planDetail
+      ? esc(planDetail, 300)
+      : n.error
+        ? esc(n.error, 300)
+        : `all ${n.runsTotal} Apify runs failed`;
     const next = n.nextScanLabel
       ? ` Next scan about ${esc(n.nextScanLabel, 60)}.`
       : "";
@@ -966,7 +1013,9 @@ export function buildScanNoticeMessage(n: ScanNotice): SlackMessage | null {
 
   if (n.planLimitRuns > 0) {
     parts.push(
-      `:no_entry: ${plural(n.planLimitRuns, "Apify run was", "Apify runs were")} refused by the Apify plan (402 / usage or run limit). Upgrade the Apify plan; this is not a scraper failure.`,
+      isPlanLimitScanError(n.error)
+        ? `:no_entry: ${plural(n.planLimitRuns, "Apify run was", "Apify runs were")} refused: the Apify account hit its monthly usage limit. Raise the limit or upgrade at ${apifyBillingLink()}; this is not a scraper failure.`
+        : `:no_entry: ${plural(n.planLimitRuns, "Apify run was", "Apify runs were")} refused by the Apify plan (402 / usage or run limit). Upgrade the Apify plan; this is not a scraper failure.`,
     );
     fallback ??= `${scanName}: Apify plan limit reached`;
   }
