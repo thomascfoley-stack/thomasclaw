@@ -93,6 +93,7 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         activityMaxItemsPerProfile: 10,
         activityBatchSize: 50,
         scanBudgetUsd: 8,
+        rosterBudgetUsd: 60,
         monthlyBudgetUsd: 400,
         enrichMaxPersonsPerScan: 300,
         publishMaxAgeHours: 72,

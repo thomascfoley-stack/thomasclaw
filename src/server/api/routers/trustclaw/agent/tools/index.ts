@@ -10,6 +10,8 @@ import { createKnowledgeAddUrlTool } from "./knowledge-add-url";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
+import { createRadarAddCompetitorTool } from "./radar/radar-add-competitor";
+import { createRadarCompetitorsTool } from "./radar/radar-competitors";
 import { createRadarNoteTool } from "./radar/radar-note";
 import { createRadarProposeActionTool } from "./radar/radar-propose-action";
 import { createRadarQueueTool } from "./radar/radar-queue";
@@ -69,6 +71,9 @@ export function createCustomTools(
     tools.radar_account = createRadarAccountTool();
     tools.radar_propose_action = createRadarProposeActionTool(radar);
     tools.radar_note = createRadarNoteTool(radar);
+    tools.radar_competitors = createRadarCompetitorsTool();
+    // Adding a competitor is a write (a row plus an Apify roster scan).
+    if (!incognito) tools.radar_add_competitor = createRadarAddCompetitorTool(radar);
     // Radar's HydraDB mirror (the team's shared collection) - a read, so it
     // stays on in incognito like hydra_search.
     if (hydra) tools.radar_search = createRadarSearchTool();

@@ -172,7 +172,7 @@ Without QStash, the worst case is that a lost webhook is picked up by the next c
 
 ```
 Vercel Cron GET /api/radar/roster  "0 13 * * 1" (Mon 6am PDT / 5am PST)  [QStash: CRON_TZ=… 0 6 * * 1]
-   startRosterScan: slotKey "roster:2026-W42" → 3 runs of harvestapi~linkedin-company-employees,
+   startRosterScan: slotKey "roster:2026-W42" → 4 runs PER ACTIVE COMPETITOR of harvestapi~linkedin-company-employees (batchNo = competitor index, skipped as budget_exceeded when the worst case is over RadarSettings.rosterBudgetUsd),
      all 10 competitor company URLs, companyBatchMode "all_at_once", profileScraperMode "Short ($4 per 1k)":
        roster_sales (functionIds ["25","4"]) | roster_leaders (seniorityLevelIds ["310","320"])
        | roster_solutions (jobTitles: Solutions/Sales Engineer, Solutions Architect, …)

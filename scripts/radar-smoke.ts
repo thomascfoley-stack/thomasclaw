@@ -192,7 +192,7 @@ async function rosterRefresh(): Promise<string> {
   const competitor = RADAR_COMPETITORS.find((c) => c.slug === COMPETITOR_SLUG);
   if (!competitor) fail(`competitor ${COMPETITOR_SLUG} is not in config`);
   const now = new Date();
-  const planned = planRosterRuns([competitor.linkedinUrl]).flatMap((run) => {
+  const planned = planRosterRuns([{ id: competitor.slug, linkedinUrl: competitor.linkedinUrl }]).flatMap((run) => {
     const cap =
       run.purpose === "roster_sales" || run.purpose === "roster_leaders"
         ? ROSTER_CAP[run.purpose]

@@ -15,7 +15,7 @@ import { createCustomTools } from "../index";
 // Radar tools exist only for an actor who passed the Radar gate (docs/
 // radar-redesign-plan.md 6.4); everyone else gets the usual set.
 describe("createCustomTools: Radar", () => {
-  it("adds the four Radar tools for a Radar actor and none otherwise", () => {
+  it("adds the Radar tools for a Radar actor and none otherwise", () => {
     const plain = createCustomTools("inst_1", "UTC", { hydra: false });
     expect(Object.keys(plain).filter((k) => k.startsWith("radar_"))).toEqual(
       [],
@@ -33,10 +33,26 @@ describe("createCustomTools: Radar", () => {
       "radar_account",
       "radar_propose_action",
       "radar_note",
+      "radar_competitors",
+      "radar_add_competitor",
     ]);
     expect(radar.radar_propose_action?.description).toContain(
       "Nothing is sent by this tool",
     );
+  });
+
+  it("keeps radar_competitors but drops radar_add_competitor in incognito", () => {
+    const tools = createCustomTools("inst_1", "UTC", {
+      hydra: false,
+      incognito: true,
+      radar: {
+        userId: "user_1",
+        email: "radar@example.com",
+        conversationId: "conv_1",
+      },
+    });
+    expect(tools.radar_competitors).toBeDefined();
+    expect(tools.radar_add_competitor).toBeUndefined();
   });
 
   it("adds radar_search only when HydraDB is configured", () => {

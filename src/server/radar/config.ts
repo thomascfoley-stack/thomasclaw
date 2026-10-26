@@ -171,15 +171,20 @@ export const RADAR_ENRICH = {
 // harvestapi~linkedin-profile-scraper takes ONE of urls | queries |
 // publicIdentifiers | profileIds. Passing two (e.g. urls + queries) returned
 // every profile twice in the live test: send { urls } ONLY.
+// Roster runs are planned PER COMPETITOR (docs/radar-competitors-plan.md
+// C6): four employees queries each, so maxItems is a per-company cap and a
+// big competitor never starves a small one. Worst case per competitor is
+// (300 + 60 + 100 + 100) × $0.004 ≈ $2.25; the sum is checked against
+// RadarSettings.rosterBudgetUsd before the scan starts.
 export const RADAR_ROSTER = {
   profileScraperMode: "Short ($4 per 1k)",
   companyBatchMode: "all_at_once",
   runTimeoutSecs: 3600,
   queries: {
     // Sales, Business Development
-    roster_sales: { functionIds: ["25", "4"], maxItems: 600 },
+    roster_sales: { functionIds: ["25", "4"], maxItems: 300 },
     // CXO, Owner/Partner
-    roster_leaders: { seniorityLevelIds: ["310", "320"], maxItems: 150 },
+    roster_leaders: { seniorityLevelIds: ["310", "320"], maxItems: 60 },
     roster_solutions: {
       jobTitles: [
         "Solutions Engineer",
@@ -190,7 +195,7 @@ export const RADAR_ROSTER = {
         "Field Engineer",
         "Pre-Sales Engineer",
       ],
-      maxItems: 200,
+      maxItems: 100,
     },
     // Account management / customer success (function 26 in FINDINGS) by
     // title, so roster coverage matches the account_manager role rule.
@@ -200,7 +205,7 @@ export const RADAR_ROSTER = {
         "Technical Account Manager",
         "Customer Success Manager",
       ],
-      maxItems: 150,
+      maxItems: 100,
     },
   },
   recheckMaxPerScan: 200,

@@ -39,6 +39,7 @@ const scanSettingsFormSchema = updateSettingsInput
     activityMaxItemsPerProfile: true,
     activityBatchSize: true,
     scanBudgetUsd: true,
+    rosterBudgetUsd: true,
     monthlyBudgetUsd: true,
     enrichMaxPersonsPerScan: true,
     publishMaxAgeHours: true,
@@ -71,6 +72,12 @@ const FIELDS: ReadonlyArray<{
     step: 0.5,
   },
   {
+    name: "rosterBudgetUsd",
+    label: "Roster budget (USD)",
+    hint: "Worst case per roster refresh, about $2.25 per competitor; over it the refresh is skipped.",
+    step: 1,
+  },
+  {
     name: "monthlyBudgetUsd",
     label: "Monthly budget (USD)",
     hint: "Scans are skipped once the month's spend reaches it.",
@@ -95,6 +102,7 @@ function formValuesOf(s: RadarSettings): ScanSettingsFormValues {
     activityMaxItemsPerProfile: s.activityMaxItemsPerProfile,
     activityBatchSize: s.activityBatchSize,
     scanBudgetUsd: s.scanBudgetUsd,
+    rosterBudgetUsd: s.rosterBudgetUsd,
     monthlyBudgetUsd: s.monthlyBudgetUsd,
     enrichMaxPersonsPerScan: s.enrichMaxPersonsPerScan,
     publishMaxAgeHours: s.publishMaxAgeHours,
