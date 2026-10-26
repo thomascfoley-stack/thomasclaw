@@ -38,7 +38,12 @@ export const getReps = radarProcedure
     const [settings, competitors, lastRosterRow, { asOf }] = await Promise.all([
       getRadarSettings(),
       db.radarCompetitor.findMany({
-        where: input.competitorSlug ? { slug: input.competitorSlug } : {},
+        where: {
+          ...(input.competitorSlug ? { slug: input.competitorSlug } : {}),
+          ...(input.categorySlug
+            ? { categories: { some: { category: { slug: input.categorySlug } } } }
+            : {}),
+        },
         select: {
           id: true,
           slug: true,

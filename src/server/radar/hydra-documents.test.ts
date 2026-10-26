@@ -3,6 +3,7 @@ import {
   actionDocument,
   ceoLeadDocument,
   companyDocument,
+  competitorDocument,
   radarHydraId,
   signalDocument,
   type RadarLookup,
@@ -109,6 +110,45 @@ describe("signalDocument", () => {
     expect(doc.text).toContain("Jane Doe, CEO of Pinecone liked a LinkedIn post by Someone on 2026-10-20 (baseline load)");
     expect(doc.text).toContain("Not counted: Noise: congrats (Congratulating a job change)");
     expect(doc.additionalMetadata?.company).toBeUndefined();
+  });
+});
+
+describe("competitorDocument", () => {
+  it("carries the categories, notes and paused state in the text and tags", () => {
+    const doc = competitorDocument(
+      {
+        id: "comp_1",
+        name: "Neo4j",
+        slug: "neo4j",
+        linkedinUrl: "https://www.linkedin.com/company/neo4j",
+        aliases: ["neo4j"],
+        active: false,
+        notes: "Graph incumbent",
+        updatedAt: at,
+      },
+      ["Graph Database", "Incumbent"],
+    );
+    expect(doc.id).toBe(radarHydraId("competitor", "comp_1"));
+    expect(doc.text).toContain("(paused: not scanned)");
+    expect(doc.text).toContain("Category: Graph Database, Incumbent.");
+    expect(doc.text).toContain("Notes: Graph incumbent");
+    expect(doc.additionalMetadata).toMatchObject({
+      entity: "competitor",
+      slug: "neo4j",
+      categories: "Graph Database, Incumbent",
+    });
+    const plain = competitorDocument({
+      id: "comp_2",
+      name: "Pinecone",
+      slug: "pinecone",
+      linkedinUrl: "https://www.linkedin.com/company/pinecone-io",
+      aliases: [],
+      active: true,
+      notes: null,
+      updatedAt: at,
+    });
+    expect(plain.text).not.toContain("Category:");
+    expect(plain.additionalMetadata).not.toHaveProperty("categories");
   });
 });
 

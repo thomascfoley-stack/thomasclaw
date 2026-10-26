@@ -10,6 +10,7 @@ export const updateCompetitorInput = z.object({
   name: z.string().trim().min(1, "Enter a name").max(COMPETITOR_NAME_MAX),
   aliases: competitorAliasesSchema,
   notes: z.string().trim().max(COMPETITOR_NOTES_MAX),
+  categoryIds: z.array(z.string().min(1)).max(20),
 });
 
 export type UpdateCompetitorInput = z.infer<typeof updateCompetitorInput>;

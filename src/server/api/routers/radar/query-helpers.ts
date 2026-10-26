@@ -139,6 +139,7 @@ export function feedSignalWhere(
     icpOnly: boolean;
     companyId?: string;
     competitorSlug?: string;
+    categorySlug?: string;
     filter?: FeedFilter;
   },
 ): Prisma.RadarSignalWhereInput {
@@ -149,6 +150,14 @@ export function feedSignalWhere(
     ...(scope.kind === "scan" ? { firstSeenScanId: scope.scanId } : {}),
     ...(a.companyId ? { companyId: a.companyId } : {}),
     ...(a.competitorSlug ? { competitor: { slug: a.competitorSlug } } : {}),
+    ...(a.categorySlug
+      ? {
+          competitor: {
+            ...(a.competitorSlug ? { slug: a.competitorSlug } : {}),
+            categories: { some: { category: { slug: a.categorySlug } } },
+          },
+        }
+      : {}),
   };
   const company: Prisma.RadarSignalWhereInput = {
     company: { is: { excludedAs: null, ...icpCompanyWhere(a.icpOnly) } },

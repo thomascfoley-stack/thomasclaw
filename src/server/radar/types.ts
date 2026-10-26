@@ -135,6 +135,7 @@ export const REASON_KEYS = [
   "ceo_checking",
   "ceo_watch",
   "multi_competitor",
+  "category",
   "escalated",
   "icp_buyer",
   "icp_fit",

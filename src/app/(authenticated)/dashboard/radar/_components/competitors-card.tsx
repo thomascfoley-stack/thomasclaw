@@ -23,6 +23,8 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { AddCompetitorDialog } from "./add-competitor-dialog";
+import { CategoryChip } from "./category-chip";
+import { ManageCategoriesDialog } from "./manage-categories-dialog";
 import { CompetitorActionsMenu } from "./competitor-actions-menu";
 import { CompetitorsCardSkeleton } from "./competitors-card.skeleton";
 import { safeLinkedInHref } from "./radar-format";
@@ -72,7 +74,10 @@ export function CompetitorsCard() {
             {`${active} active. Adding one starts a roster scan that finds its sales-facing people; the weekly refresh keeps every active competitor current. Paused competitors keep their reps and history but are not scanned.`}
           </CardDescription>
         </div>
-        <AddCompetitorDialog />
+        <div className="flex flex-wrap gap-2">
+          <ManageCategoriesDialog />
+          <AddCompetitorDialog />
+        </div>
       </CardHeader>
       <CardContent className="px-0">
         {data.competitors.length === 0 ? (
@@ -126,6 +131,17 @@ export function CompetitorsCard() {
                           )}
                           {!c.active && <Badge variant="outline">Paused</Badge>}
                         </div>
+                        {c.categories.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {c.categories.map((cat) => (
+                              <CategoryChip
+                                key={cat.id}
+                                label={cat.label}
+                                color={cat.color}
+                              />
+                            ))}
+                          </div>
+                        )}
                         {c.notes && (
                           <p className="text-muted-foreground mt-0.5 line-clamp-1 text-xs">
                             {c.notes}

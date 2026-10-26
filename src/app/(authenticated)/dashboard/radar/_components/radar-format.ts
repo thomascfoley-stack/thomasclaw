@@ -20,6 +20,7 @@ export type RadarParams = {
   icpOnly: boolean;
   companyId: string | null;
   competitorSlug: string | null;
+  categorySlug: string | null;
   band: TriageBand | null;
   // Signal feed filter (docs/competitor-radar.md 4.9).
   feed: FeedFilter;
@@ -32,6 +33,7 @@ export const RADAR_FEED_ANCHOR_ID = "radar-feed";
 
 const COMPANY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const COMPETITOR_SLUG_PATTERN = /^[a-z0-9-]{1,32}$/;
+const CATEGORY_SLUG_PATTERN = /^[a-z0-9-]{1,40}$/;
 
 function isOneOf<T extends string>(
   values: readonly T[],
@@ -68,6 +70,7 @@ export function parseRadarParams(
 ): RadarParams {
   const company = get("company");
   const competitor = get("competitor");
+  const category = get("category");
   return {
     view: parseRadarView(get("view")),
     window: parseRadarWindow(get("window")),
@@ -77,6 +80,8 @@ export function parseRadarParams(
       competitor && COMPETITOR_SLUG_PATTERN.test(competitor)
         ? competitor
         : null,
+    categorySlug:
+      category && CATEGORY_SLUG_PATTERN.test(category) ? category : null,
     band: parseTriageBand(get("band")),
     // "excluded=1" is the pre-quality "Show excluded" link.
     feed:
@@ -94,6 +99,7 @@ export function radarParamsToQuery(p: RadarParams): string {
   if (p.window !== RADAR_DEFAULT_WINDOW) q.set("window", p.window);
   if (p.icpOnly) q.set("icp", "1");
   if (p.competitorSlug) q.set("competitor", p.competitorSlug);
+  if (p.categorySlug) q.set("category", p.categorySlug);
   if (p.band) q.set("band", p.band);
   if (p.companyId) q.set("company", p.companyId);
   if (p.feed !== "signals") q.set("feed", p.feed);
@@ -111,6 +117,7 @@ export function radarQueueInput(p: RadarParams): {
   window: RadarWindow;
   icpOnly: boolean;
   competitorSlug?: string;
+  categorySlug?: string;
   band?: TriageBand;
   limit: number;
 } {
@@ -118,6 +125,7 @@ export function radarQueueInput(p: RadarParams): {
     window: p.window,
     icpOnly: p.icpOnly,
     ...(p.competitorSlug ? { competitorSlug: p.competitorSlug } : {}),
+    ...(p.categorySlug ? { categorySlug: p.categorySlug } : {}),
     ...(p.band ? { band: p.band } : {}),
     limit: RADAR_QUEUE_LIMIT,
   };
@@ -137,6 +145,7 @@ export function radarFeedInput(p: RadarParams): {
   icpOnly: boolean;
   filter: FeedFilter;
   competitorSlug?: string;
+  categorySlug?: string;
   limit: number;
 } {
   return {
@@ -144,6 +153,7 @@ export function radarFeedInput(p: RadarParams): {
     icpOnly: p.icpOnly,
     filter: p.feed,
     ...(p.competitorSlug ? { competitorSlug: p.competitorSlug } : {}),
+    ...(p.categorySlug ? { categorySlug: p.categorySlug } : {}),
     limit: RADAR_FEED_PAGE_SIZE,
   };
 }

@@ -40,6 +40,7 @@ export default async function RadarPage({
   const prefetches: Array<Promise<void>> = [
     trpcServer.api.radar.getSummary.prefetch(radarSummaryInput(params)),
     trpcServer.api.radar.getCompetitors.prefetch(),
+    trpcServer.api.radar.getCategories.prefetch(),
   ];
   if (params.view === "queue") {
     prefetches.push(

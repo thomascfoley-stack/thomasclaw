@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { radarProcedure } from "~/server/api/trpc";
+import { setCompetitorCategories } from "~/server/radar/categories";
 import { updateCompetitor as updateCompetitorRow } from "~/server/radar/competitors";
 import { scheduleRadarHydraSync } from "~/server/radar/hydra-sync";
 import { recordActivityForUser } from "../trustclaw/activity-memory";
@@ -18,7 +19,11 @@ export const updateCompetitor = radarProcedure
     if (!result.ok) {
       throw new TRPCError({ code: result.code, message: result.message });
     }
-    if (result.changed) {
+    const categoriesChanged = await setCompetitorCategories(
+      result.id,
+      input.categoryIds,
+    );
+    if (result.changed || categoriesChanged) {
       recordActivityForUser(ctx.session.user.id, {
         kind: "radar",
         title: `Edited Radar competitor ${result.name}`,

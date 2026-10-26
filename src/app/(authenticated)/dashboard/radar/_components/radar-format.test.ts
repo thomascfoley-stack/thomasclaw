@@ -23,6 +23,7 @@ const DEFAULTS: RadarParams = {
   icpOnly: false,
   companyId: null,
   competitorSlug: null,
+  categorySlug: null,
   band: null,
   feed: "signals",
 };
@@ -52,6 +53,7 @@ describe("parseRadarParams", () => {
       icpOnly: true,
       companyId: "cmp_example01",
       competitorSlug: "pinecone",
+      categorySlug: null,
       band: "act",
       feed: "noise",
     });
@@ -85,6 +87,7 @@ describe("radarParamsToQuery", () => {
       icpOnly: true,
       companyId: "cmp_1",
       competitorSlug: "pinecone",
+      categorySlug: null,
       band: "look",
       feed: "noise",
     };
@@ -109,6 +112,7 @@ describe("query inputs", () => {
         window: "scan",
         icpOnly: true,
         competitorSlug: "qdrant",
+        categorySlug: null,
         band: "act",
       }),
     ).toEqual({
@@ -118,6 +122,9 @@ describe("query inputs", () => {
       band: "act",
       limit: 300,
     });
+    expect(
+      radarQueueInput({ ...DEFAULTS, categorySlug: "graph-database" }),
+    ).toMatchObject({ categorySlug: "graph-database" });
   });
 
   it("feed input never filters by company (the sheet does), only by competitor", () => {

@@ -22,6 +22,7 @@ export const addCompetitorInput = z.object({
   name: z.string().trim().max(COMPETITOR_NAME_MAX).optional(),
   aliases: competitorAliasesSchema.default([]),
   notes: z.string().trim().max(COMPETITOR_NOTES_MAX).optional(),
+  categoryIds: z.array(z.string().min(1)).max(20).default([]),
   // Start a roster scan scoped to the new competitor right away (default).
   refreshRoster: z.boolean().default(true),
 });

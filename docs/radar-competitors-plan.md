@@ -179,7 +179,7 @@ active/monitored rep counts, `rosterRefreshedAt`, last roster truncation),
 | Phase | Scope | Size |
 |-------|-------|------|
 | A | C1 + C5: schema (competitor columns, scan.competitorIds), seed, `getCompetitors`, the ten readers, add/pause/edit procedures, scoped roster scan with the `roster.ts` scoping fix, Settings → Competitors card, dialog. **Shipped 2026-10-26.** | 2 days |
-| B | C4: category table, CRUD, combobox, filters, reason chip, Hydra metadata, digest line | 1 day |
+| B | C4: category table, CRUD, combobox, filters, reason chip, Hydra metadata, digest line. **Shipped 2026-10-26** (the roster digest line for a newly added competitor is still open). | 1 day |
 | C | C3 + C6: agent tools + prompt, per-competitor roster runs and caps, roster budget check | 1 day |
 
 A ships alone and is useful alone. B and C are independent of each other.

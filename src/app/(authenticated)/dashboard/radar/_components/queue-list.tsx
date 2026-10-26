@@ -49,7 +49,10 @@ export function QueueList({
     );
   }
 
-  const filtered = params.band !== null || params.competitorSlug !== null;
+  const filtered =
+    params.band !== null ||
+    params.competitorSlug !== null ||
+    params.categorySlug !== null;
 
   if (data.items.length === 0) {
     return filtered ? (
@@ -65,7 +68,9 @@ export function QueueList({
         action={
           <Button
             variant="outline"
-            onClick={() => update({ band: null, competitorSlug: null })}
+            onClick={() =>
+              update({ band: null, competitorSlug: null, categorySlug: null })
+            }
           >
             Clear filters
           </Button>

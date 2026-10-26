@@ -1,5 +1,6 @@
 import { radarProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { categoriesByCompetitor } from "~/server/radar/categories";
 import { COMPETITOR_SOURCES } from "~/server/radar/competitors";
 import { getRadarSettings, monitoredRolesOf } from "~/server/radar/settings";
 import { member } from "./query-helpers";
@@ -8,8 +9,9 @@ import { member } from "./query-helpers";
 // competitor pickers and filters. Rep counts are read live (rosters are
 // small).
 export const getCompetitors = radarProcedure.query(async () => {
-  const [settings, competitors, reps] = await Promise.all([
+  const [settings, categories, competitors, reps] = await Promise.all([
     getRadarSettings(),
+    categoriesByCompetitor(),
     db.radarCompetitor.findMany({
       select: {
         id: true,
@@ -77,6 +79,7 @@ export const getCompetitors = radarProcedure.query(async () => {
         pausedByEmail: c.pausedByEmail,
         rosterRefreshedAt: c.rosterRefreshedAt,
         createdAt: c.createdAt,
+        categories: categories.get(c.id) ?? [],
         activeReps: activeByCompetitor.get(c.id) ?? 0,
         monitoredReps: c.active ? (monitoredByCompetitor.get(c.id) ?? 0) : 0,
         // A roster scan covering this competitor is running right now.

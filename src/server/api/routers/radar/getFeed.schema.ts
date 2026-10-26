@@ -8,6 +8,10 @@ export const getFeedInput = z.object({
   filter: feedFilterSchema.default("signals"),
   companyId: z.string().optional(),
   competitorSlug: z.string().optional(),
+  categorySlug: z
+    .string()
+    .regex(/^[a-z0-9-]{1,40}$/)
+    .optional(),
   cursor: z.string().optional(),
   limit: z.number().int().min(1).max(100).default(50),
 });

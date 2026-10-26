@@ -32,6 +32,9 @@ export type TriageCompany = {
   competitors30d: string[];
   people30d: number;
   lastSignalAt: Date | null;
+  // The category label of the most active competitor in the window (the
+  // first of competitors30d), when it has one.
+  topCompetitorCategory?: string | null;
 };
 
 export type TriageLead = {
@@ -233,6 +236,13 @@ export function reasonChips(i: TriageInput): ReasonChip[] {
     chips.push({
       key: "reach",
       text: `${top} reached ${c.people30d} people`,
+    });
+  }
+
+  if (top && c.topCompetitorCategory) {
+    chips.push({
+      key: "category",
+      text: `${c.topCompetitorCategory}: ${top}`,
     });
   }
 

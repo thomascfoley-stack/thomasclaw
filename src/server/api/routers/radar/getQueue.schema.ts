@@ -9,6 +9,10 @@ export const getQueueInput = z.object({
     .string()
     .regex(/^[a-z0-9-]{1,32}$/)
     .optional(),
+  categorySlug: z
+    .string()
+    .regex(/^[a-z0-9-]{1,40}$/)
+    .optional(),
   band: triageBandSchema.optional(),
   limit: z.number().int().min(1).max(500).default(300),
 });
