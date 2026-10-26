@@ -436,6 +436,7 @@ function cmp(a: FakeValue, b: FakeValue): number | null {
 }
 
 const FILTER_OPS = new Set([
+  "isEmpty",
   "equals",
   "in",
   "notIn",
@@ -510,6 +511,10 @@ function matchValue(value: FakeValue, cond: FakeValue): boolean {
         break;
       case "has":
         if (!Array.isArray(v) || !v.some((x) => eq(x, arg))) return false;
+        break;
+      case "isEmpty":
+        if (!Array.isArray(v) || (v.length === 0) !== (arg === true))
+          return false;
         break;
     }
   }

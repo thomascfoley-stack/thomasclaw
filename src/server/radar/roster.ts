@@ -601,20 +601,34 @@ export async function selectRecheckCandidates(
       apifyStatus: true,
       error: true,
       input: true,
+      competitorId: true,
     },
   });
-  const allSucceeded =
-    runs.length > 0 &&
-    runs.every(
-      (r) => r.status === "processed" && r.apifyStatus === "SUCCEEDED",
-    );
-  if (!allSucceeded) {
+  // A failed run must never cause removals. Runs are per competitor, so
+  // only the competitors with a failed run lose their re-checks; a failed
+  // run that names no competitor (older all-in-one runs) stops them all.
+  const failed = runs.filter(
+    (r) => !(r.status === "processed" && r.apifyStatus === "SUCCEEDED"),
+  );
+  if (runs.length === 0 || failed.some((r) => !r.competitorId)) {
     console.warn(
       `[radar] roster scan ${scanId}: not every roster run succeeded, no re-checks this week`,
     );
     return [];
   }
-  const truncated = await truncatedRosterCompetitors(runs);
+  const failedCompetitorIds = [
+    ...new Set(failed.flatMap((r) => (r.competitorId ? [r.competitorId] : []))),
+  ];
+  if (failedCompetitorIds.length > 0) {
+    console.warn(
+      `[radar] roster scan ${scanId}: failed roster runs, no re-checks for ${failedCompetitorIds.length} competitors`,
+    );
+  }
+  const truncatedOnly = await truncatedRosterCompetitors(runs);
+  const truncated =
+    truncatedOnly === "all"
+      ? "all"
+      : [...new Set([...truncatedOnly, ...failedCompetitorIds])];
   if (truncated === "all") {
     console.warn(
       `[radar] roster scan ${scanId}: a roster run was truncated, no re-checks this week`,
@@ -638,8 +652,14 @@ export async function selectRecheckCandidates(
     where: {
       status: "active",
       competitor: { active: true },
-      ...(scopedTo ? { competitorId: { in: scopedTo } } : {}),
-      ...(truncated.length > 0 ? { competitorId: { notIn: truncated } } : {}),
+      ...(scopedTo || truncated.length > 0
+        ? {
+            competitorId: {
+              ...(scopedTo ? { in: scopedTo } : {}),
+              ...(truncated.length > 0 ? { notIn: truncated } : {}),
+            },
+          }
+        : {}),
       OR: [
         { lastSeenInRosterAt: null },
         { lastSeenInRosterAt: { lt: scan.startedAt } },

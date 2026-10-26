@@ -198,8 +198,13 @@ async function preflight(
   if (!isRadarConfigured()) return skipped("not_configured");
   await reapStaleScans(o.now);
 
+  // A roster scan scoped to a few competitors (one just added, or "Refresh
+  // roster" on a row) never makes the weekly full roster skip.
   const latest = await db.radarScan.findFirst({
-    where: { kind },
+    where: {
+      kind,
+      ...(kind === "roster" ? { competitorIds: { isEmpty: true } } : {}),
+    },
     orderBy: { startedAt: "desc" },
     select: { id: true, startedAt: true },
   });

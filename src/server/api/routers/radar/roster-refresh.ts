@@ -36,7 +36,7 @@ export async function startRosterRefresh(a: {
   });
   if (!dispatched) {
     const scanId = result.scanId;
-    after(async () => {
+    const run = async () => {
       try {
         await startPendingRuns(scanId, { deadlineAt });
       } catch (error) {
@@ -44,7 +44,15 @@ export async function startRosterRefresh(a: {
           `[radar] startPendingRuns after manual roster failed scan=${scanId}: ${error instanceof Error ? error.message : "non-Error thrown"}`,
         );
       }
-    });
+    };
+    // after() needs a request scope; the agent can also run in the
+    // standalone worker or a cron, where it throws. The next tick starts
+    // anything this misses.
+    try {
+      after(run);
+    } catch {
+      void run();
+    }
   }
   return result;
 }

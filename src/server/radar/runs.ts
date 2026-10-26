@@ -14,6 +14,7 @@ import {
   getRunInput,
   getRunLog,
   apifyErrorItemText,
+  isApifyCapacityError,
   isApifyItemLimitText,
   isApifyPlanLimitError,
   listActorRuns,
@@ -344,6 +345,20 @@ async function handleStartError(
     );
     return "unknown";
   }
+  // Too many runs of this account at once (memory or concurrency limit): a
+  // definite rejection that clears as other runs finish, so the row goes
+  // back to pending for the next wave instead of failing.
+  if (isApifyCapacityError(error)) {
+    await db.radarApifyRun.updateMany({
+      where: { id: row.id, status: "starting", apifyRunId: null },
+      data: {
+        status: "pending",
+        lockedAt: null,
+        error: `apify capacity: ${error.errorType ?? error.status}`,
+      },
+    });
+    return "pending";
+  }
   if (error.status === 429 && row.attempts < RADAR_TIMING.maxStartAttempts) {
     await db.radarApifyRun.updateMany({
       where: { id: row.id, status: "starting", apifyRunId: null },
@@ -365,9 +380,22 @@ export async function startPendingRuns(
 ): Promise<{ started: number; failed: number; unknown: number }> {
   const tally = { started: 0, failed: 0, unknown: 0 };
   if (isRadarConfigured()) {
+    const [scan, inFlight] = await Promise.all([
+      db.radarScan.findUnique({ where: { id: scanId }, select: { kind: true } }),
+      db.radarApifyRun.count({
+        where: { scanId, status: { in: ["starting", "running"] } },
+      }),
+    ]);
+    // Roster scans plan four runs per competitor: start them in waves so
+    // the account's memory limit is never hit; the tick starts the rest.
+    const cap =
+      scan?.kind === "roster"
+        ? RADAR_ROSTER.maxConcurrentRuns
+        : RADAR_ACTIVITY.maxConcurrentRuns;
     const rows = await db.radarApifyRun.findMany({
       where: { scanId, status: "pending" },
-      orderBy: [{ purpose: "asc" }, { batchNo: "asc" }],
+      orderBy: [{ batchNo: "asc" }, { purpose: "asc" }],
+      take: Math.max(0, cap - inFlight),
       select: { id: true },
     });
     for (const row of rows) {
@@ -413,7 +441,9 @@ export async function reconcileStart(
   }
 
   const since = row.lockedAt.getTime() - MINUTE_MS;
-  const candidates = (await listActorRuns(actorName, { limit: 25 })).filter(
+  // A roster scan starts up to RADAR_ROSTER.maxConcurrentRuns runs of one
+  // actor per wave; look back far enough to cover a burst.
+  const candidates = (await listActorRuns(actorName, { limit: 100 })).filter(
     (r) => {
       const started = Date.parse(r.startedAt);
       return !Number.isNaN(started) && started >= since;

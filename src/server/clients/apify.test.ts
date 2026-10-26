@@ -17,6 +17,7 @@ import {
   getRunInput,
   getRunLog,
   isApifyItemLimitText,
+  isApifyCapacityError,
   isApifyPlanLimitError,
   startActorRun,
 } from "./apify";
@@ -261,12 +262,26 @@ describe("error classification", () => {
     );
     expect(
       isApifyPlanLimitError(
-        new ApifyError("x", 403, false, "actor-memory-limit-exceeded"),
+        new ApifyError("x", 402, false, "platform-usage-limit-exceeded"),
       ),
     ).toBe(true);
     expect(
       isApifyPlanLimitError(new ApifyError("x", 400, false, "invalid-input")),
     ).toBe(false);
+  });
+
+  it("treats too many runs at once as capacity, not a plan limit", () => {
+    const memory = new ApifyError("x", 402, false, "actor-memory-limit-exceeded");
+    expect(isApifyCapacityError(memory)).toBe(true);
+    expect(isApifyPlanLimitError(memory)).toBe(false);
+    expect(
+      isApifyCapacityError(
+        new ApifyError("Too many concurrent runs", 402, false, null),
+      ),
+    ).toBe(true);
+    expect(isApifyCapacityError(new ApifyError("x", 402, false, null))).toBe(
+      false,
+    );
   });
 });
 
