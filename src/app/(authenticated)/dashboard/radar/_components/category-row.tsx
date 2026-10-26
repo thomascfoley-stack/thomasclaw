@@ -29,7 +29,7 @@ import {
   showTrpcErrorToast,
 } from "~/components/core/toast-notifications";
 import { cn } from "~/lib/utils";
-import { CATEGORY_COLORS, type CategoryColor } from "~/server/radar/categories";
+import { CATEGORY_COLORS, type CategoryColor } from "~/server/radar/config";
 import { categoryColorClass } from "./category-chip";
 import { plural } from "./radar-format";
 

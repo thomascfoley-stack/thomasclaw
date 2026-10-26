@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   COMPETITOR_NAME_MAX,
   COMPETITOR_NOTES_MAX,
-} from "~/server/radar/competitors";
+} from "~/server/radar/config";
 import { competitorAliasesSchema } from "./addCompetitor.schema";
 
 export const updateCompetitorInput = z.object({

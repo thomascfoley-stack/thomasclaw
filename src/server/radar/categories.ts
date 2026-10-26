@@ -2,25 +2,19 @@ import "server-only";
 
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
+import {
+  CATEGORY_COLORS,
+  CATEGORY_DESCRIPTION_MAX,
+  CATEGORY_LABEL_MAX,
+  CATEGORY_MAX,
+  type CategoryColor,
+} from "./config";
 import { competitorSlugFromName } from "./competitors";
 
 // Competitor categories (docs/radar-competitors-plan.md C4): "Memory
 // Company", "Graph Database", ... A category is a row, so one label can't be
 // spelled three ways; competitors carry any number of them through
 // radar_competitor_category. Deleting a category only detaches it.
-
-export const CATEGORY_COLORS = [
-  "chart-1",
-  "chart-2",
-  "chart-3",
-  "chart-4",
-  "chart-5",
-] as const;
-export type CategoryColor = (typeof CATEGORY_COLORS)[number];
-
-export const CATEGORY_LABEL_MAX = 40;
-export const CATEGORY_DESCRIPTION_MAX = 200;
-export const CATEGORY_MAX = 50;
 
 export type CategoryRef = {
   id: string;

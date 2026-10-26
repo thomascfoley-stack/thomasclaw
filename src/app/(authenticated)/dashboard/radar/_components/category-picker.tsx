@@ -14,7 +14,7 @@ import {
 } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { showTrpcErrorToast } from "~/components/core/toast-notifications";
-import { CATEGORY_LABEL_MAX } from "~/server/radar/categories";
+import { CATEGORY_LABEL_MAX } from "~/server/radar/config";
 import { CategoryChip } from "./category-chip";
 
 // Multi-select of competitor categories with create-on-type: typing a name
