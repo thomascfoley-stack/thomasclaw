@@ -182,6 +182,31 @@ describe("finalizeActivityScan", () => {
     expect(fakeDb.tables.radarRepMonitor).toHaveLength(0);
   });
 
+  it("records Apify's start refusals (plan / usage limit) on the scan", async () => {
+    const scan = finalizingScan();
+    for (const purpose of ["reactions", "comments"]) {
+      run(scan, purpose, "failed", null, [str(rep.id)]).error =
+        "apify_plan_limit";
+    }
+    await finalizeActivityScan(str(scan.id), "fin_token", deadline());
+    expect(scan).toMatchObject({
+      status: "failed",
+      error:
+        "apify_plan_limit: Apify refused to start 2 runs (monthly usage limit)",
+    });
+    expect(scan.tiersAsOf).toBeInstanceOf(Date);
+  });
+
+  it("a run that stopped on a plan limit after starting is not a start refusal", async () => {
+    const scan = finalizingScan();
+    run(scan, "reactions", "processed", "SUCCEEDED", [str(rep.id)]);
+    const late = run(scan, "comments", "failed", "SUCCEEDED", [str(rep.id)]);
+    late.error = "apify_plan_limit";
+    late.apifyRunId = "apify_run_example_1";
+    await finalizeActivityScan(str(scan.id), "fin_token", deadline());
+    expect(scan).toMatchObject({ status: "partial", error: null });
+  });
+
   it("a stale token cannot complete the scan", async () => {
     const scan = finalizingScan("activity", "fin_new");
     run(scan, "reactions", "processed", "SUCCEEDED");
@@ -277,6 +302,27 @@ describe("finalizeRosterScan", () => {
     run(scan, "roster_leaders", "processed", "SUCCEEDED");
     await finalizeRosterScan(str(scan.id), "fin_token", deadline());
     expect(scan).toMatchObject({ status: "partial", runsFailed: 0 });
+  });
+});
+
+describe("finalizeRosterScan plan refusals", () => {
+  it("a partly refused roster scan is partial and says how many runs Apify refused", async () => {
+    const scan = finalizingScan("roster");
+    run(scan, "roster_sales", "processed", "SUCCEEDED");
+    run(scan, "roster_leaders", "failed", null).error = "apify_plan_limit";
+    await finalizeRosterScan(str(scan.id), "fin_token", deadline());
+    expect(scan).toMatchObject({
+      status: "partial",
+      error:
+        "apify_plan_limit: Apify refused to start 1 run (monthly usage limit)",
+    });
+  });
+
+  it("a clean roster scan keeps a null error", async () => {
+    const scan = finalizingScan("roster");
+    run(scan, "roster_sales", "processed", "SUCCEEDED");
+    await finalizeRosterScan(str(scan.id), "fin_token", deadline());
+    expect(scan).toMatchObject({ status: "completed", error: null });
   });
 });
 

@@ -128,6 +128,10 @@ export const CATEGORY_LABEL_MAX = 40;
 export const CATEGORY_DESCRIPTION_MAX = 200;
 export const CATEGORY_MAX = 50;
 
+// Where the Apify account's usage limit is raised or the plan upgraded (the
+// Radar page links here when Apify refuses to start runs, plan-limit.ts).
+export const APIFY_BILLING_URL = "https://console.apify.com/billing";
+
 // Verify HydraDB's LinkedIn slug on first run (runbook) and add it here.
 export const RADAR_SELF_COMPANY = {
   name: "HydraDB",
@@ -244,6 +248,9 @@ export const RADAR_ROSTER = {
   freePlanItemCap: 25,
   // Run-log characters read when a short roster run has no other evidence.
   logMaxChars: 200_000,
+  // The roster digest reports a competitor added (Settings or agent) within
+  // this many hours before the scan finished, with its first roster counts.
+  newCompetitorHours: 24,
 } as const;
 
 // Vercel cron schedules are UTC: the activity scan cron fires daily at 14:00
