@@ -174,7 +174,7 @@ export async function finalizeRosterScan(
 ): Promise<void> {
   const scan = await db.radarScan.findUnique({
     where: { id: scanId },
-    select: { id: true, lockedBy: true, status: true },
+    select: { id: true, lockedBy: true, status: true, competitorIds: true },
   });
   if (scan?.status !== "finalizing" || scan.lockedBy !== lockToken) return;
 
@@ -221,6 +221,17 @@ export async function finalizeRosterScan(
     return;
   }
   console.warn(`[radar] roster scan ${scanId} finalized: ${status}`);
+  if (status === "completed" || status === "partial") {
+    // The competitors this scan covered have a fresh roster (Settings shows
+    // it per row); a failed scan leaves the previous stamp.
+    await db.radarCompetitor.updateMany({
+      where:
+        scan.competitorIds.length > 0
+          ? { id: { in: scan.competitorIds } }
+          : { active: true },
+      data: { rosterRefreshedAt: new Date() },
+    });
+  }
   await publishAfterFinalize(scanId, o);
 }
 

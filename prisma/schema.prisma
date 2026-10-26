@@ -776,8 +776,10 @@ model RadarSettings {
   @@map("radar_settings")
 }
 
-// A tracked competitor. Upserted by slug from src/server/radar/config.ts at
-// the start of every scan. linkedinCompanyId is learned from roster results
+// A tracked competitor. The table is the source of truth: the list in
+// src/server/radar/config.ts is only seeded (insert-if-missing) at the start
+// of a scan, and competitors are added, edited and paused from Settings or by
+// the agent. linkedinCompanyId is learned from roster results
 // (currentPositions[].companyId) and is used to recognise competitor authors.
 model RadarCompetitor {
   id                    String   @id @default(cuid())
@@ -787,7 +789,13 @@ model RadarCompetitor {
   linkedinUniversalName String   @unique // company slug, e.g. "pinecone-io"
   linkedinCompanyId     String?  @unique // numeric LinkedIn company id, learned
   aliases               String[] // lower-case name aliases
-  active                Boolean  @default(true)
+  active                Boolean  @default(true) // false = paused: no roster or activity scans, reps and history kept
+  source                String   @default("seed") // "seed" (config.ts) | "manual" (Settings) | "agent"
+  addedByEmail          String?
+  notes                 String?
+  pausedAt              DateTime?
+  pausedByEmail         String?
+  rosterRefreshedAt     DateTime? // last roster scan that covered this competitor and finished
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -1065,6 +1073,7 @@ model RadarScan {
   kind             String // "activity" | "roster"
   trigger          String // "cron" | "qstash" | "manual" | "catchup"
   slotKey          String    @unique // "activity:2026-10-14" (one per PT date; older rows "activity:<date>:am|pm") | "roster:2026-W42" | "<kind>:manual:<iso>"
+  competitorIds    String[]  @default([]) // roster scans: the competitors this scan covered; empty = every competitor active at start
   status           String    @default("starting") // "starting" | "running" | "enriching" | "finalizing" | "completed" | "partial" | "failed"
   statusChangedAt  DateTime  @default(now())
   requestedBy      String? // email for manual scans

@@ -528,6 +528,7 @@ describe("selectRecheckCandidates", () => {
       id: "scan_roster_1",
       kind: "roster",
       startedAt: SCAN_STARTED,
+      competitorIds: [],
     });
     m.db.radarApifyRun.findMany.mockResolvedValue([
       { status: "processed", apifyStatus: "SUCCEEDED" },
@@ -583,6 +584,24 @@ describe("selectRecheckCandidates", () => {
     expect(m.db.radarRep.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ["rep_7", "rep_8"] } },
       data: { recheckRequestedAt: NOW },
+    });
+  });
+
+  it("a scoped scan (one competitor's roster) only re-checks that competitor's reps, pinned or not", async () => {
+    m.db.radarScan.findUnique.mockResolvedValue({
+      id: "scan_roster_1",
+      kind: "roster",
+      startedAt: SCAN_STARTED,
+      competitorIds: ["cmp_beta"],
+    });
+    m.db.radarRep.findMany
+      .mockResolvedValueOnce([{ competitorId: "cmp_beta" }])
+      .mockResolvedValueOnce([{ id: "rep_9", linkedinUrl: urlOf(9) }]);
+    const out = await selectRecheckCandidates("scan_roster_1", NOW);
+    expect(out.map((r) => r.id)).toEqual(["rep_9"]);
+    const q = m.db.radarRep.findMany.mock.calls[1]?.[0];
+    expect(q).toMatchObject({
+      where: { status: "active", competitorId: { in: ["cmp_beta"] } },
     });
   });
 

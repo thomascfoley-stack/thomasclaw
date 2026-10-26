@@ -2,7 +2,8 @@ import "server-only";
 
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import { RADAR_COMPETITORS, REP_STATUS_LABELS } from "./config";
+import { seedCompetitors } from "./competitors";
+import { REP_STATUS_LABELS } from "./config";
 import { observeTitle, type PlannedRepEvent } from "./lifecycle";
 import {
   normalizeProfileUrl,
@@ -10,7 +11,6 @@ import {
   safeLinkedinUrl,
 } from "./linkedin";
 import { rebaselineReps, repFence, writeRepEvents } from "./roster";
-import { syncCompetitors } from "./scan";
 import { REP_STATUSES, type RepStatus } from "./types";
 
 // Manual rep overrides from the Reps view (docs/competitor-radar.md 3.12):
@@ -183,14 +183,13 @@ async function restoreRep(
 }
 
 async function findCompetitorId(slug: string): Promise<string | null> {
-  if (!RADAR_COMPETITORS.some((c) => c.slug === slug)) return null;
   const found = await db.radarCompetitor.findUnique({
     where: { slug },
     select: { id: true },
   });
   if (found) return found.id;
-  // Fresh database: the config sync normally runs at the start of a scan.
-  await syncCompetitors();
+  // Fresh database: the config seed normally runs at the start of a scan.
+  await seedCompetitors();
   const synced = await db.radarCompetitor.findUnique({
     where: { slug },
     select: { id: true },

@@ -1,9 +1,11 @@
 import { router } from "~/server/api/trpc";
+import { addCompetitor } from "./addCompetitor";
 import { addRep } from "./addRep";
 import { approveAction } from "./approveAction";
 import { cancelAction } from "./cancelAction";
 import { excludeRep } from "./excludeRep";
 import { getAccount } from "./getAccount";
+import { getCompetitors } from "./getCompetitors";
 import { getFeed } from "./getFeed";
 import { getQueue } from "./getQueue";
 import { getRepEvents } from "./getRepEvents";
@@ -14,17 +16,20 @@ import { getSummary } from "./getSummary";
 import { markTouchDone } from "./markTouchDone";
 import { postHeldSignals } from "./postHeldSignals";
 import { recheckSignals } from "./recheckSignals";
+import { refreshCompetitorRoster } from "./refreshCompetitorRoster";
 import { requestDraft } from "./requestDraft";
 import { restoreRep } from "./restoreRep";
 import { runRosterRefreshNow } from "./runRosterRefreshNow";
 import { runScanNow } from "./runScanNow";
 import { sendSlackTest } from "./sendSlackTest";
 import { setCompanyIcpFit } from "./setCompanyIcpFit";
+import { setCompetitorActive } from "./setCompetitorActive";
 import { setSlackSender } from "./setSlackSender";
 import { setTriage } from "./setTriage";
 import { shareAccountToSlack } from "./shareAccountToSlack";
 import { shareBrief } from "./shareBrief";
 import { syncNow } from "./syncNow";
+import { updateCompetitor } from "./updateCompetitor";
 import { updateDraft } from "./updateDraft";
 import { updateSettings } from "./updateSettings";
 
@@ -47,6 +52,11 @@ export const radarRouter = router({
   syncNow,
   runScanNow,
   runRosterRefreshNow,
+  getCompetitors,
+  addCompetitor,
+  updateCompetitor,
+  setCompetitorActive,
+  refreshCompetitorRoster,
   setCompanyIcpFit,
   getSignalQuality,
   recheckSignals,

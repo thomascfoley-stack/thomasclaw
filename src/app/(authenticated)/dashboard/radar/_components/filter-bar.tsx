@@ -19,7 +19,6 @@ import {
 import { cn } from "~/lib/utils";
 import {
   ICP_FIT_THRESHOLD,
-  RADAR_COMPETITORS,
   RADAR_WINDOW_LABELS,
   TRIAGE_BAND_LABELS,
 } from "~/server/radar/config";
@@ -29,6 +28,7 @@ import {
   type RadarWindow,
 } from "~/server/radar/types";
 import { parseRadarWindow, type RadarParams } from "./radar-format";
+import { useCompetitorName } from "./use-competitor-name";
 
 // The filter bar (docs/radar-redesign-plan.md 5.4): the window as a Select
 // with its anchor named, the ICP switch, the band chips and the competitor
@@ -56,9 +56,7 @@ export function FilterBar({
   showBand: boolean;
 }) {
   const anchor = windowAnchorText(params.window, asOfLabel);
-  const competitor = params.competitorSlug
-    ? (RADAR_COMPETITORS.find((c) => c.slug === params.competitorSlug) ?? null)
-    : null;
+  const competitorName = useCompetitorName(params.competitorSlug);
 
   return (
     <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0">
@@ -156,10 +154,10 @@ export function FilterBar({
             <button
               type="button"
               onClick={() => update({ competitorSlug: null })}
-              aria-label={`Clear the ${competitor?.name ?? params.competitorSlug} filter`}
+              aria-label={`Clear the ${competitorName ?? params.competitorSlug} filter`}
             >
               <span className="truncate">
-                {competitor?.name ?? params.competitorSlug}
+                {competitorName ?? params.competitorSlug}
               </span>
               <X aria-hidden="true" />
             </button>

@@ -1,7 +1,6 @@
 import { radarProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import {
-  RADAR_COMPETITORS,
   RADAR_TIER_RULES,
   REP_ROLE_PRIORITY,
   TRACKED_ROLE_LABELS,
@@ -30,24 +29,23 @@ function roleRank(role: TrackedRole | null): number {
   return i === -1 ? REP_ROLE_PRIORITY.length : i;
 }
 
-function configOrder(slug: string): number {
-  const i = RADAR_COMPETITORS.findIndex((c) => c.slug === slug);
-  return i === -1 ? RADAR_COMPETITORS.length : i;
-}
-
-// The Reps view: every tracked competitor with its reps (filtered by status),
-// the monitored roles from settings and the latest roster refresh.
+// The Reps view: every competitor (active first, paused last) with its reps
+// (filtered by status), the monitored roles from settings and the latest
+// roster refresh.
 export const getReps = radarProcedure
   .input(getRepsInput)
   .query(async ({ input }) => {
     const [settings, competitors, lastRosterRow, { asOf }] = await Promise.all([
       getRadarSettings(),
       db.radarCompetitor.findMany({
-        where: {
+        where: input.competitorSlug ? { slug: input.competitorSlug } : {},
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          linkedinUrl: true,
           active: true,
-          ...(input.competitorSlug ? { slug: input.competitorSlug } : {}),
         },
-        select: { id: true, slug: true, name: true, linkedinUrl: true },
       }),
       db.radarScan.findFirst({
         where: { kind: "roster" },
@@ -74,6 +72,10 @@ export const getReps = radarProcedure
       getAsOf(),
     ]);
     const monitoredRoles = monitoredRolesOf(settings);
+    // Reps of a paused competitor stay active but are not scanned.
+    const activeCompetitorIds = new Set(
+      competitors.filter((c) => c.active).map((c) => c.id),
+    );
     const truncation = lastRosterRow
       ? summarizeRosterTruncation(lastRosterRow.runs)
       : null;
@@ -143,6 +145,7 @@ export const getReps = radarProcedure
         pinned: r.pinned,
         monitored:
           status === "active" &&
+          activeCompetitorIds.has(r.competitorId) &&
           (r.pinned || (role !== null && monitoredRoles.includes(role))),
         linkedinUrl: r.linkedinUrl,
         vanityUrl: r.vanityUrl,
@@ -159,8 +162,7 @@ export const getReps = radarProcedure
 
     const sortedCompetitors = [...competitors].sort(
       (a, b) =>
-        configOrder(a.slug) - configOrder(b.slug) ||
-        a.name.localeCompare(b.name),
+        Number(b.active) - Number(a.active) || a.name.localeCompare(b.name),
     );
 
     return {
@@ -179,6 +181,7 @@ export const getReps = radarProcedure
           slug: c.slug,
           name: c.name,
           linkedinUrl: c.linkedinUrl,
+          active: c.active,
           activeReps: mine.filter((r) => r.status === "active").length,
           monitoredReps: mine.filter((r) => r.monitored).length,
           reps: listed,

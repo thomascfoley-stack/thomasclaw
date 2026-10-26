@@ -4,7 +4,7 @@ Design v2, 2026-10-13, branch `feat/competitor-radar`. v1 was revised after the 
 
 Radar is a separate tab at `/dashboard/radar` for HydraDB's sales team. It does four things:
 
-1. Finds the sales-facing people (reps) at ten competitors, and keeps that list current: it adds new reps, removes people who left or changed role, and accepts manual overrides.
+1. Finds the sales-facing people (reps) at every tracked competitor (ten seeded from `config.ts`, more added from Settings; `docs/radar-competitors-plan.md`), and keeps that list current: it adds new reps, removes people who left or changed role, and accepts manual overrides.
 2. Watches what those reps like and comment on on LinkedIn, once a day in the morning (7am PDT / 6am PST) on the configured scan days (default Monday, Wednesday, Friday).
 3. Turns each engagement on a post by a **technical** author into a signal against that author's company (the prospect). Posts by non-technical authors (marketing, sales, recruiting, investors, creators and similar) are stored as excluded and never counted.
 4. Tiers those companies and posts every new signal and every escalation to Slack `#competitor-radar`. The message is sent from a team member's Composio-connected Slack account.
@@ -49,7 +49,7 @@ It shares nothing with the TrustClaw tables. It is meant to become the base for 
 
 ### 1.1 Glossary
 
-- **Competitor**: one of the 10 tracked companies (`RADAR_COMPETITORS` in `config.ts`).
+- **Competitor**: a row of `radar_competitor`. `RADAR_COMPETITORS` in `config.ts` is only the seed (insert-if-missing at the start of a scan); competitors are added, edited and paused in Settings → Competitors, and adding one starts a roster scan scoped to it (`docs/radar-competitors-plan.md`).
 - **Rep**: a sales-facing person at a competitor. Tracked roles are AE (including Enterprise, Strategic and Senior AE), SDR/BDR, Sales leader (Sales Director, Head of Sales, VP Sales, CRO), Account Manager, Partnerships, Solutions/Sales Engineer and CEO/Founder. A rep's status is `active`, `departed`, `out_of_scope` or `excluded`.
 - **Signal**: one rep action on one LinkedIn post. It is either a reaction (`reaction`, to the post or to a comment on it) or a comment (`comment`). It is identified by `(repId, kind, externalId)`.
 - **Prospect**: the post author, meaning the person and their current company. Prospect companies are called **accounts**. A company-page post is stored but never makes its company a prospect (section 4.2, `company_page_post`).

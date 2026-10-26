@@ -574,7 +574,8 @@ async function truncatedRosterCompetitors(
 }
 
 // Active reps missing from this roster scan, re-checked with the profile
-// scraper. Only when EVERY roster run SUCCEEDED (a failed run must never cause
+// scraper. Only the competitors the scan covered (scan.competitorIds; empty =
+// all), only when EVERY roster run SUCCEEDED (a failed run must never cause
 // removals), never for competitors a TRUNCATED roster run searched (the Apify
 // free plan caps the employees search at 25 per run: the people it did not
 // return are not missing), and only for competitors that had at least one rep
@@ -585,9 +586,12 @@ export async function selectRecheckCandidates(
 ): Promise<Array<{ id: string; linkedinUrl: string }>> {
   const scan = await db.radarScan.findUnique({
     where: { id: scanId },
-    select: { id: true, kind: true, startedAt: true },
+    select: { id: true, kind: true, startedAt: true, competitorIds: true },
   });
   if (scan?.kind !== "roster") return [];
+  // A scoped scan (one competitor's roster) says nothing about anyone else's
+  // reps, pinned or not.
+  const scopedTo = scan.competitorIds.length > 0 ? scan.competitorIds : null;
 
   const runs = await db.radarApifyRun.findMany({
     where: { scanId, purpose: { in: [...ROSTER_PURPOSES] } },
@@ -634,6 +638,7 @@ export async function selectRecheckCandidates(
     where: {
       status: "active",
       competitor: { active: true },
+      ...(scopedTo ? { competitorId: { in: scopedTo } } : {}),
       ...(truncated.length > 0 ? { competitorId: { notIn: truncated } } : {}),
       OR: [
         { lastSeenInRosterAt: null },

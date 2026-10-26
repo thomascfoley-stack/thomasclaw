@@ -8,13 +8,13 @@ import { ErrorDisplay } from "~/components/core/error-display";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import {
-  RADAR_COMPETITORS,
   RADAR_WINDOW_LABELS,
   TRIAGE_BAND_LABELS,
 } from "~/server/radar/config";
 import { QueueListSkeleton } from "./queue-list.skeleton";
 import { QueueRow } from "./queue-row";
 import { radarQueueInput, type RadarParams } from "./radar-format";
+import { useCompetitorName } from "./use-competitor-name";
 
 export const QUEUE_PAGE = 50;
 
@@ -31,6 +31,7 @@ export function QueueList({
   onSelectCompany: (companyId: string) => void;
 }) {
   const [shown, setShown] = useState(QUEUE_PAGE);
+  const competitorName = useCompetitorName(params.competitorSlug);
   const { data, isLoading, error, refetch } = trpc.radar.getQueue.useQuery(
     radarQueueInput(params),
     { refetchOnMount: "always" },
@@ -49,10 +50,6 @@ export function QueueList({
   }
 
   const filtered = params.band !== null || params.competitorSlug !== null;
-  const competitorName = params.competitorSlug
-    ? (RADAR_COMPETITORS.find((c) => c.slug === params.competitorSlug)?.name ??
-      params.competitorSlug)
-    : null;
 
   if (data.items.length === 0) {
     return filtered ? (

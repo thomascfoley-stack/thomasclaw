@@ -30,8 +30,9 @@ export function CompetitorRepsTable({
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="px-4">
-        <CardTitle className="text-base">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {`${competitor.name} · ${competitor.activeReps} active · ${competitor.monitoredReps} monitored`}
+          {!competitor.active && <Badge variant="outline">Paused</Badge>}
         </CardTitle>
       </CardHeader>
       <CardContent className="px-0">

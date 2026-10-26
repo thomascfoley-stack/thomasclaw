@@ -12,6 +12,7 @@ import { CeoLeadSettingsCard } from "./ceo-lead-settings-card";
 import { SchedulingCard } from "./scheduling-card";
 import { SignalQualityCard } from "./signal-quality-card";
 import { HydraSyncCard } from "./hydra-sync-card";
+import { CompetitorsCard } from "./competitors-card";
 
 export function SettingsView() {
   const { data, isLoading, error, refetch } = trpc.radar.getSettings.useQuery(
@@ -33,6 +34,9 @@ export function SettingsView() {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6">
+      <ErrorBoundary>
+        <CompetitorsCard />
+      </ErrorBoundary>
       <ErrorBoundary>
         <SlackSenderCard
           slack={data.slack}

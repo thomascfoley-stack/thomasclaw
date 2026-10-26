@@ -91,8 +91,8 @@ const { planRosterRuns, compareRepPriority } =
   await import("~/server/radar/plan");
 const { createRunRows, startPendingRuns } = await import("~/server/radar/runs");
 const { invocationDeadline } = await import("~/server/radar/runtime");
-const { startActivityScan, syncCompetitors } =
-  await import("~/server/radar/scan");
+const { startActivityScan } = await import("~/server/radar/scan");
+const { seedCompetitors } = await import("~/server/radar/competitors");
 const { applyManualRepAction } = await import("~/server/radar/rep-actions");
 const { getRadarSettings } = await import("~/server/radar/settings");
 const { runRadarTick } = await import("~/server/radar/tick");
@@ -445,7 +445,7 @@ async function main(): Promise<number> {
       scanBudgetUsd: 1,
     },
   });
-  await syncCompetitors();
+  await seedCompetitors();
   const costBefore = await scanCostUsd();
 
   if (!resume) {
