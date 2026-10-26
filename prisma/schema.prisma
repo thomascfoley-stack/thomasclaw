@@ -740,6 +740,7 @@ model RadarSettings {
   activityMaxItemsPerProfile Int       @default(10) // reactions/comments actor maxItems (per profile)
   activityBatchSize          Int       @default(50) // profiles per activity run
   scanBudgetUsd              Float     @default(8) // worst-case spend per activity scan
+  rosterBudgetUsd            Float     @default(60) // worst-case spend per roster scan (four employees queries per competitor); over it the scan is skipped
   monthlyBudgetUsd           Float     @default(400) // month-to-date Apify spend ceiling
   enrichMaxPersonsPerScan    Int       @default(300)
   publishMaxAgeHours         Int       @default(72) // older publishable signals are skipped, not posted

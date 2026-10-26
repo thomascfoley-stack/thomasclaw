@@ -6,6 +6,7 @@ import {
   planEnrichmentRuns,
   planRecheckRuns,
   planRosterRuns,
+  rosterPlanCostUsd,
   type PlannableRep,
 } from "./plan";
 import type { TrackedRole } from "./types";
@@ -187,15 +188,18 @@ describe("profile scraper runs", () => {
 });
 
 describe("planRosterRuns", () => {
-  it("builds the four employees queries", () => {
+  it("builds the four employees queries per competitor, numbered by batchNo", () => {
     const urls = ["https://www.linkedin.com/company/example-one"];
-    const runs = planRosterRuns(urls);
+    const runs = planRosterRuns([{ id: "cmp_1", linkedinUrl: urls[0]! }]);
     expect(runs.map((r) => r.purpose)).toEqual([
       "roster_sales",
       "roster_leaders",
       "roster_solutions",
       "roster_account_mgmt",
     ]);
+    expect(runs.every((r) => r.batchNo === 1 && r.competitorId === "cmp_1")).toBe(
+      true,
+    );
     const common = {
       companies: urls,
       profileScraperMode: "Short ($4 per 1k)",
@@ -204,27 +208,43 @@ describe("planRosterRuns", () => {
     expect(runs[0]?.input).toEqual({
       ...common,
       functionIds: ["25", "4"],
-      maxItems: 600,
+      maxItems: 300,
     });
     expect(runs[1]?.input).toEqual({
       ...common,
       seniorityLevelIds: ["310", "320"],
-      maxItems: 150,
+      maxItems: 60,
     });
-    expect(runs[2]?.input).toMatchObject({ ...common, maxItems: 200 });
+    expect(runs[2]?.input).toMatchObject({ ...common, maxItems: 100 });
     expect(runs[2]?.input.jobTitles).toContain("Solutions Engineer");
-    expect(runs[3]?.input).toMatchObject({ ...common, maxItems: 150 });
+    expect(runs[3]?.input).toMatchObject({ ...common, maxItems: 100 });
     expect(runs[3]?.input.jobTitles).toEqual([
       "Account Manager",
       "Technical Account Manager",
       "Customer Success Manager",
     ]);
-    expect(runs.map((r) => r.maxChargeUsd)).toEqual([2.64, 0.66, 0.88, 0.66]);
+    expect(runs.map((r) => r.maxChargeUsd)).toEqual([1.32, 0.27, 0.44, 0.44]);
+    expect(rosterPlanCostUsd(runs)).toBe(2.47);
     expect(
       runs.every(
         (r) => r.actorName === "harvestapi~linkedin-company-employees",
       ),
     ).toBe(true);
+  });
+
+  it("gives every competitor its own runs and batch number", () => {
+    const runs = planRosterRuns([
+      { id: "cmp_1", linkedinUrl: "https://www.linkedin.com/company/one" },
+      { id: "cmp_2", linkedinUrl: "https://www.linkedin.com/company/two" },
+    ]);
+    expect(runs).toHaveLength(8);
+    expect(
+      runs.map((r) => `${r.purpose}:${r.batchNo}:${r.competitorId}`),
+    ).toContain("roster_sales:2:cmp_2");
+    expect(runs[4]?.input.companies).toEqual([
+      "https://www.linkedin.com/company/two",
+    ]);
+    expect(rosterPlanCostUsd(runs)).toBe(4.94);
   });
 });
 

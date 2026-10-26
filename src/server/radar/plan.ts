@@ -265,10 +265,12 @@ export function planEnrichmentRuns(
   }));
 }
 
+// One run per (competitor, query): batchNo numbers the competitors, so the
+// (scanId, purpose, batchNo) key stays unique and a run's competitorId says
+// whose roster it loaded.
 export function planRosterRuns(
-  competitorUrls: readonly string[],
+  competitors: ReadonlyArray<{ id: string; linkedinUrl: string }>,
 ): PlannedRun[] {
-  const companies = [...competitorUrls];
   const common = {
     profileScraperMode: RADAR_ROSTER.profileScraperMode,
     companyBatchMode: RADAR_ROSTER.companyBatchMode,
@@ -277,61 +279,54 @@ export function planRosterRuns(
   const specs: Array<{
     purpose: RunPurpose;
     maxItems: number;
-    input: Record<string, JsonValue>;
+    query: Record<string, JsonValue>;
   }> = [
     {
       purpose: "roster_sales",
       maxItems: q.roster_sales.maxItems,
-      input: {
-        companies,
-        functionIds: [...q.roster_sales.functionIds],
-        maxItems: q.roster_sales.maxItems,
-        ...common,
-      },
+      query: { functionIds: [...q.roster_sales.functionIds] },
     },
     {
       purpose: "roster_leaders",
       maxItems: q.roster_leaders.maxItems,
-      input: {
-        companies,
-        seniorityLevelIds: [...q.roster_leaders.seniorityLevelIds],
-        maxItems: q.roster_leaders.maxItems,
-        ...common,
-      },
+      query: { seniorityLevelIds: [...q.roster_leaders.seniorityLevelIds] },
     },
     {
       purpose: "roster_solutions",
       maxItems: q.roster_solutions.maxItems,
-      input: {
-        companies,
-        jobTitles: [...q.roster_solutions.jobTitles],
-        maxItems: q.roster_solutions.maxItems,
-        ...common,
-      },
+      query: { jobTitles: [...q.roster_solutions.jobTitles] },
     },
     {
       purpose: "roster_account_mgmt",
       maxItems: q.roster_account_mgmt.maxItems,
-      input: {
-        companies,
-        jobTitles: [...q.roster_account_mgmt.jobTitles],
-        maxItems: q.roster_account_mgmt.maxItems,
-        ...common,
-      },
+      query: { jobTitles: [...q.roster_account_mgmt.jobTitles] },
     },
   ];
-  return specs.map((s) => ({
-    purpose: s.purpose,
-    batchNo: 1,
-    actorName: RADAR_ACTORS.employees,
-    input: s.input,
-    repIds: [],
-    personIds: [],
-    isBaseline: false,
-    maxItems: s.maxItems,
-    maxChargeUsd: chargeFor(s.maxItems, RADAR_PRICES_USD.employee),
-    timeoutSecs: RADAR_ROSTER.runTimeoutSecs,
-  }));
+  return competitors.flatMap((c, i) =>
+    specs.map((s) => ({
+      purpose: s.purpose,
+      batchNo: i + 1,
+      actorName: RADAR_ACTORS.employees,
+      input: {
+        companies: [c.linkedinUrl],
+        ...s.query,
+        maxItems: s.maxItems,
+        ...common,
+      },
+      repIds: [],
+      personIds: [],
+      isBaseline: false,
+      competitorId: c.id,
+      maxItems: s.maxItems,
+      maxChargeUsd: chargeFor(s.maxItems, RADAR_PRICES_USD.employee),
+      timeoutSecs: RADAR_ROSTER.runTimeoutSecs,
+    })),
+  );
+}
+
+// Worst-case Apify spend of a planned roster scan.
+export function rosterPlanCostUsd(runs: readonly PlannedRun[]): number {
+  return Math.round(runs.reduce((n, r) => n + r.maxChargeUsd, 0) * 100) / 100;
 }
 
 export function planRecheckRuns(

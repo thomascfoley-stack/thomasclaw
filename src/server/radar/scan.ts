@@ -13,6 +13,7 @@ import {
   effectiveMonitorState,
   planActivityRuns,
   planRosterRuns,
+  rosterPlanCostUsd,
   type PlannableRep,
   type PlannedRun,
 } from "./plan";
@@ -508,7 +509,26 @@ export async function startRosterScan(o: {
         : "No active competitors to refresh.",
     });
   }
-  const runs = planRosterRuns(competitors.map((c) => c.linkedinUrl));
+  const runs = planRosterRuns(competitors);
+  const planned = rosterPlanCostUsd(runs);
+  if (planned > settings.rosterBudgetUsd) {
+    const detail = `${competitors.length} competitors need up to $${planned.toFixed(2)}, over the roster budget $${settings.rosterBudgetUsd.toFixed(2)} (Radar Settings)`;
+    const inserted = await insertScan({
+      kind: "roster",
+      trigger: o.trigger,
+      slotKey,
+      requestedBy,
+      now,
+      runs: [],
+      failedWith: `roster_budget: ${detail}`,
+      competitorIds: scoped ? competitors.map((c) => c.id) : [],
+    });
+    if (!inserted.ok) return inserted.result;
+    return skipped("budget_exceeded", {
+      message: `Roster refresh skipped: ${detail}.`,
+      scanId: inserted.scanId,
+    });
+  }
   const inserted = await insertScan({
     kind: "roster",
     trigger: o.trigger,

@@ -302,6 +302,7 @@ export function settingsView(row: RadarSettingsRow) {
     activityMaxItemsPerProfile: row.activityMaxItemsPerProfile,
     activityBatchSize: row.activityBatchSize,
     scanBudgetUsd: row.scanBudgetUsd,
+    rosterBudgetUsd: row.rosterBudgetUsd,
     monthlyBudgetUsd: row.monthlyBudgetUsd,
     enrichMaxPersonsPerScan: row.enrichMaxPersonsPerScan,
     publishMaxAgeHours: row.publishMaxAgeHours,

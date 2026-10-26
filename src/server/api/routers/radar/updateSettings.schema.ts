@@ -19,6 +19,7 @@ export const updateSettingsInput = z
     activityMaxItemsPerProfile: z.number().int().min(1).max(50),
     activityBatchSize: z.number().int().min(10).max(100),
     scanBudgetUsd: z.number().min(0.5).max(100),
+    rosterBudgetUsd: z.number().min(1).max(500),
     monthlyBudgetUsd: z.number().min(1).max(2000),
     enrichMaxPersonsPerScan: z.number().int().min(0).max(1000),
     publishMaxAgeHours: z.number().int().min(1).max(336),
