@@ -32,14 +32,14 @@ const m = vi.hoisted(() => {
     radarCompetitor: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   };
-  return { PrismaClientKnownRequestError, db, syncCompetitors: vi.fn() };
+  return { PrismaClientKnownRequestError, db, seedCompetitors: vi.fn() };
 });
 
 vi.mock("~/generated/prisma/client", () => ({
   Prisma: { PrismaClientKnownRequestError: m.PrismaClientKnownRequestError },
 }));
 vi.mock("~/server/clients/db", () => ({ db: m.db }));
-vi.mock("./scan", () => ({ syncCompetitors: m.syncCompetitors }));
+vi.mock("./competitors", () => ({ seedCompetitors: m.seedCompetitors }));
 vi.mock("./ingest", () => ({ loadCompetitorMatchers: vi.fn() }));
 vi.mock("./slack-format", () => ({ buildRosterMessages: vi.fn() }));
 vi.mock("./runtime", () => ({
@@ -321,20 +321,22 @@ describe("add", () => {
     expect(m.db.radarRep.create).not.toHaveBeenCalled();
   });
 
-  it("BAD_REQUEST for an unknown competitor slug", async () => {
+  it("BAD_REQUEST for a competitor slug the table does not have", async () => {
+    m.db.radarCompetitor.findUnique.mockResolvedValue(null);
     const res = await applyManualRepAction(
       { ...ADD, competitorSlug: "nope" },
       OWNER,
     );
     expect(res).toMatchObject({ ok: false, code: "BAD_REQUEST" });
+    expect(m.seedCompetitors).toHaveBeenCalledTimes(1);
   });
 
-  it("syncs competitors on a fresh database", async () => {
+  it("seeds competitors on a fresh database", async () => {
     m.db.radarCompetitor.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: "cmp_alpha" });
     const res = await applyManualRepAction(ADD, OWNER);
-    expect(m.syncCompetitors).toHaveBeenCalledTimes(1);
+    expect(m.seedCompetitors).toHaveBeenCalledTimes(1);
     expect(res).toMatchObject({ ok: true });
   });
 

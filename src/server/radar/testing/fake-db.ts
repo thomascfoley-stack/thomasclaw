@@ -114,7 +114,18 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         updatedByEmail: null,
       };
     case "radarCompetitor":
-      return { ...base, linkedinCompanyId: null, aliases: [], active: true };
+      return {
+        ...base,
+        linkedinCompanyId: null,
+        aliases: [],
+        active: true,
+        source: "seed",
+        addedByEmail: null,
+        notes: null,
+        pausedAt: null,
+        pausedByEmail: null,
+        rosterRefreshedAt: null,
+      };
     case "radarRep":
       return {
         ...base,
@@ -249,6 +260,7 @@ function defaults(model: FakeModel, now: Date): FakeRow {
     case "radarScan":
       return {
         ...base,
+        competitorIds: [],
         status: "starting",
         statusChangedAt: now,
         requestedBy: null,

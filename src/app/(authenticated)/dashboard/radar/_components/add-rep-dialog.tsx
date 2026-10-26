@@ -40,7 +40,6 @@ import {
   addRepInput,
   type AddRepInput,
 } from "~/server/api/routers/radar/addRep.schema";
-import { RADAR_COMPETITORS } from "~/server/radar/config";
 
 function blankToUndefined(v: string | undefined): string | undefined {
   const t = v?.trim();
@@ -49,8 +48,11 @@ function blankToUndefined(v: string | undefined): string | undefined {
 }
 
 export function AddRepDialog({
+  competitors,
   defaultCompetitorSlug,
 }: {
+  // Active competitors from getCompetitors (the table, not config.ts).
+  competitors: ReadonlyArray<{ slug: string; name: string }>;
   defaultCompetitorSlug?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -65,7 +67,7 @@ export function AddRepDialog({
     resolver: zodResolver(addRepInput),
     defaultValues: {
       linkedinUrl: "",
-      competitorSlug: defaultCompetitorSlug ?? RADAR_COMPETITORS[0]?.slug ?? "",
+      competitorSlug: defaultCompetitorSlug ?? competitors[0]?.slug ?? "",
       name: "",
       title: "",
     },
@@ -97,7 +99,7 @@ export function AddRepDialog({
           form.reset({
             linkedinUrl: "",
             competitorSlug:
-              defaultCompetitorSlug ?? RADAR_COMPETITORS[0]?.slug ?? "",
+              defaultCompetitorSlug ?? competitors[0]?.slug ?? "",
             name: "",
             title: "",
           });
@@ -156,7 +158,7 @@ export function AddRepDialog({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {RADAR_COMPETITORS.map((c) => (
+                      {competitors.map((c) => (
                         <SelectItem key={c.slug} value={c.slug}>
                           {c.name}
                         </SelectItem>
