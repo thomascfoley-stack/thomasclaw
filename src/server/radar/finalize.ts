@@ -244,14 +244,31 @@ export async function finalizeRosterScan(
     return;
   }
   console.warn(`[radar] roster scan ${scanId} finalized: ${status}`);
-  if (status === "completed" || status === "partial") {
-    // The competitors this scan covered have a fresh roster (Settings shows
-    // it per row); a failed scan leaves the previous stamp.
+  // Only competitors whose roster runs all loaded have a fresh roster
+  // (Settings shows it per row); one with a failed run keeps its stamp.
+  const loaded = await db.radarApifyRun.findMany({
+    where: { scanId, purpose: { in: [...ROSTER_PURPOSES] } },
+    select: { competitorId: true, status: true },
+  });
+  const failedIds = new Set(
+    loaded.flatMap((r) =>
+      r.status !== "processed" && r.competitorId ? [r.competitorId] : [],
+    ),
+  );
+  const freshIds = [
+    ...new Set(
+      loaded.flatMap((r) =>
+        r.status === "processed" &&
+        r.competitorId &&
+        !failedIds.has(r.competitorId)
+          ? [r.competitorId]
+          : [],
+      ),
+    ),
+  ];
+  if (freshIds.length > 0) {
     await db.radarCompetitor.updateMany({
-      where:
-        scan.competitorIds.length > 0
-          ? { id: { in: scan.competitorIds } }
-          : { active: true },
+      where: { id: { in: freshIds } },
       data: { rosterRefreshedAt: new Date() },
     });
   }

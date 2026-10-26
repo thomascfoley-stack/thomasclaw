@@ -1177,6 +1177,7 @@ export async function buildRosterDigestParts(
       active: c._count.reps,
     })),
     runsFailed,
+    runsTotal: rosterRuns.length,
     planRefusedRuns: countPlanRefusedRuns(rosterRuns),
     newCompetitors,
     truncation: summarizeRosterTruncation(rosterRuns),

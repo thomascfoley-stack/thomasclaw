@@ -782,6 +782,8 @@ export function buildRosterMessages(i: {
   changes: readonly RosterChangeItem[];
   activeByCompetitor: ReadonlyArray<{ name: string; active: number }>;
   runsFailed: number;
+  // Roster runs the scan planned (four per competitor).
+  runsTotal?: number;
   // Roster runs Apify refused to start (plan / monthly usage limit).
   planRefusedRuns: number;
   newCompetitors: readonly NewCompetitorItem[];
@@ -802,7 +804,7 @@ export function buildRosterMessages(i: {
   if (i.runsFailed > 0) {
     groups.push({
       head: {
-        text: `:warning: ${i.runsFailed} of ${ROSTER_PURPOSES.length} roster runs failed - departures and role checks were not evaluated this week.`,
+        text: `:warning: ${i.runsFailed} of ${i.runsTotal ?? ROSTER_PURPOSES.length} roster runs failed - departures and role checks were not evaluated for the competitors they cover.`,
         ids: [],
       },
       contHead: null,

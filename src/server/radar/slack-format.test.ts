@@ -550,7 +550,7 @@ describe("buildRosterMessages", () => {
     expect(text).not.toMatch(/\+\d+: /);
     expect(text).toContain("→ now at Example Corp");
     expect(text).toContain(
-      ":warning: 1 of 4 roster runs failed - departures and role checks were not evaluated this week.",
+      ":warning: 1 of 4 roster runs failed - departures and role checks were not evaluated for the competitors they cover.",
     );
   });
 
