@@ -7,6 +7,7 @@ import { createHydraSearchTool } from "./hydra-search";
 import { createHydraRelationsTool } from "./hydra-relations";
 import { createKnowledgeIngestTool } from "./knowledge-ingest";
 import { createKnowledgeAddUrlTool } from "./knowledge-add-url";
+import { createOfficeStatusTool } from "./office-status";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
@@ -41,6 +42,8 @@ export function createCustomTools(
   const tools: ToolSet = {
     schedule: createScheduleTool(instanceId, userTimezone),
     generate_image: createGenerateImageTool(instanceId),
+    // A read of the user's own agents' status - on in incognito too.
+    office_status: createOfficeStatusTool(instanceId),
   };
 
   // Memory lives in HydraDB, so without it there is no memory to offer -
@@ -73,7 +76,8 @@ export function createCustomTools(
     tools.radar_note = createRadarNoteTool(radar);
     tools.radar_competitors = createRadarCompetitorsTool();
     // Adding a competitor is a write (a row plus an Apify roster scan).
-    if (!incognito) tools.radar_add_competitor = createRadarAddCompetitorTool(radar);
+    if (!incognito)
+      tools.radar_add_competitor = createRadarAddCompetitorTool(radar);
     // Radar's HydraDB mirror (the team's shared collection) - a read, so it
     // stays on in incognito like hydra_search.
     if (hydra) tools.radar_search = createRadarSearchTool();

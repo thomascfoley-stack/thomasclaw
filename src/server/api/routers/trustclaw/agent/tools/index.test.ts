@@ -10,7 +10,11 @@ import { createCustomTools } from "./index";
 describe("createCustomTools", () => {
   it("offers no memory tools without HydraDB, the only memory store", () => {
     const tools = createCustomTools("instance-1", "UTC", { hydra: false });
-    expect(Object.keys(tools).sort()).toEqual(["generate_image", "schedule"]);
+    expect(Object.keys(tools).sort()).toEqual([
+      "generate_image",
+      "office_status",
+      "schedule",
+    ]);
   });
 
   it("drops BOTH memory tools in incognito mode", () => {
@@ -60,6 +64,7 @@ describe("createCustomTools", () => {
         "knowledge_ingest",
         "memory_save",
         "memory_search",
+        "office_status",
         "schedule",
       ]);
     });
