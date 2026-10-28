@@ -10,7 +10,25 @@ vi.mock("~/server/clients/qstash", () => ({
   cancelScheduledFire: vi.fn(),
 }));
 
-import { createCustomTools } from "../index";
+import { createCustomTools, createRadarReadTools } from "../index";
+
+// The Assistant thread gets only these (setup.ts): it reads Radar, and
+// drafts, notes, marks and new competitors stay out of it.
+describe("createRadarReadTools", () => {
+  it("returns only read tools, with radar_search when HydraDB is configured", () => {
+    expect(Object.keys(createRadarReadTools(false))).toEqual([
+      "radar_queue",
+      "radar_account",
+      "radar_competitors",
+    ]);
+    expect(Object.keys(createRadarReadTools(true))).toEqual([
+      "radar_queue",
+      "radar_account",
+      "radar_competitors",
+      "radar_search",
+    ]);
+  });
+});
 
 // Radar tools exist only for an actor who passed the Radar gate (docs/
 // radar-redesign-plan.md 6.4); everyone else gets the usual set.
@@ -31,9 +49,9 @@ describe("createCustomTools: Radar", () => {
     expect(Object.keys(radar).filter((k) => k.startsWith("radar_"))).toEqual([
       "radar_queue",
       "radar_account",
+      "radar_competitors",
       "radar_propose_action",
       "radar_note",
-      "radar_competitors",
       "radar_add_competitor",
       "radar_mark_account",
     ]);

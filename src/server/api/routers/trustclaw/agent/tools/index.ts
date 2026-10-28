@@ -8,6 +8,7 @@ import { createHydraRelationsTool } from "./hydra-relations";
 import { createKnowledgeIngestTool } from "./knowledge-ingest";
 import { createKnowledgeAddUrlTool } from "./knowledge-add-url";
 import { createOfficeStatusTool } from "./office-status";
+import { createSmokeBreakIdeasTool } from "./smoke-break-ideas";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
@@ -43,8 +44,10 @@ export function createCustomTools(
   const tools: ToolSet = {
     schedule: createScheduleTool(instanceId, userTimezone),
     generate_image: createGenerateImageTool(instanceId),
-    // A read of the user's own agents' status - on in incognito too.
+    // Reads of the user's own agents (status, and the ideas from their
+    // smoke break) - on in incognito too.
     office_status: createOfficeStatusTool(instanceId),
+    smoke_break_ideas: createSmokeBreakIdeasTool(instanceId),
   };
 
   // Memory lives in HydraDB, so without it there is no memory to offer -
@@ -71,20 +74,30 @@ export function createCustomTools(
   // user's memory); the drafts and notes it writes are Radar history, not
   // memory, so they stay on too.
   if (radar) {
-    tools.radar_queue = createRadarQueueTool();
-    tools.radar_account = createRadarAccountTool();
+    Object.assign(tools, createRadarReadTools(hydra));
     tools.radar_propose_action = createRadarProposeActionTool(radar);
     tools.radar_note = createRadarNoteTool(radar);
-    tools.radar_competitors = createRadarCompetitorsTool();
     // Adding a competitor is a write (a row plus an Apify roster scan).
     if (!incognito) {
       tools.radar_add_competitor = createRadarAddCompetitorTool(radar);
       tools.radar_mark_account = createRadarMarkAccountTool(radar);
     }
-    // Radar's HydraDB mirror (the team's shared collection) - a read, so it
-    // stays on in incognito like hydra_search.
-    if (hydra) tools.radar_search = createRadarSearchTool();
   }
 
+  return tools;
+}
+
+// Radar's read-only tools, for a caller already past the Radar gate. The
+// Assistant thread gets only these: it reads the team's Radar but drafts,
+// notes and marks stay on the Radar page and in the main chat.
+export function createRadarReadTools(hydra: boolean): ToolSet {
+  const tools: ToolSet = {
+    radar_queue: createRadarQueueTool(),
+    radar_account: createRadarAccountTool(),
+    radar_competitors: createRadarCompetitorsTool(),
+  };
+  // Radar's HydraDB mirror (the team's shared collection) - a read, so it
+  // stays on in incognito like hydra_search.
+  if (hydra) tools.radar_search = createRadarSearchTool();
   return tools;
 }
