@@ -445,6 +445,31 @@ export function drawPortrait(
   ctx.globalAlpha = 1;
 }
 
+// A robot vacuum that patrols the corridors. Purely decorative.
+export function drawRoomba(
+  ctx: CanvasRenderingContext2D,
+  s: number,
+  x: number,
+  y: number,
+  t: number,
+) {
+  const rects: Rect[] = [
+    [-5, -5, 10, 1, "#3a3a4a"],
+    [-6, -4, 12, 7, "#3a3a4a"],
+    [-5, 3, 10, 1, "#3a3a4a"],
+    [-5, -4, 10, 1, "#5a5a70"],
+    [-1, -2, 2, 2, Math.floor(t / 500) % 2 ? "#5ee0a0" : "#2a7a55"],
+  ];
+  ctx.fillStyle = "rgba(20,12,30,.22)";
+  ctx.fillRect(
+    Math.round((x - 6) * s),
+    Math.round((y + 3) * s),
+    Math.round(12 * s),
+    Math.round(2 * s),
+  );
+  draw(ctx, s, x, y, rects, false);
+}
+
 export function drawLive(ctx: CanvasRenderingContext2D, t: number) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.globalAlpha = 0.5 + 0.5 * Math.abs(Math.sin(t / 600));

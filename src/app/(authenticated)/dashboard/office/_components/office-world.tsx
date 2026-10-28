@@ -1,13 +1,26 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Crosshair, Minus, Plus } from "lucide-react";
 import { Button } from "~/components/ui/button";
-import { cn } from "~/lib/utils";
+import dayjs from "~/lib/dayjs";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { prefersReducedMotion, subscribeFrame } from "./animation-loop";
-import { STATUS_LONG, type OfficeBot, type Place } from "./office-model";
-import { StatusDot } from "./status-dot";
+import { OfficeLegend } from "./office-legend";
+import {
+  STATUS_LED,
+  STATUS_LONG,
+  WHERE,
+  type OfficeBot,
+  type Place,
+} from "./office-model";
 import { renderWorld } from "./world-render";
 import { drawStaticWorld } from "./world-tiles";
 import {
@@ -35,10 +48,12 @@ const KEYS: Record<string, Dir> = {
   D: "right",
 };
 const TALK_KEYS = new Set(["Enter", " ", "x", "X"]);
-const ZOOMS = [1, 1.5, 2] as const;
+const ZOOMS = [1, 1.5, 2, 3] as const;
 const PHONE_MIN_SCALE = 1.35;
 const EDGE = 80;
 const DRAG_THRESHOLD = 5;
+const TIP_W = 224;
+const TIP_H = 96;
 
 function groupBots(bots: OfficeBot[]): TeamGroup[] {
   const groups = new Map<string, TeamGroup>();
@@ -69,21 +84,33 @@ function uiFont(): string {
   return value ? `${value}, system-ui, sans-serif` : "system-ui, sans-serif";
 }
 
+function isNight(): boolean {
+  const hour = dayjs().hour();
+  return hour < 7 || hour >= 19;
+}
+
+type Tip = { id: string; x: number; y: number };
+
 // The office as a walkable 16-bit map, Gather style: every agent is an
 // avatar in its team's room or out on a break, scheduled tasks are file
 // cabinets, sources are data racks, and "You" can walk up to anything.
+// The whole office fits the frame; zoom in to walk around.
 export function OfficeWorld({
   bots,
+  places,
   selectedId,
   onSelect,
   isHidden,
   onPlaces,
+  toolbarStart,
 }: {
   bots: OfficeBot[];
+  places: Map<string, Place>;
   selectedId: string | null;
   onSelect: (id: string) => void;
   isHidden: (bot: OfficeBot) => boolean;
   onPlaces: (places: Map<string, Place>) => void;
+  toolbarStart?: ReactNode;
 }) {
   const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -95,10 +122,12 @@ export function OfficeWorld({
     layer: HTMLCanvasElement;
   } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const scrolledOnce = useRef(false);
-  const [fitScale, setFitScale] = useState(0);
+  const openedOnPlayer = useRef(false);
+  const [frame, setFrame] = useState({ w: 0, h: 0, max: 0 });
   const [zoomIndex, setZoomIndex] = useState(0);
   const [font, setFont] = useState("system-ui, sans-serif");
+  const [night, setNight] = useState(false);
+  const [tip, setTip] = useState<Tip | null>(null);
   const latest = useRef({
     bots: new Map<string, OfficeBot>(),
     selectedId,
@@ -110,6 +139,13 @@ export function OfficeWorld({
   const layoutKey = layoutKeyOf(groupBots(bots));
   const world = useMemo(() => buildWorld(groupsOfKey(layoutKey)), [layoutKey]);
   const sim = useMemo(() => new WorldSim(world), [world]);
+  const mapW = world.cols * TILE;
+  const mapH = world.rows * TILE;
+  const fitScale = frame.w
+    ? frame.w < 640
+      ? Math.max(frame.w / mapW, PHONE_MIN_SCALE)
+      : Math.min(frame.w / mapW, frame.h / mapH)
+    : 0;
   const zoom = ZOOMS[zoomIndex] ?? 1;
   const cssScale = fitScale * zoom;
   const zoomed = zoomIndex > 0;
@@ -122,16 +158,14 @@ export function OfficeWorld({
   });
 
   useEffect(() => {
-    let frame = 0;
+    let raf = 0;
     sim.onPlaces = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() =>
-        latest.current.onPlaces(sim.places()),
-      );
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => latest.current.onPlaces(sim.places()));
     };
     return () => {
       sim.onPlaces = null;
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(raf);
     };
   }, [sim]);
 
@@ -142,30 +176,50 @@ export function OfficeWorld({
 
   useEffect(() => {
     setFont(uiFont());
+    setNight(isNight());
+    const id = window.setInterval(() => setNight(isNight()), 10 * 60 * 1000);
+    return () => window.clearInterval(id);
   }, []);
 
+  // The frame is as tall as the window allows, or shorter when the map
+  // fits its width first, so no dead band shows under the office.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const mapWidth = world.cols * TILE;
     const measure = () => {
-      const width = el.clientWidth;
-      const fit = width / mapWidth;
-      setFitScale(width < 640 ? Math.max(fit, PHONE_MIN_SCALE) : fit);
+      const max = Math.max(460, Math.min(880, window.innerHeight - 330));
+      const w = el.clientWidth;
+      const fitH = w >= 640 ? Math.min(max, (w / mapW) * mapH) : 0;
+      setFrame({ w, h: fitH || max, max });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [world]);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [mapW, mapH]);
+
+  const centerOn = (x: number, y: number, smooth: boolean) => {
+    const scroller = scrollRef.current;
+    const v = view.current;
+    if (!scroller || !v) return;
+    scroller.scrollTo({
+      left: x * v.css - scroller.clientWidth / 2,
+      top: y * v.css - scroller.clientHeight / 2,
+      behavior: smooth ? "smooth" : "auto",
+    });
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !cssScale) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const s = cssScale * dpr;
-    const width = Math.round(world.cols * TILE * s);
-    const height = Math.round(world.rows * TILE * s);
+    const width = Math.round(mapW * s);
+    const height = Math.round(mapH * s);
     canvas.width = width;
     canvas.height = height;
     canvas.style.width = `${width / dpr}px`;
@@ -176,46 +230,20 @@ export function OfficeWorld({
     const ctx = layer.getContext("2d");
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
-    drawStaticWorld(ctx, world, s);
+    drawStaticWorld(ctx, world, s, night);
     view.current = { s, dpr, css: cssScale, layer };
-    // A narrow frame opens on the first room, not the empty hallway spine.
+    // A frame the map overflows opens on "You" in the lobby.
     const scroller = scrollRef.current;
     if (
       scroller &&
-      !scrolledOnce.current &&
-      scroller.scrollWidth > scroller.clientWidth
+      !openedOnPlayer.current &&
+      (scroller.scrollWidth > scroller.clientWidth ||
+        scroller.scrollHeight > scroller.clientHeight)
     ) {
-      scrolledOnce.current = true;
-      scroller.scrollLeft =
-        (world.rooms.find((r) => r.kind === "team")?.x ?? 0) * TILE * cssScale -
-        8;
+      openedOnPlayer.current = true;
+      centerOn(sim.player.x, sim.player.y, false);
     }
-  }, [world, cssScale]);
-
-  const centerOn = (x: number, y: number, smooth: boolean) => {
-    const scroller = scrollRef.current;
-    const v = view.current;
-    if (!scroller || !v) return;
-    const left = x * v.css - scroller.clientWidth / 2;
-    const top = y * v.css - scroller.clientHeight / 2;
-    scroller.scrollTo({
-      left,
-      top,
-      behavior: smooth ? "smooth" : "auto",
-    });
-    if (scroller.scrollHeight <= scroller.clientHeight) {
-      const canvas = canvasRef.current;
-      const main = document.getElementById("main-content");
-      if (!canvas || !main) return;
-      const target =
-        canvas.getBoundingClientRect().top +
-        main.scrollTop -
-        main.getBoundingClientRect().top +
-        y * v.css -
-        main.clientHeight / 2;
-      main.scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
-    }
-  };
+  }, [world, sim, cssScale, night, mapW, mapH]);
 
   useEffect(() => {
     const reduce = prefersReducedMotion();
@@ -261,13 +289,6 @@ export function OfficeWorld({
           else if (py > scroller.scrollTop + scroller.clientHeight - EDGE) {
             scroller.scrollTop = py - scroller.clientHeight + EDGE;
           }
-        } else if (document.activeElement === canvas) {
-          const main = document.getElementById("main-content");
-          if (!main) return;
-          const top = canvas.getBoundingClientRect().top + py;
-          const bottom = main.getBoundingClientRect().bottom;
-          if (top < EDGE) main.scrollTop -= EDGE - top;
-          else if (top > bottom - EDGE) main.scrollTop += top - (bottom - EDGE);
         }
       },
     });
@@ -290,8 +311,9 @@ export function OfficeWorld({
     const px = target.x * v.css;
     const py = target.y * v.css;
     const offX =
-      px < scroller.scrollLeft ||
-      px > scroller.scrollLeft + scroller.clientWidth;
+      scroller.scrollWidth > scroller.clientWidth &&
+      (px < scroller.scrollLeft ||
+        px > scroller.scrollLeft + scroller.clientWidth);
     const offY =
       scroller.scrollHeight > scroller.clientHeight &&
       (py < scroller.scrollTop ||
@@ -303,8 +325,8 @@ export function OfficeWorld({
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect?.width) return null;
     return {
-      x: ((clientX - rect.left) / rect.width) * world.cols * TILE,
-      y: ((clientY - rect.top) / rect.height) * world.rows * TILE,
+      x: ((clientX - rect.left) / rect.width) * mapW,
+      y: ((clientY - rect.top) / rect.height) * mapH,
     };
   };
 
@@ -312,45 +334,57 @@ export function OfficeWorld({
     const next = Math.max(0, Math.min(ZOOMS.length - 1, index));
     if (next === zoomIndex) return;
     setZoomIndex(next);
+    setTip(null);
     const player = sim.player;
     requestAnimationFrame(() =>
       requestAnimationFrame(() => centerOn(player.x, player.y, false)),
     );
   };
 
-  const legend: OfficeBot["status"][] = [
-    "working",
-    "waiting",
-    "blocked",
-    "idle",
-  ];
+  const showTip = (id: string | null) => {
+    if (!id) {
+      setTip(null);
+      return;
+    }
+    const scroller = scrollRef.current;
+    const canvas = canvasRef.current;
+    const v = view.current;
+    if (!scroller || !canvas || !v) return;
+    const actor = sim.actors.get(id);
+    const station = world.stations.get(id);
+    const at =
+      actor && !actor.hidden
+        ? { x: actor.x, y: actor.y - 22 }
+        : station
+          ? { x: (station.x + 1) * TILE, y: station.y * TILE - 16 }
+          : null;
+    if (!at) return;
+    const cr = canvas.getBoundingClientRect();
+    const sr = scroller.getBoundingClientRect();
+    // Keep the card inside the frame: clamp sideways, and flip below the
+    // avatar when there is no room above it.
+    const half = TIP_W / 2 + 6;
+    const vx = Math.min(
+      Math.max(cr.left - sr.left + at.x * v.css, half),
+      scroller.clientWidth - half,
+    );
+    const vy = cr.top - sr.top + at.y * v.css;
+    const below = vy < TIP_H + 8;
+    setTip({
+      id,
+      x: vx + scroller.scrollLeft,
+      y: (below ? vy + 44 * v.css + TIP_H : vy) + scroller.scrollTop,
+    });
+  };
+
+  const tipBot = tip ? latest.current.bots.get(tip.id) : undefined;
 
   return (
     <div className="bg-card flex flex-col overflow-hidden rounded-2xl border">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
-        <ul className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          {legend.map((status) => (
-            <li key={status} className="flex items-center gap-1.5">
-              <StatusDot status={status} />
-              {STATUS_LONG[status]}
-            </li>
-          ))}
-          <li className="hidden items-center gap-1.5 sm:flex">
-            <span
-              aria-hidden
-              className="inline-block h-3 w-2.5 rounded-[2px] border border-current opacity-70"
-            />
-            Cabinet = scheduled task
-          </li>
-          <li className="hidden items-center gap-1.5 sm:flex">
-            <span
-              aria-hidden
-              className="inline-block h-3 w-2.5 rounded-[2px] bg-current opacity-70"
-            />
-            Rack = source
-          </li>
-        </ul>
-        <div className="ml-auto flex items-center gap-1">
+      <div className="flex items-center gap-2 border-b py-2 pr-2 pl-3">
+        <div className="min-w-0 flex-1">{toolbarStart}</div>
+        <div className="flex shrink-0 items-center gap-1">
+          <OfficeLegend />
           <Button
             variant="ghost"
             size="sm"
@@ -371,7 +405,7 @@ export function OfficeWorld({
             >
               <Minus className="size-4" />
             </Button>
-            <span className="w-10 text-center text-xs tabular-nums">
+            <span className="w-9 text-center text-xs tabular-nums">
               {zoomed ? `${zoom}×` : "Fit"}
             </span>
             <Button
@@ -390,106 +424,134 @@ export function OfficeWorld({
 
       <div
         ref={scrollRef}
-        className={cn(
-          "overscroll-contain",
-          zoomed || isMobile
-            ? "overflow-auto"
-            : "overflow-x-auto overflow-y-hidden",
-        )}
+        className="relative overflow-auto overscroll-contain"
         style={{
-          background: "#4d4570",
-          maxHeight: zoomed || isMobile ? "min(72dvh, 820px)" : undefined,
+          background: night ? "#2a2444" : "#4d4570",
+          height: isMobile
+            ? "62dvh"
+            : zoomed
+              ? frame.max || undefined
+              : frame.h || undefined,
+        }}
+        onWheel={(e) => {
+          if (!e.ctrlKey && !e.metaKey) return;
+          e.preventDefault();
+          setZoom(zoomIndex + (e.deltaY < 0 ? 1 : -1));
         }}
       >
-        <canvas
-          ref={canvasRef}
-          tabIndex={0}
-          role="application"
-          aria-label="Office map. Use the arrow keys or W A S D to walk, Enter to open the bot next to you."
-          className="focus-visible:ring-ring block touch-pan-x touch-pan-y outline-none [image-rendering:pixelated] focus-visible:ring-2 focus-visible:ring-inset"
-          onPointerDown={(e) => {
-            if (e.pointerType !== "mouse" || e.button !== 0) return;
-            drag.current = { x: e.clientX, y: e.clientY, moved: false };
-          }}
-          onPointerMove={(e) => {
-            if (e.pointerType !== "mouse") return;
-            const d = drag.current;
-            const scroller = scrollRef.current;
-            if (d && scroller && e.buttons === 1) {
-              const dx = e.clientX - d.x;
-              const dy = e.clientY - d.y;
-              if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-              d.moved = true;
-              scroller.scrollLeft -= dx;
-              scroller.scrollTop -= dy;
-              d.x = e.clientX;
-              d.y = e.clientY;
-              e.currentTarget.style.cursor = "grabbing";
-              return;
-            }
-            const point = toWorld(e.clientX, e.clientY);
-            const hit = point ? sim.hitTest(point.x, point.y) : null;
-            latest.current.hoverId = hit;
-            e.currentTarget.style.cursor = hit ? "pointer" : "default";
-          }}
-          onPointerUp={(e) => {
-            const d = drag.current;
-            drag.current = null;
-            e.currentTarget.style.cursor = "default";
-            if (d?.moved) return;
-            canvasRef.current?.focus({ preventScroll: true });
-            const point = toWorld(e.clientX, e.clientY);
-            if (!point) return;
-            const hit = sim.hitTest(point.x, point.y);
-            if (hit) onSelect(hit);
-            else {
-              sim.walkPlayerTo({
-                x: Math.floor(point.x / TILE),
-                y: Math.floor(point.y / TILE),
-              });
-            }
-          }}
-          onPointerLeave={() => {
-            latest.current.hoverId = null;
-            drag.current = null;
-          }}
-          onKeyDown={(e) => {
-            const dir = KEYS[e.key];
-            if (dir) {
-              e.preventDefault();
-              if (e.repeat) sim.held = dir;
-              else sim.press(dir);
-              return;
-            }
-            if (TALK_KEYS.has(e.key)) {
-              const near = sim.nearestBot();
-              if (near) {
-                e.preventDefault();
-                onSelect(near);
+        <div
+          className="flex min-h-full min-w-full"
+          style={{ alignItems: "safe center", justifyContent: "safe center" }}
+        >
+          <canvas
+            ref={canvasRef}
+            tabIndex={0}
+            role="application"
+            aria-label="Office map. Use the arrow keys or W A S D to walk, Enter to open the bot next to you."
+            className="focus-visible:ring-ring block touch-pan-x touch-pan-y outline-none [image-rendering:pixelated] focus-visible:ring-2 focus-visible:ring-inset"
+            onPointerDown={(e) => {
+              if (e.pointerType !== "mouse" || e.button !== 0) return;
+              drag.current = { x: e.clientX, y: e.clientY, moved: false };
+            }}
+            onPointerMove={(e) => {
+              if (e.pointerType !== "mouse") return;
+              const d = drag.current;
+              const scroller = scrollRef.current;
+              if (d && scroller && e.buttons === 1) {
+                const dx = e.clientX - d.x;
+                const dy = e.clientY - d.y;
+                if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+                d.moved = true;
+                scroller.scrollLeft -= dx;
+                scroller.scrollTop -= dy;
+                d.x = e.clientX;
+                d.y = e.clientY;
+                e.currentTarget.style.cursor = "grabbing";
+                if (tip) setTip(null);
+                return;
               }
-            }
-          }}
-          onKeyUp={(e) => {
-            const dir = KEYS[e.key];
-            if (dir && sim.held === dir) sim.held = null;
-          }}
-          onBlur={() => {
-            sim.held = null;
-          }}
-        />
+              const point = toWorld(e.clientX, e.clientY);
+              const hit = point ? sim.hitTest(point.x, point.y) : null;
+              if (hit !== latest.current.hoverId) {
+                latest.current.hoverId = hit;
+                showTip(hit);
+              }
+              e.currentTarget.style.cursor = hit ? "pointer" : "default";
+            }}
+            onPointerUp={(e) => {
+              const d = drag.current;
+              drag.current = null;
+              e.currentTarget.style.cursor = "default";
+              if (d?.moved) return;
+              canvasRef.current?.focus({ preventScroll: true });
+              const point = toWorld(e.clientX, e.clientY);
+              if (!point) return;
+              const hit = sim.hitTest(point.x, point.y);
+              if (hit) onSelect(hit);
+              else {
+                sim.walkPlayerTo({
+                  x: Math.floor(point.x / TILE),
+                  y: Math.floor(point.y / TILE),
+                });
+              }
+            }}
+            onPointerLeave={() => {
+              latest.current.hoverId = null;
+              drag.current = null;
+              setTip(null);
+            }}
+            onKeyDown={(e) => {
+              const dir = KEYS[e.key];
+              if (dir) {
+                e.preventDefault();
+                if (e.repeat) sim.held = dir;
+                else sim.press(dir);
+                return;
+              }
+              if (TALK_KEYS.has(e.key)) {
+                const near = sim.nearestBot();
+                if (near) {
+                  e.preventDefault();
+                  onSelect(near);
+                }
+              }
+            }}
+            onKeyUp={(e) => {
+              const dir = KEYS[e.key];
+              if (dir && sim.held === dir) sim.held = null;
+            }}
+            onBlur={() => {
+              sim.held = null;
+            }}
+          />
+        </div>
+        {tip && tipBot && (
+          <div
+            role="tooltip"
+            className="bg-popover text-popover-foreground pointer-events-none absolute z-10 w-56 -translate-x-1/2 -translate-y-full rounded-lg border p-2.5 text-xs shadow-lg"
+            style={{ left: tip.x, top: tip.y }}
+          >
+            <div className="font-semibold break-words">{tipBot.name}</div>
+            <div className="text-muted-foreground mt-0.5 flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="size-2 shrink-0 rounded-full"
+                style={{ background: STATUS_LED[tipBot.status] }}
+              />
+              {STATUS_LONG[tipBot.status]}
+            </div>
+            <div className="text-muted-foreground mt-1 line-clamp-3 leading-snug">
+              {tipBot.currentTask ?? WHERE[places.get(tipBot.id) ?? "desk"]}
+            </div>
+            {tipBot.waitingOn.length > 0 && (
+              <div className="mt-1 font-medium" style={{ color: "#8ebfff" }}>
+                {tipBot.waitingOn.length} waiting on you
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      <p className="text-muted-foreground border-t px-3 py-2 text-xs">
-        <span className="hidden sm:inline">
-          Click the map, then walk with the arrow keys or WASD. Drag to pan.
-          Walk up to anyone and press Enter, or click a bot, cabinet or rack to
-          open it.
-        </span>
-        <span className="sm:hidden">
-          Tap a bot, cabinet or rack to open it. Tap the floor to walk there;
-          drag to pan.
-        </span>
-      </p>
       <ul className="sr-only">
         {bots.map((bot) => (
           <li key={bot.id}>

@@ -25,11 +25,13 @@ import {
 // keys, clicks or taps.
 
 export const PLAYER_ID = "__you__";
+export const ROOMBA_ID = "__roomba__";
+const ROOMBA_SPEED = 22;
 const BOT_SPEED = 46;
 const PLAYER_SPEED = 80;
 const TALK_RANGE = 28;
 
-type Mode = "work" | "nap" | "tennis" | "wander" | "away" | "player";
+type Mode = "work" | "nap" | "tennis" | "wander" | "away" | "player" | "roomba";
 type Activity = "desk" | "kitchen" | "lounge" | "bath" | "bench" | "stroll";
 const PLAN: [Activity, number][] = [
   ["desk", 3],
@@ -97,6 +99,26 @@ export class WorldSim {
       cycle: 0,
       faceTo: null,
     });
+    const hall = world.rooms.find((r) => r.kind === "hall");
+    const home = hall
+      ? tileCenter({ x: hall.x, y: hall.y + hall.h - 1 })
+      : start;
+    this.actors.set(ROOMBA_ID, {
+      id: ROOMBA_ID,
+      x: home.x,
+      y: home.y,
+      path: [],
+      dir: "up",
+      stride: 0,
+      spot: null,
+      goal: "stroll",
+      place: "stroll",
+      hidden: false,
+      mode: "roomba",
+      until: 0,
+      cycle: 0,
+      faceTo: null,
+    });
   }
 
   get player(): Actor {
@@ -108,7 +130,7 @@ export class WorldSim {
     this.synced = true;
     const ids = new Set(bots.map((b) => b.id));
     for (const id of [...this.actors.keys()]) {
-      if (id !== PLAYER_ID && !ids.has(id)) {
+      if (id !== PLAYER_ID && id !== ROOMBA_ID && !ids.has(id)) {
         this.release(id);
         this.actors.delete(id);
       }
@@ -189,8 +211,16 @@ export class WorldSim {
       if (a.hidden) continue;
       if (a.mode === "player" && !a.path.length && this.held)
         this.stepPlayer(a);
+      if (a.mode === "roomba" && !a.path.length && now >= a.until) {
+        this.patrol(a, now);
+      }
       if (a.path.length) {
-        const speed = a.mode === "player" ? PLAYER_SPEED : BOT_SPEED;
+        const speed =
+          a.mode === "player"
+            ? PLAYER_SPEED
+            : a.mode === "roomba"
+              ? ROOMBA_SPEED
+              : BOT_SPEED;
         this.advance(a, (dtMs * speed) / 1000);
         if (a.mode === "player" && !a.path.length && this.held)
           this.stepPlayer(a);
@@ -261,7 +291,7 @@ export class WorldSim {
     let best: string | null = null;
     let bestDist = TALK_RANGE;
     for (const a of this.actors.values()) {
-      if (a.id === PLAYER_ID || a.hidden) continue;
+      if (a.id === PLAYER_ID || a.id === ROOMBA_ID || a.hidden) continue;
       const d = Math.hypot(a.x - p.x, a.y - 4 - p.y);
       if (d < bestDist) {
         best = a.id;
@@ -273,7 +303,7 @@ export class WorldSim {
 
   hitTest(x: number, y: number): string | null {
     const visible = [...this.actors.values()]
-      .filter((a) => !a.hidden && a.id !== PLAYER_ID)
+      .filter((a) => !a.hidden && a.id !== PLAYER_ID && a.id !== ROOMBA_ID)
       .sort((a, b) => b.y - a.y);
     for (const a of visible) {
       const top = a.place === "nap" ? a.y - 24 : a.y - 20;
@@ -300,9 +330,27 @@ export class WorldSim {
       if (st.kind !== "desk") out.set(st.botId, st.kind);
     }
     for (const a of this.actors.values()) {
-      if (a.id !== PLAYER_ID) out.set(a.id, a.hidden ? "away" : a.place);
+      if (a.id !== PLAYER_ID && a.id !== ROOMBA_ID) {
+        out.set(a.id, a.hidden ? "away" : a.place);
+      }
     }
     return out;
+  }
+
+  // The roomba picks a random hallway tile and trundles there.
+  private patrol(a: Actor, now: number) {
+    a.cycle += 1;
+    const halls = this.world.rooms.filter((r) => r.kind === "hall");
+    const hall = halls[Math.floor(noise(a.cycle * 31) * halls.length)];
+    if (!hall) return;
+    const target = {
+      x: hall.x + Math.floor(noise(a.cycle * 17 + 1) * hall.w),
+      y: hall.y + Math.floor(noise(a.cycle * 13 + 2) * hall.h),
+    };
+    a.until = now + 1500 + noise(a.cycle * 7 + 3) * 4000;
+    if (!walkableAt(this.world, target.x, target.y)) return;
+    const path = findPath(this.world, tileOf(a), target);
+    if (path) a.path = path.map(tileCenter);
   }
 
   private wander(a: Actor, now: number, move: boolean) {

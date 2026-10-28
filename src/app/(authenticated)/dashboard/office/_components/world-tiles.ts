@@ -179,7 +179,12 @@ function fenceTile(p: Pen, world: World, cx: number, cy: number) {
   }
 }
 
-function furnitureSprite(p: Pen, f: Furniture, room: Room | undefined) {
+function furnitureSprite(
+  p: Pen,
+  f: Furniture,
+  room: Room | undefined,
+  night: boolean,
+) {
   const x = f.x * TILE;
   const y = f.y * TILE;
   const w = f.w * TILE;
@@ -366,6 +371,26 @@ function furnitureSprite(p: Pen, f: Furniture, room: Room | undefined) {
       p(x + 1, y + 3, w - 2, 11, "#a8452f");
       p(x + 3, y + 5, w - 6, 7, "#c75a3f");
       break;
+    case "window": {
+      p(x + 2, y + 2, w - 4, 11, "#3b3252");
+      const sky = night ? "#1b2447" : "#9fd3f5";
+      p(x + 3, y + 3, w - 6, 9, sky);
+      if (night) {
+        p(x + 6, y + 5, 1, 1, "#f4f1ea");
+        p(x + w - 9, y + 8, 1, 1, "#f4f1ea");
+        p(x + w - 6, y + 4, 2, 2, "#fff3c2");
+      } else {
+        p(x + 4, y + 4, 4, 2, "#ffffff");
+        p(x + w - 10, y + 7, 5, 2, "#ffffff");
+        p(x + w - 6, y + 3, 2, 2, "#fff27a");
+      }
+      p(x + Math.floor(w / 2), y + 3, 1, 9, "#3b3252");
+      p(x + 3, y + 7, w - 6, 1, "#3b3252");
+      break;
+    }
+    case "cabinet":
+    case "rack":
+      break;
   }
 }
 
@@ -438,6 +463,7 @@ export function drawStaticWorld(
   ctx: CanvasRenderingContext2D,
   world: World,
   s: number,
+  night: boolean,
 ) {
   const p = penFor(ctx, s);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -464,6 +490,18 @@ export function drawStaticWorld(
     }
   }
   courtLines(p, world);
+  if (night) {
+    const yard = world.rooms.find((r) => r.kind === "yard");
+    if (yard) {
+      p(
+        0,
+        yard.y * TILE,
+        world.cols * TILE,
+        (world.rows - yard.y) * TILE,
+        "rgba(20,24,70,.28)",
+      );
+    }
+  }
   const ordered = [...world.furniture].sort(
     (a, b) =>
       (a.kind === "rug" ? -1 : 0) - (b.kind === "rug" ? -1 : 0) ||
@@ -471,6 +509,11 @@ export function drawStaticWorld(
   );
   for (const f of ordered) {
     const roomIndex = world.roomOf[f.y * world.cols + f.x] ?? -1;
-    furnitureSprite(p, f, roomIndex >= 0 ? world.rooms[roomIndex] : undefined);
+    furnitureSprite(
+      p,
+      f,
+      roomIndex >= 0 ? world.rooms[roomIndex] : undefined,
+      night,
+    );
   }
 }
