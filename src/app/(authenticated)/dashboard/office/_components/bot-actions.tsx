@@ -29,6 +29,7 @@ export function BotActions({
   const openChat = trpc.trustclaw.setActiveConversation.useMutation();
   const runNow = trpc.trustclaw.runCronJobNow.useMutation();
   const toggle = trpc.trustclaw.toggleCronJob.useMutation();
+  const pickModel = trpc.trustclaw.updateSettings.useMutation();
   const action = bot.action;
   const size = compact ? "h-7 px-2 text-xs" : "h-10 md:h-8";
 
@@ -49,6 +50,36 @@ export function BotActions({
           <ExternalLink className="size-4" />
           {action.label}
         </Link>
+      </Button>
+    );
+  }
+
+  if (action.kind === "model") {
+    const handlePick = async () => {
+      try {
+        await pickModel.mutateAsync({ anthropicModel: action.modelId });
+        await Promise.all([
+          utils.trustclaw.getInstance.invalidate(),
+          utils.office.getOffice.invalidate(),
+        ]);
+        router.push("/dashboard");
+      } catch (error) {
+        showTrpcErrorToast(error);
+      }
+    };
+    return (
+      <Button
+        size="sm"
+        className={size}
+        onClick={() => void handlePick()}
+        disabled={pickModel.isPending}
+      >
+        {pickModel.isPending ? (
+          <Spinner className="size-4" />
+        ) : (
+          <MessageCircle className="size-4" />
+        )}
+        Chat with {bot.name}
       </Button>
     );
   }

@@ -1,0 +1,401 @@
+import "server-only";
+import { generateText } from "ai";
+import moment from "moment-timezone";
+import type { Prisma } from "~/generated/prisma/client";
+import { db } from "~/server/clients/db";
+import {
+  hydraCollectionFor,
+  hydraIngestAppKnowledge,
+  isHydraConfigured,
+} from "~/server/clients/hydradb";
+import { selfUrl } from "~/server/clients/self-url";
+import { sendTelegramMessageChunked } from "~/server/clients/telegram";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
+import { searchMemoriesForContext } from "~/server/api/routers/trustclaw/agent/tools/memory-search";
+import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
+import { loadOfficeForInstance } from "../load-office";
+import { renderSmokeBreakEmail } from "./email";
+import {
+  describeOffice,
+  judgePrompt,
+  personaSystemPrompt,
+  roundInstruction,
+  stripFences,
+} from "./prompts";
+import { buildRoster, DEFAULT_CLAUDE_VOICE } from "./roster";
+import {
+  smokeBreakVerdict,
+  type SmokeBreakLine,
+  type SmokeBreakParticipant,
+  type SmokeBreakVerdict,
+} from "./schema";
+import { sendGmail } from "./send-email";
+
+// One smoke break, start to finish: pick who's out tonight, run three
+// rounds (pitch, argue, pick) with one model call per turn, have a judge
+// choose the top ideas, store it all, mirror it into HydraDB, and send the
+// morning email. Turns that fail are skipped so one flaky model never
+// cancels the night; the judge needs at least three lines to work with.
+
+const TURN_TIMEOUT_MS = 45_000;
+const JUDGE_TIMEOUT_MS = 90_000;
+const TURN_MAX_TOKENS = 240;
+const JUDGE_MAX_TOKENS = 1_400;
+const MIN_LINES_FOR_VERDICT = 3;
+const JUDGE_VOICES = ["house/deepseek-pro", "house/kimi-k3"] as const;
+const MEMORY_QUERY =
+  "business strategy, customers, competitors, product ideas, revenue, priorities";
+const EARLIER_NIGHTS = 5;
+
+export type SmokeBreakResult = {
+  id: string;
+  dayKey: string;
+  verdict: SmokeBreakVerdict;
+  lineCount: number;
+  summary: string;
+  inputTokens: number;
+  outputTokens: number;
+  emailSentAt: Date | null;
+  emailError: string | null;
+};
+
+function dayKeyIn(timezone: string, at = new Date()): string {
+  return moment.tz(at, timezone).format("YYYY-MM-DD");
+}
+
+function usageOf(usage: { inputTokens?: number; outputTokens?: number }) {
+  return {
+    input: usage.inputTokens ?? 0,
+    output: usage.outputTokens ?? 0,
+  };
+}
+
+export async function runSmokeBreak(params: {
+  instanceId: string;
+  trigger: "schedule" | "manual";
+  // Epoch ms by which the whole night must be done.
+  deadlineAt: number;
+}): Promise<SmokeBreakResult> {
+  const instance = await db.composioClawInstance.findUnique({
+    where: { id: params.instanceId },
+    select: {
+      id: true,
+      userId: true,
+      anthropicApiKey: true,
+      anthropicModel: true,
+      smokeBreakEmail: true,
+      telegramChatId: true,
+      user: { select: { name: true, email: true, timezone: true } },
+    },
+  });
+  if (!instance) throw new Error("Instance not found");
+  const timezone = moment.tz.zone(instance.user.timezone)
+    ? instance.user.timezone
+    : "UTC";
+  const firstName = instance.user.name.trim().split(/\s+/)[0];
+  const ownerName =
+    firstName === undefined || firstName === "" ? "the owner" : firstName;
+  const dayKey = dayKeyIn(timezone);
+
+  const office = await loadOfficeForInstance(params.instanceId);
+  const bots = office?.bots ?? [];
+  const claudeVoice = instance.anthropicApiKey
+    ? CLAUDE_MODEL_ID_PATTERN.test(instance.anthropicModel)
+      ? instance.anthropicModel
+      : DEFAULT_CLAUDE_VOICE
+    : null;
+  const participants = buildRoster({ bots, dayKey, claudeVoice });
+
+  const row = await db.officeSmokeBreak.create({
+    data: {
+      instanceId: params.instanceId,
+      dayKey,
+      trigger: params.trigger,
+      participants: participants as unknown as Prisma.InputJsonValue,
+    },
+    select: { id: true },
+  });
+
+  let inputTokens = 0;
+  let outputTokens = 0;
+  const transcript: SmokeBreakLine[] = [];
+  try {
+    const [memory, earlier] = await Promise.all([
+      searchMemoriesForContext(
+        params.instanceId,
+        MEMORY_QUERY,
+        undefined,
+        8,
+      ).catch(() => [] as string[]),
+      db.officeSmokeBreak.findMany({
+        where: {
+          instanceId: params.instanceId,
+          status: "succeeded",
+          id: { not: row.id },
+        },
+        orderBy: { startedAt: "desc" },
+        take: EARLIER_NIGHTS,
+        select: { ideas: true },
+      }),
+    ]);
+    const earlierIdeas = earlier.flatMap((b) => {
+      const parsed = smokeBreakVerdict.safeParse(b.ideas);
+      return parsed.success ? parsed.data.ideas.map((i) => i.title) : [];
+    });
+    const officeText = describeOffice(bots);
+
+    const models = new Map<
+      string,
+      Awaited<ReturnType<typeof resolveAgentModel>>
+    >();
+    const quiet = new Set<string>();
+    const voiceFor = async (p: SmokeBreakParticipant) => {
+      const hit = models.get(p.voice);
+      if (hit) return hit;
+      const model = await resolveAgentModel(params.instanceId, p.voice);
+      models.set(p.voice, model);
+      return model;
+    };
+
+    for (const round of [1, 2, 3] as const) {
+      for (const p of participants) {
+        if (quiet.has(p.id)) continue;
+        if (Date.now() > params.deadlineAt - TURN_TIMEOUT_MS) break;
+        try {
+          const model = await voiceFor(p);
+          const response = await generateText({
+            model,
+            system: personaSystemPrompt({
+              participant: p,
+              ownerName,
+              office: officeText,
+              memory,
+              earlierIdeas,
+            }),
+            messages: [
+              { role: "user", content: roundInstruction(round, p, transcript) },
+            ],
+            maxOutputTokens: TURN_MAX_TOKENS,
+            maxRetries: 1,
+            temperature: 0.9,
+            abortSignal: AbortSignal.timeout(TURN_TIMEOUT_MS),
+          });
+          const used = usageOf(response.usage);
+          inputTokens += used.input;
+          outputTokens += used.output;
+          const text = response.text.replace(/\s+/g, " ").trim();
+          if (!text) continue;
+          transcript.push({
+            round,
+            speakerId: p.id,
+            speaker: p.name,
+            text: text.slice(0, 900),
+            at: new Date().toISOString(),
+          });
+        } catch (error) {
+          quiet.add(p.id);
+          console.error(
+            `[smoke-break] ${p.name} (${p.voice}) stayed quiet: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    }
+
+    if (transcript.length < MIN_LINES_FOR_VERDICT) {
+      throw new Error(
+        `Only ${transcript.length} of the agents could speak tonight; the house models may be missing their keys.`,
+      );
+    }
+
+    const verdict = await judge({
+      instanceId: params.instanceId,
+      ownerName,
+      transcript,
+      participants,
+      onUsage: (u) => {
+        inputTokens += u.input;
+        outputTokens += u.output;
+      },
+    });
+
+    const officeUrl = selfUrl("/dashboard/office");
+    let emailSentAt: Date | null = null;
+    let emailError: string | null = null;
+    const emailTo = instance.smokeBreakEmail ? instance.user.email : null;
+    if (emailTo) {
+      const mail = renderSmokeBreakEmail({
+        ownerName,
+        dayKey,
+        timezone,
+        mood: verdict.mood,
+        ideas: verdict.ideas,
+        participants,
+        lineCount: transcript.length,
+        officeUrl,
+      });
+      try {
+        await sendGmail(instance.userId, { to: emailTo, ...mail });
+        emailSentAt = new Date();
+      } catch (error) {
+        emailError =
+          error instanceof Error ? error.message : "Email could not be sent.";
+      }
+    }
+
+    const summary = verdict.ideas
+      .map((i, n) => `${n + 1}. ${i.title} (${i.proposedBy})`)
+      .join(" · ");
+    await db.officeSmokeBreak.update({
+      where: { id: row.id },
+      data: {
+        status: "succeeded",
+        finishedAt: new Date(),
+        transcript: transcript as unknown as Prisma.InputJsonValue,
+        ideas: verdict as unknown as Prisma.InputJsonValue,
+        emailTo,
+        emailSentAt,
+        emailError,
+        inputTokens,
+        outputTokens,
+      },
+    });
+
+    if (instance.telegramChatId) {
+      await sendTelegramMessageChunked(
+        instance.telegramChatId,
+        `Smoke break, ${dayKey}: ${summary}${emailSentAt ? "\nThe full write-up is in your inbox." : ""}`,
+      ).catch(() => undefined);
+    }
+    mirrorIntoHydra({
+      instanceId: params.instanceId,
+      breakId: row.id,
+      dayKey,
+      verdict,
+      transcript,
+    });
+
+    return {
+      id: row.id,
+      dayKey,
+      verdict,
+      lineCount: transcript.length,
+      summary,
+      inputTokens,
+      outputTokens,
+      emailSentAt,
+      emailError,
+    };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "The smoke break failed.";
+    await db.officeSmokeBreak
+      .update({
+        where: { id: row.id },
+        data: {
+          status: "failed",
+          finishedAt: new Date(),
+          transcript: transcript as unknown as Prisma.InputJsonValue,
+          error: message.slice(0, 500),
+          inputTokens,
+          outputTokens,
+        },
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
+async function judge(params: {
+  instanceId: string;
+  ownerName: string;
+  transcript: SmokeBreakLine[];
+  participants: SmokeBreakParticipant[];
+  onUsage: (u: { input: number; output: number }) => void;
+}): Promise<SmokeBreakVerdict> {
+  let lastError = "The judge returned nothing usable.";
+  for (const voice of JUDGE_VOICES) {
+    let model: Awaited<ReturnType<typeof resolveAgentModel>>;
+    try {
+      model = await resolveAgentModel(params.instanceId, voice);
+    } catch {
+      continue;
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await generateText({
+          model,
+          messages: [
+            {
+              role: "user",
+              content:
+                judgePrompt(params) +
+                (attempt
+                  ? "\n\nYour last answer was not valid JSON. Return only the JSON object."
+                  : ""),
+            },
+          ],
+          maxOutputTokens: JUDGE_MAX_TOKENS,
+          maxRetries: 1,
+          temperature: 0.3,
+          abortSignal: AbortSignal.timeout(JUDGE_TIMEOUT_MS),
+        });
+        params.onUsage(usageOf(response.usage));
+        const parsed = smokeBreakVerdict.safeParse(
+          JSON.parse(stripFences(response.text)),
+        );
+        if (parsed.success) return parsed.data;
+        lastError = `The judge's answer didn't match the expected shape (${parsed.error.issues[0]?.message ?? "invalid"}).`;
+      } catch (error) {
+        lastError =
+          error instanceof Error ? error.message : "The judge failed.";
+      }
+    }
+  }
+  throw new Error(lastError);
+}
+
+const MIRROR_TEXT_MAX = 24_000;
+
+// A copy for hydra_search and knowledge recall: the night's ideas, then the
+// conversation. Never throws; the night is already stored in Neon.
+function mirrorIntoHydra(params: {
+  instanceId: string;
+  breakId: string;
+  dayKey: string;
+  verdict: SmokeBreakVerdict;
+  transcript: SmokeBreakLine[];
+}): void {
+  if (!isHydraConfigured()) return;
+  const ideas = params.verdict.ideas
+    .map(
+      (i, n) =>
+        `${n + 1}. ${i.title} (proposed by ${i.proposedBy})\n${i.summary}\nHow it came about: ${i.howItCameAbout}\nFirst step: ${i.nextStep}`,
+    )
+    .join("\n\n");
+  const lines = params.transcript
+    .map((l) => `[round ${l.round}] ${l.speaker}: ${l.text}`)
+    .join("\n");
+  const text = `Smoke break ${params.dayKey}. ${params.verdict.mood}\n\nTop ideas:\n${ideas}\n\nConversation:\n${lines}`;
+  void hydraIngestAppKnowledge({
+    collection: hydraCollectionFor(params.instanceId),
+    source: {
+      id: `smoke_${params.breakId}`,
+      type: "office_smoke_break",
+      title:
+        `Smoke break ${params.dayKey}: ${params.verdict.ideas[0]?.title ?? "ideas"}`.slice(
+          0,
+          160,
+        ),
+      timestamp: new Date().toISOString(),
+      text:
+        text.length > MIRROR_TEXT_MAX
+          ? `${text.slice(0, MIRROR_TEXT_MAX - 1)}…`
+          : text,
+      additionalMetadata: { entity: "smoke_break", day: params.dayKey },
+    },
+  }).catch((error: Error) => {
+    console.error(
+      `[smoke-break] couldn't mirror ${params.breakId} into HydraDB: ${error.message}`,
+    );
+  });
+}

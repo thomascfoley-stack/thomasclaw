@@ -23,6 +23,17 @@ A live, animated floor at `/dashboard/office` that shows every agent the user ru
 - A history of snapshots in Neon. HydraDB holds each bot's latest document; earlier states are replaced.
 - Plan and usage numbers for this app's own agents. The header shows usage only when the feed reports it.
 
+## Smoke break (free time, 4 to 6 AM)
+
+Every night the agents get free time: everyone in the office walks out to the **dumpster** behind the building, smokes, and argues about the business. On the map that is the 4 to 6 AM window in the user's timezone (and any time with **Replay on the map**, which plays last night's lines as speech bubbles over whoever said them). The rest of the day idle agents still drift out there for a cigarette now and then.
+
+The discussion itself is a server-side session (`src/server/office/smoke-break/`), run as a cron job of kind `office_smoke_break` (`job.ts`, one per instance, `0 4 * * *` in the user's timezone, created the first time the office loads with the break on; `run-single-job.ts` branches on the kind and settles the job's lock and run row). On Vercel Hobby without QStash it fires at the daily 14:00 UTC sweep (about 7 AM Pacific), with QStash at 4:00 exactly. **Run now** on the card dispatches it the same way Settings runs any task (`server/cron/dispatch-now.ts`).
+
+- **Who comes out** (`roster.ts`): the house models as themselves, DeepSeek (`house/deepseek-pro`) and Kimi (`house/kimi-k3`), plus Claude when the user has an Anthropic key (their selected Claude model, else `claude-sonnet-5-5`), and up to six of the office's agents (chats, Radar, every outside bot; never cabinets, racks or offline bots), rotated by day and voiced by the house models. DeepSeek, Kimi and Claude also live on the map as the **House models** room: click one to make it the chat model.
+- **How it runs** (`run.ts`, `prompts.ts`): three rounds, pitch, argue, pick, one `generateText` call per turn (about 80 words each) with a persona prompt grounded in the office snapshot, memory recall and the last five nights' ideas (so nothing repeats); a turn that fails silences that participant for the night rather than cancelling it. A judge (DeepSeek Pro, falling back to Kimi) returns the top 2 or 3 ideas as JSON (`smokeBreakVerdict`): title, summary, who proposed it, how it came about, backers, pushback, first step, plus one line on the mood.
+- **Where it goes**: `office_smoke_break` rows in Neon (participants, transcript, verdict, email status, tokens), a copy in the user's HydraDB collection (`smoke_<id>`) for recall, a Telegram line when linked, and the **morning email** (`email.ts`, `send-email.ts`): sent through the user's own Gmail via Composio to the account's address, so it comes from them, to them. Without Gmail connected the night still succeeds and the card says why the email didn't go out.
+- **Settings**: `ComposioClawInstance.smokeBreakEnabled` and `smokeBreakEmail` (both on by default), the switches on the card (`office.setSmokeBreakSettings`). `office.getSmokeBreaks` returns the last week with the latest night's transcript.
+
 ## Feed contract
 
 `POST /api/office/feed` with `Authorization: Bearer office_…` (from Office > Outside bots > Connect) and the same JSON Grok Bot's Bot Office already writes:

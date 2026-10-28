@@ -3,10 +3,12 @@ import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { canUseAssistantBrief } from "~/server/assistant/access";
 import { isRadarUser } from "~/server/radar/access";
+import { syncSmokeBreakJob } from "./smoke-break/job";
 import {
   chatBot,
   cronBot,
   isChatDesk,
+  modelBots,
   officeConversationSelect,
   officeCronJobSelect,
   officeMessageSelect,
@@ -25,6 +27,20 @@ import {
 } from "./office-bot.schema";
 
 const CHAT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+// The smoke break job is created the first time the office loads in this
+// process with the break on; a settings change syncs it explicitly.
+const ensured = new Set<string>();
+function ensureSmokeBreakJobOnce(instanceId: string, enabled: boolean): void {
+  if (!enabled || ensured.has(instanceId)) return;
+  ensured.add(instanceId);
+  void syncSmokeBreakJob(instanceId, true).catch((error: Error) => {
+    ensured.delete(instanceId);
+    console.error(
+      `[office] couldn't schedule the smoke break: ${error.message}`,
+    );
+  });
+}
 const CHAT_DESKS = 8;
 const CRON_DESKS = 24;
 const RADAR_ACTIONS = 30;
@@ -150,7 +166,12 @@ export async function loadOffice(userId: string, now = new Date()) {
     }),
     db.composioClawInstance.findUnique({
       where: { userId },
-      select: { id: true },
+      select: {
+        id: true,
+        anthropicModel: true,
+        anthropicApiKey: true,
+        smokeBreakEnabled: true,
+      },
     }),
     db.officeFeed.findUnique({
       where: { userId },
@@ -173,10 +194,18 @@ export async function loadOffice(userId: string, now = new Date()) {
       })
     : [];
   const snapshot = feed?.snapshot ? parseFeedSnapshot(feed.snapshot) : null;
+  const residents = instance
+    ? modelBots({
+        selectedModel: instance.anthropicModel,
+        hasClaude: !!instance.anthropicApiKey,
+      })
+    : [];
+  if (instance)
+    ensureSmokeBreakJobOnce(instance.id, instance.smokeBreakEnabled);
 
   return {
     now: now.toISOString(),
-    bots: [...appBots, ...(snapshot?.bots ?? [])],
+    bots: [...residents, ...appBots, ...(snapshot?.bots ?? [])],
     feed: feed
       ? {
           name: feed.name,

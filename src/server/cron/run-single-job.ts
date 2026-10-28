@@ -21,6 +21,8 @@ import {
 } from "~/server/clients/telegram";
 import { scheduleNextFire, cancelScheduledFire } from "~/server/clients/qstash";
 import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
+import { SMOKE_BREAK_JOB_KIND } from "~/server/office/smoke-break/job";
+import { runSmokeBreak } from "~/server/office/smoke-break/run";
 import { notifyInstanceDevices } from "~/server/assistant/push/devices";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
@@ -231,6 +233,14 @@ async function runCronSegment(s: CronSegment): Promise<void> {
     now: s.now,
   };
 
+  // The smoke break is not an agent run: it is its own multi-model session
+  // that finishes within one segment, so it takes the job's lock and run
+  // row and settles them here.
+  if (job.kind === SMOKE_BREAK_JOB_KIND) {
+    await runSmokeBreakJob(ctx, s.invocationStartedAt);
+    return;
+  }
+
   let outcome: GeneratedSegment;
   let conversationId: string;
   let closeMcp: () => Promise<void> = () => Promise.resolve();
@@ -356,26 +366,23 @@ async function requestCronContinuation(
   s: CronSegment & { conversationId: string },
 ): Promise<Handoff> {
   try {
-    const res = await fetch(
-      selfUrl("/api/cron/trustclaw/continue"),
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${env.CRON_SECRET}`,
-        },
-        body: JSON.stringify({
-          jobId: s.job.id,
-          invocationId: s.invocationId,
-          runId: s.runId,
-          conversationId: s.conversationId,
-          lockedAt: s.lockedAt?.toISOString() ?? null,
-          now: s.now.toISOString(),
-          segment: s.segment + 1,
-        }),
-        signal: AbortSignal.timeout(CONTINUE_REQUEST_TIMEOUT_MS),
+    const res = await fetch(selfUrl("/api/cron/trustclaw/continue"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${env.CRON_SECRET}`,
       },
-    );
+      body: JSON.stringify({
+        jobId: s.job.id,
+        invocationId: s.invocationId,
+        runId: s.runId,
+        conversationId: s.conversationId,
+        lockedAt: s.lockedAt?.toISOString() ?? null,
+        now: s.now.toISOString(),
+        segment: s.segment + 1,
+      }),
+      signal: AbortSignal.timeout(CONTINUE_REQUEST_TIMEOUT_MS),
+    });
     if (res.status === 202) return "handed-off";
     // 409: the lock was no longer this segment's to hand off.
     if (res.status === 409) return "lost";
@@ -408,6 +415,40 @@ interface SegmentTokens {
 }
 
 const noTokens: SegmentTokens = { inputTokens: 0, outputTokens: 0 };
+
+// Leave room under the segment's hard deadline for the judge and the email.
+const SMOKE_BREAK_BUDGET_MS = 230_000;
+
+async function runSmokeBreakJob(
+  ctx: FinalizeContext,
+  invocationStartedAt: number,
+): Promise<void> {
+  try {
+    const result = await runSmokeBreak({
+      instanceId: ctx.job.instanceId,
+      trigger: "schedule",
+      deadlineAt: invocationStartedAt + SMOKE_BREAK_BUDGET_MS,
+    });
+    const note = result.emailError
+      ? ` Email not sent: ${result.emailError}`
+      : result.emailSentAt
+        ? " Emailed."
+        : "";
+    await finalizeSuccess({
+      ...ctx,
+      resultText: `${result.summary}${note}`,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
+    });
+  } catch (error) {
+    console.error(`[cron/run] smoke break ${ctx.job.id} failed:`, error);
+    await settleFailure(
+      ctx,
+      error instanceof Error ? error.message : String(error),
+      noTokens,
+    );
+  }
+}
 
 // A run's tokens accumulate across its segments.
 async function recordSegmentTokens(

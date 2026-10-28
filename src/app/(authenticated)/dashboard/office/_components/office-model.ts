@@ -16,7 +16,8 @@ export type Place =
   | "walk"
   | "away"
   | "cabinet"
-  | "rack";
+  | "rack"
+  | "smoke";
 
 export const NAP_AFTER_MIN = 70;
 export const FEED_STALE_MS = 90 * 60 * 1000;
@@ -72,6 +73,7 @@ export const WHERE: Record<Place, string> = {
   away: "Not in the office",
   cabinet: "Filed in the records cabinet",
   rack: "On the data rack",
+  smoke: "Out back at the dumpster",
 };
 
 export function msOf(iso: string | null | undefined): number | null {

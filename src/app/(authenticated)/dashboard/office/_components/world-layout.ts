@@ -67,6 +67,8 @@ export type FurnitureKind =
   | "net"
   | "mat"
   | "window"
+  | "dumpster"
+  | "butts"
   | "cabinet"
   | "rack";
 
@@ -80,7 +82,7 @@ export type Furniture = {
   accent?: string;
 };
 
-export type SpotPose = "sit" | "stand" | "sleep" | "tennis";
+export type SpotPose = "sit" | "stand" | "sleep" | "tennis" | "smoke";
 export type Spot = {
   key: string;
   tile: Pt;
@@ -133,6 +135,8 @@ export type World = {
     bench: Spot[];
     court: Spot[];
     stroll: Spot[];
+    // Standing spots around the dumpster, nearest first.
+    smoke: Spot[];
   };
   spawn: Spot;
 };
@@ -363,6 +367,7 @@ export function buildWorld(groups: TeamGroup[]): World {
     bench: [],
     court: [],
     stroll: [],
+    smoke: [],
   };
   let spawn: Spot | null = null;
   const at = (cx: number, cy: number) => cy * cols + cx;
@@ -668,15 +673,55 @@ export function buildWorld(groups: TeamGroup[]): World {
     w: courtW,
     h: YARD_H - 2,
   };
+  // The dumpster, back-left by the fence, with room to stand around it.
+  const dumpster = { x: 2, y: yardTop + 6 };
+  put({
+    kind: "dumpster",
+    x: dumpster.x,
+    y: dumpster.y,
+    w: 3,
+    h: 2,
+    solid: true,
+  });
+  put({
+    kind: "butts",
+    x: dumpster.x + 3,
+    y: dumpster.y + 1,
+    w: 2,
+    h: 1,
+    solid: false,
+  });
+  const smokeSpots: { x: number; y: number }[] = [];
+  for (let sx = dumpster.x + 3; sx <= dumpster.x + 8; sx++) {
+    for (let sy = yardTop + 5; sy <= yardTop + 8; sy++)
+      smokeSpots.push({ x: sx, y: sy });
+  }
+  smokeSpots.push({ x: 1, y: dumpster.y }, { x: 1, y: dumpster.y + 1 });
+  smokeSpots
+    .sort(
+      (a, b) =>
+        Math.hypot(a.x - dumpster.x - 1, a.y - dumpster.y) -
+        Math.hypot(b.x - dumpster.x - 1, b.y - dumpster.y),
+    )
+    .forEach((t, i) =>
+      spots.smoke.push(
+        spot(
+          `smoke:${i}`,
+          t.x,
+          t.y,
+          t.x < dumpster.x + 1 ? "right" : "left",
+          "smoke",
+        ),
+      ),
+    );
   const flowerAt: [number, number][] = [
-    [10, 1],
-    [13, 6],
-    [4, 6],
+    [12, 1],
+    [14, 6],
     [17, 2],
     [court.x - 4, 4],
   ];
   for (const [fx, fy] of flowerAt) {
-    if (fx > 3 && fx < court.x - 1) {
+    if (fx > 10 && fx < court.x - 1) {
       put({
         kind: "flowers",
         x: fx,
@@ -717,8 +762,8 @@ export function buildWorld(groups: TeamGroup[]): World {
     spot("court:right", court.x + courtW - 4, midY, "left", "tennis"),
   );
   spots.stroll.push(
-    spot("stroll:yard:a", 11, yardTop + 4, "down", "stand"),
-    spot("stroll:yard:b", 16, yardTop + 7, "left", "stand"),
+    spot("stroll:yard:a", 13, yardTop + 3, "down", "stand"),
+    spot("stroll:yard:b", 17, yardTop + 7, "left", "stand"),
   );
 
   const walk = new Uint8Array(size);
