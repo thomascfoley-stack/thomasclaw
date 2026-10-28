@@ -11,6 +11,7 @@ import { AssistantThreadControls } from "./assistant-thread-controls";
 import { DailyBriefSchedule } from "./daily-brief-schedule";
 import { BriefResults } from "./brief-results";
 import { BriefResultsSkeleton } from "./brief-results.skeleton";
+import { InboxSortingCard } from "./inbox-sorting-card";
 import { MeetingPrepCard } from "./meeting-prep-card";
 import { MemoryCard } from "./memory-card";
 import { WhatsAppLinkCard } from "./whatsapp-link-card";
@@ -71,15 +72,15 @@ export function AssistantPageClient({
             className="text-muted-foreground mt-0.5 size-5 shrink-0"
           />
           <div className="space-y-2">
-            <p className="font-medium">
-              Read-only brief, on demand. No model sees it.
-            </p>
+            <p className="font-medium">Read-only brief, on demand.</p>
             <p className="text-muted-foreground">
               Reviews Gmail metadata and today’s primary calendar meetings.
-              Inbox bodies are not read. The brief itself creates no drafts,
-              sends nothing, writes no memory and schedules nothing. Chat
-              permissions are unchanged. Meeting prep, reply drafts and memory
-              below are separate and act only when you ask.
+              Inbox bodies are not read. A model sees the mail only if you turn
+              on inbox sorting, and then only each message’s headers and Gmail’s
+              short snippet. The brief itself creates no drafts, sends nothing,
+              writes no memory and schedules nothing. Chat permissions are
+              unchanged. Meeting prep, reply drafts and memory below are
+              separate and act only when you ask.
             </p>
           </div>
         </CardContent>
@@ -90,6 +91,8 @@ export function AssistantPageClient({
       <WhatsAppLinkCard />
 
       <DailyBriefSchedule />
+
+      <InboxSortingCard />
 
       {isFetching ? (
         <BriefResultsSkeleton />

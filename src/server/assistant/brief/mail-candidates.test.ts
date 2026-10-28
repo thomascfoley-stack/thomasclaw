@@ -25,8 +25,14 @@ describe("selectBriefMail", () => {
         {
           id: message.id,
           from: message.from,
+          sender: message.from,
+          to: message.to,
+          cc: [],
           subject: message.subject,
+          date: "",
           snippet: message.snippet,
+          labelIds: [],
+          headers: [],
           source: "gmail",
           tainted: true,
         },
@@ -37,21 +43,14 @@ describe("selectBriefMail", () => {
 
   it("matches account aliases exactly and normalizes address case and whitespace", () => {
     expect(
-      select([{ ...message, to: [" WORK@EXAMPLE.ORG "] }]).candidates,
-    ).toHaveLength(1);
-    expect(
-      select([{ ...message, to: ["other-owner@example.com"] }]).skipped[0]
-        ?.reason,
-    ).toBe("not_direct");
+      select([{ ...message, from: " WORK@EXAMPLE.ORG " }]).skipped[0]?.reason,
+    ).toBe("own_message");
   });
 
-  it("does not fold plus aliases or dots into another address", () => {
-    expect(
-      select([{ ...message, to: ["owner+other@example.com"] }]).candidates,
-    ).toEqual([]);
-    expect(
-      select([{ ...message, to: ["o.wner@example.com"] }]).candidates,
-    ).toEqual([]);
+  it("does not fold plus aliases or dots into the user's own address", () => {
+    for (const from of ["owner+other@example.com", "o.wner@example.com"]) {
+      expect(select([{ ...message, from }]).candidates).toHaveLength(1);
+    }
   });
 
   it("excludes all of the user's own sending addresses", () => {
@@ -68,65 +67,31 @@ describe("selectBriefMail", () => {
     ).toHaveLength(1);
   });
 
+  it.each(["SPAM", "TRASH", "SENT", "DRAFT"])(
+    "excludes %s without creating an action",
+    (label) => {
+      expect(select([{ ...message, labelIds: ["INBOX", label] }])).toEqual({
+        candidates: [],
+        skipped: [{ id: message.id, reason: "excluded_label" }],
+      });
+    },
+  );
+
+  // Triage decides these (triage.ts): a failed payment is auto-generated, a
+  // team's security@ group carries list headers, a question can be asked by
+  // name of someone only copied.
   it.each([
-    "SPAM",
-    "TRASH",
-    "SENT",
-    "DRAFT",
-    "CATEGORY_PROMOTIONS",
-    "CATEGORY_SOCIAL",
-  ])("excludes %s without creating an action", (label) => {
-    expect(select([{ ...message, labelIds: ["INBOX", label] }])).toEqual({
-      candidates: [],
-      skipped: [{ id: message.id, reason: "excluded_label" }],
-    });
-  });
-
-  it.each([
-    "auto-replied",
-    "auto-generated",
-    "auto-generated; owner-email=sender@example.org",
-  ])("excludes Auto-Submitted: %s", (value) => {
-    expect(
-      select([{ ...message, headers: [{ name: " Auto-Submitted ", value }] }])
-        .skipped[0]?.reason,
-    ).toBe("automated");
-  });
-
-  it("permits an explicit Auto-Submitted: no but does not let a duplicate header hide automation", () => {
-    const headers = [{ name: "Auto-Submitted", value: " NO " }];
-    expect(select([{ ...message, headers }]).candidates).toHaveLength(1);
-    expect(
-      select([
-        {
-          ...message,
-          headers: [
-            ...headers,
-            { name: "auto-submitted", value: "auto-replied" },
-          ],
-        },
-      ]).candidates,
-    ).toEqual([]);
-  });
-
-  it.each([
-    { name: "List-Id", value: "Product news <news.example.com>" },
-    { name: "LIST-UNSUBSCRIBE", value: "<https://example.com/unsubscribe>" },
-    { name: "Precedence", value: " BULK " },
-    { name: "Precedence", value: "list" },
-    { name: "Precedence", value: "junk" },
-  ])("excludes mailing-list metadata $name", (header) => {
-    expect(select([{ ...message, headers: [header] }]).skipped[0]?.reason).toBe(
-      "mailing_list",
-    );
-  });
-
-  it("keeps CC-only mail out of direct-message review candidates", () => {
-    expect(
-      select([
-        { ...message, to: ["someone@example.com"], cc: ["owner@example.com"] },
-      ]).skipped[0]?.reason,
-    ).toBe("not_direct");
+    { labelIds: ["INBOX", "CATEGORY_PROMOTIONS"] },
+    { headers: [{ name: "Auto-Submitted", value: "auto-generated" }] },
+    {
+      headers: [{ name: "List-Id", value: "Security <security.example.com>" }],
+    },
+    { headers: [{ name: "Precedence", value: "bulk" }] },
+    { to: ["someone@example.com"], cc: ["owner@example.com"] },
+    { to: ["team@example.com"] },
+  ])("passes %o on to triage with its headers and labels", (overrides) => {
+    const [candidate] = select([{ ...message, ...overrides }]).candidates;
+    expect(candidate).toMatchObject(overrides);
   });
 
   it("deduplicates by provider id rather than subject or sender", () => {
@@ -168,12 +133,18 @@ describe("selectBriefMail", () => {
     expect(result.candidates[0]?.snippet).toHaveLength(300);
     expect(result.candidates[0]?.tainted).toBe(true);
     expect(Object.keys(result.candidates[0] ?? {}).sort()).toEqual([
+      "cc",
+      "date",
       "from",
+      "headers",
       "id",
+      "labelIds",
+      "sender",
       "snippet",
       "source",
       "subject",
       "tainted",
+      "to",
     ]);
   });
 

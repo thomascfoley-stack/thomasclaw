@@ -36,6 +36,9 @@ const message = {
   from: "sender@example.com",
   subject: "Project check-in",
   url: "https://mail.google.com/mail/u/?authuser=me%40example.com#all/abc123",
+  verdict: "needs_you" as const,
+  reason: null,
+  decidedBy: null,
   tainted: true as const,
 };
 

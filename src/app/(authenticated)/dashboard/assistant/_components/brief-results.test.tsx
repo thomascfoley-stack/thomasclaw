@@ -34,6 +34,7 @@ vi.mock("./assistant-thread-controls", () => ({
 vi.mock("./daily-brief-schedule", () => ({
   DailyBriefSchedule: () => null,
 }));
+vi.mock("./inbox-sorting-card", () => ({ InboxSortingCard: () => null }));
 
 function brief(): AssistantBrief {
   return {
@@ -41,7 +42,12 @@ function brief(): AssistantBrief {
     timezone: "America/Los_Angeles",
     windowStart: "2026-10-21T07:00:00.000Z",
     windowEnd: "2026-10-22T07:00:00.000Z",
-    mail: { status: "ready", notice: null, items: [] },
+    mail: {
+      status: "ready",
+      notice: null,
+      items: [],
+      sorting: { model: null, notice: null, byRules: 0, byModel: 0, failed: 0 },
+    },
     meetings: { status: "ready", notice: null, items: [] },
   };
 }
@@ -111,6 +117,9 @@ describe("BriefResults", () => {
         from: "<img src=x onerror=alert(1)>",
         subject: "[click](javascript:alert(1))",
         url: "https://mail.google.com/mail/u/0/#inbox/mail",
+        verdict: "not_sorted",
+        reason: null,
+        decidedBy: null,
         tainted: true,
       },
     ];
@@ -152,9 +161,83 @@ describe("BriefResults", () => {
       expect(link).toHaveAttribute("rel", "noopener noreferrer");
     }
     expect(
-      within(
-        screen.getByRole("region", { name: "Inbox review candidates" }),
-      ).getByText(/not proof a reply is required/),
+      within(screen.getByRole("region", { name: "Inbox" })).getByText(
+        /not proof a reply is required/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("groups sorted mail with its reasons and keeps can wait folded", () => {
+    const data = brief();
+    const item = {
+      from: "sender@example.com",
+      url: "https://mail.google.com/mail/u/0/#inbox/mail",
+      tainted: true as const,
+    };
+    data.mail.items = [
+      {
+        ...item,
+        id: "a",
+        subject: "Payment failed",
+        verdict: "needs_you",
+        reason: "Your card was declined; the store pauses Friday.",
+        decidedBy: "model:house/kimi-k3",
+      },
+      {
+        ...item,
+        id: "b",
+        subject: "Weekly digest",
+        verdict: "can_wait",
+        reason: "Gmail filed it under Promotions or Social.",
+        decidedBy: "rule:category",
+      },
+    ];
+    data.mail.sorting = {
+      model: "house/kimi-k3",
+      notice: "1 of 2 messages could not be sorted.",
+      byRules: 1,
+      byModel: 1,
+      failed: 0,
+    };
+    render(<BriefResults data={data} />);
+    expect(screen.getByText(/sorted by house\/kimi-k3/)).toBeInTheDocument();
+    const needsYou = screen.getByRole("region", { name: "Needs you · 1" });
+    expect(within(needsYou).getByText("Payment failed")).toBeInTheDocument();
+    expect(
+      within(needsYou).getByText(
+        "Your card was declined; the store pauses Friday.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("1 of 2 messages could not be sorted."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Weekly digest")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Can wait · 1/ }));
+    expect(screen.getByText("Weekly digest")).toBeInTheDocument();
+    expect(screen.queryByText(/Not sorted ·/)).not.toBeInTheDocument();
+  });
+
+  it("lists unsorted mail under its own heading when no model sorted it", () => {
+    const data = brief();
+    data.mail.items = [
+      {
+        id: "a",
+        from: "sender@example.com",
+        subject: "Hello",
+        url: "https://mail.google.com/mail/u/0/#inbox/mail",
+        verdict: "not_sorted",
+        reason: null,
+        decidedBy: null,
+        tainted: true,
+      },
+    ];
+    render(<BriefResults data={data} />);
+    expect(screen.getByText(/rules only/)).toBeInTheDocument();
+    expect(screen.queryByText(/Needs you ·/)).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "Not sorted · 1" })).getByText(
+        "Hello",
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -217,6 +300,9 @@ describe("AssistantPageClient", () => {
         from: "sender@example.com",
         subject: "Hi",
         url: "https://mail.google.com/mail/u/0/#inbox/mail",
+        verdict: "not_sorted",
+        reason: null,
+        decidedBy: null,
         tainted: true,
       },
     ];

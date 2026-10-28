@@ -21,7 +21,7 @@ export const gmailListing = z.object({
         .object({ id: gmailId.optional(), messageId: gmailId.optional() })
         .refine((item) => !!(item.id ?? item.messageId)),
     )
-    .max(10)
+    .max(25)
     .nullish(),
   nextPageToken: z.string().nullish(),
 });
@@ -30,6 +30,7 @@ export const gmailMetadata = z.object({
   id: gmailId.optional(),
   messageId: gmailId.optional(),
   labelIds: z.array(z.string().max(100)).max(100),
+  snippet: z.string().max(20000).optional(),
   payload: z.object({ headers: z.array(header).max(200) }),
 });
 

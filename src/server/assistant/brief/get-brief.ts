@@ -1,12 +1,17 @@
 import "server-only";
+import { generateText } from "ai";
 import moment from "moment-timezone";
 import { z } from "zod";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { getComposioForUser } from "~/server/clients/composio";
+import { clean } from "../prep/mail-text";
 import { createProviderBudget } from "../provider-budget";
 import { addresses } from "./addresses";
 import type { AssistantBrief } from "./brief.schema";
 import { localDayWindow } from "./day-window";
 import { selectBriefMail } from "./mail-candidates";
+import { sortBriefMail, type MailSorter } from "./sort-mail";
+import { getSortingConsent } from "./sorting-consent";
 import {
   calendarListing,
   gmailId,
@@ -23,6 +28,57 @@ const readSlugs = z.enum([
   "GOOGLECALENDAR_EVENTS_LIST",
 ]);
 
+const MAIL_SAMPLE = 25;
+const SORT_MAX_OUTPUT_TOKENS = 1000;
+const verdictOrder = { needs_you: 0, not_sorted: 1, can_wait: 2 };
+
+// Sorting is on only while the user's consent names the selected model. A
+// model that cannot be resolved (a Claude preset without a key) leaves the
+// brief on rules only and says so.
+async function mailSorter(userId: string): Promise<{
+  sorter: MailSorter | null;
+  name: string | null;
+  notice: string | null;
+}> {
+  let consent: Awaited<ReturnType<typeof getSortingConsent>>;
+  try {
+    consent = await getSortingConsent(userId);
+  } catch {
+    return { sorter: null, name: null, notice: null };
+  }
+  const name = consent.userName.trim() || null;
+  if (!consent.active) return { sorter: null, name, notice: null };
+  try {
+    const model = await resolveAgentModel(
+      consent.instanceId,
+      consent.currentModel,
+    );
+    return {
+      name,
+      notice: null,
+      sorter: {
+        model: consent.currentModel,
+        complete: async (prompt, signal) =>
+          (
+            await generateText({
+              model,
+              prompt,
+              maxOutputTokens: SORT_MAX_OUTPUT_TOKENS,
+              maxRetries: 0,
+              abortSignal: signal,
+            })
+          ).text,
+      },
+    };
+  } catch {
+    return {
+      sorter: null,
+      name,
+      notice: `${consent.currentModel} could not be used to sort mail, so only the rules were applied. Check its key in Settings.`,
+    };
+  }
+}
+
 export async function getAssistantBrief(
   userId: string,
 ): Promise<AssistantBrief> {
@@ -37,6 +93,13 @@ export async function getAssistantBrief(
       notice:
         "Gmail is unavailable. Check your connection in Toolkits, then try again.",
       items: [],
+      sorting: {
+        model: null,
+        notice: null,
+        byRules: 0,
+        byModel: 0,
+        failed: 0,
+      },
     },
     meetings: {
       status: "unavailable",
@@ -91,7 +154,7 @@ export async function getAssistantBrief(
             user_id: "me",
             query:
               "in:inbox newer_than:7d -category:promotions -category:social",
-            max_results: 10,
+            max_results: MAIL_SAMPLE,
             ids_only: true,
             include_payload: false,
             include_spam_trash: false,
@@ -126,14 +189,20 @@ export async function getAssistantBrief(
                 .map((header) => header.value);
             const from = addresses(values("from").join(","));
             const to = addresses(values("to").join(","));
-            if (from?.length !== 1 || !to)
+            const cc = values("cc").length
+              ? addresses(values("cc").join(","))
+              : [];
+            if (from?.length !== 1 || !to || !cc)
               throw new Error("brief_invalid_address");
             return {
               id: messageId,
               from: from[0]!,
+              sender: values("from")[0]?.trim().slice(0, 1000) ?? "",
               to,
+              cc,
               subject: values("subject")[0]?.slice(0, 2000) ?? "",
-              snippet: "",
+              date: values("date")[0]?.trim().slice(0, 200) ?? "",
+              snippet: clean(metadata.snippet ?? "", 2000),
               labelIds: metadata.labelIds,
               headers,
             };
@@ -147,8 +216,28 @@ export async function getAssistantBrief(
       const selected = selectBriefMail({
         ownAddresses: [profile.emailAddress],
         messages,
-        limit: 10,
+        limit: MAIL_SAMPLE,
       });
+      const { sorter, name, notice } = await mailSorter(userId);
+      const sorted = await sortBriefMail(
+        selected.candidates.map((candidate) => ({
+          id: candidate.id,
+          from: candidate.sender,
+          to: candidate.to,
+          cc: candidate.cc,
+          subject: candidate.subject,
+          date: candidate.date,
+          headers: candidate.headers,
+          labels: candidate.labelIds,
+          body: candidate.snippet,
+        })),
+        {
+          name: name ?? profile.emailAddress,
+          addresses: [profile.emailAddress],
+        },
+        sorter,
+        { now: now.toDate(), perCallMs: 20_000, totalMs: 40_000 },
+      );
       result.mail = {
         status: omitted || listing.nextPageToken ? "partial" : "ready",
         notice: omitted
@@ -156,15 +245,30 @@ export async function getAssistantBrief(
           : listing.nextPageToken
             ? "More mail matches this window. Only this bounded sample was checked."
             : null,
-        items: selected.candidates.map(
-          ({ id: messageId, from, subject, tainted }) => ({
+        items: selected.candidates
+          .map(({ id: messageId, from, subject, tainted }, index) => ({
             id: messageId,
             from,
             subject,
+            ...sorted.results[index]!,
             tainted,
             url: `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(profile.emailAddress)}#all/${gmailId.parse(messageId)}`,
-          }),
-        ),
+          }))
+          .sort(
+            (left, right) =>
+              verdictOrder[left.verdict] - verdictOrder[right.verdict],
+          ),
+        sorting: {
+          model: sorter?.model ?? null,
+          notice:
+            notice ??
+            (sorted.failed
+              ? `${sorted.failed} of ${selected.candidates.length} messages could not be sorted. They are listed under needs you.`
+              : null),
+          byRules: sorted.byRules,
+          byModel: sorted.byModel,
+          failed: sorted.failed,
+        },
       };
     }
 

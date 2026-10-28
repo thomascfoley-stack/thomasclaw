@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
       },
     ) => Promise<{ successful: boolean; data: object }>
   >(),
+  consent: vi.fn(),
+  resolveModel: vi.fn(),
+  generateText: vi.fn(),
 }));
 vi.mock("~/server/clients/db", () => ({
   db: { user: { findUnique: mocks.user } },
@@ -22,6 +25,11 @@ vi.mock("~/server/clients/db", () => ({
 vi.mock("~/server/clients/composio", () => ({
   getComposioForUser: mocks.context,
 }));
+vi.mock("./sorting-consent", () => ({ getSortingConsent: mocks.consent }));
+vi.mock("~/server/api/routers/trustclaw/agent/resolve-model", () => ({
+  resolveAgentModel: mocks.resolveModel,
+}));
+vi.mock("ai", () => ({ generateText: mocks.generateText }));
 import { getAssistantBrief } from "./get-brief";
 
 const headers = [
@@ -85,8 +93,26 @@ beforeEach(() => {
       },
     ],
   });
+  mocks.consent.mockResolvedValue({
+    instanceId: "instance_a",
+    userName: "Owner Example",
+    currentModel: "house/kimi-k3",
+    granted: null,
+    active: false,
+  });
+  mocks.resolveModel.mockResolvedValue({ modelId: "resolved" });
   setupResponses();
 });
+
+function allowSorting() {
+  mocks.consent.mockResolvedValue({
+    instanceId: "instance_a",
+    userName: "Owner Example",
+    currentModel: "house/kimi-k3",
+    granted: { at: "2026-03-08T10:00:00.000Z", model: "house/kimi-k3" },
+    active: true,
+  });
+}
 afterEach(() => vi.useRealTimers());
 
 describe("getAssistantBrief", () => {
@@ -104,9 +130,21 @@ describe("getAssistantBrief", () => {
         from: "sender@example.com",
         subject: "Project check-in",
         url: "https://mail.google.com/mail/u/?authuser=mailbox%40example.com#all/abc123",
+        verdict: "not_sorted",
+        reason: null,
+        decidedBy: null,
         tainted: true,
       },
     ]);
+    expect(result.mail.sorting).toEqual({
+      model: null,
+      notice: null,
+      byRules: 0,
+      byModel: 0,
+      failed: 0,
+    });
+    expect(mocks.resolveModel).not.toHaveBeenCalled();
+    expect(mocks.generateText).not.toHaveBeenCalled();
     expect(result.meetings.items[0]).toMatchObject({
       title: "Project review",
       tainted: true,
@@ -128,7 +166,7 @@ describe("getAssistantBrief", () => {
         ([slug]) => slug === "GMAIL_FETCH_EMAILS",
       )?.[1].arguments,
     ).toMatchObject({
-      max_results: 10,
+      max_results: 25,
       ids_only: true,
       include_payload: false,
     });
@@ -138,6 +176,147 @@ describe("getAssistantBrief", () => {
         arguments: { user_id: "me", message_id: "abc123", format: "metadata" },
       }),
     );
+  });
+
+  it("sorts with the consented model and binds its verdict to the message", async () => {
+    allowSorting();
+    setupResponses({
+      message: {
+        ...metadata,
+        snippet: "Can you confirm &amp; sign today?\u0007",
+        payload: {
+          headers: [
+            headers[0]!,
+            { name: "To", value: "team@example.com" },
+            { name: "Cc", value: "Owner <mailbox@example.com>" },
+            headers[2]!,
+          ],
+        },
+      },
+    });
+    mocks.generateText.mockResolvedValue({
+      text: '```json\n{"verdict": "needs_you", "reason": "Sender asks the owner to sign today."}\n```',
+    });
+    const result = await getAssistantBrief("user_a");
+    expect(mocks.resolveModel).toHaveBeenCalledWith(
+      "instance_a",
+      "house/kimi-k3",
+    );
+    const call = mocks.generateText.mock.calls[0]?.[0] as {
+      prompt: string;
+      maxRetries: number;
+      abortSignal: AbortSignal;
+    };
+    expect(call.maxRetries).toBe(0);
+    expect(call.abortSignal).toBeInstanceOf(AbortSignal);
+    expect(call.prompt).toContain(
+      "You sort incoming email for Owner Example <mailbox@example.com>.",
+    );
+    expect(call.prompt).toContain(
+      'From: "Sender, Example" <sender@example.com>',
+    );
+    expect(call.prompt).toContain(
+      "(Owner Example is copied, not a direct recipient.)",
+    );
+    expect(call.prompt).toContain("Can you confirm &amp; sign today?");
+    expect(result.mail.items[0]).toMatchObject({
+      id: "abc123",
+      verdict: "needs_you",
+      reason: "Sender asks the owner to sign today.",
+      decidedBy: "model:house/kimi-k3",
+    });
+    expect(result.mail.sorting).toMatchObject({
+      model: "house/kimi-k3",
+      byModel: 1,
+      failed: 0,
+      notice: null,
+    });
+  });
+
+  it("settles obvious mail by rule without a model call and lists needs you first", async () => {
+    allowSorting();
+    setupResponses({
+      mail: { messages: [{ id: "aaa111" }, { id: "bbb222" }] },
+    });
+    const normal = mocks.execute.getMockImplementation()!;
+    mocks.execute.mockImplementation(async (slug, body) =>
+      slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"
+        ? {
+            successful: true,
+            data:
+              body.arguments.message_id === "aaa111"
+                ? {
+                    ...metadata,
+                    id: "aaa111",
+                    labelIds: ["INBOX", "CATEGORY_PROMOTIONS"],
+                  }
+                : { ...metadata, id: "bbb222" },
+          }
+        : normal(slug, body),
+    );
+    mocks.generateText.mockResolvedValue({
+      text: '{"verdict": "needs_you", "reason": "A direct question awaits an answer."}',
+    });
+    const result = await getAssistantBrief("user_a");
+    expect(mocks.generateText).toHaveBeenCalledTimes(1);
+    expect(
+      result.mail.items.map(({ id, verdict, decidedBy }) => ({
+        id,
+        verdict,
+        decidedBy,
+      })),
+    ).toEqual([
+      { id: "bbb222", verdict: "needs_you", decidedBy: "model:house/kimi-k3" },
+      { id: "aaa111", verdict: "can_wait", decidedBy: "rule:category" },
+    ]);
+    expect(result.mail.sorting).toMatchObject({ byRules: 1, byModel: 1 });
+  });
+
+  it("shows a message the model could not sort under needs you, never hidden", async () => {
+    allowSorting();
+    mocks.generateText.mockResolvedValue({ text: "I think it can wait." });
+    const result = await getAssistantBrief("user_a");
+    expect(result.mail.items[0]).toMatchObject({
+      verdict: "needs_you",
+      reason: "Could not be sorted, so it is here to be safe.",
+      decidedBy: "error",
+    });
+    expect(result.mail.sorting).toMatchObject({
+      failed: 1,
+      notice:
+        "1 of 1 messages could not be sorted. They are listed under needs you.",
+    });
+  });
+
+  it("falls back to rules only, and says so, when the consented model cannot be resolved", async () => {
+    allowSorting();
+    mocks.resolveModel.mockRejectedValue(new Error("no key: sk-secret"));
+    const result = await getAssistantBrief("user_a");
+    expect(mocks.generateText).not.toHaveBeenCalled();
+    expect(result.mail.items[0]).toMatchObject({ verdict: "not_sorted" });
+    expect(result.mail.sorting.model).toBeNull();
+    expect(result.mail.sorting.notice).toContain(
+      "house/kimi-k3 could not be used",
+    );
+    expect(JSON.stringify(result)).not.toContain("sk-secret");
+  });
+
+  it("does not sort when consent is for a different model or cannot be read", async () => {
+    mocks.consent.mockResolvedValue({
+      instanceId: "instance_a",
+      userName: "Owner Example",
+      currentModel: "claude-sonnet-5-5",
+      granted: { at: "2026-03-08T10:00:00.000Z", model: "house/kimi-k3" },
+      active: false,
+    });
+    expect((await getAssistantBrief("user_a")).mail.items[0]?.verdict).toBe(
+      "not_sorted",
+    );
+    mocks.consent.mockRejectedValue(new Error("db down"));
+    const result = await getAssistantBrief("user_a");
+    expect(result.mail.status).toBe("ready");
+    expect(result.mail.items[0]?.verdict).toBe("not_sorted");
+    expect(mocks.generateText).not.toHaveBeenCalled();
   });
 
   it("uses the saved timezone and a DST-correct calendar day", async () => {

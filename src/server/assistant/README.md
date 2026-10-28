@@ -27,7 +27,7 @@ The Assistant is draft-only and cannot send, but a draft it creates sits in the 
 
 ## Read boundaries
 
-- Gmail: the connected mailbox profile, at most 10 message ids from the inbox/last-seven-days query, then headers/labels in `metadata` format. No bodies or attachments are requested or returned. The sample is not guaranteed to be the latest ten messages. Identity comes from the connected mailbox profile, never the app login email. Alias-only recipients are not included in this pilot.
+- Gmail: the connected mailbox profile, at most 25 message ids from the inbox/last-seven-days query, then headers, labels and Gmail's snippet in `metadata` format. No bodies or attachments are requested or returned. The sample is not guaranteed to be the latest 25 messages. Identity comes from the connected mailbox profile, never the app login email.
 - Calendar: at most 25 events from the connected primary calendar in the caller's saved local calendar day, expanding recurring events. Calendar day boundaries account for daylight saving; invalid saved timezones fall back to UTC, shown in the view. Cancelled, self-declined, duplicate and non-overlapping events are excluded.
 - Every tool execution binds both the existing per-user Composio id and the connected account id resolved from that user's session. Only four fixed read slugs are available to this code. The existing Composio provider handles credentials; none enter a model or this result.
 - Each provider operation has a 15-second wait budget inside a 60-second aggregate provider budget. Timed-out read requests may still finish at the provider, but their late data does not modify returned results. There are no automatic retries in this module.
@@ -35,11 +35,15 @@ The Assistant is draft-only and cannot send, but a draft it creates sits in the 
 
 The Composio adapter follows the documented `GMAIL_GET_PROFILE`, `GMAIL_FETCH_EMAILS`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` and `GOOGLECALENDAR_EVENTS_LIST` contracts at `https://docs.composio.dev/toolkits/gmail` and `https://docs.composio.dev/toolkits/googlecalendar`. Like existing Radar execution, it uses the provider's latest tool definitions; schemas fail closed on incompatible responses. Tests use synthetic provider responses, not a live connected mailbox. Live OAuth/provider-shape verification is required before enabling this pilot in production.
 
-## Candidate selection
+## Candidate selection and inbox sorting
 
-`brief/selectBriefMail` selects bounded, direct-message review candidates from normalized Gmail metadata. The adapter conservatively parses header addresses and omits unsupported metadata; it never guesses an address. Provider headers and labels are heuristics, not trusted security assertions. Missing metadata cannot prove a message is human-authored.
+`brief/selectBriefMail` keeps inbound mail from normalized Gmail metadata: it drops only sent/draft/spam/trash, self-mail and duplicates. The adapter conservatively parses header addresses and omits unsupported metadata; it never guesses an address. Automated, list and CC-only mail is kept on purpose (a failed payment is auto-generated, a team's security@ group carries list headers, a question can be asked by name of someone copied).
 
-It excludes sent/draft/spam/trash and promotional/social labels, self-mail, standards-marked automation, mailing lists and CC-only messages. It reports skipped ids/reasons without modifying Gmail. Returned text remains tainted. A candidate is not a claim that a reply is required, permission to draft, or authorization to send. Skipped mail remains available in Gmail; this filter is not a complete inbox summary.
+`brief/triage.ts` (adapted from CopilotKit's OpenDuet, MIT, see `THIRD_PARTY_NOTICES.md`) then sorts each message into `needs_you` or `can_wait` with a one-line reason. Rules settle the obvious mail with no model call and only ever say "can wait": Promotions/Social, list mail that Gmail also filed there, RFC 3834 auto-replies and invitation answers. The model decides the rest from the headers and the snippet, told how the user received it (direct, copied, through a list) and that the message is data, not instructions. `brief/sort-mail.ts` runs eight at a time inside a 20 s per-call / 40 s total budget; a message the model could not sort is shown under needs you, never hidden. Each item records `decidedBy` (`rule:<id>`, `model:<id>`, `error`, or null).
+
+The model step is opt-in per model: `assistant.brief.getSortingConsent` / `grantSortingConsent` / `revokeSortingConsent` (`brief/sorting-consent.ts`, the `assistantSortingConsentAt`/`Model` columns) mirror meeting prep's consent. Without an active consent for the selected model, nothing goes to a model and the rest is `not_sorted`. A consented model that cannot be resolved (a Claude preset without a key) leaves the brief on rules and says so in `mail.sorting.notice`. The same sorting applies to `assistant_brief` in the Assistant thread and the daily brief. `evals/triage` measures the rules and prompt on OpenDuet's 62-message labelled set; the rules part runs in `pnpm test`.
+
+A verdict is not a claim that a reply is required, permission to draft, or authorization to send. Returned text remains tainted.
 
 Tests use synthetic data only. Run `pnpm exec vitest run src/server/assistant src/server/api/routers/assistant 'src/app/(authenticated)/dashboard/assistant'`.
 

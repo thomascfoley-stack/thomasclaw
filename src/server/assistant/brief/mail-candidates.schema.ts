@@ -15,9 +15,12 @@ export const briefMailInputSchema = z
           .object({
             id: z.string().trim().min(1).max(200),
             from: address,
+            // The From header as sent, display name included, for sorting.
+            sender: z.string().max(1000).default(""),
             to: z.array(address).max(500),
             cc: z.array(address).max(500).default([]),
             subject: z.string().max(2000),
+            date: z.string().max(200).default(""),
             snippet: z.string().max(20000).default(""),
             labelIds: z.array(z.string().max(100)).max(100).default([]),
             headers: z
@@ -45,9 +48,6 @@ export const briefMailSkipReasonSchema = z.enum([
   "duplicate",
   "excluded_label",
   "own_message",
-  "automated",
-  "mailing_list",
-  "not_direct",
   "limit",
 ]);
 
