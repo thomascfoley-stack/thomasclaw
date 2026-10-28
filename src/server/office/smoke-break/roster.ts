@@ -1,10 +1,12 @@
+import { OFFICE_TEAMS } from "../app-bots";
 import type { OfficeBot } from "../office-bot.schema";
 import type { SmokeBreakParticipant } from "./schema";
 
 // Who comes out to the dumpster tonight: the house models as themselves
 // (DeepSeek and Kimi, Claude when the user has a key), plus up to six of
 // the office's own agents, voiced by the house models and rotated by day
-// so everyone gets a turn across the week.
+// so everyone gets a turn across the week. Chat threads stay in: they are
+// conversations, not characters.
 
 export const MODEL_PARTICIPANTS = {
   deepseek: {
@@ -12,7 +14,7 @@ export const MODEL_PARTICIPANTS = {
     name: "DeepSeek",
     team: "House models",
     role: "DeepSeek, speaking as itself",
-    voice: "house/deepseek-pro",
+    voice: "house/deepseek",
   },
   kimi: {
     id: "model:kimi",
@@ -31,7 +33,7 @@ export const MODEL_PARTICIPANTS = {
 
 export const DEFAULT_CLAUDE_VOICE = "claude-sonnet-5-5";
 const MAX_BOTS = 6;
-const BOT_VOICES = ["house/kimi-k3", "house/deepseek"] as const;
+const BOT_VOICES = ["house/deepseek", "house/kimi-k3"] as const;
 
 function hash(value: string): number {
   let h = 2166136261;
@@ -64,6 +66,7 @@ export function buildRoster(params: {
         b.kind === "agent" &&
         b.status !== "offline" &&
         b.status !== "unknown" &&
+        b.team !== OFFICE_TEAMS.chats &&
         !b.id.startsWith("app:model:"),
     )
     .sort(

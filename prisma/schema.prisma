@@ -1419,6 +1419,8 @@ model OfficeSmokeBreak {
   participants Json
   transcript   Json?
   ideas        Json?
+  // { quiet: { [participantId]: reason } } - who couldn't speak and why.
+  notes        Json?
   emailTo      String?
   emailSentAt  DateTime?
   emailError   String?

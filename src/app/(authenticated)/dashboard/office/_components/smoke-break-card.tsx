@@ -28,6 +28,25 @@ import { SmokeBreakThread } from "./smoke-break-thread";
 export type SmokeBreaksData = RouterOutputs["office"]["getSmokeBreaks"];
 export type SmokeBreakNight = SmokeBreaksData["breaks"][number];
 
+// Who couldn't speak that night, and why (a model out of credits, a key
+// missing, a reply that never came).
+function QuietList({ night }: { night: SmokeBreakNight }) {
+  const entries = Object.entries(night.quiet ?? {});
+  if (entries.length === 0) return null;
+  const nameOf = (id: string) =>
+    night.participants.find((p) => p.id === id)?.name ?? id;
+  return (
+    <ul className="text-muted-foreground mt-1 flex flex-col gap-0.5 text-xs">
+      {entries.map(([id, reason]) => (
+        <li key={id}>
+          <span className="font-medium">{nameOf(id)}</span> stayed quiet:{" "}
+          {reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // Last night at the dumpster: the top ideas, who proposed them, whether
 // the morning email went out, and the knobs: replay it on the map, read
 // the whole thread, run one now, turn it or the email off.
@@ -120,9 +139,12 @@ export function SmokeBreakCard({
             )}
 
             {latest?.status === "failed" && (
-              <p className="text-destructive text-xs">
-                Last night fell apart: {latest.error ?? "unknown error"}
-              </p>
+              <div className="text-xs">
+                <p className="text-destructive">
+                  Last night fell apart: {latest.error ?? "unknown error"}
+                </p>
+                <QuietList night={latest} />
+              </div>
             )}
 
             {lastGood?.verdict ? (
@@ -182,6 +204,7 @@ export function SmokeBreakCard({
                     </li>
                   ))}
                 </ol>
+                <QuietList night={lastGood} />
                 <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
                   <Mail className="size-3.5 shrink-0" />
                   {lastGood.emailSentAt ? (
