@@ -31,6 +31,7 @@ import { pruneContext } from "./context/context-pruning";
 import {
   loadContextMessages,
   buildContext,
+  dropUnansweredUserTurns,
   toPrismaJson,
   runPostResponseTasks,
   sanitizeString,
@@ -461,9 +462,13 @@ export async function prepareAgentRun(
   const personaSwitchNoteRe =
     /^\[Your active personality was just (?:switched|turned off)[^\]]*\]\n\n/;
 
-  const dbMessages = incognito
+  const loadedMessages = incognito
     ? []
     : await loadContextMessages(conversationId, conversation.lastCompactionAt);
+  const dbMessages =
+    source === "cron"
+      ? dropUnansweredUserTurns(loadedMessages)
+      : loadedMessages;
   const aiMessages = buildContext(
     dbMessages,
     incognito ? null : conversation.lastCompactionSummary,
