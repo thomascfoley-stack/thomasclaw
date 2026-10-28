@@ -27,6 +27,8 @@ export function personaSystemPrompt(params: {
   ownerName: string;
   office: string;
   memory: string[];
+  // What the office combed through before the night (context.ts).
+  briefing: string;
   earlierIdeas: string[];
 }): string {
   const { participant: p } = params;
@@ -48,6 +50,9 @@ export function personaSystemPrompt(params: {
     `Who's in the office right now:\n${params.office}`,
     params.memory.length
       ? `\nWhat ${params.ownerName} has told the agents before:\n${params.memory.map((m) => `- ${m}`).join("\n")}`
+      : "",
+    params.briefing
+      ? `\nEverything the office knows from this week. Ground your ideas in it and name the specifics (accounts, people, numbers):\n${params.briefing}`
       : "",
     params.earlierIdeas.length
       ? `\nAlready pitched on earlier nights (don't repeat these, go somewhere new):\n${params.earlierIdeas.map((t) => `- ${t}`).join("\n")}`

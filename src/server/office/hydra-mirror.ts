@@ -73,6 +73,84 @@ export function renderOfficeBotDocument(params: {
   };
 }
 
+// One line of what a feed bot did, or one item it is waiting on the owner
+// for. Each becomes its own document, so the history accumulates in
+// HydraDB instead of being replaced by the bot's latest state.
+export type OfficeLine = {
+  bot: OfficeBot;
+  kind: "activity" | "waiting";
+  at: string | null;
+  text: string;
+};
+
+const MAX_LINES_PER_PUSH = 200;
+
+function lineKey(botId: string, kind: string, at: string | null, text: string) {
+  return `${botId}\u0000${kind}\u0000${at ?? ""}\u0000${text}`;
+}
+
+// Activity lines and waiting items that weren't in the previous snapshot.
+export function newOfficeLines(
+  previous: OfficeBot[],
+  next: OfficeBot[],
+): OfficeLine[] {
+  const seen = new Set<string>();
+  for (const b of previous) {
+    for (const a of b.recentActivity)
+      seen.add(lineKey(b.id, "activity", a.at, a.text));
+    for (const w of b.waitingOn)
+      seen.add(lineKey(b.id, "waiting", w.since, w.item));
+  }
+  const lines: OfficeLine[] = [];
+  for (const bot of next) {
+    for (const a of bot.recentActivity) {
+      if (!seen.has(lineKey(bot.id, "activity", a.at, a.text))) {
+        lines.push({ bot, kind: "activity", at: a.at, text: a.text });
+      }
+    }
+    for (const w of bot.waitingOn) {
+      if (!seen.has(lineKey(bot.id, "waiting", w.since, w.item))) {
+        lines.push({ bot, kind: "waiting", at: w.since, text: w.item });
+      }
+    }
+  }
+  return lines.slice(0, MAX_LINES_PER_PUSH);
+}
+
+export function renderOfficeLineDocument(params: {
+  feedId: string;
+  feedName: string;
+  line: OfficeLine;
+  receivedAt: Date;
+}): HydraAppSource {
+  const { line, feedName } = params;
+  const id = createHash("sha256")
+    .update(
+      lineKey(`${params.feedId}:${line.bot.id}`, line.kind, line.at, line.text),
+    )
+    .digest("hex")
+    .slice(0, 32);
+  const when = line.at ?? params.receivedAt.toISOString();
+  const text =
+    line.kind === "waiting"
+      ? `${stamp(line.at)}: ${line.bot.name} (${line.bot.team}, on ${feedName}) is waiting on the owner: ${line.text}`
+      : `${stamp(line.at)}: ${line.bot.name} (${line.bot.team}, on ${feedName}): ${line.text}`;
+  return {
+    id: `office_line_${id}`,
+    type: line.kind === "waiting" ? "office_waiting" : "office_activity",
+    title: `${line.bot.name}: ${line.text}`.slice(0, 160),
+    timestamp: when,
+    text,
+    additionalMetadata: {
+      entity: line.kind === "waiting" ? "office_waiting" : "office_activity",
+      feed: feedName.slice(0, 60),
+      team: line.bot.team.slice(0, 60),
+      bot: line.bot.name.slice(0, 60),
+      ...peopleTag(extractEmails(text)),
+    },
+  };
+}
+
 // The bots whose content differs from the previous snapshot (new ones too).
 export function changedOfficeBots(
   previous: OfficeBot[],
@@ -89,13 +167,17 @@ export async function mirrorOfficeBots(params: {
   feedId: string;
   feedName: string;
   bots: OfficeBot[];
+  lines?: OfficeLine[];
   receivedAt: Date;
 }): Promise<void> {
-  if (!isHydraConfigured() || params.bots.length === 0) return;
+  const lines = params.lines ?? [];
+  if (!isHydraConfigured()) return;
+  if (params.bots.length === 0 && lines.length === 0) return;
   const collection = hydraCollectionFor(params.instanceId);
-  const sources = params.bots.map((bot) =>
-    renderOfficeBotDocument({ ...params, bot }),
-  );
+  const sources = [
+    ...params.bots.map((bot) => renderOfficeBotDocument({ ...params, bot })),
+    ...lines.map((line) => renderOfficeLineDocument({ ...params, line })),
+  ];
   for (let i = 0; i < sources.length; i += HYDRA_MAX_APP_BATCH) {
     const batch = sources.slice(i, i + HYDRA_MAX_APP_BATCH);
     try {

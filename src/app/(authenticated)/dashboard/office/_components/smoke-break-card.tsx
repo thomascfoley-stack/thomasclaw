@@ -2,19 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  Cigarette,
-  Mail,
-  MessageSquareText,
-  Play,
-  Square,
-  Zap,
-} from "lucide-react";
+import { Cigarette, Mail, MessageSquareText, Play, Square } from "lucide-react";
 import { trpc, type RouterOutputs } from "~/clients/trpc";
-import {
-  showSuccessToast,
-  showTrpcErrorToast,
-} from "~/components/core/toast-notifications";
+import { showTrpcErrorToast } from "~/components/core/toast-notifications";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
@@ -22,11 +12,33 @@ import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import dayjs from "~/lib/dayjs";
+import { FreeTimeButton } from "./free-time-button";
 import { relative, stamp } from "./office-model";
 import { SmokeBreakThread } from "./smoke-break-thread";
 
 export type SmokeBreaksData = RouterOutputs["office"]["getSmokeBreaks"];
 export type SmokeBreakNight = SmokeBreaksData["breaks"][number];
+
+// What the office read before the night: proof the ideas come from the
+// real business, not from thin air.
+function ContextLine({ night }: { night: SmokeBreakNight }) {
+  const c = night.context;
+  if (!c) return null;
+  const parts = [
+    [c.memories, "memories"],
+    [c.knowledge, "knowledge docs"],
+    [c.radar, "Radar signals"],
+    [c.asks, "of your asks"],
+    [c.results, "task reports"],
+  ] as const;
+  const shown = parts.filter(([n]) => n > 0);
+  if (shown.length === 0) return null;
+  return (
+    <p className="text-muted-foreground text-xs">
+      Read first: {shown.map(([n, label]) => `${n} ${label}`).join(", ")}.
+    </p>
+  );
+}
 
 // Who couldn't speak that night, and why (a model out of credits, a key
 // missing, a reply that never came).
@@ -70,7 +82,6 @@ export function SmokeBreakCard({
   preview?: boolean;
 }) {
   const utils = trpc.useUtils();
-  const runNow = trpc.office.runSmokeBreakNow.useMutation();
   const setSettings = trpc.office.setSmokeBreakSettings.useMutation();
   const [threadOpen, setThreadOpen] = useState(false);
 
@@ -78,17 +89,6 @@ export function SmokeBreakCard({
   const running = latest?.status === "running";
   const lastGood = data?.breaks.find((b) => b.status === "succeeded") ?? null;
 
-  const handleRun = async () => {
-    try {
-      await runNow.mutateAsync();
-      showSuccessToast(
-        "They're heading out back. Give it a couple of minutes.",
-      );
-      await utils.office.getSmokeBreaks.invalidate();
-    } catch (err) {
-      showTrpcErrorToast(err);
-    }
-  };
   const handleSetting = async (patch: {
     enabled?: boolean;
     email?: boolean;
@@ -131,10 +131,28 @@ export function SmokeBreakCard({
                   : " Off."}
             </p>
 
-            {running && (
-              <div className="bg-muted/60 flex items-center gap-2 rounded-lg px-3 py-2 text-sm">
-                <Spinner className="size-4" />
-                Out back right now, started {relative(latest.startedAt, nowMs)}.
+            {running && latest && (
+              <div className="bg-primary/10 flex flex-col gap-1.5 rounded-lg px-3 py-2.5 text-sm">
+                <div className="flex items-center gap-2 font-medium">
+                  <Spinner className="size-4" />
+                  {latest.round > 0
+                    ? `Out back, round ${latest.round} of 3`
+                    : "Combing through everything before they head out"}
+                </div>
+                <ContextLine night={latest} />
+                {latest.transcript.length > 0 && (
+                  <p className="text-xs leading-snug">
+                    <span className="font-medium">
+                      {latest.transcript[latest.transcript.length - 1]?.speaker}
+                      :
+                    </span>{" "}
+                    {latest.transcript[latest.transcript.length - 1]?.text}
+                  </p>
+                )}
+                <p className="text-muted-foreground text-xs">
+                  Started {relative(latest.startedAt, nowMs)}. Watch it live on
+                  the map.
+                </p>
               </div>
             )}
 
@@ -149,6 +167,7 @@ export function SmokeBreakCard({
 
             {lastGood?.verdict ? (
               <div className="flex flex-col gap-2.5">
+                <ContextLine night={lastGood} />
                 <div className="text-xs">
                   <span className="font-medium">
                     {dayjs(lastGood.dayKey).format("ddd MMM D")}
@@ -289,20 +308,7 @@ export function SmokeBreakCard({
                   </Label>
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-8"
-                onClick={() => void handleRun()}
-                disabled={preview || runNow.isPending || running}
-              >
-                {runNow.isPending ? (
-                  <Spinner className="size-4" />
-                ) : (
-                  <Zap className="size-4" />
-                )}
-                Run now
-              </Button>
+              <FreeTimeButton live={running} disabled={preview} />
             </div>
           </>
         )}

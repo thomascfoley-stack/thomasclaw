@@ -19,6 +19,7 @@ import { LatestActivity } from "./latest-activity";
 import { OfficeFilters } from "./office-filters";
 import { OfficeStats } from "./office-stats";
 import { OfficeWorld } from "./office-world";
+import { FreeTimeButton } from "./free-time-button";
 import { SmokeBreakCard, type SmokeBreaksData } from "./smoke-break-card";
 import { WaitingInbox } from "./waiting-inbox";
 import {
@@ -53,16 +54,21 @@ export function OfficeScene({
   const [replayId, setReplayId] = useState<string | null>(null);
   const smokeQuery = trpc.office.getSmokeBreaks.useQuery(undefined, {
     enabled: !smokeBreaksPreview,
-    refetchInterval: 30_000,
+    // Every few seconds while a night is running, so lines land live.
+    refetchInterval: (query) =>
+      query.state.data?.breaks[0]?.status === "running" ? 4_000 : 30_000,
   });
   const smokeBreaks = smokeBreaksPreview ?? smokeQuery.data;
   const replayNight = replayId
     ? (smokeBreaks?.breaks.find((b) => b.id === replayId) ?? null)
     : null;
+  const liveNight =
+    smokeBreaks?.breaks[0]?.status === "running" ? smokeBreaks.breaks[0] : null;
   const hour = dayjs(nowMs).hour();
   const freeTime =
     (hour >= FREE_TIME_HOURS.from && hour < FREE_TIME_HOURS.until) ||
-    replayNight !== null;
+    replayNight !== null ||
+    liveNight !== null;
   const detailRef = useRef<HTMLDivElement>(null);
   const { bots, feed } = data;
 
@@ -164,7 +170,18 @@ export function OfficeScene({
             isHidden={isHidden}
             onPlaces={setPlaces}
             freeTime={freeTime}
-            replay={replayNight?.transcript ?? null}
+            replay={
+              liveNight
+                ? { lines: liveNight.transcript, live: true }
+                : replayNight
+                  ? { lines: replayNight.transcript, live: false }
+                  : null
+            }
+            toolbarEnd={
+              smokeBreaksPreview ? null : (
+                <FreeTimeButton live={liveNight !== null} />
+              )
+            }
             toolbarStart={
               <OfficeFilters
                 bots={bots}
