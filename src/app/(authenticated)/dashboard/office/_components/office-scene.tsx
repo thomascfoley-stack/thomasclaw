@@ -27,6 +27,17 @@ import {
   type Place,
 } from "./office-model";
 
+const GUIDE: [string, string][] = [
+  ["Desk, typing", "working on something now"],
+  ["Hand up, blue bubble", "waiting on you"],
+  ["Red bubble", "blocked on an error"],
+  ["Kitchen, lounge, yard", "idle, taking a break"],
+  ["Nap room", "idle over an hour"],
+  ["Tennis court", "the two idle longest"],
+  ["Cabinet", "a scheduled task; open drawer = running"],
+  ["Rack", "a connected source; lights chase while syncing"],
+];
+
 export function OfficeScene({ data }: { data: OfficeData }) {
   const isMobile = useIsMobile();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -67,7 +78,7 @@ export function OfficeScene({ data }: { data: OfficeData }) {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 p-3 md:p-4">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-3 md:p-5">
       <OfficeStats
         data={data}
         nowMs={nowMs}
@@ -80,14 +91,13 @@ export function OfficeScene({ data }: { data: OfficeData }) {
         team={team}
         status={status}
         onTeam={setTeam}
-        onStatus={setStatus}
       />
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <div className="min-w-0">
           {bots.length === 0 && (
             <p className="text-muted-foreground mb-2 text-sm">
-              No agents in the office yet. Start a{" "}
+              Nobody is in the office yet. Start a{" "}
               <Link href="/dashboard" className="underline">
                 chat
               </Link>
@@ -103,7 +113,7 @@ export function OfficeScene({ data }: { data: OfficeData }) {
           />
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-3 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto">
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
           {!isMobile && (
             <Card ref={detailRef} className="py-4" aria-label="Selected bot">
               <CardContent className="px-4">
@@ -118,18 +128,23 @@ export function OfficeScene({ data }: { data: OfficeData }) {
                   />
                 ) : (
                   <div>
-                    <div className="text-muted-foreground text-[11px] tracking-wider uppercase">
-                      Say hi
-                    </div>
-                    <p className="mt-1.5 text-sm">
-                      Walk up to a bot and press Enter, or click anyone on the
-                      map.
-                    </p>
+                    <h2 className="font-heading text-base font-semibold">
+                      Reading the floor
+                    </h2>
                     <p className="text-muted-foreground mt-1 text-xs">
-                      You&apos;ll see their role, current task, last active
-                      time, recent activity, anything waiting on you, and what
-                      you can do from here.
+                      Click anyone to see what they&apos;re on and what they
+                      need from you.
                     </p>
+                    <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
+                      {GUIDE.map(([what, means]) => (
+                        <div key={what} className="contents">
+                          <dt className="font-medium whitespace-nowrap">
+                            {what}
+                          </dt>
+                          <dd className="text-muted-foreground">{means}</dd>
+                        </div>
+                      ))}
+                    </dl>
                   </div>
                 )}
               </CardContent>
@@ -141,12 +156,6 @@ export function OfficeScene({ data }: { data: OfficeData }) {
       </div>
 
       <ActivityTicker bots={bots} nowMs={nowMs} onSelect={select} />
-      <p className="text-muted-foreground px-0.5 text-xs">
-        This app&apos;s agents update live. {feedName ?? "A connected platform"}
-        &apos;s bots update each time it pushes its status. Working, waiting and
-        blocked bots stay at their desks; idle ones take breaks, nap after 70
-        minutes, and the two longest-idle play tennis out back.
-      </p>
 
       {isMobile && (
         <Sheet

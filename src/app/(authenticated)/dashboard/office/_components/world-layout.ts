@@ -64,7 +64,9 @@ export type FurnitureKind =
   | "cooler"
   | "bookshelf"
   | "net"
-  | "mat";
+  | "mat"
+  | "cabinet"
+  | "rack";
 
 export type Furniture = {
   kind: FurnitureKind;
@@ -86,12 +88,25 @@ export type Spot = {
   back?: string;
 };
 
-export type Desk = { botId: string; x: number; y: number; seat: Spot };
+export type StationKind = "desk" | "cabinet" | "rack";
+// Where a bot lives on the map: a desk with a seat for an agent, a file
+// cabinet for a scheduled task, a data rack for an Assistant source.
+// `stand` is the tile the player walks to when visiting it.
+export type Station = {
+  botId: string;
+  kind: StationKind;
+  x: number;
+  y: number;
+  w: number;
+  seat: Spot | null;
+  stand: Pt;
+};
 
+export type Member = { id: string; kind: StationKind };
 export type TeamGroup = {
   team: string;
   source: "app" | "feed";
-  botIds: string[];
+  members: Member[];
 };
 
 export const CELL_WALL = 1;
@@ -107,7 +122,7 @@ export type World = {
   walk: Uint8Array;
   rooms: Room[];
   furniture: Furniture[];
-  desks: Map<string, Desk>;
+  stations: Map<string, Station>;
   spots: {
     beds: Spot[];
     coffee: Spot[];
@@ -129,12 +144,24 @@ const AMENITY_H = 7;
 const YARD_H = 13;
 const PER_ROW = 4;
 const PITCH = 4;
+const FIXTURE_PITCH = 3;
 const COUCH_BACK = "#8e3b46";
 
-function teamRoomSize(n: number) {
-  const c = Math.min(PER_ROW, Math.max(1, n));
-  const r = Math.max(1, Math.ceil(n / c));
-  return { c, r, w: Math.max(9, c * PITCH + 1), h: r * 3 + 2 };
+// Desks sit in rows of up to four; cabinets and racks line up in rows of
+// their own above them, against the wall.
+function teamRoomSize(members: Member[]) {
+  const agents = members.filter((m) => m.kind === "desk").length;
+  const fixtures = members.length - agents;
+  const c = Math.min(PER_ROW, Math.max(1, agents));
+  const r = agents ? Math.ceil(agents / c) : 0;
+  const w = Math.max(
+    9,
+    agents ? c * PITCH + 1 : 0,
+    fixtures ? Math.min(fixtures, 5) * FIXTURE_PITCH + 1 : 0,
+  );
+  const fc = Math.max(1, Math.floor((w - 1) / FIXTURE_PITCH));
+  const fr = fixtures ? Math.ceil(fixtures / fc) : 0;
+  return { c, r, fc, fr, w, h: fr * 2 + r * 3 + 2 };
 }
 
 function spot(
@@ -159,7 +186,13 @@ function spot(
 // Layout key <-> groups, so the map can be memoized on a plain string.
 export function layoutKeyOf(groups: TeamGroup[]): string {
   return groups
-    .map((g) => [g.team, g.source, g.botIds.join("\u0002")].join("\u0000"))
+    .map((g) =>
+      [
+        g.team,
+        g.source,
+        g.members.map((m) => `${m.kind}\u0003${m.id}`).join("\u0002"),
+      ].join("\u0000"),
+    )
     .join("\u0001");
 }
 
@@ -170,13 +203,21 @@ export function groupsOfKey(key: string): TeamGroup[] {
     return {
       team,
       source: source === "feed" ? "feed" : "app",
-      botIds: ids ? ids.split("\u0002") : [],
+      members: ids
+        ? ids.split("\u0002").map((m) => {
+            const [kind = "desk", id = ""] = m.split("\u0003");
+            return {
+              id,
+              kind: kind === "cabinet" || kind === "rack" ? kind : "desk",
+            };
+          })
+        : [],
     };
   });
 }
 
 export function buildWorld(groups: TeamGroup[]): World {
-  const sized = groups.map((g) => ({ g, ...teamRoomSize(g.botIds.length) }));
+  const sized = groups.map((g) => ({ g, ...teamRoomSize(g.members) }));
   const roomRows: (typeof sized)[] = [];
   let current: typeof sized = [];
   let used = 0;
@@ -235,7 +276,7 @@ export function buildWorld(groups: TeamGroup[]): World {
   const roomOf = new Int16Array(size).fill(-1);
   const rooms: Room[] = [];
   const furniture: Furniture[] = [];
-  const desks = new Map<string, Desk>();
+  const stations = new Map<string, Station>();
   const spots: World["spots"] = {
     beds: [],
     coffee: [],
@@ -290,6 +331,21 @@ export function buildWorld(groups: TeamGroup[]): World {
     floor: "hall",
     accent: "#9aa7c7",
   });
+  // Plants and a water cooler down the hallway spine, off the corridor rows.
+  const corridorRows = new Set(
+    corridors.flatMap((cy) => [cy - 1, cy, cy + 1, cy + 2, cy + 3]),
+  );
+  for (let cy = 2; cy < lastCorridor; cy += 5) {
+    if (corridorRows.has(cy)) continue;
+    put({
+      kind: cy % 10 === 2 ? "plant" : "cooler",
+      x: 1,
+      y: cy,
+      w: 1,
+      h: 1,
+      solid: true,
+    });
+  }
   for (const cy of corridors) {
     addRoom({
       kind: "hall",
@@ -309,7 +365,7 @@ export function buildWorld(groups: TeamGroup[]): World {
   }
 
   for (const p of placed) {
-    const { g, c } = p.s;
+    const { g, c, fc } = p.s;
     const accent = roomTheme(g.team).accent;
     addRoom({
       kind: "team",
@@ -323,17 +379,40 @@ export function buildWorld(groups: TeamGroup[]): World {
       accent,
     });
     door(p.x + Math.floor(p.w / 2) - 1, p.y + p.h, "hall");
+    const fixtures = g.members.filter((m) => m.kind !== "desk");
+    const agents = g.members.filter((m) => m.kind === "desk");
+    const fixtureCols = Math.min(fc, Math.max(1, fixtures.length));
+    const fixtureOffset = Math.floor(
+      (p.w - (fixtureCols * FIXTURE_PITCH + 1)) / 2,
+    );
+    fixtures.forEach((m, i) => {
+      const fx = p.x + 1 + fixtureOffset + (i % fixtureCols) * FIXTURE_PITCH;
+      const fy = p.y + Math.floor(i / fixtureCols) * 2;
+      put({ kind: m.kind, x: fx, y: fy, w: 2, h: 1, solid: true, accent });
+      stations.set(m.id, {
+        botId: m.id,
+        kind: m.kind,
+        x: fx,
+        y: fy,
+        w: 2,
+        seat: null,
+        stand: { x: fx, y: fy + 1 },
+      });
+    });
+    const deskTop = p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * 2;
     const offset = Math.floor((p.w - (c * PITCH + 1)) / 2);
-    g.botIds.forEach((botId, i) => {
+    agents.forEach((m, i) => {
       const dx = p.x + 1 + offset + (i % c) * PITCH;
-      const dy = p.y + 1 + Math.floor(i / c) * 3;
+      const dy = deskTop + Math.floor(i / c) * 3;
       put({ kind: "desk", x: dx, y: dy, w: 2, h: 1, solid: true, accent });
-      desks.set(botId, {
-        botId,
+      stations.set(m.id, {
+        botId: m.id,
+        kind: "desk",
         x: dx,
         y: dy,
+        w: 2,
         seat: spot(
-          `desk:${botId}`,
+          `desk:${m.id}`,
           dx,
           dy + 1,
           "up",
@@ -341,6 +420,7 @@ export function buildWorld(groups: TeamGroup[]): World {
           { x: (dx + 1) * TILE, y: (dy + 1) * TILE + 12 },
           "#4a3f63",
         ),
+        stand: { x: dx + 1, y: dy + 1 },
       });
     });
     put({ kind: "plant", x: p.x, y: p.y, w: 1, h: 1, solid: true });
@@ -685,7 +765,7 @@ export function buildWorld(groups: TeamGroup[]): World {
     walk,
     rooms,
     furniture,
-    desks,
+    stations,
     spots,
     spawn,
   };

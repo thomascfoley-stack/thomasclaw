@@ -9,6 +9,7 @@ import type { OfficeBot } from "./office-bot.schema";
 const bot: OfficeBot = {
   id: "feed:gus",
   source: "feed",
+  kind: "agent",
   name: "Gus",
   team: "GTM",
   role: "Runs outbound",

@@ -7,6 +7,7 @@ import {
 } from "./office-model";
 import {
   findPath,
+  TILE,
   tileCenter,
   tileOf,
   walkableAt,
@@ -113,8 +114,9 @@ export class WorldSim {
       }
     }
 
+    const seatOf = (id: string) => this.world.stations.get(id)?.seat ?? null;
     const idle = bots
-      .filter((b) => b.status === "idle" && this.world.desks.has(b.id))
+      .filter((b) => b.status === "idle" && seatOf(b.id))
       .map((b) => {
         const ms = msOf(b.lastActiveAt);
         return { b, mins: ms === null ? 0 : Math.max(0, (now - ms) / 60000) };
@@ -130,11 +132,11 @@ export class WorldSim {
     );
 
     for (const bot of bots) {
-      const desk = this.world.desks.get(bot.id);
-      if (!desk) continue;
+      const seat = seatOf(bot.id);
+      if (!seat) continue;
       let a = this.actors.get(bot.id);
       if (!a) {
-        const start = desk.seat.px;
+        const start = seat.px;
         a = {
           id: bot.id,
           x: start.x,
@@ -157,7 +159,7 @@ export class WorldSim {
         this.leave(a);
       } else if (bot.status !== "idle") {
         a.mode = "work";
-        this.go(a, desk.seat, "desk", move);
+        this.go(a, seat, "desk", move);
       } else if (napping.has(bot.id)) {
         a.mode = "nap";
         const bed =
@@ -167,7 +169,7 @@ export class WorldSim {
         const couch = bed ? null : this.free(this.world.spots.lounge, a.id, 0);
         if (bed) this.go(a, bed, "nap", move);
         else if (couch) this.go(a, couch, "lounge", move);
-        else this.go(a, desk.seat, "desk", move);
+        else this.go(a, seat, "desk", move);
       } else if (tennis.has(bot.id)) {
         a.mode = "tennis";
         const side =
@@ -228,20 +230,29 @@ export class WorldSim {
   approach(botId: string) {
     if (!this.motion) return;
     const bot = this.actors.get(botId);
-    const desk = this.world.desks.get(botId);
+    const station = this.world.stations.get(botId);
     const present = !!bot && !bot.hidden;
-    const target = present ? tileOf(bot) : desk ? desk.seat.tile : null;
-    if (!target) return;
     const p = this.player;
-    const path = findPath(this.world, tileOf(p), target, (t) => {
-      const d = Math.abs(t.x - target.x) + Math.abs(t.y - target.y);
-      return d === 1 && walkableAt(this.world, t.x, t.y);
-    });
-    if (!path) return;
-    p.faceTo = present
-      ? { x: bot.x, y: bot.y }
-      : { x: target.x * 16 + 8, y: target.y * 16 + 8 };
-    p.path = path.map(tileCenter);
+    if (present) {
+      const target = tileOf(bot);
+      const path = findPath(this.world, tileOf(p), target, (t) => {
+        const d = Math.abs(t.x - target.x) + Math.abs(t.y - target.y);
+        return d === 1 && walkableAt(this.world, t.x, t.y);
+      });
+      if (!path) return;
+      p.faceTo = { x: bot.x, y: bot.y };
+      p.path = path.map(tileCenter);
+    } else if (station) {
+      const path = findPath(this.world, tileOf(p), station.stand);
+      if (!path) return;
+      p.faceTo = {
+        x: (station.x + station.w / 2) * TILE,
+        y: station.y * TILE + 8,
+      };
+      p.path = path.map(tileCenter);
+    } else {
+      return;
+    }
     if (!p.path.length) this.face(p, p.faceTo);
   }
 
@@ -268,14 +279,16 @@ export class WorldSim {
       const top = a.place === "nap" ? a.y - 24 : a.y - 20;
       if (x >= a.x - 8 && x <= a.x + 8 && y >= top && y <= a.y + 3) return a.id;
     }
-    for (const desk of this.world.desks.values()) {
+    for (const st of this.world.stations.values()) {
+      const top = st.kind === "desk" ? st.y * TILE - 6 : st.y * TILE - 14;
+      const bottom = st.kind === "desk" ? (st.y + 2) * TILE : (st.y + 1) * TILE;
       if (
-        x >= desk.x * 16 &&
-        x < (desk.x + 2) * 16 &&
-        y >= desk.y * 16 - 6 &&
-        y < (desk.y + 2) * 16
+        x >= st.x * TILE &&
+        x < (st.x + st.w) * TILE &&
+        y >= top &&
+        y < bottom
       ) {
-        return desk.botId;
+        return st.botId;
       }
     }
     return null;
@@ -283,6 +296,9 @@ export class WorldSim {
 
   places(): Map<string, Place> {
     const out = new Map<string, Place>();
+    for (const st of this.world.stations.values()) {
+      if (st.kind !== "desk") out.set(st.botId, st.kind);
+    }
     for (const a of this.actors.values()) {
       if (a.id !== PLAYER_ID) out.set(a.id, a.hidden ? "away" : a.place);
     }
@@ -303,8 +319,8 @@ export class WorldSim {
       roll -= weight;
     }
     a.until = now + 20_000 + noise(seed + 1) * 30_000;
-    const desk = this.world.desks.get(a.id);
-    if (!desk) return;
+    const seat = this.world.stations.get(a.id)?.seat;
+    if (!seat) return;
     const spots = this.world.spots;
     const list =
       activity === "kitchen"
@@ -320,7 +336,7 @@ export class WorldSim {
                 : null;
     const spot = list ? this.free(list, a.id, noise(seed + 2)) : null;
     if (spot) this.go(a, spot, activity, move);
-    else this.go(a, desk.seat, "desk", move);
+    else this.go(a, seat, "desk", move);
   }
 
   private free(list: Spot[], id: string, r: number): Spot | null {

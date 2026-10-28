@@ -17,10 +17,12 @@ function bot(
   team: string,
   status: OfficeBot["status"],
   idleMinutes = 0,
+  kind: OfficeBot["kind"] = "agent",
 ): OfficeBot {
   return {
     id,
     source: "feed",
+    kind,
     name: id,
     team,
     role: null,
@@ -36,28 +38,56 @@ function bot(
 function groupsOf(bots: OfficeBot[]): TeamGroup[] {
   const map = new Map<string, TeamGroup>();
   for (const b of bots) {
-    const g = map.get(b.team) ?? { team: b.team, source: b.source, botIds: [] };
-    g.botIds.push(b.id);
+    const g = map.get(b.team) ?? {
+      team: b.team,
+      source: b.source,
+      members: [],
+    };
+    g.members.push({
+      id: b.id,
+      kind:
+        b.kind === "schedule"
+          ? "cabinet"
+          : b.kind === "source"
+            ? "rack"
+            : "desk",
+    });
     map.set(b.team, g);
   }
   return [...map.values()];
 }
 
 describe("buildWorld", () => {
+  const kinds: OfficeBot["kind"][] = ["agent", "schedule", "source"];
   const teams = Array.from({ length: 9 }, (_, t) =>
     Array.from({ length: (t % 7) + 1 }, (_, i) =>
-      bot(`t${t}-b${i}`, `Team ${t}`, "working"),
+      bot(
+        `t${t}-b${i}`,
+        `Team ${t}`,
+        "working",
+        0,
+        kinds[(t + i) % kinds.length],
+      ),
     ),
   ).flat();
   const world = buildWorld(groupsOf(teams));
 
-  it("gives every bot a desk", () => {
-    expect(world.desks.size).toBe(teams.length);
+  it("gives every bot a station of its kind", () => {
+    expect(world.stations.size).toBe(teams.length);
+    expect(world.stations.get("t1-b1")?.kind).toBe("rack");
+    expect(world.stations.get("t1-b0")?.kind).toBe("cabinet");
+    expect(world.stations.get("t0-b0")?.kind).toBe("desk");
   });
 
   it("can walk from the lobby to every desk and every break spot", () => {
     const targets = [
-      ...[...world.desks.values()].map((d) => d.seat),
+      ...[...world.stations.values()].flatMap((st) =>
+        st.seat ? [st.seat] : [],
+      ),
+      ...[...world.stations.values()].map((st) => ({
+        key: `stand:${st.botId}`,
+        tile: st.stand,
+      })),
       ...Object.values(world.spots).flat(),
     ];
     for (const spot of targets) {

@@ -40,9 +40,15 @@ export const officeBotAction = z.discriminatedUnion("kind", [
 ]);
 export type OfficeBotAction = z.infer<typeof officeBotAction>;
 
+// What stands on the floor for this bot: an avatar at a desk, a file
+// cabinet (a scheduled task) or a data rack (an Assistant source).
+export const officeBotKind = z.enum(["agent", "schedule", "source"]);
+export type OfficeBotKind = z.infer<typeof officeBotKind>;
+
 export const officeBot = z.object({
   id: z.string(),
   source: z.enum(["app", "feed"]),
+  kind: officeBotKind,
   name: z.string(),
   team: z.string(),
   role: z.string().nullable(),

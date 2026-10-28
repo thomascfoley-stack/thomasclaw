@@ -1,6 +1,7 @@
 import type { OfficeBot } from "./office-model";
 import { avatarSpec, drawAvatar, PLAYER_SPEC, type Pose } from "./sprites";
-import { penFor, type Pen } from "./world-tiles";
+import { drawCabinet, drawRack } from "./fixtures";
+import { drawSigns, penFor, type Pen } from "./world-tiles";
 import type { World } from "./world-layout";
 import { PLAYER_ID, type Actor, type WorldSim } from "./world-sim";
 
@@ -212,10 +213,17 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.drawImage(f.staticLayer, 0, 0);
 
-  for (const desk of world.desks.values()) {
-    const actor = sim.actors.get(desk.botId);
-    const present = !!actor && !actor.hidden && actor.place === "desk";
-    screen(p, desk.x, desk.y, f.bots.get(desk.botId), present, t);
+  for (const st of world.stations.values()) {
+    const bot = f.bots.get(st.botId);
+    if (st.kind === "desk") {
+      const actor = sim.actors.get(st.botId);
+      const present = !!actor && !actor.hidden && actor.place === "desk";
+      screen(p, st.x, st.y, bot, present, t);
+    } else if (st.kind === "cabinet") {
+      drawCabinet(p, st.x * 16, st.y * 16 - 14, bot, t);
+    } else {
+      drawRack(p, st.x * 16, st.y * 16 - 14, bot, t);
+    }
   }
 
   const visible = [...sim.actors.values()]
@@ -276,7 +284,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   }
 
   const tags: {
-    a: Actor;
+    a: Pick<Actor, "x" | "y">;
     label: string;
     y: number;
     tone: "plain" | "selected" | "player";
@@ -299,10 +307,26 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       rank: selected ? 1 : a.id === f.nearId ? 2 : a.place === "desk" ? 3 : 4,
     });
   }
+  for (const st of world.stations.values()) {
+    if (st.kind === "desk") continue;
+    const bot = f.bots.get(st.botId);
+    if (!bot || f.dim(bot)) continue;
+    const selected = st.botId === f.selectedId;
+    tags.push({
+      a: { x: (st.x + st.w / 2) * 16, y: st.y * 16 + 14 },
+      label: selected ? bot.name : shortName(bot.name),
+      y: st.y * 16 + 17,
+      tone: selected ? "selected" : "plain",
+      rank: selected ? 1 : 3,
+    });
+  }
   const drawn: Box[] = [];
   for (const tag of tags.sort((x, y) => x.rank - y.rank || x.a.y - y.a.y)) {
     nameTag(ctx, drawn, tag.label, tag.a.x, tag.y, f, tag.tone, tag.rank <= 2);
   }
+
+  // Signs hang on the wall above fixtures and bubbles, so they stay legible.
+  drawSigns(ctx, p, world, s, f.font);
 
   const near = f.nearId ? sim.actors.get(f.nearId) : undefined;
   if (near && f.nearId !== f.selectedId) {

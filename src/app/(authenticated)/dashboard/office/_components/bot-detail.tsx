@@ -4,18 +4,37 @@ import { X } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { BotActions } from "./bot-actions";
+import { drawFixturePortrait } from "./fixtures";
 import { PixelCanvas } from "./pixel-canvas";
 import { avatarSpec, drawPortrait } from "./sprites";
 import { StatusDot } from "./status-dot";
 import {
   byNewest,
   relative,
+  roomTheme,
   stamp,
   STATUS_LONG,
   WHERE,
   type OfficeBot,
   type Place,
 } from "./office-model";
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section>
+      <h3 className="text-muted-foreground mb-1.5 text-[11px] font-medium tracking-wider uppercase">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
 
 export function BotDetail({
   bot,
@@ -32,38 +51,53 @@ export function BotDetail({
   hiddenByFilter: boolean;
   onClose?: () => void;
 }) {
+  const theme = roomTheme(bot.team);
   const lastActive = relative(bot.lastActiveAt, nowMs);
-  const facts: [string, string][] = [
-    ["Where", WHERE[place]],
-    ["Current task", bot.currentTask ?? "None reported"],
-    [
-      "Last active",
-      `${stamp(bot.lastActiveAt)}${lastActive ? ` (${lastActive})` : ""}`,
-    ],
-  ];
   const waits = [...bot.waitingOn].sort(byNewest((w) => w.since));
   const activity = [...bot.recentActivity].sort(byNewest((a) => a.at));
+  const kindLabel =
+    bot.kind === "schedule"
+      ? "Scheduled task"
+      : bot.kind === "source"
+        ? "Source"
+        : bot.source === "feed"
+          ? (feedName ?? "Outside bot")
+          : "Agent";
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <div className="flex items-start gap-3">
-        <PixelCanvas
-          width={96}
-          height={120}
-          draw={(ctx, t) =>
-            drawPortrait(
-              ctx,
-              avatarSpec(bot.name),
-              t,
-              place === "nap",
-              place === "away",
-            )
-          }
-          className="bg-muted h-[90px] w-[72px] shrink-0 rounded-lg"
-        />
+        <div
+          className="flex size-[72px] shrink-0 items-end justify-center overflow-hidden rounded-xl"
+          style={{ background: theme.floor }}
+        >
+          <PixelCanvas
+            width={96}
+            height={120}
+            draw={(ctx, t) => {
+              if (bot.kind === "schedule" || bot.kind === "source") {
+                drawFixturePortrait(
+                  ctx,
+                  bot.kind === "schedule" ? "cabinet" : "rack",
+                  bot,
+                  t,
+                );
+              } else {
+                drawPortrait(
+                  ctx,
+                  avatarSpec(bot.name),
+                  t,
+                  place === "nap",
+                  place === "away",
+                );
+              }
+            }}
+            className="h-[72px] w-[58px]"
+          />
+        </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <h2 className="text-base leading-tight font-semibold break-words">
+            <h2 className="font-heading text-lg leading-tight font-semibold break-words">
               {bot.name}
             </h2>
             {onClose && (
@@ -79,83 +113,90 @@ export function BotDetail({
             )}
           </div>
           {bot.role && (
-            <p className="text-muted-foreground mt-0.5 text-xs">{bot.role}</p>
+            <p className="text-muted-foreground mt-0.5 text-xs leading-snug">
+              {bot.role}
+            </p>
           )}
-          <p className="text-muted-foreground mt-0.5 text-xs">
-            {bot.team} ·{" "}
-            {bot.source === "feed" ? (feedName ?? "Feed") : "This app"}
-          </p>
-          <Badge variant="outline" className="mt-1.5">
-            <StatusDot status={bot.status} />
-            {STATUS_LONG[bot.status]}
-          </Badge>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Badge variant="outline" className="gap-1.5">
+              <StatusDot status={bot.status} />
+              {STATUS_LONG[bot.status]}
+            </Badge>
+            <Badge variant="secondary" className="gap-1.5">
+              <span
+                aria-hidden
+                className="size-2 rounded-full"
+                style={{ background: theme.accent }}
+              />
+              {bot.team}
+            </Badge>
+            <Badge variant="secondary">{kindLabel}</Badge>
+          </div>
         </div>
       </div>
 
       <BotActions bot={bot} feedName={feedName} />
 
-      {facts.map(([label, value]) => (
-        <div key={label}>
-          <div className="text-muted-foreground text-[11px] tracking-wider uppercase">
-            {label}
-          </div>
-          <div className="mt-0.5 text-sm leading-snug">{value}</div>
-        </div>
-      ))}
+      <Section title="Right now">
+        <p className="bg-muted/60 rounded-lg px-3 py-2 text-sm leading-snug">
+          {bot.currentTask ?? "Nothing reported."}
+        </p>
+        <p className="text-muted-foreground mt-1.5 text-xs">
+          {WHERE[place]} · last active {stamp(bot.lastActiveAt)}
+          {lastActive ? ` (${lastActive})` : ""}
+        </p>
+      </Section>
 
-      <div>
-        <div className="text-muted-foreground text-[11px] tracking-wider uppercase">
-          Waiting on you
-        </div>
+      <Section
+        title={`Waiting on you${waits.length ? ` · ${waits.length}` : ""}`}
+      >
         {waits.length === 0 ? (
-          <p className="text-muted-foreground mt-0.5 text-sm">
-            Nothing from this bot.
+          <p className="text-muted-foreground text-sm">
+            Nothing from this one.
           </p>
         ) : (
-          <ul className="mt-1 flex flex-col gap-1.5">
+          <ul className="flex flex-col gap-1.5">
             {waits.map((w, i) => (
               <li
                 key={`${w.item}-${i}`}
-                className="bg-primary/10 rounded-md px-2 py-1.5"
+                className="rounded-lg border-l-2 bg-[#8ebfff]/10 py-1.5 pr-2 pl-3"
+                style={{ borderColor: "#8ebfff" }}
               >
-                <div className="text-muted-foreground text-[11px]">
-                  {stamp(w.since)}
-                </div>
                 <div className="text-sm leading-snug">{w.item}</div>
+                <div className="text-muted-foreground mt-0.5 text-[11px]">
+                  since {stamp(w.since)}
+                </div>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </Section>
 
-      <div>
-        <div className="text-muted-foreground text-[11px] tracking-wider uppercase">
-          Recent activity
-        </div>
+      <Section title="Recent activity">
         {activity.length === 0 ? (
-          <p className="text-muted-foreground mt-0.5 text-sm">
-            No recent activity.
-          </p>
+          <p className="text-muted-foreground text-sm">No recent activity.</p>
         ) : (
-          <ul className="mt-1 flex flex-col gap-1.5">
+          <ol className="relative ml-1.5 flex flex-col gap-2.5 border-l pl-3.5">
             {activity.map((a, i) => (
-              <li
-                key={`${a.at}-${i}`}
-                className="border-border border-l-2 pl-2"
-              >
-                <div className="text-muted-foreground text-[11px]">
+              <li key={`${a.at}-${i}`} className="relative">
+                <span
+                  aria-hidden
+                  className="bg-border absolute top-1.5 -left-[19px] size-2 rounded-full ring-2"
+                  style={{ ["--tw-ring-color" as string]: "var(--card)" }}
+                />
+                <div className="text-sm leading-snug break-words">{a.text}</div>
+                <div className="text-muted-foreground mt-0.5 text-[11px]">
                   {stamp(a.at)}
                 </div>
-                <div className="text-sm leading-snug break-words">{a.text}</div>
               </li>
             ))}
-          </ul>
+          </ol>
         )}
-      </div>
+      </Section>
 
       {hiddenByFilter && (
         <p className="text-muted-foreground text-xs">
-          This desk is hidden by the current filter.
+          Faded on the map by the current filter.
         </p>
       )}
     </div>

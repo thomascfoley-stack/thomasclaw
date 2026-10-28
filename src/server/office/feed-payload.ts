@@ -164,6 +164,7 @@ export function normalizeFeedPayload(
     bots.push({
       id: `feed:${id}`,
       source: "feed",
+      kind: "agent",
       name: text(raw.name, NAME_MAX) ?? "Unnamed bot",
       team: text(raw.team, NAME_MAX) ?? "Unassigned",
       role: text(raw.role, TEXT_MAX),

@@ -31,6 +31,7 @@ const feedRow = {
       {
         id: "feed:gus",
         source: "feed",
+        kind: "agent",
         name: "Gus",
         team: "GTM",
         role: null,

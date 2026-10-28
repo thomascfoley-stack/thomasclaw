@@ -140,7 +140,9 @@ describe("cronBot", () => {
     const bot = cronBot(job(), now);
     expect(bot.name).toBe("Summarize my inbox");
     expect(bot.status).toBe("idle");
-    expect(bot.role).toContain("next run Wed Oct 28, 9:00 AM PDT");
+    expect(bot.role).toBe(
+      "Next run Wed Oct 28, 9:00 AM PDT · runs on 0 9 * * 1-5",
+    );
     expect(bot.action).toEqual({
       kind: "schedule",
       jobId: "j1",
