@@ -86,7 +86,6 @@ function params(
     assistantMessageId: "msg_1",
     canResume: true,
     closeMcp: () => Promise.resolve(),
-    capturedError: () => null,
     segment: 3,
     invocationStartedAt: Date.now(),
     ...overrides,
@@ -138,7 +137,11 @@ describe("driveRunSegment", () => {
 
     await driveRunSegment(
       params(
-        fakeResult([step, step, { type: "finish", finishReason: "tool-calls" }]),
+        fakeResult([
+          step,
+          step,
+          { type: "finish", finishReason: "tool-calls" },
+        ]),
         controller,
       ),
     );
@@ -167,7 +170,9 @@ describe("driveRunSegment", () => {
     mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
 
     await driveRunSegment(
-      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+      params(
+        fakeResult([step, { type: "finish", finishReason: "tool-calls" }]),
+      ),
     );
 
     expect(mocks.fetch.mock.calls[0]![0]).toBe(
@@ -179,7 +184,9 @@ describe("driveRunSegment", () => {
     mocks.fetch.mockRejectedValue(new Error("network down"));
 
     await driveRunSegment(
-      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+      params(
+        fakeResult([step, { type: "finish", finishReason: "tool-calls" }]),
+      ),
     );
 
     expect(mocks.messageUpdate).toHaveBeenCalledWith({
@@ -201,7 +208,9 @@ describe("driveRunSegment", () => {
     });
 
     await driveRunSegment(
-      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+      params(
+        fakeResult([step, { type: "finish", finishReason: "tool-calls" }]),
+      ),
     );
 
     expect(mocks.messageUpdate).not.toHaveBeenCalled();
@@ -212,7 +221,9 @@ describe("driveRunSegment", () => {
     mocks.isRunAbortRequested.mockResolvedValue(true);
 
     await driveRunSegment(
-      params(fakeResult([step, { type: "finish", finishReason: "tool-calls" }])),
+      params(
+        fakeResult([step, { type: "finish", finishReason: "tool-calls" }]),
+      ),
     );
 
     expect(mocks.fetch).not.toHaveBeenCalled();
@@ -252,18 +263,50 @@ describe("driveRunSegment", () => {
     );
 
     expect(controller.signal.aborted).toBe(true);
-    // The interrupted call is checkpointed so the next segment sees it.
+    // The interrupted call is checkpointed as finished-with-an-error, so the
+    // next segment sees it and the chat doesn't show it running forever.
     expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
       where: { id: "msg_1", content: { equals: [] } },
       data: {
         content: [
           expect.objectContaining({
             toolCallId: "call_1",
-            state: "input-available",
+            state: "output-error",
+            errorText: expect.stringContaining("Interrupted") as string,
           }),
         ],
       },
     });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.markRunEnded).not.toHaveBeenCalled();
+  });
+
+  it("keeps going after a failed tool call when the budget cuts the run", async () => {
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await driveRunSegment(
+      params(
+        fakeResult([
+          {
+            type: "tool-call",
+            toolCallId: "call_1",
+            toolName: "COMPOSIO_REMOTE_WORKBENCH",
+            input: { code: "sleep(270)" },
+          },
+          {
+            type: "tool-error",
+            toolCallId: "call_1",
+            toolName: "COMPOSIO_REMOTE_WORKBENCH",
+            error: new Error("Execution timed out after 180s"),
+          },
+          step,
+          { type: "finish", finishReason: "tool-calls" },
+        ]),
+      ),
+    );
+
+    // A tool failure is the model's to handle, not a run failure: the
+    // budget-cut run still hands off to the next segment.
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     expect(mocks.markRunEnded).not.toHaveBeenCalled();
   });

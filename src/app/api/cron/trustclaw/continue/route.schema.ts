@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_RUN_SEGMENTS } from "~/server/api/routers/trustclaw/agent/run-segments";
+import { queuedCronJob } from "../execute/route.schema";
 
 export const cronContinueInput = z.object({
   jobId: z.string(),
@@ -13,6 +14,8 @@ export const cronContinueInput = z.object({
   // The run's start (its lastRunAt), carried across segments.
   now: z.string().datetime(),
   segment: z.number().int().min(2).max(MAX_RUN_SEGMENTS),
+  scheduledFor: z.string().datetime().optional(),
+  queue: z.array(queuedCronJob).default([]),
 });
 
 export type CronContinueInput = z.infer<typeof cronContinueInput>;

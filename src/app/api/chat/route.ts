@@ -216,8 +216,6 @@ export async function POST(request: Request) {
   }
 
   const streamId = crypto.randomUUID();
-  // Set by the response transform's onError; read by the background settle.
-  let capturedError: unknown = null;
   let result;
   // The run is driven by a server-side controller, NOT request.signal: closing
   // the tab or switching sessions detaches the viewer but the run continues in
@@ -306,9 +304,7 @@ export async function POST(request: Request) {
           content: { equals: [] },
         },
         data: {
-          content: [
-            { type: "text", text: parseAgentError(error) },
-          ],
+          content: [{ type: "text", text: parseAgentError(error) }],
         },
       })
       .catch(() => undefined);
@@ -327,7 +323,12 @@ export async function POST(request: Request) {
     throw error;
   }
 
-  after(() =>
+  // A promise, not a callback: after(() => ...) only starts once the response
+  // has finished streaming, so while a viewer watched the run its hard
+  // deadline and cross-instance stop poll were never armed - a long tool step
+  // ran into the platform kill and the run was lost. Driving it now reads the
+  // same stream alongside the viewer's copy.
+  after(
     driveRunSegment({
       result,
       runController,
@@ -339,7 +340,6 @@ export async function POST(request: Request) {
       assistantMessageId,
       canResume,
       closeMcp,
-      capturedError: () => capturedError,
       segment: 1,
       invocationStartedAt,
     }),
@@ -347,13 +347,12 @@ export async function POST(request: Request) {
 
   const streamContext = getStreamContext();
   // The agent's UI stream, text and tools alike, with the error parser
-  // attached (live viewers get the friendly error text, and the capture feeds
-  // the persisted error bubble).
+  // attached so live viewers get the friendly error text. It is NOT a run
+  // failure signal: the SDK calls onError for every failed tool call too, and
+  // treating those as fatal ended long runs at their checkpoint with no
+  // continuation. driveRunSegment reads real stream errors itself.
   const uiStream = result.toUIMessageStream({
-    onError: (error) => {
-      capturedError = error;
-      return parseAgentError(error);
-    },
+    onError: (error) => parseAgentError(error),
   });
   return createUIMessageStreamResponse({
     stream: uiStream,
@@ -363,10 +362,7 @@ export async function POST(request: Request) {
     ...(streamContext
       ? {
           consumeSseStream: ({ stream }) => {
-            void streamContext.createNewResumableStream(
-              streamId,
-              () => stream,
-            );
+            void streamContext.createNewResumableStream(streamId, () => stream);
           },
         }
       : {}),

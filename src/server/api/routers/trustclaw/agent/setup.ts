@@ -633,6 +633,10 @@ export async function prepareAgentRun(
     } satisfies SystemModelMessage,
     tools: allTools,
     stopWhen,
+    // Rate limits and overloads are the common transient failures, and the
+    // SDK's default 2 retries (2s, 4s) gave up on them; retries honor the
+    // provider's retry-after and stop when the run is aborted.
+    maxRetries: 4,
     onFinish: async (result) => {
       try {
         const { totalUsage, steps } = result;

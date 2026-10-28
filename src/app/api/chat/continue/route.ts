@@ -118,13 +118,19 @@ async function runContinuationSegment(p: {
     // Recall and skill selection should match the task, not the hidden
     // continuation prompt.
     const lastUser = await db.message.findFirst({
-      where: { conversationId: p.conversationId, role: "user", messageType: "regular" },
+      where: {
+        conversationId: p.conversationId,
+        role: "user",
+        messageType: "regular",
+      },
       orderBy: { createdAt: "desc" },
       select: { content: true },
     });
     const taskText = Array.isArray(lastUser?.content)
       ? (lastUser.content as Array<{ type?: unknown; text?: unknown }>)
-          .filter((part) => part?.type === "text" && typeof part.text === "string")
+          .filter(
+            (part) => part?.type === "text" && typeof part.text === "string",
+          )
           .map((part) => part.text as string)
           .join("\n")
       : "";
@@ -177,17 +183,18 @@ async function runContinuationSegment(p: {
       () => undefined,
     );
     await markRunEnded(p.conversationId, p.claimedAt).catch((err) =>
-      console.error("[chat/continue] markRunEnded after setup failure failed:", err),
+      console.error(
+        "[chat/continue] markRunEnded after setup failure failed:",
+        err,
+      ),
     );
     return;
   }
 
-  let capturedError: unknown = null;
+  // Tool failures also reach onError - they are not run failures, so nothing
+  // is captured here (see the same note in ../route.ts).
   const uiStream = result.toUIMessageStream({
-    onError: (error) => {
-      capturedError = error;
-      return parseAgentError(error);
-    },
+    onError: (error) => parseAgentError(error),
   });
   // Nobody holds this response open, but a viewer who reloads mid-segment
   // resumes from the resumable copy - so build it and drain the body.
@@ -218,7 +225,6 @@ async function runContinuationSegment(p: {
       assistantMessageId,
       canResume,
       closeMcp,
-      capturedError: () => capturedError,
       segment: p.segment,
       invocationStartedAt: p.invocationStartedAt,
     }),

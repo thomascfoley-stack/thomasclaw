@@ -13,6 +13,11 @@ import {
 import { runAgent } from "~/server/workers/agent-runner";
 import { requestDraftInput } from "./requestDraft.schema";
 
+// Inside the tRPC route's 120s maxDuration, with time left to clean up.
+const DRAFT_BUDGET_MS = 100_000;
+const DRAFT_TIMEOUT_NOTICE =
+  "The draft took too long and was stopped. Try Draft again.";
+
 // "Draft email" / "Draft text" from the account sheet (docs/
 // radar-redesign-plan.md 6.4): starts the user's own agent on a per-account
 // conversation with a hidden request. The agent reads the account with its
@@ -21,6 +26,7 @@ import { requestDraftInput } from "./requestDraft.schema";
 export const requestDraft = radarProcedure
   .input(requestDraftInput)
   .mutation(async ({ ctx, input }) => {
+    const startedAt = Date.now();
     const me = ctx.session.user;
     if (input.kind === "linkedin_touch" && !input.touch) {
       throw new TRPCError({
@@ -91,6 +97,14 @@ export const requestDraft = radarProcedure
     });
 
     const run = async () => {
+      // The draft runs inside this tRPC function, which the platform kills
+      // at its maxDuration: a kill skipped the release below, so the account
+      // read "A draft is already being written" for minutes and the draft
+      // never came. Stop the run in time to clean up instead.
+      const deadline = setTimeout(
+        () => claim.controller.abort(),
+        Math.max(0, startedAt + DRAFT_BUDGET_MS - Date.now()),
+      );
       try {
         await runAgent({
           instanceId: instance.id,
@@ -99,6 +113,7 @@ export const requestDraft = radarProcedure
           userMessage,
           userMessageType: "hidden",
           abortSignal: claim.controller.signal,
+          abortNotice: DRAFT_TIMEOUT_NOTICE,
         });
       } catch (error) {
         console.error(
@@ -106,6 +121,7 @@ export const requestDraft = radarProcedure
           error instanceof Error ? error.message : error,
         );
       } finally {
+        clearTimeout(deadline);
         await markRunEnded(conversation.id, claim.claimedAt);
       }
     };

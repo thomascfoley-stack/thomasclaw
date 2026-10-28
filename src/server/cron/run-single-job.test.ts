@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   cancelScheduledFire: vi.fn(),
   notifyInstanceDevices: vi.fn(),
   fetch: vi.fn(),
+  messageUpdateMany: vi.fn(),
+  messageFindUnique: vi.fn(),
+  messageUpdate: vi.fn(),
 }));
 
 vi.mock("~/env", () => ({
@@ -30,6 +33,11 @@ vi.mock("~/server/clients/db", () => ({
       create: mocks.runCreate,
       update: mocks.runUpdate,
       updateMany: mocks.runUpdateMany,
+    },
+    message: {
+      updateMany: mocks.messageUpdateMany,
+      findUnique: mocks.messageFindUnique,
+      update: mocks.messageUpdate,
     },
     $transaction: mocks.transaction,
   },
@@ -363,6 +371,111 @@ describe("runSingleCronJob", () => {
       segment: 2,
     });
     expect(finalizedRunStatus()).toBe("succeeded");
+  });
+});
+
+describe("runSingleCronJob with other jobs of the account queued", () => {
+  const params = {
+    jobId: "job_1",
+    invocationId: "inv_1",
+    trigger: "schedule" as const,
+    queue: [{ jobId: "job_2" }, { jobId: "job_3" }],
+  };
+
+  function fetchBody(call: number): Record<string, unknown> {
+    const init = mocks.fetch.mock.calls[call]![1] as RequestInit;
+    return JSON.parse(init.body as string) as Record<string, unknown>;
+  }
+
+  it("starts the next job once this run has finished", async () => {
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob(params);
+
+    expect(finalizedRunStatus()).toBe("succeeded");
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch.mock.calls[0]![0]).toBe(
+      "https://app.test/api/cron/trustclaw/execute",
+    );
+    expect(fetchBody(0)).toMatchObject({
+      jobId: "job_2",
+      invocationId: "inv_1",
+      queue: [{ jobId: "job_3" }],
+    });
+  });
+
+  it("starts the next job after a failed run too", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "done" }, "Rate limit exceeded."),
+    );
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob(params);
+
+    expect(finalizedRunStatus()).toBe("failed");
+    expect(fetchBody(0)).toMatchObject({ jobId: "job_2" });
+  });
+
+  it("carries the queue to the next segment instead of starting it", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob(params);
+
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch.mock.calls[0]![0]).toBe(
+      "https://app.test/api/cron/trustclaw/continue",
+    );
+    expect(fetchBody(0)).toMatchObject({ queue: params.queue });
+  });
+
+  it("skips a queued job it no longer holds and starts the one after", async () => {
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+    // The finalize release, then job_2's re-stamp (paused meanwhile), then
+    // job_3's.
+    mocks.jobUpdateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    await runSingleCronJob(params);
+
+    expect(fetchBody(0)).toMatchObject({ jobId: "job_3", queue: [] });
+  });
+
+  it("starts the next job when this one was taken over before it ran", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...job, lockedBy: "inv_other" });
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob(params);
+
+    expect(mocks.runCreate).not.toHaveBeenCalled();
+    expect(fetchBody(0)).toMatchObject({ jobId: "job_2" });
+  });
+});
+
+describe("runSingleCronJob failure notes", () => {
+  it("says why in the reply row when the chain ends unfinished", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "stalled" }),
+    );
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+    });
+
+    expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+      where: { id: "msg_1", content: { equals: [] } },
+      data: {
+        content: [{ type: "text", text: CRON_SEGMENT_ERRORS.stalled }],
+      },
+    });
   });
 });
 

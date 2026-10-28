@@ -180,6 +180,7 @@ const dynamicToolPartSchema = z.object({
   state: z.string(),
   input: z.unknown().optional(),
   output: z.unknown().optional(),
+  errorText: z.string().optional(),
 });
 
 export function reconstructMessages(
@@ -249,7 +250,11 @@ export function reconstructMessages(
         type: "tool-result" as const,
         toolCallId: tc.toolCallId,
         toolName: tc.toolName,
-        output: toToolResultOutput(tc.output),
+        output: toToolResultOutput(
+          tc.state === "output-error"
+            ? { error: tc.errorText ?? "Tool call failed" }
+            : tc.output,
+        ),
       })),
     });
   }

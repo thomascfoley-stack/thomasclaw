@@ -51,7 +51,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const { jobId, invocationId, trigger, nowOverride } = parsed.data;
+  const { jobId, invocationId, trigger, nowOverride, scheduledFor, queue } =
+    parsed.data;
 
   // Validate the fencing token before accepting - a stale dispatch whose lock
   // was reclaimed by a newer invocation must not run.
@@ -78,6 +79,8 @@ export async function POST(request: Request) {
       invocationId,
       trigger,
       ...(nowOverride ? { nowOverride } : {}),
+      ...(scheduledFor ? { scheduledFor } : {}),
+      queue,
     });
   } else {
     after(
@@ -86,6 +89,8 @@ export async function POST(request: Request) {
         invocationId,
         trigger,
         nowOverride,
+        scheduledFor,
+        queue,
       }),
     );
   }

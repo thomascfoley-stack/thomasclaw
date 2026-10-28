@@ -123,7 +123,9 @@ export type TurnPart =
       type: "dynamic-tool";
       toolName: string;
       input: Record<string, unknown>;
-      output: Record<string, unknown>;
+      output?: Record<string, unknown>;
+      // Set instead of output when the call failed or was interrupted.
+      errorText?: string;
     }
   | { type: "text"; text: string };
 
@@ -171,7 +173,7 @@ export function renderTurn(t: {
 
   let toolsText = "";
   for (const tool of tools) {
-    const line = `- ${tool.toolName}: input ${compactJson(tool.input, TOOL_PART_MAX)}; result ${compactJson(tool.output, TOOL_PART_MAX)}`;
+    const line = `- ${tool.toolName}: input ${compactJson(tool.input, TOOL_PART_MAX)}; result ${compactJson(tool.errorText !== undefined ? { error: tool.errorText } : tool.output, TOOL_PART_MAX)}`;
     if (toolsText.length + line.length > TOOLS_MAX) {
       toolsText += `\n- …and ${tools.length - toolsText.split("\n").filter(Boolean).length} more tool call(s)`;
       break;

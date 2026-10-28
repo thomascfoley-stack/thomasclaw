@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   queryRaw: vi.fn(),
   runUpdateMany: vi.fn(),
   jobUpdateMany: vi.fn(),
+  jobFindUnique: vi.fn(),
   fetch: vi.fn(),
 }));
 
@@ -27,7 +28,10 @@ vi.mock("~/server/clients/db", () => ({
   db: {
     $queryRaw: mocks.queryRaw,
     cronRun: { updateMany: mocks.runUpdateMany },
-    cronJob: { updateMany: mocks.jobUpdateMany },
+    cronJob: {
+      updateMany: mocks.jobUpdateMany,
+      findUnique: mocks.jobFindUnique,
+    },
   },
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/tools/cron-utils", () => ({
@@ -39,6 +43,12 @@ vi.mock("~/server/clients/qstash", () => ({
 }));
 vi.mock("~/server/api/routers/trustclaw/knowledge-service", () => ({
   syncDueUrlSources: vi.fn(),
+}));
+vi.mock("~/server/clients/job-queue", () => ({
+  isWorkerQueueEnabled: () => false,
+}));
+vi.mock("~/server/assistant/sources/sync-due", () => ({
+  syncDueAssistantSources: vi.fn(),
 }));
 
 import { GET } from "./route";
@@ -64,6 +74,7 @@ beforeEach(() => {
   mocks.queryRaw.mockResolvedValueOnce([claimedJob]).mockResolvedValueOnce([]);
   mocks.runUpdateMany.mockResolvedValue({ count: 0 });
   mocks.jobUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.jobFindUnique.mockResolvedValue(claimedJob);
   mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
 });
 
@@ -100,9 +111,52 @@ describe("GET /api/cron/trustclaw dispatch", () => {
     expect(await res.json()).toMatchObject({
       results: [{ jobId: "job_1", status: "dispatch_failed" }],
     });
-    expect(mocks.jobUpdateMany.mock.calls[0]![0]).toMatchObject({
+    // [0] re-stamps the lock before the dispatch, [1] releases it.
+    expect(mocks.jobUpdateMany.mock.calls[1]![0]).toMatchObject({
       where: { id: "job_1" },
       data: { lockedAt: null, lockedBy: null },
     });
+  });
+
+  it("starts only the first job of an account and queues the rest", async () => {
+    mocks.queryRaw.mockReset();
+    mocks.queryRaw
+      .mockResolvedValueOnce([
+        {
+          ...claimedJob,
+          id: "job_late",
+          scheduledFor: new Date("2026-10-22T15:00:00.000Z"),
+        },
+        {
+          ...claimedJob,
+          id: "job_early",
+          scheduledFor: new Date("2026-10-22T13:00:00.000Z"),
+        },
+        { ...claimedJob, id: "job_other", instanceId: "inst_2" },
+      ])
+      .mockResolvedValueOnce([]);
+
+    await GET(sweepRequest());
+
+    const bodies = mocks.fetch.mock.calls.map(
+      ([, init]) =>
+        JSON.parse((init as RequestInit).body as string) as {
+          jobId: string;
+          queue: Array<{ jobId: string }>;
+        },
+    );
+    expect(bodies).toHaveLength(2);
+    expect(bodies).toContainEqual(
+      expect.objectContaining({
+        jobId: "job_early",
+        scheduledFor: "2026-10-22T13:00:00.000Z",
+        queue: [
+          { jobId: "job_late", scheduledFor: "2026-10-22T15:00:00.000Z" },
+        ],
+      }),
+    );
+    expect(bodies).toContainEqual(
+      expect.objectContaining({ jobId: "job_other", queue: [] }),
+    );
   });
 });
