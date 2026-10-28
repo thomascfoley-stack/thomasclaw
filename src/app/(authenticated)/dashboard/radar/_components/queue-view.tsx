@@ -11,6 +11,7 @@ import { BriefStripSkeleton } from "./brief-strip.skeleton";
 import { CompetitorPressure } from "./competitor-pressure";
 import { FilterBar } from "./filter-bar";
 import { QueueList } from "./queue-list";
+import { QueueMarkToolbar } from "./queue-mark-toolbar";
 import { RadarEmptyState } from "./radar-empty-state";
 import { RulesSheet } from "./rules-sheet";
 import { ShareBriefDialog } from "./share-brief-dialog";
@@ -59,12 +60,15 @@ export function QueueView({
         <BriefStripSkeleton />
       )}
 
-      <FilterBar
-        params={params}
-        update={update}
-        asOfLabel={summary.asOfLabel}
-        showBand
-      />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <FilterBar
+          params={params}
+          update={update}
+          asOfLabel={summary.asOfLabel}
+          showBand
+        />
+        <QueueMarkToolbar params={params} update={update} />
+      </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6">
         <ErrorBoundary>

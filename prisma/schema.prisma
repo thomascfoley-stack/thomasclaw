@@ -1018,6 +1018,16 @@ model RadarCompany {
   triageUpdatedAt   DateTime? // when the status was last set; "done" lifts when newer activity arrives
   triageByEmail     String?
   ownerEmail        String? // the Radar user working the account
+  // Account mark (docs/radar-marks.md): a permanent team decision such as
+  // "in_crm" or "acted_on". A marked account is hidden from the queue, the
+  // feed, the brief and Slack for good (new activity never resurfaces it)
+  // until someone clears the mark. Its signals are still stored and tiered.
+  markedAs          String? // AccountMark: "in_crm" | "acted_on" | "customer" | "not_a_fit"
+  markedAt          DateTime?
+  markedByEmail     String?
+  markNote          String?
+  markSource        String? // "manual" | "bulk" | "crm_match" | "agent"
+  crmRef            String? // the CRM record matched when marked from HubSpot, e.g. "hubspot:12345"
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -1029,6 +1039,7 @@ model RadarCompany {
   @@index([tier, lastSignalAt(sort: Desc)])
   @@index([lastSignalAt(sort: Desc)])
   @@index([alertClaimToken])
+  @@index([markedAs])
   @@map("radar_company")
 }
 

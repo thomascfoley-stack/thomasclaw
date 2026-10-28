@@ -114,7 +114,7 @@ describe("feedSignalWhere", () => {
       actedAt: { gt: new Date(AS_OF.getTime() - 168 * HOUR) },
       status: "ready",
       qualityVerdict: "signal",
-      company: { is: { excludedAs: null } },
+      company: { is: { excludedAs: null, markedAs: null } },
     });
   });
 
@@ -149,6 +149,7 @@ describe("feedSignalWhere", () => {
     ).toEqual({
       is: {
         excludedAs: null,
+        markedAs: null,
         OR: [{ icpFit: { gte: 60 } }, { icpFit: null, hasIcpBuyer: true }],
       },
     });
@@ -162,7 +163,9 @@ describe("feedSignalWhere", () => {
       { qualityVerdict: null },
       { qualityVerdict: "unjudged" },
     ]);
-    expect(unjudged.company).toEqual({ is: { excludedAs: null } });
+    expect(unjudged.company).toEqual({
+      is: { excludedAs: null, markedAs: null },
+    });
     const noise = feedSignalWhere({ ...at, filter: "noise" });
     expect(noise).toMatchObject({
       status: "excluded",
@@ -197,6 +200,7 @@ describe("accountWhere / accountTiersFor", () => {
     expect(accountWhere({ asOf: AS_OF, window: "7d", icpOnly: false })).toEqual(
       {
         excludedAs: null,
+        markedAs: null,
         tier: { in: ["super", "hot", "warm"] },
         lastSignalAt: { gt: new Date(AS_OF.getTime() - 168 * HOUR) },
       },
@@ -209,6 +213,7 @@ describe("accountWhere / accountTiersFor", () => {
       accountWhere({ asOf: AS_OF, ...SCAN, window: "scan", icpOnly: false }),
     ).toEqual({
       excludedAs: null,
+      markedAs: null,
       tier: { in: ["super", "hot", "warm"] },
       signals: {
         some: {
@@ -224,6 +229,7 @@ describe("accountWhere / accountTiersFor", () => {
     expect(accountWhere({ asOf: AS_OF, window: "all", icpOnly: true })).toEqual(
       {
         excludedAs: null,
+        markedAs: null,
         tier: { not: null },
         OR: [{ icpFit: { gte: 60 } }, { icpFit: null, hasIcpBuyer: true }],
       },
@@ -249,7 +255,7 @@ describe("ceoLeadWhere", () => {
         { corroboratedAt: { gt: start } },
         { statusChangedAt: { gt: start } },
       ],
-      company: { is: { excludedAs: null } },
+      company: { is: { excludedAs: null, markedAs: null } },
     });
   });
 
@@ -261,7 +267,7 @@ describe("ceoLeadWhere", () => {
         icpOnly: false,
         includeExpired: true,
       }),
-    ).toEqual({ company: { is: { excludedAs: null } } });
+    ).toEqual({ company: { is: { excludedAs: null, markedAs: null } } });
   });
 
   it("keeps leads the latest scan opened or changed for the scan window", () => {
@@ -291,6 +297,7 @@ describe("ceoLeadWhere", () => {
     ).toEqual({
       is: {
         excludedAs: null,
+        markedAs: null,
         OR: [{ icpFit: { gte: 60 } }, { icpFit: null, hasIcpBuyer: true }],
       },
     });

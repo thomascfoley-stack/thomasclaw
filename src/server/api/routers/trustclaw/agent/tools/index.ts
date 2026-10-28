@@ -13,6 +13,7 @@ import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
 import { createRadarAddCompetitorTool } from "./radar/radar-add-competitor";
 import { createRadarCompetitorsTool } from "./radar/radar-competitors";
+import { createRadarMarkAccountTool } from "./radar/radar-mark-account";
 import { createRadarNoteTool } from "./radar/radar-note";
 import { createRadarProposeActionTool } from "./radar/radar-propose-action";
 import { createRadarQueueTool } from "./radar/radar-queue";
@@ -76,8 +77,10 @@ export function createCustomTools(
     tools.radar_note = createRadarNoteTool(radar);
     tools.radar_competitors = createRadarCompetitorsTool();
     // Adding a competitor is a write (a row plus an Apify roster scan).
-    if (!incognito)
+    if (!incognito) {
       tools.radar_add_competitor = createRadarAddCompetitorTool(radar);
+      tools.radar_mark_account = createRadarMarkAccountTool(radar);
+    }
     // Radar's HydraDB mirror (the team's shared collection) - a read, so it
     // stays on in incognito like hydra_search.
     if (hydra) tools.radar_search = createRadarSearchTool();

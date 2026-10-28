@@ -132,6 +132,30 @@ export const CATEGORY_MAX = 50;
 // Radar page links here when Apify refuses to start runs, plan-limit.ts).
 export const APIFY_BILLING_URL = "https://console.apify.com/billing";
 
+// Account marks (docs/radar-marks.md): permanent, team-wide decisions that
+// hide an account from the queue, the feed, the brief and Slack until the
+// mark is cleared. Order = menu order.
+export const ACCOUNT_MARKS = [
+  "in_crm",
+  "acted_on",
+  "customer",
+  "not_a_fit",
+] as const;
+export type AccountMark = (typeof ACCOUNT_MARKS)[number];
+export const ACCOUNT_MARK_LABELS: Record<
+  AccountMark,
+  { label: string; hint: string }
+> = {
+  in_crm: { label: "In CRM", hint: "Already in HubSpot or another CRM" },
+  acted_on: { label: "Acted on", hint: "Reached out or handled already" },
+  customer: { label: "Customer", hint: "Already a customer" },
+  not_a_fit: { label: "Not a fit", hint: "Never worth pursuing" },
+};
+export const MARK_SOURCES = ["manual", "bulk", "crm_match", "agent"] as const;
+export type MarkSource = (typeof MARK_SOURCES)[number];
+export const MARK_NOTE_MAX = 300;
+export const MARK_BULK_MAX = 500;
+
 // Verify HydraDB's LinkedIn slug on first run (runbook) and add it here.
 export const RADAR_SELF_COMPANY = {
   name: "HydraDB",

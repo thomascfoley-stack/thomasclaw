@@ -7,6 +7,8 @@ import {
   slackSharePayloadSchema,
 } from "./action-payloads";
 import {
+  ACCOUNT_MARK_LABELS,
+  ACCOUNT_MARKS,
   ACTION_KIND_LABELS,
   actionLabel,
   CEO_LEAD_STATUS_LABELS,
@@ -316,9 +318,18 @@ export type CompanyRow = Prisma.RadarCompanyGetPayload<{
     triageStatus: true;
     snoozedUntil: true;
     ownerEmail: true;
+    markedAs: true;
+    markedAt: true;
+    markedByEmail: true;
+    markNote: true;
     updatedAt: true;
   };
 }>;
+
+function markLabel(mark: string): string {
+  const m = member(ACCOUNT_MARKS, mark);
+  return m ? ACCOUNT_MARK_LABELS[m].label : mark;
+}
 
 export function companyDocument(r: CompanyRow): HydraAppSource {
   const tier = member(TIERS, r.tier);
@@ -359,6 +370,9 @@ export function companyDocument(r: CompanyRow): HydraAppSource {
           ? "Triage: marked done."
           : null,
       r.ownerEmail ? `Owner: ${r.ownerEmail}.` : null,
+      r.markedAs
+        ? `Marked ${markLabel(r.markedAs)}${r.markedByEmail ? ` by ${r.markedByEmail}` : ""}${r.markedAt ? ` on ${day(r.markedAt)}` : ""}${r.markNote ? `: ${r.markNote}` : ""}. Hidden from the queue and Slack; the team already handled it.`
+        : null,
     ]),
     additionalMetadata: tags("company", {
       company: r.name,

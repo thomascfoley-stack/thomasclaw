@@ -343,7 +343,7 @@ export async function loadQueue(a: {
       where: {
         firstSeenScanId: a.asOf.scanId,
         ...COUNTED_SIGNAL_WHERE,
-        company: { is: { excludedAs: null } },
+        company: { is: { excludedAs: null, markedAs: null } },
       },
     }),
   ]);
@@ -360,7 +360,7 @@ export async function loadQueue(a: {
   );
   const extra = missing.length
     ? await db.radarCompany.findMany({
-        where: { id: { in: missing }, excludedAs: null },
+        where: { id: { in: missing }, excludedAs: null, markedAs: null },
         select: queueCompanySelect,
       })
     : [];

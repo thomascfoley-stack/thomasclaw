@@ -159,8 +159,16 @@ export function feedSignalWhere(
         }
       : {}),
   };
+  // Marked accounts are hidden from the feed, but one account's own
+  // timeline (the account sheet) still shows its history.
   const company: Prisma.RadarSignalWhereInput = {
-    company: { is: { excludedAs: null, ...icpCompanyWhere(a.icpOnly) } },
+    company: {
+      is: {
+        excludedAs: null,
+        ...(a.companyId ? {} : { markedAs: null }),
+        ...icpCompanyWhere(a.icpOnly),
+      },
+    },
   };
   switch (a.filter ?? "signals") {
     case "signals":
@@ -198,6 +206,7 @@ export function accountWhere(
   const scope = windowScope(a);
   return {
     excludedAs: null,
+    markedAs: null,
     tier: a.window === "all" ? { not: null } : { in: ["super", "hot", "warm"] },
     ...(scope.kind === "since" ? { lastSignalAt: { gt: scope.start } } : {}),
     ...(scope.kind === "scan"
@@ -256,7 +265,9 @@ export function ceoLeadWhere(
   return {
     ...(a.includeExpired ? {} : { status: { not: "expired" } }),
     ...inWindow,
-    company: { is: { excludedAs: null, ...icpCompanyWhere(a.icpOnly) } },
+    company: {
+      is: { excludedAs: null, markedAs: null, ...icpCompanyWhere(a.icpOnly) },
+    },
   };
 }
 

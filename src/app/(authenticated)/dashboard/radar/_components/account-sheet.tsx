@@ -26,6 +26,7 @@ import {
 import { cn } from "~/lib/utils";
 import { RADAR_WINDOW_LABELS, TRIAGE_BAND_LABELS } from "~/server/radar/config";
 import { AccountActions } from "./account-actions";
+import { AccountMark } from "./account-mark";
 import { AccountHistory } from "./account-history";
 import { AccountLead } from "./account-lead";
 import { AccountPeople } from "./account-people";
@@ -197,6 +198,7 @@ export function AccountSheet({
             <div className="space-y-6 px-4 pb-6">
               <AccountWhy account={data} />
               <Separator />
+              <AccountMark account={data} />
               <AccountActions account={data} params={params} />
               <EmailDraftsCard account={data} />
               <Separator />

@@ -200,6 +200,10 @@ async function loadBatch(
           triageStatus: true,
           snoozedUntil: true,
           ownerEmail: true,
+          markedAs: true,
+          markedAt: true,
+          markedByEmail: true,
+          markNote: true,
           updatedAt: true,
         },
       });

@@ -199,9 +199,9 @@ export async function syncCeoLeads(a: {
     (
       await db.radarCompany.findMany({
         where: { id: { in: unique(signals.map((s) => s.companyId)) } },
-        select: { id: true, excludedAs: true },
+        select: { id: true, excludedAs: true, markedAs: true },
       })
-    ).map((c) => [c.id, c.excludedAs]),
+    ).map((c) => [c.id, c.excludedAs ?? (c.markedAs ? "marked" : null)]),
   );
 
   // Newest trigger per (competitor, company).

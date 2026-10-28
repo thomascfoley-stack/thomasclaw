@@ -199,6 +199,12 @@ function defaults(model: FakeModel, now: Date): FakeRow {
         linkedinUrl: null,
         domain: null,
         excludedAs: null,
+        markedAs: null,
+        markedAt: null,
+        markedByEmail: null,
+        markNote: null,
+        markSource: null,
+        crmRef: null,
         competitorId: null,
         icpFit: null,
         icpFitSource: null,
@@ -521,6 +527,27 @@ function matchValue(value: FakeValue, cond: FakeValue): boolean {
   return true;
 }
 
+// To-one relation filters ({ company: { is: {...} } }): the related row is
+// looked up by foreign key in the live fake tables.
+const TO_ONE_RELATIONS: Record<string, { model: FakeModel; fk: string }> = {
+  company: { model: "radarCompany", fk: "companyId" },
+};
+let relationTables: Record<FakeModel, FakeRow[]> | null = null;
+
+function matchesRelation(row: FakeRow, key: string, cond: FakeObject): boolean {
+  const rel = TO_ONE_RELATIONS[key];
+  if (!rel || !relationTables || !("is" in cond)) {
+    throw new Error(`fake-db: unsupported nested filter on "${key}"`);
+  }
+  const fk = row[rel.fk];
+  const target =
+    typeof fk === "string"
+      ? (relationTables[rel.model].find((r) => r.id === fk) ?? null)
+      : null;
+  if (cond.is === null) return target === null;
+  return target !== null && matchesWhere(target, cond.is);
+}
+
 export function matchesWhere(row: FakeRow, where: FakeValue): boolean {
   if (where === undefined || where === null) return true;
   if (!isObject(where)) throw new Error("fake-db: where must be an object");
@@ -542,7 +569,8 @@ export function matchesWhere(row: FakeRow, where: FakeValue): boolean {
       continue;
     }
     if (isObject(cond) && !isFilter(cond)) {
-      throw new Error(`fake-db: unsupported nested filter on "${key}"`);
+      if (!matchesRelation(row, key, cond)) return false;
+      continue;
     }
     if (!matchValue(row[key], cond)) return false;
   }
@@ -627,6 +655,7 @@ export function createFakeDb() {
   const tables = Object.fromEntries(
     FAKE_MODELS.map((m) => [m, [] as FakeRow[]]),
   ) as Record<FakeModel, FakeRow[]>;
+  relationTables = tables;
 
   const conflicts = (
     model: FakeModel,

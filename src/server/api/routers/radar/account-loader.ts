@@ -4,7 +4,12 @@ import moment from "moment-timezone";
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { listCompanyActions } from "~/server/radar/actions";
-import { RADAR_TIMING } from "~/server/radar/config";
+import {
+  ACCOUNT_MARK_LABELS,
+  ACCOUNT_MARKS,
+  MARK_SOURCES,
+  RADAR_TIMING,
+} from "~/server/radar/config";
 import { liveLeadWhere } from "~/server/radar/tiers";
 import {
   icpQualified,
@@ -61,6 +66,12 @@ const accountCompanySelect = {
   triageUpdatedAt: true,
   triageByEmail: true,
   ownerEmail: true,
+  markedAs: true,
+  markedAt: true,
+  markedByEmail: true,
+  markNote: true,
+  markSource: true,
+  crmRef: true,
 } satisfies Prisma.RadarCompanySelect;
 
 export type AccountPerson = {
@@ -119,6 +130,28 @@ export function groupDays(signals: readonly SignalLine[]): AccountDay[] {
     days.set(day, d);
   }
   return [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
+}
+
+// The account's mark (docs/radar-marks.md), or null when unmarked.
+function markOf(c: {
+  markedAs: string | null;
+  markedAt: Date | null;
+  markedByEmail: string | null;
+  markNote: string | null;
+  markSource: string | null;
+  crmRef: string | null;
+}) {
+  const mark = member(ACCOUNT_MARKS, c.markedAs);
+  if (!mark) return null;
+  return {
+    mark,
+    label: ACCOUNT_MARK_LABELS[mark].label,
+    at: c.markedAt,
+    byEmail: c.markedByEmail,
+    note: c.markNote,
+    source: member(MARK_SOURCES, c.markSource),
+    crmRef: c.crmRef,
+  };
 }
 
 export async function loadAccount(a: {
@@ -262,6 +295,7 @@ export async function loadAccount(a: {
       updatedAt: company.triageUpdatedAt,
       byEmail: company.triageByEmail,
     },
+    mark: markOf(company),
     actions,
   };
 }
