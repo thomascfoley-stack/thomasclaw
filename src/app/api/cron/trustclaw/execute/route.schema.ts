@@ -1,10 +1,20 @@
 import { z } from "zod";
 
+// A claimed job waiting for the run ahead of it on the same account.
+export const queuedCronJob = z.object({
+  jobId: z.string(),
+  scheduledFor: z.string().datetime().optional(),
+});
+
 export const executeJobInput = z.object({
   jobId: z.string(),
   invocationId: z.string(),
   trigger: z.enum(["schedule", "manual"]).default("schedule"),
   nowOverride: z.string().datetime().optional(),
+  // The occurrence a scheduled claim was for (it can be later today).
+  scheduledFor: z.string().datetime().optional(),
+  // The account's other claimed jobs, started one by one after this run.
+  queue: z.array(queuedCronJob).default([]),
 });
 
 export type ExecuteJobInput = z.infer<typeof executeJobInput>;
@@ -16,6 +26,8 @@ export const cronWorkerPayload = z.object({
   invocationId: z.string(),
   trigger: z.enum(["schedule", "manual"]).optional(),
   nowOverride: z.string().datetime().optional(),
+  scheduledFor: z.string().datetime().optional(),
+  queue: z.array(queuedCronJob).optional(),
 });
 
 export type CronWorkerPayload = z.infer<typeof cronWorkerPayload>;

@@ -2,10 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
-import {
-  continueCronJob,
-  handOffCronLock,
-} from "~/server/cron/run-single-job";
+import { continueCronJob, handOffCronLock } from "~/server/cron/run-single-job";
 import { cronContinueInput } from "./route.schema";
 
 // Same ceiling as /execute: each segment ends well inside it.
@@ -68,6 +65,8 @@ export async function POST(request: Request) {
       segment,
       conversationId,
       invocationStartedAt,
+      scheduledFor: body.data.scheduledFor,
+      queue: body.data.queue,
     }),
   );
   return Response.json({ continued: true }, { status: 202 });

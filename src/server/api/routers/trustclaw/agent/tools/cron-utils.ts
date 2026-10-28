@@ -1,17 +1,26 @@
 import { Cron } from "croner";
 
-export function computeNextRunAt(expression: string, timezone: string): Date {
+// The first fire after `from` (default: now).
+export function computeNextRunAt(
+  expression: string,
+  timezone: string,
+  from?: Date,
+): Date {
   const cron = new Cron(expression, { timezone });
-  const next = cron.nextRun();
+  const next = cron.nextRun(from);
   if (!next) {
     throw new Error("Invalid cron expression or no future runs");
   }
   return next;
 }
 
-export function computeNextRunSafe(expression: string, timezone: string): Date | null {
+export function computeNextRunSafe(
+  expression: string,
+  timezone: string,
+  from?: Date,
+): Date | null {
   try {
-    return computeNextRunAt(expression, timezone);
+    return computeNextRunAt(expression, timezone, from);
   } catch {
     return null;
   }

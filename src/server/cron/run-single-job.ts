@@ -20,6 +20,12 @@ import {
   sendTelegramMessageChunked,
 } from "~/server/clients/telegram";
 import { scheduleNextFire, cancelScheduledFire } from "~/server/clients/qstash";
+import {
+  dispatchCronQueue,
+  nextRunAfterRun,
+  type QueuedCronJob,
+} from "./dispatch";
+import { toPrismaJson } from "~/server/api/routers/trustclaw/agent/context/build-context";
 import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
 import { SMOKE_BREAK_JOB_KIND } from "~/server/office/smoke-break/job";
 import { runSmokeBreak } from "~/server/office/smoke-break/run";
@@ -99,6 +105,11 @@ interface RunSingleCronJobParams {
   // HTTP - it has no duration ceiling, but a run still gets segment budgets
   // and the MAX_RUN_SEGMENTS cap.
   continueInline?: boolean;
+  // The occurrence a scheduled claim was for (see dispatch.ts).
+  scheduledFor?: string;
+  // The account's other claimed jobs: started one by one once this run's
+  // chain ends, so one account never runs two jobs at once.
+  queue?: QueuedCronJob[];
 }
 
 export async function runSingleCronJob({
@@ -107,25 +118,43 @@ export async function runSingleCronJob({
   trigger,
   nowOverride,
   continueInline = false,
+  scheduledFor,
+  queue = [],
 }: RunSingleCronJobParams): Promise<void> {
   const invocationStartedAt = Date.now();
   const now = nowOverride ? new Date(nowOverride) : new Date();
 
-  const job = await loadJob(jobId);
-  // Deleted while queued, or claimed by someone else - not ours to run.
-  if (job?.lockedBy !== invocationId) return;
-
-  const run = await db.cronRun.create({
-    data: {
-      jobId: job.id,
-      instanceId: job.instanceId,
-      status: "running",
-      trigger,
-    },
-    select: { id: true },
+  const job = await loadJob(jobId).catch((error) => {
+    console.error(`[cron/run] job ${jobId} load failed:`, error);
+    return null;
   });
+  // Deleted while queued, or claimed by someone else - not ours to run.
+  if (job?.lockedBy !== invocationId) {
+    await startNextQueued(queue, invocationId);
+    return;
+  }
 
-  await runCronSegment({
+  const run = await db.cronRun
+    .create({
+      data: {
+        jobId: job.id,
+        instanceId: job.instanceId,
+        status: "running",
+        trigger,
+      },
+      select: { id: true },
+    })
+    .catch((error) => {
+      console.error(`[cron/run] job ${job.id} run row failed:`, error);
+      return null;
+    });
+  if (!run) {
+    await releaseLock(job, invocationId);
+    await startNextQueued(queue, invocationId);
+    return;
+  }
+
+  const ended = await runCronSegment({
     job,
     runId: run.id,
     invocationId,
@@ -135,7 +164,36 @@ export async function runSingleCronJob({
     conversationId: null,
     invocationStartedAt,
     continueInline,
+    scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
+    queue,
   });
+  if (ended === "ended") await startNextQueued(queue, invocationId);
+}
+
+// A run that never started still frees its job and re-arms its schedule.
+async function releaseLock(job: CronJobRow, invocationId: string) {
+  await db.cronJob
+    .updateMany({
+      where: { id: job.id, lockedBy: invocationId },
+      data: {
+        lockedAt: null,
+        lockedBy: null,
+        nextRunAt: job.enabled
+          ? computeNextRunSafe(job.expression, job.timezone)
+          : null,
+      },
+    })
+    .catch(() => undefined);
+}
+
+async function startNextQueued(
+  queue: QueuedCronJob[],
+  invocationId: string,
+): Promise<void> {
+  if (queue.length === 0) return;
+  await dispatchCronQueue(queue, invocationId).catch((error) =>
+    console.error("[cron/run] starting the next queued job failed:", error),
+  );
 }
 
 interface ContinueCronJobParams {
@@ -148,20 +206,24 @@ interface ContinueCronJobParams {
   segment: number;
   conversationId: string;
   invocationStartedAt: number;
+  scheduledFor?: string;
+  queue?: QueuedCronJob[];
 }
 
 // A later segment of a long run, after /api/cron/trustclaw/continue has taken
 // over the job's lock. Never throws (runs in after()).
 export async function continueCronJob(p: ContinueCronJobParams): Promise<void> {
+  const queue = p.queue ?? [];
   const job = await loadJob(p.jobId).catch((error) => {
     console.error(`[cron/run] job ${p.jobId} reload failed:`, error);
     return null;
   });
   if (job?.lockedBy !== p.invocationId) {
     await closeInterruptedRun(p.runId, { inputTokens: 0, outputTokens: 0 });
+    await startNextQueued(queue, p.invocationId);
     return;
   }
-  await runCronSegment({
+  const ended = await runCronSegment({
     job,
     runId: p.runId,
     invocationId: p.invocationId,
@@ -171,7 +233,10 @@ export async function continueCronJob(p: ContinueCronJobParams): Promise<void> {
     conversationId: p.conversationId,
     invocationStartedAt: p.invocationStartedAt,
     continueInline: false,
+    scheduledFor: p.scheduledFor ? new Date(p.scheduledFor) : null,
+    queue,
   });
+  if (ended === "ended") await startNextQueued(queue, p.invocationId);
 }
 
 // Pass a segmented run's lock to its next segment. The lock is re-stamped
@@ -204,6 +269,8 @@ interface CronSegment {
   conversationId: string | null;
   invocationStartedAt: number;
   continueInline: boolean;
+  scheduledFor: Date | null;
+  queue: QueuedCronJob[];
 }
 
 export type CronSegmentAction =
@@ -224,13 +291,16 @@ export function decideCronSegmentAction(
   return { kind: "fail", error: CRON_SEGMENT_ERRORS[end.kind] };
 }
 
-async function runCronSegment(s: CronSegment): Promise<void> {
+// "handed-off" when a later segment (another invocation) owns the run now;
+// "ended" when the run is settled and the account's next job can start.
+async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
   const { job } = s;
   const ctx: FinalizeContext = {
     job,
     runId: s.runId,
     invocationId: s.invocationId,
     now: s.now,
+    scheduledFor: s.scheduledFor,
   };
 
   // The smoke break is not an agent run: it is its own multi-model session
@@ -238,11 +308,12 @@ async function runCronSegment(s: CronSegment): Promise<void> {
   // row and settles them here.
   if (job.kind === SMOKE_BREAK_JOB_KIND) {
     await runSmokeBreakJob(ctx, s.invocationStartedAt);
-    return;
+    return "ended";
   }
 
   let outcome: GeneratedSegment;
   let conversationId: string;
+  let assistantMessageId: string | null = null;
   let closeMcp: () => Promise<void> = () => Promise.resolve();
   try {
     // The daily brief runs inside the Assistant thread, so it gets the
@@ -266,8 +337,8 @@ async function runCronSegment(s: CronSegment): Promise<void> {
             ...(s.conversationId ? { conversationId: s.conversationId } : {}),
           }),
     });
-    const { agent, messages, assistantMessageId, canResume } =
-      prepareResult.result;
+    const { agent, messages, canResume } = prepareResult.result;
+    assistantMessageId = prepareResult.result.assistantMessageId;
     conversationId = prepareResult.result.conversationId;
     closeMcp = prepareResult.result.closeMcp;
 
@@ -283,8 +354,10 @@ async function runCronSegment(s: CronSegment): Promise<void> {
     });
   } catch (error) {
     console.error(`[cron/run] job ${job.id} failed:`, error);
-    await settleFailure(ctx, parseAgentError(error), noTokens);
-    return;
+    const message = parseAgentError(error);
+    await fillEmptyReply(assistantMessageId, message);
+    await settleFailure(ctx, message, noTokens);
+    return "ended";
   } finally {
     // Aborts and zero-step provider errors never reach onFinish's
     // mcp.close - idempotent, so double-close on the happy path is fine.
@@ -298,8 +371,11 @@ async function runCronSegment(s: CronSegment): Promise<void> {
   const action = decideCronSegmentAction(outcome);
 
   if (action.kind === "fail") {
+    // Say why in the Scheduled tasks chat too - an empty reply row is hidden
+    // there, so a failed run otherwise looked like it never happened.
+    await fillEmptyReply(assistantMessageId, action.error);
     await settleFailure(ctx, action.error, tokens);
-    return;
+    return "ended";
   }
 
   if (action.kind === "succeed") {
@@ -309,7 +385,7 @@ async function runCronSegment(s: CronSegment): Promise<void> {
     } catch (error) {
       console.error(`[cron/run] job ${job.id} finalize failed:`, error);
       await settleFailure(ctx, parseAgentError(error), noTokens);
-      return;
+      return "ended";
     }
     if (job.instance.telegramChatId && text) {
       await sendTelegramMessageChunked(job.instance.telegramChatId, text).catch(
@@ -327,7 +403,7 @@ async function runCronSegment(s: CronSegment): Promise<void> {
         console.error("[cron/run] push delivery failed:", error),
       );
     }
-    return;
+    return "ended";
   }
 
   await recordSegmentTokens(s.runId, tokens);
@@ -341,22 +417,66 @@ async function runCronSegment(s: CronSegment): Promise<void> {
     ).catch(() => null);
     if (!lockedAt) {
       await closeInterruptedRun(s.runId, noTokens);
-      return;
+      return "ended";
     }
-    await runCronSegment({
+    return runCronSegment({
       ...next,
       lockedAt,
       segment: s.segment + 1,
       invocationStartedAt: Date.now(),
     });
-    return;
   }
 
   const handoff = await requestCronContinuation(next);
   if (handoff === "lost") {
     await closeInterruptedRun(s.runId, noTokens);
   } else if (handoff === "failed") {
+    await appendReplyNotice(
+      assistantMessageId,
+      CRON_SEGMENT_ERRORS.handoffFailed,
+    );
     await settleFailure(ctx, CRON_SEGMENT_ERRORS.handoffFailed, noTokens);
+  } else {
+    return "handed-off";
+  }
+  return "ended";
+}
+
+// The reply row of a run that failed before it said anything. Best-effort:
+// the run row already carries the error.
+async function fillEmptyReply(
+  messageId: string | null,
+  text: string,
+): Promise<void> {
+  if (!messageId) return;
+  try {
+    await db.message.updateMany({
+      where: { id: messageId, content: { equals: [] } },
+      data: { content: [{ type: "text", text }] },
+    });
+  } catch (error) {
+    console.error(`[cron/run] reply ${messageId} not updated:`, error);
+  }
+}
+
+async function appendReplyNotice(
+  messageId: string | null,
+  text: string,
+): Promise<void> {
+  if (!messageId) return;
+  try {
+    const row = await db.message.findUnique({
+      where: { id: messageId },
+      select: { content: true },
+    });
+    if (!row) return;
+    const parts = Array.isArray(row.content) ? row.content : [];
+    await db.message.update({
+      where: { id: messageId },
+      data: { content: toPrismaJson([...parts, { type: "text", text }]) },
+    });
+  } catch (error) {
+    console.error(`[cron/run] reply ${messageId} not updated:`, error);
   }
 }
 
@@ -380,6 +500,10 @@ async function requestCronContinuation(
         lockedAt: s.lockedAt?.toISOString() ?? null,
         now: s.now.toISOString(),
         segment: s.segment + 1,
+        ...(s.scheduledFor
+          ? { scheduledFor: s.scheduledFor.toISOString() }
+          : {}),
+        queue: s.queue,
       }),
       signal: AbortSignal.timeout(CONTINUE_REQUEST_TIMEOUT_MS),
     });
@@ -518,6 +642,8 @@ interface FinalizeContext {
   runId: string;
   invocationId: string;
   now: Date;
+  // The occurrence a scheduled claim was for; the next fire comes after it.
+  scheduledFor: Date | null;
 }
 
 async function finalizeSuccess({
@@ -525,6 +651,7 @@ async function finalizeSuccess({
   runId,
   invocationId,
   now,
+  scheduledFor,
   resultText,
   inputTokens,
   outputTokens,
@@ -534,7 +661,7 @@ async function finalizeSuccess({
   }): Promise<void> {
   // A paused job stays paused: no next fire, nextRunAt stays null.
   const nextRunAt = job.enabled
-    ? computeNextRunSafe(job.expression, job.timezone)
+    ? nextRunAfterRun(job.expression, job.timezone, scheduledFor)
     : null;
 
   await db.$transaction([
@@ -573,6 +700,7 @@ async function finalizeFailure({
   runId,
   invocationId,
   now,
+  scheduledFor,
   error,
   inputTokens,
   outputTokens,
@@ -583,7 +711,7 @@ async function finalizeFailure({
   const autoPause = job.enabled && failures >= AUTO_PAUSE_THRESHOLD;
   const nextRunAt =
     job.enabled && !autoPause
-      ? computeNextRunSafe(job.expression, job.timezone)
+      ? nextRunAfterRun(job.expression, job.timezone, scheduledFor)
       : null;
 
   await db.$transaction([

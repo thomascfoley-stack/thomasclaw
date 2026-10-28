@@ -2,6 +2,7 @@ import { Queue, Worker, type Job, type Processor } from "bullmq";
 import Redis from "ioredis";
 import { env } from "~/env";
 import type { MessageSource } from "~/server/api/routers/trustclaw/agent/setup";
+import type { QueuedCronJob } from "~/server/cron/dispatch";
 
 // BullMQ requires its Redis connections to use `maxRetriesPerRequest: null` -
 // its blocking commands (BRPOPLPUSH etc.) must not be torn down by ioredis's
@@ -45,6 +46,9 @@ export interface CronJobData {
   invocationId: string;
   trigger?: "schedule" | "manual";
   nowOverride?: string;
+  scheduledFor?: string;
+  // The account's other claimed jobs, started one by one after this run.
+  queue?: QueuedCronJob[];
 }
 
 export type QueueJobData = AgentJobData | CronJobData;

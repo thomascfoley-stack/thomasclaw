@@ -1,5 +1,7 @@
 import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
 import type { MessageSource } from "~/server/api/routers/trustclaw/agent/setup";
+import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
+import { db } from "~/server/clients/db";
 
 export interface RunAgentInput {
   instanceId: string;
@@ -11,6 +13,8 @@ export interface RunAgentInput {
   userMessageType?: "hidden";
   // Lets a caller (e.g. a hung-up voice session) cancel an in-flight run.
   abortSignal?: AbortSignal;
+  // Saved as the reply when abortSignal ends the run before it answered.
+  abortNotice?: string;
 }
 
 export interface RunAgentResult {
@@ -32,10 +36,11 @@ export interface RunAgentResult {
  * stays untouched.
  */
 export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
-  const { abortSignal, ...prepareParams } = input;
+  const { abortSignal, abortNotice, ...prepareParams } = input;
 
   const prepared = await prepareAgentRun(prepareParams);
-  const { agent, messages, conversationId, closeMcp } = prepared.result;
+  const { agent, messages, conversationId, closeMcp, assistantMessageId } =
+    prepared.result;
 
   try {
     const result = await agent.generate({
@@ -43,6 +48,20 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
       ...(abortSignal ? { abortSignal } : {}),
     });
     return { conversationId, text: result.text };
+  } catch (error) {
+    // onFinish never ran: say why in the reply row instead of leaving it
+    // empty (empty rows are hidden, so the run looked like it never happened).
+    const text =
+      abortSignal?.aborted && abortNotice
+        ? abortNotice
+        : parseAgentError(error);
+    await db.message
+      .updateMany({
+        where: { id: assistantMessageId, content: { equals: [] } },
+        data: { content: [{ type: "text", text }] },
+      })
+      .catch(() => undefined);
+    throw error;
   } finally {
     // onFinish closes MCP on a normal finish; an abort or a zero-step
     // provider error never reaches it (closeMcp is idempotent).

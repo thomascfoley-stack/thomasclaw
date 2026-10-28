@@ -88,7 +88,22 @@ export async function generateSegment(
   }
 
   const aborted = threw && p.abortController.signal.aborted;
-  if (aborted && steps.length > 0) {
+  if (errorMessage !== null) {
+    // The run failed before onFinish: say why in its reply row, like the web
+    // chat's error bubble, instead of leaving it empty (empty rows are hidden,
+    // so the turn looked like it never ran).
+    await db.message
+      .updateMany({
+        where: { id: p.assistantMessageId, content: { equals: [] } },
+        data: {
+          content: toPrismaJson([
+            ...assistantPartsFromSteps(steps),
+            { type: "text", text: errorMessage },
+          ]),
+        },
+      })
+      .catch(() => undefined);
+  } else if (aborted && steps.length > 0) {
     // onFinish never runs on an abort: keep the steps that did complete, so
     // the next segment (and the chat history) sees the work. The empty-row
     // filter makes this a no-op if onFinish already settled the row.

@@ -105,6 +105,7 @@ export async function recoverExpiredLeases(now: Date): Promise<{
   escalations: number;
   ceoLeads: number;
   notices: number;
+  actions: number;
   unknown: number;
 }> {
   const cutoff = minutesAgo(now, RADAR_PUBLISH.leaseMinutes);
@@ -244,7 +245,41 @@ export async function recoverExpiredLeases(now: Date): Promise<{
     }
   }
 
-  return { signals: signals.count, escalations, ceoLeads, notices, unknown };
+  // Actions (Slack shares, Gmail drafts) whose sending function died after
+  // the claim: never marked as sending -> provably not sent, back to
+  // approved so the user can send again; marked -> the outcome is unknown and
+  // is never retried automatically. Either way the row stops spinning.
+  const actionsReleased = await db.radarAction.updateMany({
+    where: { status: "sending", sendingAt: null, claimedAt: { lt: cutoff } },
+    data: {
+      status: "approved",
+      claimToken: null,
+      claimedAt: null,
+      error: "released: the send never started",
+    },
+  });
+  const actionsUnknown = await db.radarAction.updateMany({
+    where: {
+      status: "sending",
+      sendingAt: { not: null },
+      claimedAt: { lt: cutoff },
+    },
+    data: { status: "unknown", error: "unknown: the send was interrupted" },
+  });
+  if (actionsUnknown.count > 0) {
+    console.warn(
+      `[radar] ${actionsUnknown.count} actions may not have been sent (unknown outcome)`,
+    );
+  }
+
+  return {
+    signals: signals.count,
+    escalations,
+    ceoLeads,
+    notices,
+    actions: actionsReleased.count + actionsUnknown.count,
+    unknown,
+  };
 }
 
 // ---- catch-up (production, cron/qstash ticks only) ----
@@ -545,7 +580,7 @@ export async function runRadarTick(
     await step("leases", async () => {
       const r = await recoverExpiredLeases(now);
       report.leasesRecovered =
-        r.signals + r.escalations + r.ceoLeads + r.notices;
+        r.signals + r.escalations + r.ceoLeads + r.notices + r.actions;
     });
   }
 

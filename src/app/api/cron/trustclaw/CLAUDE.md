@@ -4,7 +4,7 @@
 
 One scheduled job = one agent run = one `CronRun` history row (a long run spans several **segments**, see below). Two schedulers coexist race-safely over the same DB locks:
 
-1. **Sweeper (always on):** Vercel Cron hits `GET /api/cron/trustclaw` (configured in `vercel.json`). It claims due jobs atomically and dispatches one `POST /api/cron/trustclaw/execute` invocation **per job**. Every self-call (this dispatch, Run now, segment continues) is addressed with `selfUrl` (`~/server/clients/self-url.ts`): `VERCEL_PROJECT_PRODUCTION_URL` on Vercel, `NEXT_PUBLIC_APP_URL` when self-hosted, because `NEXT_PUBLIC_APP_URL` can name a host that doesn't serve this project.
+1. **Sweeper (always on):** Vercel Cron hits `GET /api/cron/trustclaw` (configured in `vercel.json`). It claims due jobs atomically and dispatches one `POST /api/cron/trustclaw/execute` invocation **per job**, but **one account's jobs run one after another** (`~/server/cron/dispatch.ts`): the sweep starts each account's first job with the rest as `queue`, and every run starts the next queued job when its chain ends (success, failure or lost lock). A same-minute burst of one account's jobs shared one conversation and one model key and all hit the provider's rate limit. When the daily Vercel cron is the only scheduler (on Vercel, no QStash, no worker), the sweep claims every job due before the next sweep (`sweepLookaheadMs`, 23h) and passes the claimed occurrence as `scheduledFor`; finalize computes the next fire after it (`nextRunAfterRun`), so a weekday 15:00 UTC job runs at that day's ~14:36 sweep instead of a day late. Every self-call (this dispatch, Run now, segment continues) is addressed with `selfUrl` (`~/server/clients/self-url.ts`): `VERCEL_PROJECT_PRODUCTION_URL` on Vercel, `NEXT_PUBLIC_APP_URL` when self-hosted, because `NEXT_PUBLIC_APP_URL` can name a host that doesn't serve this project.
 2. **QStash push (env-gated):** when `QSTASH_TOKEN` is set, each run schedules the job's next fire as a delayed one-shot QStash message targeting `POST /api/cron/qstash`. Exact-minute delivery even when the Vercel sweeper is infrequent (Hobby = daily). Without the env vars everything no-ops and the sweeper is the only scheduler.
 
 ## Architecture
@@ -80,7 +80,9 @@ Jobs use DB-level locking via atomic `UPDATE ... WHERE` to prevent duplicates:
 | Missed tick / lost QStash delivery | Sweeper claims past-due jobs; chain-heal re-arms future ones |
 | Job disabled while running | Toggle clears lock; running agent's fenced release is a no-op |
 | Job deleted while running | Row gone; release updates 0 rows; CronRun rows cascade away |
-| Poisoned job | Isolated: one execute invocation per job, no batchmates |
+| Poisoned job | Isolated: one execute invocation per job, no batchmates; its end (even a failure) starts the account's next queued job |
+| Several jobs of one account due together | Queued: they run one at a time, each re-stamps its lock when it starts |
+| A run fails or ends unfinished | The CronRun row and the Scheduled tasks reply row both say why (an empty reply row is hidden in the chat) |
 
 ## Key Files
 

@@ -20,6 +20,11 @@ import {
 } from "~/server/clients/redis";
 import { stripToolResultEchoes } from "~/server/api/routers/trustclaw/agent/strip-tool-echoes";
 import {
+  INTERRUPTED_TOOL_ERROR,
+  settleToolError,
+  toolErrorText,
+} from "~/server/api/routers/trustclaw/agent/step-parts";
+import {
   toPlainRecordSafe,
   toPrismaJson,
 } from "~/server/api/routers/trustclaw/agent/context/build-context";
@@ -44,8 +49,6 @@ interface DriveRunSegmentParams {
   assistantMessageId: string;
   canResume: boolean;
   closeMcp: () => Promise<void>;
-  // Set by the UI stream's onError; read once the run has settled.
-  capturedError: () => unknown;
   segment: number;
   invocationStartedAt: number;
 }
@@ -128,6 +131,11 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
           }
           break;
         }
+        case "tool-error": {
+          const toolPart = toolPartByCallId.get(part.toolCallId);
+          if (toolPart) settleToolError(toolPart, toolErrorText(part.error));
+          break;
+        }
         case "finish-step":
           completedSteps++;
           break;
@@ -148,7 +156,6 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
     clearTimeout(hardDeadline);
   }
 
-  runError = runError ?? p.capturedError();
   const aborted = p.runController.signal.aborted;
   const userStopped = aborted && !budgetExpired;
   const emptyRow = { id: p.assistantMessageId, content: { equals: [] } };
@@ -159,6 +166,13 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
     // The empty-row filter makes this a no-op if onFinish already settled
     // the row with the completed steps.
     const text = stripToolResultEchoes(partialText).trim();
+    // A call still in flight when the run was cut never returns: saved as
+    // running it would spin in the chat forever.
+    for (const toolPart of partialToolParts) {
+      if (toolPart.state === "input-available") {
+        settleToolError(toolPart, INTERRUPTED_TOOL_ERROR);
+      }
+    }
     const stoppedParts: Array<Record<string, unknown>> = [
       ...partialToolParts,
       ...(text ? [{ type: "text", text }] : []),
