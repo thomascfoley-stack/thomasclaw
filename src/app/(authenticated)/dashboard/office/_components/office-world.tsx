@@ -53,6 +53,8 @@ const PHONE_MIN_SCALE = 1.35;
 const EDGE = 80;
 const DRAG_THRESHOLD = 5;
 const TIP_W = 224;
+const HEAR_RANGE = 46;
+const HINT_KEY = "office:hint-seen";
 const TIP_H = 96;
 
 function groupBots(bots: OfficeBot[]): TeamGroup[] {
@@ -128,6 +130,7 @@ export function OfficeWorld({
   const [font, setFont] = useState("system-ui, sans-serif");
   const [night, setNight] = useState(false);
   const [tip, setTip] = useState<Tip | null>(null);
+  const [hint, setHint] = useState(false);
   const latest = useRef({
     bots: new Map<string, OfficeBot>(),
     selectedId,
@@ -175,6 +178,11 @@ export function OfficeWorld({
   }, [sim, bots]);
 
   useEffect(() => {
+    try {
+      setHint(!localStorage.getItem(HINT_KEY));
+    } catch {
+      setHint(false);
+    }
     setFont(uiFont());
     setNight(isNight());
     const id = window.setInterval(() => setNight(isNight()), 10 * 60 * 1000);
@@ -271,6 +279,7 @@ export function OfficeWorld({
           nearId: sim.nearestBot(),
           dim: l.isHidden,
           font,
+          speaking: sim.motion ? sim.nearby(HEAR_RANGE, 3) : [],
         });
         const player = sim.player;
         if (!player.path.length || drag.current) return;
@@ -422,6 +431,35 @@ export function OfficeWorld({
         </div>
       </div>
 
+      {hint && (
+        <div className="bg-primary/10 flex items-center gap-3 border-b px-3 py-2 text-xs">
+          <span className="min-w-0 flex-1">
+            <span className="font-medium">
+              Walk up to anyone and they tell you what they&apos;re on.
+            </span>{" "}
+            <span className="text-muted-foreground">
+              {isMobile
+                ? "Tap the floor to walk, tap a bot to open it."
+                : "Click the map, then arrow keys or WASD to walk; Enter opens whoever is next to you."}
+            </span>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 px-2"
+            onClick={() => {
+              setHint(false);
+              try {
+                localStorage.setItem(HINT_KEY, "1");
+              } catch {
+                // Private mode: the hint just shows again next time.
+              }
+            }}
+          >
+            Got it
+          </Button>
+        </div>
+      )}
       <div
         ref={scrollRef}
         className="relative overflow-auto overscroll-contain"

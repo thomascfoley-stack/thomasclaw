@@ -27,6 +27,8 @@ import {
   type Place,
 } from "./office-model";
 
+const SEEN_KEY = "office:inbox-seen";
+
 export function OfficeScene({ data }: { data: OfficeData }) {
   const isMobile = useIsMobile();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -34,6 +36,9 @@ export function OfficeScene({ data }: { data: OfficeData }) {
   const [status, setStatus] = useState<BotStatus | "all">("all");
   const [nowMs, setNowMs] = useState(() => dayjs().valueOf());
   const [places, setPlaces] = useState<Map<string, Place>>(() => new Map());
+  // When the inbox was last looked at, from the previous visit: items newer
+  // than this are marked. The mark is written when the page is left.
+  const [seenAt, setSeenAt] = useState<number | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const { bots, feed } = data;
 
@@ -44,6 +49,45 @@ export function OfficeScene({ data }: { data: OfficeData }) {
     );
     return () => window.clearInterval(clock);
   }, []);
+
+  useEffect(() => {
+    try {
+      const stored = Number(localStorage.getItem(SEEN_KEY));
+      setSeenAt(Number.isFinite(stored) && stored > 0 ? stored : 0);
+    } catch {
+      setSeenAt(null);
+    }
+    const markSeen = () => {
+      try {
+        localStorage.setItem(SEEN_KEY, String(dayjs().valueOf()));
+      } catch {
+        // Private mode: nothing to remember.
+      }
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") markSeen();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", markSeen);
+    return () => {
+      markSeen();
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", markSeen);
+    };
+  }, []);
+
+  // The tab title carries the count, so it reads from any other tab. Set
+  // again a moment later and on every clock tick, because streamed page
+  // metadata can overwrite it once after load.
+  const waitingCount = bots.reduce((n, b) => n + b.waitingOn.length, 0);
+  useEffect(() => {
+    const title = waitingCount ? `(${waitingCount}) Bot Office` : "Bot Office";
+    document.title = title;
+    const again = window.setTimeout(() => {
+      document.title = title;
+    }, 1500);
+    return () => window.clearTimeout(again);
+  }, [waitingCount, nowMs]);
 
   const isHidden = (bot: OfficeBot) =>
     (team !== "all" && bot.team !== team) ||
@@ -68,6 +112,9 @@ export function OfficeScene({ data }: { data: OfficeData }) {
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-3 md:p-5">
+      <title>
+        {waitingCount ? `(${waitingCount}) Bot Office` : "Bot Office"}
+      </title>
       <OfficeStats
         data={data}
         nowMs={nowMs}
@@ -119,7 +166,14 @@ export function OfficeScene({ data }: { data: OfficeData }) {
               </CardContent>
             </Card>
           )}
-          <WaitingInbox bots={bots} selectedId={selectedId} onSelect={select} />
+          <WaitingInbox
+            bots={bots}
+            nowMs={nowMs}
+            seenAt={seenAt}
+            feedName={feedName}
+            selectedId={selectedId}
+            onSelect={select}
+          />
           <LatestActivity
             bots={bots}
             nowMs={nowMs}

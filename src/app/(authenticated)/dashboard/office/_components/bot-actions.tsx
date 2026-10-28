@@ -17,9 +17,12 @@ import type { OfficeBot } from "./office-model";
 export function BotActions({
   bot,
   feedName,
+  compact = false,
 }: {
   bot: OfficeBot;
   feedName: string | null;
+  // Small buttons for an inbox row; the note for feed bots is dropped.
+  compact?: boolean;
 }) {
   const router = useRouter();
   const utils = trpc.useUtils();
@@ -27,8 +30,10 @@ export function BotActions({
   const runNow = trpc.trustclaw.runCronJobNow.useMutation();
   const toggle = trpc.trustclaw.toggleCronJob.useMutation();
   const action = bot.action;
+  const size = compact ? "h-7 px-2 text-xs" : "h-10 md:h-8";
 
   if (!action) {
+    if (compact) return null;
     return (
       <p className="text-muted-foreground text-xs">
         Commands for this bot go through {feedName ?? "its own platform"}. The
@@ -39,7 +44,7 @@ export function BotActions({
 
   if (action.kind === "link") {
     return (
-      <Button asChild size="sm" variant="outline" className="h-10 md:h-8">
+      <Button asChild size="sm" variant="outline" className={size}>
         <Link href={action.href}>
           <ExternalLink className="size-4" />
           {action.label}
@@ -61,7 +66,7 @@ export function BotActions({
     return (
       <Button
         size="sm"
-        className="h-10 md:h-8"
+        className={size}
         onClick={() => void handleOpen()}
         disabled={openChat.isPending}
       >
@@ -103,7 +108,7 @@ export function BotActions({
     <div className="flex flex-wrap gap-2">
       <Button
         size="sm"
-        className="h-10 md:h-8"
+        className={size}
         onClick={() => void handleRun()}
         disabled={runNow.isPending || bot.status === "working"}
       >
@@ -117,7 +122,7 @@ export function BotActions({
       <Button
         size="sm"
         variant="outline"
-        className="h-10 md:h-8"
+        className={size}
         onClick={() => void handleToggle()}
         disabled={toggle.isPending}
       >

@@ -7,7 +7,7 @@ import {
   type Pose,
 } from "./sprites";
 import { drawCabinet, drawRack } from "./fixtures";
-import { drawSigns, penFor, type Pen } from "./world-tiles";
+import { drawSigns, penFor, type Pen, type RoomCounts } from "./world-tiles";
 import type { World } from "./world-layout";
 import { PLAYER_ID, ROOMBA_ID, type Actor, type WorldSim } from "./world-sim";
 
@@ -27,6 +27,8 @@ export type FrameInput = {
   nearId: string | null;
   dim: (bot: OfficeBot) => boolean;
   font: string;
+  // Bots close enough to the player to speak, nearest first.
+  speaking: string[];
 };
 
 function screen(
@@ -212,6 +214,112 @@ function shortName(name: string): string {
   return first.length > 12 ? `${first.slice(0, 11)}…` : first;
 }
 
+function roomCounts(f: FrameInput): Map<number, RoomCounts> {
+  const { world, sim } = f;
+  const out = new Map<number, RoomCounts>();
+  const bump = (tileX: number, tileY: number, bot: OfficeBot) => {
+    const index = world.roomOf[tileY * world.cols + tileX] ?? -1;
+    if (index < 0) return;
+    const c = out.get(index) ?? { working: 0, waiting: 0, blocked: 0, here: 0 };
+    c.here += 1;
+    if (bot.status === "working") c.working += 1;
+    else if (bot.status === "waiting") c.waiting += 1;
+    else if (bot.status === "blocked") c.blocked += 1;
+    out.set(index, c);
+  };
+  for (const a of sim.actors.values()) {
+    const bot = f.bots.get(a.id);
+    if (!bot || a.hidden) continue;
+    bump(Math.floor(a.x / 16), Math.floor((a.y - 1) / 16), bot);
+  }
+  for (const st of world.stations.values()) {
+    if (st.kind === "desk") continue;
+    const bot = f.bots.get(st.botId);
+    if (bot) bump(st.x, st.y, bot);
+  }
+  return out;
+}
+
+const SPEECH_W = 92;
+const SPEECH_LINES = 3;
+
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width <= maxW || !line) line = next;
+    else {
+      lines.push(line);
+      line = word;
+    }
+    if (lines.length === SPEECH_LINES) break;
+  }
+  if (lines.length < SPEECH_LINES && line) lines.push(line);
+  if (lines.length === SPEECH_LINES && words.join(" ") !== lines.join(" ")) {
+    lines[SPEECH_LINES - 1] =
+      `${lines[SPEECH_LINES - 1]!.replace(/.{2}$/, "")}…`;
+  }
+  return lines;
+}
+
+// A speech bubble with wrapped text, its tail pointing down at (x, y).
+// `taken` holds the bubbles already drawn this frame; a new one that would
+// cover any of them moves up until it is clear.
+function speech(
+  ctx: CanvasRenderingContext2D,
+  p: Pen,
+  s: number,
+  font: string,
+  x: number,
+  y: number,
+  text: string,
+  taken: Box[],
+) {
+  const size = Math.round(Math.max(5.2 * s, 9.5));
+  ctx.font = `500 ${size}px ${font}`;
+  const maxW = SPEECH_W * s;
+  const lines = wrapLines(ctx, text, maxW - 10 * s);
+  const w =
+    Math.min(
+      maxW,
+      Math.max(...lines.map((l) => ctx.measureText(l).width)) + 10 * s,
+    ) / s;
+  const lineH = size * 1.25;
+  const h = (lines.length * lineH + 8 * s) / s;
+  const left = x - w / 2;
+  let top = y - h - 3;
+  const overlaps = (b: Box) =>
+    left < b[0] + b[2] &&
+    b[0] < left + w &&
+    top < b[1] + b[3] &&
+    b[1] < top + h;
+  for (let guard = 0; guard < 8 && taken.some(overlaps); guard++) {
+    top = Math.min(...taken.filter(overlaps).map((b) => b[1])) - h - 2;
+  }
+  taken.push([left, top, w, h]);
+  const tailY = top + h;
+  p(left - 1, top - 1, w + 2, h + 2, "#1d1626");
+  p(left, top, w, h, "#ffffff");
+  p(x - 2, tailY, 4, 1, "#1d1626");
+  p(x - 1, tailY, 2, 1, "#ffffff");
+  p(x - 1, tailY + 1, 2, 1, "#1d1626");
+  p(x - 1, tailY + 1, 2, 1, "#ffffff");
+  p(x, tailY + 2, 1, 1, "#1d1626");
+  ctx.fillStyle = "#1d1626";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  lines.forEach((line, i) => {
+    ctx.fillText(
+      line,
+      Math.round((left + 5) * s),
+      Math.round((top + 4) * s + i * lineH),
+    );
+  });
+  ctx.textBaseline = "middle";
+}
+
 export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   const { world, sim, s, t } = f;
   const p = penFor(ctx, s);
@@ -366,7 +474,30 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   }
 
   // Signs hang on the wall above fixtures and bubbles, so they stay legible.
-  drawSigns(ctx, p, world, s, f.font);
+  drawSigns(ctx, p, world, s, f.font, roomCounts(f));
+
+  // What the player can hear: nearby bots say what they're on, nearest
+  // last so it lands on top, each bubble pushed up clear of the others.
+  const said: Box[] = [];
+  for (const id of [...f.speaking].reverse()) {
+    const a = sim.actors.get(id);
+    const bot = f.bots.get(id);
+    if (!a || a.hidden || !bot || f.dim(bot)) continue;
+    const line =
+      bot.currentTask ??
+      bot.recentActivity[0]?.text ??
+      (bot.status === "idle" ? "Taking a breather." : "Nothing to report.");
+    speech(
+      ctx,
+      p,
+      s,
+      f.font,
+      a.x,
+      a.y - (a.place === "desk" ? 40 : 27),
+      line,
+      said,
+    );
+  }
 
   const near = f.nearId ? sim.actors.get(f.nearId) : undefined;
   if (near && f.nearId !== f.selectedId) {
