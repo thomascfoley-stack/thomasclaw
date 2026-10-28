@@ -30,6 +30,7 @@ const ROOMBA_SPEED = 22;
 const BOT_SPEED = 46;
 const PLAYER_SPEED = 80;
 const TALK_RANGE = 28;
+const HIT_RADIUS = 14;
 
 type Mode = "work" | "nap" | "tennis" | "wander" | "away" | "player" | "roomba";
 type Activity = "desk" | "kitchen" | "lounge" | "bath" | "bench" | "stroll";
@@ -286,6 +287,21 @@ export class WorldSim {
     if (!p.path.length) this.face(p, p.faceTo);
   }
 
+  // Bots close enough to "hear" from the player, nearest first.
+  nearby(range: number, limit: number): string[] {
+    const p = this.player;
+    const found: { id: string; d: number }[] = [];
+    for (const a of this.actors.values()) {
+      if (a.id === PLAYER_ID || a.id === ROOMBA_ID || a.hidden) continue;
+      const d = Math.hypot(a.x - p.x, a.y - 4 - p.y);
+      if (d < range) found.push({ id: a.id, d });
+    }
+    return found
+      .sort((a, b) => a.d - b.d)
+      .slice(0, limit)
+      .map((x) => x.id);
+  }
+
   nearestBot(): string | null {
     const p = this.player;
     let best: string | null = null;
@@ -301,20 +317,28 @@ export class WorldSim {
     return best;
   }
 
+  // The bot under a click: the nearest avatar within reach of the point
+  // (generous, since avatars are small when the whole office is in view),
+  // else the desk, cabinet or rack the point lands on.
   hitTest(x: number, y: number): string | null {
-    const visible = [...this.actors.values()]
-      .filter((a) => !a.hidden && a.id !== PLAYER_ID && a.id !== ROOMBA_ID)
-      .sort((a, b) => b.y - a.y);
-    for (const a of visible) {
-      const top = a.place === "nap" ? a.y - 24 : a.y - 20;
-      if (x >= a.x - 8 && x <= a.x + 8 && y >= top && y <= a.y + 3) return a.id;
+    let best: string | null = null;
+    let bestDist = HIT_RADIUS;
+    for (const a of this.actors.values()) {
+      if (a.hidden || a.id === PLAYER_ID || a.id === ROOMBA_ID) continue;
+      const cy = a.place === "nap" ? a.y - 12 : a.y - 9;
+      const d = Math.hypot(a.x - x, cy - y);
+      if (d < bestDist) {
+        best = a.id;
+        bestDist = d;
+      }
     }
+    if (best) return best;
     for (const st of this.world.stations.values()) {
       const top = st.kind === "desk" ? st.y * TILE - 6 : st.y * TILE - 14;
       const bottom = st.kind === "desk" ? (st.y + 2) * TILE : (st.y + 1) * TILE;
       if (
-        x >= st.x * TILE &&
-        x < (st.x + st.w) * TILE &&
+        x >= st.x * TILE - 2 &&
+        x < (st.x + st.w) * TILE + 2 &&
         y >= top &&
         y < bottom
       ) {

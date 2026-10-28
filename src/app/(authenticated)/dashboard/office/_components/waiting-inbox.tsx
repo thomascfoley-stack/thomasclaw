@@ -3,28 +3,44 @@
 import { Badge } from "~/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { cn } from "~/lib/utils";
-import { byNewest, stamp, type OfficeBot } from "./office-model";
+import { BotActions } from "./bot-actions";
+import {
+  byNewest,
+  msOf,
+  relative,
+  stamp,
+  type OfficeBot,
+} from "./office-model";
 
+// Everything waiting on the user, newest first. Items that arrived since
+// the last visit are marked, and app bots can be acted on from the row.
 export function WaitingInbox({
   bots,
+  nowMs,
+  seenAt,
+  feedName,
   selectedId,
   onSelect,
 }: {
   bots: OfficeBot[];
+  nowMs: number;
+  seenAt: number | null;
+  feedName: string | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
   const items = bots
     .flatMap((bot) =>
-      bot.waitingOn.map((w) => ({
-        botId: bot.id,
-        botName: bot.name,
-        team: bot.team,
+      bot.waitingOn.map((w, i) => ({
+        key: `${bot.id}:${i}`,
+        bot,
         item: w.item,
         since: w.since,
+        fresh: seenAt !== null && (msOf(w.since) ?? 0) > seenAt,
       })),
     )
     .sort(byNewest((x) => x.since));
+  const freshCount = items.filter((x) => x.fresh).length;
 
   return (
     <Card className="gap-3 py-4">
@@ -32,42 +48,72 @@ export function WaitingInbox({
         <CardTitle className="text-sm tracking-wide uppercase">
           Waiting on you
         </CardTitle>
-        <Badge variant="secondary" className="font-mono">
-          {items.length}
-        </Badge>
+        <div className="flex items-center gap-1.5">
+          {freshCount > 0 && (
+            <Badge className="font-mono">{freshCount} new</Badge>
+          )}
+          <Badge variant="secondary" className="font-mono">
+            {items.length}
+          </Badge>
+        </div>
       </CardHeader>
       <CardContent className="px-4">
         {items.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            Nothing is waiting on you.
+            Nothing is waiting on you. Enjoy it.
           </p>
         ) : (
-          <ul className="flex max-h-[560px] flex-col gap-1.5 overflow-y-auto">
-            {items.map((it, i) => (
-              <li key={`${it.botId}-${i}`}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(it.botId)}
+          <ul className="flex max-h-[520px] flex-col gap-1.5 overflow-y-auto">
+            {items.map((it) => {
+              const selected = it.bot.id === selectedId;
+              return (
+                <li
+                  key={it.key}
                   className={cn(
-                    "hover:bg-muted w-full cursor-pointer rounded-lg border px-2.5 py-2 text-left transition-colors",
-                    it.botId === selectedId
+                    "rounded-lg border transition-colors",
+                    selected
                       ? "border-ring bg-primary/10"
-                      : "bg-muted/40 border-transparent",
+                      : it.fresh
+                        ? "border-[#8ebfff]/50 bg-[#8ebfff]/10"
+                        : "bg-muted/40 border-transparent",
                   )}
                 >
-                  <div className="text-muted-foreground flex justify-between gap-2 text-[11.5px]">
-                    <span className="min-w-0 truncate">
-                      <strong className="text-foreground">{it.botName}</strong>{" "}
-                      {it.team}
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap">
-                      {stamp(it.since)}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-sm leading-snug">{it.item}</div>
-                </button>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => onSelect(it.bot.id)}
+                    className="hover:bg-muted/60 w-full cursor-pointer rounded-lg px-2.5 pt-2 pb-1.5 text-left"
+                  >
+                    <div className="text-muted-foreground flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {it.fresh && (
+                          <span
+                            aria-label="New"
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{ background: "#8ebfff" }}
+                          />
+                        )}
+                        <strong className="text-foreground truncate">
+                          {it.bot.name}
+                        </strong>
+                        <span className="truncate">{it.bot.team}</span>
+                      </span>
+                      <span
+                        className="shrink-0 whitespace-nowrap"
+                        title={stamp(it.since)}
+                      >
+                        {relative(it.since, nowMs) || stamp(it.since)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-sm leading-snug">{it.item}</div>
+                  </button>
+                  {it.bot.action && (
+                    <div className="flex justify-end px-2 pb-2">
+                      <BotActions bot={it.bot} feedName={feedName} compact />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </CardContent>

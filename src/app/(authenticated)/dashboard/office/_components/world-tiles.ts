@@ -426,36 +426,80 @@ function courtLines(p: Pen, world: World) {
   p(x0 + qx, Math.round((y0 + y1) / 2), x1 - x0 - qx * 2, 1, line);
 }
 
+export type RoomCounts = {
+  working: number;
+  waiting: number;
+  blocked: number;
+  here: number;
+};
+
+const COUNT_DOTS: [keyof RoomCounts, string][] = [
+  ["working", "#5ee0a0"],
+  ["waiting", "#8ebfff"],
+  ["blocked", "#ff6d6d"],
+];
+
+// Room plaques, with live counts beside the name: colored dots for the
+// bots working, waiting and blocked in a team room, or how many are in a
+// shared room right now.
 export function drawSigns(
   ctx: CanvasRenderingContext2D,
   p: Pen,
   world: World,
   s: number,
   font: string,
+  live?: Map<number, RoomCounts>,
 ) {
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  for (const room of world.rooms) {
-    if (room.kind === "hall") continue;
+  world.rooms.forEach((room, index) => {
+    if (room.kind === "hall") return;
     const yard = room.kind === "yard";
     const cx = (room.x + Math.min(room.w, yard ? 8 : room.w) / 2) * TILE;
     const cy = yard ? room.y * TILE + 9 : (room.y - 1) * TILE + 8;
     ctx.font = `700 ${Math.round(7 * s)}px ${font}`;
+    const counts = live?.get(index);
+    const chips: [string, string][] = [];
+    if (counts) {
+      if (room.kind === "team") {
+        for (const [key, color] of COUNT_DOTS) {
+          if (counts[key] > 0) chips.push([String(counts[key]), color]);
+        }
+      } else if (counts.here > 0) {
+        chips.push([String(counts.here), "#f4f1ea"]);
+      }
+    }
     const maxW = (room.w - 1) * TILE * s;
     let label = room.name;
-    while (label.length > 3 && ctx.measureText(label).width > maxW - 10 * s) {
+    const chipsW = chips.length ? chips.length * 9 + 2 : 0;
+    while (
+      label.length > 3 &&
+      ctx.measureText(label).width + chipsW * s > maxW - 10 * s
+    ) {
       label = `${label.slice(0, -2)}…`;
     }
-    const tw = ctx.measureText(label).width / s + 10;
+    const textW = ctx.measureText(label).width / s;
+    const tw = textW + 10 + chipsW;
     const bg = yard ? "#8a5a2c" : "#221a33";
-    p(cx - tw / 2 - 1, cy - 7, tw + 2, 14, "rgba(0,0,0,.25)");
-    p(cx - tw / 2, cy - 6, tw, 12, bg);
-    p(cx - tw / 2, cy - 6, tw, 1, "rgba(255,255,255,.18)");
-    p(cx - tw / 2, cy + 5, tw, 1, room.accent);
+    const left = cx - tw / 2;
+    p(left - 1, cy - 7, tw + 2, 14, "rgba(0,0,0,.25)");
+    p(left, cy - 6, tw, 12, bg);
+    p(left, cy - 6, tw, 1, "rgba(255,255,255,.18)");
+    p(left, cy + 5, tw, 1, room.accent);
     if (yard) p(cx - 1, cy + 6, 2, 8, "#6b4422");
     ctx.fillStyle = yard ? "#fff3d6" : "#ffffff";
-    ctx.fillText(label, Math.round(cx * s), Math.round((cy - 0.3) * s));
-  }
+    ctx.textAlign = "left";
+    ctx.fillText(label, Math.round((left + 5) * s), Math.round((cy - 0.3) * s));
+    let chipX = left + 5 + textW + 4;
+    ctx.font = `700 ${Math.round(6 * s)}px ${font}`;
+    for (const [n, color] of chips) {
+      p(chipX, cy - 1.5, 3, 3, color);
+      ctx.fillStyle = color;
+      ctx.fillText(n, Math.round((chipX + 4) * s), Math.round((cy - 0.3) * s));
+      chipX += 9;
+    }
+    ctx.textAlign = "center";
+  });
   ctx.textAlign = "start";
 }
 
