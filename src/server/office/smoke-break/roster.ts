@@ -33,7 +33,10 @@ export const MODEL_PARTICIPANTS = {
 
 export const DEFAULT_CLAUDE_VOICE = "claude-sonnet-5-5";
 const MAX_BOTS = 6;
-const BOT_VOICES = ["house/deepseek", "house/kimi-k3"] as const;
+export const BOT_VOICE_CANDIDATES = [
+  "house/deepseek",
+  "house/kimi-k3",
+] as const;
 
 function hash(value: string): number {
   let h = 2166136261;
@@ -48,7 +51,12 @@ export function buildRoster(params: {
   bots: OfficeBot[];
   dayKey: string;
   claudeVoice: string | null;
+  // House models available to voice the bots; defaults to all candidates.
+  botVoices?: readonly string[];
 }): SmokeBreakParticipant[] {
+  const voices = params.botVoices?.length
+    ? params.botVoices
+    : BOT_VOICE_CANDIDATES;
   const models: SmokeBreakParticipant[] = [
     { ...MODEL_PARTICIPANTS.deepseek, self: true },
     { ...MODEL_PARTICIPANTS.kimi, self: true },
@@ -79,7 +87,7 @@ export function buildRoster(params: {
       name: b.name,
       team: b.team,
       role: b.role,
-      voice: BOT_VOICES[i % BOT_VOICES.length]!,
+      voice: voices[i % voices.length]!,
       self: false,
     }));
   return [...models, ...bots];

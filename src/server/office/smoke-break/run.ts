@@ -10,7 +10,10 @@ import {
 } from "~/server/clients/hydradb";
 import { selfUrl } from "~/server/clients/self-url";
 import { sendTelegramMessageChunked } from "~/server/clients/telegram";
-import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
+import {
+  isHouseModel,
+  resolveAgentModel,
+} from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { searchMemoriesForContext } from "~/server/api/routers/trustclaw/agent/tools/memory-search";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
 import { loadOfficeForInstance } from "../load-office";
@@ -22,7 +25,11 @@ import {
   personaSystemPrompt,
   roundInstruction,
 } from "./prompts";
-import { buildRoster, DEFAULT_CLAUDE_VOICE } from "./roster";
+import {
+  BOT_VOICE_CANDIDATES,
+  buildRoster,
+  DEFAULT_CLAUDE_VOICE,
+} from "./roster";
 import {
   smokeBreakVerdict,
   type SmokeBreakLine,
@@ -112,7 +119,16 @@ export async function runSmokeBreak(params: {
       ? instance.anthropicModel
       : DEFAULT_CLAUDE_VOICE
     : null;
-  const participants = buildRoster({ bots, dayKey, claudeVoice });
+  // Only house models that are actually set up voice the office's bots, so
+  // a missing key silences nobody but that model itself.
+  const botVoices: string[] = [];
+  for (const voice of BOT_VOICE_CANDIDATES) {
+    const ok = await resolveAgentModel(params.instanceId, voice)
+      .then(() => true)
+      .catch(() => false);
+    if (ok) botVoices.push(voice);
+  }
+  const participants = buildRoster({ bots, dayKey, claudeVoice, botVoices });
 
   const row = await db.officeSmokeBreak.create({
     data: {
@@ -193,7 +209,8 @@ export async function runSmokeBreak(params: {
                 ],
                 maxOutputTokens: TURN_MAX_TOKENS,
                 maxRetries: 1,
-                temperature: 0.9,
+                // Newer Claude models refuse a temperature; house models take one.
+                ...(isHouseModel(p.voice) ? { temperature: 0.9 } : {}),
                 abortSignal: AbortSignal.timeout(TURN_TIMEOUT_MS),
               });
               const used = usageOf(response.usage);
@@ -384,7 +401,7 @@ async function judge(params: {
           ],
           maxOutputTokens: JUDGE_MAX_TOKENS,
           maxRetries: 1,
-          temperature: 0.3,
+          ...(isHouseModel(voice) ? { temperature: 0.3 } : {}),
           abortSignal: AbortSignal.timeout(JUDGE_TIMEOUT_MS),
         });
         params.onUsage(usageOf(response.usage));
