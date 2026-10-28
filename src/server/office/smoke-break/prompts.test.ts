@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { roundInstruction, stripFences } from "./prompts";
+import { extractJsonObject, roundInstruction, stripFences } from "./prompts";
 import type { SmokeBreakParticipant } from "./schema";
 
 const gus: SmokeBreakParticipant = {
@@ -33,5 +33,13 @@ describe("stripFences", () => {
   it("unwraps fenced JSON and leaves bare JSON alone", () => {
     expect(stripFences('```json\n{"a":1}\n```')).toBe('{"a":1}');
     expect(stripFences('  {"a":1} ')).toBe('{"a":1}');
+  });
+});
+
+describe("extractJsonObject", () => {
+  it("pulls the object out of surrounding prose", () => {
+    expect(
+      extractJsonObject('Here you go:\n{"ideas":[]}\nHope that helps.'),
+    ).toBe('{"ideas":[]}');
   });
 });

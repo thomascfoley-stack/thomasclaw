@@ -17,10 +17,10 @@ import { loadOfficeForInstance } from "../load-office";
 import { renderSmokeBreakEmail } from "./email";
 import {
   describeOffice,
+  extractJsonObject,
   judgePrompt,
   personaSystemPrompt,
   roundInstruction,
-  stripFences,
 } from "./prompts";
 import { buildRoster, DEFAULT_CLAUDE_VOICE } from "./roster";
 import {
@@ -37,12 +37,20 @@ import { sendGmail } from "./send-email";
 // morning email. Turns that fail are skipped so one flaky model never
 // cancels the night; the judge needs at least three lines to work with.
 
-const TURN_TIMEOUT_MS = 45_000;
-const JUDGE_TIMEOUT_MS = 90_000;
-const TURN_MAX_TOKENS = 240;
-const JUDGE_MAX_TOKENS = 1_400;
+// The house DeepSeek models think before they answer and the thinking
+// counts against the output budget, so the budgets are far above the
+// few sentences a turn needs; the prompt asks them to keep it short.
+const TURN_TIMEOUT_MS = 40_000;
+const JUDGE_TIMEOUT_MS = 80_000;
+const JUDGE_RESERVE_MS = 100_000;
+const TURN_MAX_TOKENS = 1_200;
+const JUDGE_MAX_TOKENS = 6_000;
 const MIN_LINES_FOR_VERDICT = 3;
-const JUDGE_VOICES = ["house/deepseek-pro", "house/kimi-k3"] as const;
+const JUDGE_VOICES = [
+  "house/deepseek",
+  "house/deepseek-pro",
+  "house/kimi-k3",
+] as const;
 const MEMORY_QUERY =
   "business strategy, customers, competitors, product ideas, revenue, priorities";
 const EARLIER_NIGHTS = 5;
@@ -119,6 +127,10 @@ export async function runSmokeBreak(params: {
   let inputTokens = 0;
   let outputTokens = 0;
   const transcript: SmokeBreakLine[] = [];
+  // Who couldn't speak, and why: shown on the card and kept with the night.
+  const quiet = new Map<string, string>();
+  const notes = () =>
+    ({ quiet: Object.fromEntries(quiet) }) as unknown as Prisma.InputJsonValue;
   try {
     const [memory, earlier] = await Promise.all([
       searchMemoriesForContext(
@@ -148,7 +160,6 @@ export async function runSmokeBreak(params: {
       string,
       Awaited<ReturnType<typeof resolveAgentModel>>
     >();
-    const quiet = new Set<string>();
     const voiceFor = async (p: SmokeBreakParticipant) => {
       const hit = models.get(p.voice);
       if (hit) return hit;
@@ -157,53 +168,86 @@ export async function runSmokeBreak(params: {
       return model;
     };
 
+    // Everyone in a round speaks at once (the round's instruction gives
+    // them what was said before it), so a night fits the job's budget.
     for (const round of [1, 2, 3] as const) {
-      for (const p of participants) {
-        if (quiet.has(p.id)) continue;
-        if (Date.now() > params.deadlineAt - TURN_TIMEOUT_MS) break;
-        try {
-          const model = await voiceFor(p);
-          const response = await generateText({
-            model,
-            system: personaSystemPrompt({
-              participant: p,
-              ownerName,
-              office: officeText,
-              memory,
-              earlierIdeas,
-            }),
-            messages: [
-              { role: "user", content: roundInstruction(round, p, transcript) },
-            ],
-            maxOutputTokens: TURN_MAX_TOKENS,
-            maxRetries: 1,
-            temperature: 0.9,
-            abortSignal: AbortSignal.timeout(TURN_TIMEOUT_MS),
-          });
-          const used = usageOf(response.usage);
-          inputTokens += used.input;
-          outputTokens += used.output;
-          const text = response.text.replace(/\s+/g, " ").trim();
-          if (!text) continue;
+      if (Date.now() > params.deadlineAt - JUDGE_RESERVE_MS) break;
+      const heard = [...transcript];
+      const turns = await Promise.all(
+        participants
+          .filter((p) => !quiet.has(p.id))
+          .map(async (p) => {
+            try {
+              const model = await voiceFor(p);
+              const response = await generateText({
+                model,
+                system: personaSystemPrompt({
+                  participant: p,
+                  ownerName,
+                  office: officeText,
+                  memory,
+                  earlierIdeas,
+                }),
+                messages: [
+                  { role: "user", content: roundInstruction(round, p, heard) },
+                ],
+                maxOutputTokens: TURN_MAX_TOKENS,
+                maxRetries: 1,
+                temperature: 0.9,
+                abortSignal: AbortSignal.timeout(TURN_TIMEOUT_MS),
+              });
+              const used = usageOf(response.usage);
+              inputTokens += used.input;
+              outputTokens += used.output;
+              const text = response.text.replace(/\s+/g, " ").trim();
+              if (!text) {
+                return {
+                  p,
+                  line: null,
+                  reason:
+                    "answered with nothing (the model spent its whole budget thinking)",
+                };
+              }
+              return { p, line: text.slice(0, 900), reason: null };
+            } catch (error) {
+              return {
+                p,
+                line: null,
+                reason: error instanceof Error ? error.message : String(error),
+              };
+            }
+          }),
+      );
+      for (const turn of turns) {
+        if (turn.line) {
           transcript.push({
             round,
-            speakerId: p.id,
-            speaker: p.name,
-            text: text.slice(0, 900),
+            speakerId: turn.p.id,
+            speaker: turn.p.name,
+            text: turn.line,
             at: new Date().toISOString(),
           });
-        } catch (error) {
-          quiet.add(p.id);
+        } else {
+          quiet.set(turn.p.id, turn.reason ?? "no answer");
           console.error(
-            `[smoke-break] ${p.name} (${p.voice}) stayed quiet: ${error instanceof Error ? error.message : String(error)}`,
+            `[smoke-break] ${turn.p.name} (${turn.p.voice}) stayed quiet: ${turn.reason}`,
           );
         }
       }
     }
 
     if (transcript.length < MIN_LINES_FOR_VERDICT) {
+      const why = [...quiet.entries()]
+        .map(([id, reason]) => {
+          const name = participants.find((p) => p.id === id)?.name ?? id;
+          return `${name}: ${reason}`;
+        })
+        .join("; ");
       throw new Error(
-        `Only ${transcript.length} of the agents could speak tonight; the house models may be missing their keys.`,
+        `Only ${transcript.length} ${transcript.length === 1 ? "line" : "lines"} tonight.${why ? ` Quiet: ${why}` : ""}`.slice(
+          0,
+          500,
+        ),
       );
     }
 
@@ -212,6 +256,7 @@ export async function runSmokeBreak(params: {
       ownerName,
       transcript,
       participants,
+      voices: [...(claudeVoice ? [claudeVoice] : []), ...JUDGE_VOICES],
       onUsage: (u) => {
         inputTokens += u.input;
         outputTokens += u.output;
@@ -252,6 +297,7 @@ export async function runSmokeBreak(params: {
         finishedAt: new Date(),
         transcript: transcript as unknown as Prisma.InputJsonValue,
         ideas: verdict as unknown as Prisma.InputJsonValue,
+        notes: notes(),
         emailTo,
         emailSentAt,
         emailError,
@@ -295,6 +341,7 @@ export async function runSmokeBreak(params: {
           status: "failed",
           finishedAt: new Date(),
           transcript: transcript as unknown as Prisma.InputJsonValue,
+          notes: notes(),
           error: message.slice(0, 500),
           inputTokens,
           outputTokens,
@@ -310,10 +357,11 @@ async function judge(params: {
   ownerName: string;
   transcript: SmokeBreakLine[];
   participants: SmokeBreakParticipant[];
+  voices: string[];
   onUsage: (u: { input: number; output: number }) => void;
 }): Promise<SmokeBreakVerdict> {
   let lastError = "The judge returned nothing usable.";
-  for (const voice of JUDGE_VOICES) {
+  for (const voice of params.voices) {
     let model: Awaited<ReturnType<typeof resolveAgentModel>>;
     try {
       model = await resolveAgentModel(params.instanceId, voice);
@@ -340,14 +388,17 @@ async function judge(params: {
           abortSignal: AbortSignal.timeout(JUDGE_TIMEOUT_MS),
         });
         params.onUsage(usageOf(response.usage));
+        if (!response.text.trim()) {
+          lastError = `The judge (${voice}) answered with nothing.`;
+          continue;
+        }
         const parsed = smokeBreakVerdict.safeParse(
-          JSON.parse(stripFences(response.text)),
+          JSON.parse(extractJsonObject(response.text)),
         );
         if (parsed.success) return parsed.data;
         lastError = `The judge's answer didn't match the expected shape (${parsed.error.issues[0]?.message ?? "invalid"}).`;
       } catch (error) {
-        lastError =
-          error instanceof Error ? error.message : "The judge failed.";
+        lastError = `The judge (${voice}) failed: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
   }

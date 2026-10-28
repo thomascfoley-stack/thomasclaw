@@ -6,13 +6,14 @@ function bot(
   id: string,
   status: OfficeBot["status"],
   kind: OfficeBot["kind"] = "agent",
+  team = "GTM",
 ): OfficeBot {
   return {
     id,
     source: "feed",
     kind,
     name: id,
-    team: "GTM",
+    team,
     role: null,
     status,
     currentTask: null,
@@ -29,6 +30,7 @@ describe("buildRoster", () => {
     bot("gone", "offline"),
     bot("cab", "idle", "schedule"),
     bot("app:model:deepseek", "idle"),
+    bot("app:chat:thread", "idle", "agent", "Chats"),
   ];
 
   it("seats the house models first and Claude only with a key", () => {
@@ -63,6 +65,7 @@ describe("buildRoster", () => {
     expect(agents.map((p) => p.id)).not.toContain("gone");
     expect(agents.map((p) => p.id)).not.toContain("cab");
     expect(agents.map((p) => p.id)).not.toContain("app:model:deepseek");
+    expect(agents.map((p) => p.id)).not.toContain("app:chat:thread");
     expect(new Set(agents.map((p) => p.voice))).toEqual(
       new Set(["house/kimi-k3", "house/deepseek"]),
     );

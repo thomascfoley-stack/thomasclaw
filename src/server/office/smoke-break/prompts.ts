@@ -7,7 +7,8 @@ export const WORD_LIMITS = { pitch: 80, argue: 80, pick: 50 } as const;
 
 export function describeOffice(bots: OfficeBot[]): string {
   return bots
-    .slice(0, 30)
+    .filter((b) => b.kind === "agent")
+    .slice(0, 24)
     .map((b) => {
       const task = b.currentTask ? ` - ${b.currentTask}` : "";
       const waiting = b.waitingOn.length
@@ -42,6 +43,7 @@ export function personaSystemPrompt(params: {
     "- Short turns. Talk like a person at a smoke break, not a memo. Plain words.",
     "- Disagree when you disagree. Build on others when they are right, and say whose idea you're building on.",
     "- Never invent facts about the business that aren't in the context below; say what you'd want to find out instead.",
+    "- Answer directly. Don't think out loud at length; the turn is a few sentences.",
     "",
     `Who's in the office right now:\n${params.office}`,
     params.memory.length
@@ -98,4 +100,12 @@ export function stripFences(text: string): string {
   const trimmed = text.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
   return (fenced?.[1] ?? trimmed).trim();
+}
+
+// The first JSON object in a reply, in case the judge wraps it in prose.
+export function extractJsonObject(text: string): string {
+  const inner = stripFences(text);
+  const start = inner.indexOf("{");
+  const end = inner.lastIndexOf("}");
+  return start >= 0 && end > start ? inner.slice(start, end + 1) : inner;
 }
