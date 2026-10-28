@@ -35,6 +35,7 @@ describe("createCustomTools: Radar", () => {
       "radar_note",
       "radar_competitors",
       "radar_add_competitor",
+      "radar_mark_account",
     ]);
     expect(radar.radar_propose_action?.description).toContain(
       "Nothing is sent by this tool",
@@ -53,6 +54,7 @@ describe("createCustomTools: Radar", () => {
     });
     expect(tools.radar_competitors).toBeDefined();
     expect(tools.radar_add_competitor).toBeUndefined();
+    expect(tools.radar_mark_account).toBeUndefined();
   });
 
   it("adds radar_search only when HydraDB is configured", () => {

@@ -177,8 +177,15 @@ describe("companyDocument", () => {
       triageStatus: "snoozed",
       snoozedUntil: new Date("2026-10-27T00:00:00Z"),
       ownerEmail: "me@hydradb.com",
+      markedAs: "in_crm",
+      markedAt: at,
+      markedByEmail: "me@hydradb.com",
+      markNote: "Deal open in HubSpot",
       updatedAt: at,
     });
+    expect(doc.text).toContain(
+      "Marked In CRM by me@hydradb.com on 2026-10-20: Deal open in HubSpot.",
+    );
     expect(doc.title).toBe("Account: Acme Example (Super)");
     expect(doc.text).toContain("Tier: Super - Pinecone CEO + AE Jane D. engaged here (was Hot until 2026-10-20)");
     expect(doc.text).toContain("Competitors engaged here in the last 30 days: Pinecone, Qdrant (5 signals on 3 people, 1 ICP buyers)");

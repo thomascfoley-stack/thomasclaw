@@ -8,6 +8,7 @@ import { excludeRep } from "./excludeRep";
 import { getAccount } from "./getAccount";
 import { getCategories } from "./getCategories";
 import { getCompetitors } from "./getCompetitors";
+import { getMarkedAccounts } from "./getMarkedAccounts";
 import { getFeed } from "./getFeed";
 import { getQueue } from "./getQueue";
 import { getRepEvents } from "./getRepEvents";
@@ -15,7 +16,10 @@ import { getReps } from "./getReps";
 import { getSettings } from "./getSettings";
 import { getSignalQuality } from "./getSignalQuality";
 import { getSummary } from "./getSummary";
+import { markAccounts } from "./markAccounts";
 import { markTouchDone } from "./markTouchDone";
+import { matchCompanyList } from "./matchCompanyList";
+import { matchCrmAccounts } from "./matchCrmAccounts";
 import { postHeldSignals } from "./postHeldSignals";
 import { recheckSignals } from "./recheckSignals";
 import { refreshCompetitorRoster } from "./refreshCompetitorRoster";
@@ -31,6 +35,7 @@ import { setTriage } from "./setTriage";
 import { shareAccountToSlack } from "./shareAccountToSlack";
 import { shareBrief } from "./shareBrief";
 import { syncNow } from "./syncNow";
+import { unmarkAccount } from "./unmarkAccount";
 import { updateCompetitor } from "./updateCompetitor";
 import { updateDraft } from "./updateDraft";
 import { upsertCategory } from "./upsertCategory";
@@ -61,6 +66,11 @@ export const radarRouter = router({
   setCompetitorActive,
   refreshCompetitorRoster,
   getCategories,
+  markAccounts,
+  unmarkAccount,
+  matchCompanyList,
+  matchCrmAccounts,
+  getMarkedAccounts,
   upsertCategory,
   deleteCategory,
   setCompanyIcpFit,
