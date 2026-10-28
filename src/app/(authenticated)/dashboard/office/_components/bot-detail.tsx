@@ -5,7 +5,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { BotActions } from "./bot-actions";
 import { PixelCanvas } from "./pixel-canvas";
-import { drawPortrait } from "./pixel-art";
+import { avatarSpec, drawPortrait } from "./sprites";
 import { StatusDot } from "./status-dot";
 import {
   byNewest,
@@ -26,7 +26,7 @@ export function BotDetail({
   onClose,
 }: {
   bot: OfficeBot;
-  place: Place | "walk";
+  place: Place;
   nowMs: number;
   feedName: string | null;
   hiddenByFilter: boolean;
@@ -50,7 +50,15 @@ export function BotDetail({
         <PixelCanvas
           width={96}
           height={120}
-          draw={(ctx, t) => drawPortrait(ctx, t, bot, place)}
+          draw={(ctx, t) =>
+            drawPortrait(
+              ctx,
+              avatarSpec(bot.name),
+              t,
+              place === "nap",
+              place === "away",
+            )
+          }
           className="bg-muted h-[90px] w-[72px] shrink-0 rounded-lg"
         />
         <div className="min-w-0 flex-1">
