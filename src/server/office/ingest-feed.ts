@@ -7,7 +7,11 @@ import {
   officeFeedPayload,
 } from "./feed-payload";
 import { hashOfficeToken } from "./feed-token";
-import { changedOfficeBots } from "./hydra-mirror";
+import {
+  changedOfficeBots,
+  newOfficeLines,
+  type OfficeLine,
+} from "./hydra-mirror";
 import { parseFeedSnapshot } from "./load-office";
 import type { OfficeBot } from "./office-bot.schema";
 
@@ -25,6 +29,7 @@ export type FeedPushResult =
       bots: number;
       receivedAt: Date;
       changed: OfficeBot[];
+      lines: OfficeLine[];
     };
 
 async function reject(
@@ -98,5 +103,6 @@ export async function ingestFeedPush(params: {
     bots: snapshot.bots.length,
     receivedAt,
     changed: changedOfficeBots(previous?.bots ?? [], snapshot.bots),
+    lines: newOfficeLines(previous?.bots ?? [], snapshot.bots),
   };
 }

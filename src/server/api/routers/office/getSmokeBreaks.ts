@@ -9,7 +9,20 @@ import {
 import { z } from "zod";
 
 const RECENT = 7;
-const quietNotes = z.object({ quiet: z.record(z.string()).optional() });
+const nightNotes = z.object({
+  quiet: z.record(z.string()).optional(),
+  context: z
+    .object({
+      memories: z.number(),
+      knowledge: z.number(),
+      radar: z.number(),
+      asks: z.number(),
+      results: z.number(),
+    })
+    .nullable()
+    .optional(),
+  round: z.number().optional(),
+});
 
 // The last week of smoke breaks (the latest with its whole transcript), the
 // settings, and the job's next fire.
@@ -74,9 +87,14 @@ export const getSmokeBreaks = protectedProcedure.query(async ({ ctx }) => {
         emailError: row.emailError,
         participants: participants.success ? participants.data : [],
         verdict: verdict.success ? verdict.data : null,
-        quiet: quietNotes.safeParse(row.notes).success
-          ? (quietNotes.parse(row.notes).quiet ?? {})
-          : {},
+        ...(() => {
+          const notes = nightNotes.safeParse(row.notes);
+          return {
+            quiet: notes.success ? (notes.data.quiet ?? {}) : {},
+            context: notes.success ? (notes.data.context ?? null) : null,
+            round: notes.success ? (notes.data.round ?? 0) : 0,
+          };
+        })(),
         // Only the latest night ships its conversation; the rest are ideas.
         transcript: index === 0 && transcript.success ? transcript.data : [],
       };

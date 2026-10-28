@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (result.changed.length) {
+  if (result.changed.length || result.lines.length) {
     after(async () => {
       const instance = await db.composioClawInstance.findUnique({
         where: { userId: result.userId },
@@ -39,6 +39,7 @@ export async function POST(request: Request) {
         feedId: result.feedId,
         feedName: result.feedName,
         bots: result.changed,
+        lines: result.lines,
         receivedAt: result.receivedAt,
       });
     });
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
     ok: true,
     bots: result.bots,
     changed: result.changed.length,
+    remembered: result.lines.length,
     receivedAt: result.receivedAt.toISOString(),
   });
 }

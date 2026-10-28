@@ -14,9 +14,10 @@ import {
   isHouseModel,
   resolveAgentModel,
 } from "~/server/api/routers/trustclaw/agent/resolve-model";
-import { searchMemoriesForContext } from "~/server/api/routers/trustclaw/agent/tools/memory-search";
+import { isRadarUser } from "~/server/radar/access";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
 import { loadOfficeForInstance } from "../load-office";
+import { gatherContext, type ContextCounts } from "./context";
 import { renderSmokeBreakEmail } from "./email";
 import {
   describeOffice,
@@ -58,8 +59,6 @@ const JUDGE_VOICES = [
   "house/deepseek-pro",
   "house/kimi-k3",
 ] as const;
-const MEMORY_QUERY =
-  "business strategy, customers, competitors, product ideas, revenue, priorities";
 const EARLIER_NIGHTS = 5;
 
 export type SmokeBreakResult = {
@@ -100,7 +99,14 @@ export async function runSmokeBreak(params: {
       anthropicModel: true,
       smokeBreakEmail: true,
       telegramChatId: true,
-      user: { select: { name: true, email: true, timezone: true } },
+      user: {
+        select: {
+          name: true,
+          email: true,
+          emailVerified: true,
+          timezone: true,
+        },
+      },
     },
   });
   if (!instance) throw new Error("Instance not found");
@@ -145,16 +151,23 @@ export async function runSmokeBreak(params: {
   const transcript: SmokeBreakLine[] = [];
   // Who couldn't speak, and why: shown on the card and kept with the night.
   const quiet = new Map<string, string>();
+  let counts: ContextCounts | null = null;
+  let round = 0;
   const notes = () =>
-    ({ quiet: Object.fromEntries(quiet) }) as unknown as Prisma.InputJsonValue;
+    ({
+      quiet: Object.fromEntries(quiet),
+      context: counts,
+      round,
+    }) as unknown as Prisma.InputJsonValue;
   try {
-    const [memory, earlier] = await Promise.all([
-      searchMemoriesForContext(
-        params.instanceId,
-        MEMORY_QUERY,
-        undefined,
-        8,
-      ).catch(() => [] as string[]),
+    const [context, earlier] = await Promise.all([
+      gatherContext({
+        instanceId: params.instanceId,
+        radar: isRadarUser({
+          email: instance.user.email,
+          emailVerified: instance.user.emailVerified,
+        }),
+      }),
       db.officeSmokeBreak.findMany({
         where: {
           instanceId: params.instanceId,
@@ -171,6 +184,13 @@ export async function runSmokeBreak(params: {
       return parsed.success ? parsed.data.ideas.map((i) => i.title) : [];
     });
     const officeText = describeOffice(bots);
+    const { memory, briefing } = context;
+    counts = context.counts;
+    // The page shows what the office combed through while they walk out.
+    await db.officeSmokeBreak.update({
+      where: { id: row.id },
+      data: { notes: notes() },
+    });
 
     const models = new Map<
       string,
@@ -186,8 +206,9 @@ export async function runSmokeBreak(params: {
 
     // Everyone in a round speaks at once (the round's instruction gives
     // them what was said before it), so a night fits the job's budget.
-    for (const round of [1, 2, 3] as const) {
+    for (const current of [1, 2, 3] as const) {
       if (Date.now() > params.deadlineAt - JUDGE_RESERVE_MS) break;
+      round = current;
       const heard = [...transcript];
       const turns = await Promise.all(
         participants
@@ -202,10 +223,14 @@ export async function runSmokeBreak(params: {
                   ownerName,
                   office: officeText,
                   memory,
+                  briefing,
                   earlierIdeas,
                 }),
                 messages: [
-                  { role: "user", content: roundInstruction(round, p, heard) },
+                  {
+                    role: "user",
+                    content: roundInstruction(current, p, heard),
+                  },
                 ],
                 maxOutputTokens: TURN_MAX_TOKENS,
                 maxRetries: 1,
@@ -238,7 +263,7 @@ export async function runSmokeBreak(params: {
       for (const turn of turns) {
         if (turn.line) {
           transcript.push({
-            round,
+            round: current,
             speakerId: turn.p.id,
             speaker: turn.p.name,
             text: turn.line,
@@ -251,6 +276,16 @@ export async function runSmokeBreak(params: {
           );
         }
       }
+      // Each round lands as it finishes, so the map plays it live.
+      await db.officeSmokeBreak
+        .update({
+          where: { id: row.id },
+          data: {
+            transcript: transcript as unknown as Prisma.InputJsonValue,
+            notes: notes(),
+          },
+        })
+        .catch(() => undefined);
     }
 
     if (transcript.length < MIN_LINES_FOR_VERDICT) {

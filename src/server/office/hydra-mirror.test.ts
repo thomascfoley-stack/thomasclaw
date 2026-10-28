@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   changedOfficeBots,
+  newOfficeLines,
   officeBotHydraId,
   renderOfficeBotDocument,
+  renderOfficeLineDocument,
 } from "./hydra-mirror";
 import type { OfficeBot } from "./office-bot.schema";
 
@@ -71,5 +73,52 @@ describe("changedOfficeBots", () => {
       "feed:gus",
       "feed:sally",
     ]);
+  });
+});
+
+describe("newOfficeLines", () => {
+  it("returns only activity lines and waiting items not seen before", () => {
+    const later = {
+      ...bot,
+      recentActivity: [
+        { at: "2026-10-28T01:00:00.000Z", text: "Sent 81 InMails" },
+        ...bot.recentActivity,
+      ],
+    };
+    const lines = newOfficeLines([bot], [later]);
+    expect(lines.map((l) => [l.kind, l.text])).toEqual([
+      ["activity", "Sent 81 InMails"],
+    ]);
+    expect(newOfficeLines([], [bot]).map((l) => l.kind)).toEqual([
+      "activity",
+      "waiting",
+    ]);
+  });
+
+  it("gives each line a stable id and says who is waiting on the owner", () => {
+    const [activity, waiting] = newOfficeLines([], [bot]);
+    const a = renderOfficeLineDocument({
+      feedId: "f1",
+      feedName: "Grok Bot",
+      line: activity!,
+      receivedAt: new Date("2026-10-28T00:00:00Z"),
+    });
+    const again = renderOfficeLineDocument({
+      feedId: "f1",
+      feedName: "Grok Bot",
+      line: activity!,
+      receivedAt: new Date("2026-10-29T00:00:00Z"),
+    });
+    expect(a.id).toBe(again.id);
+    expect(a.id).toMatch(/^office_line_[0-9a-f]{32}$/);
+    const w = renderOfficeLineDocument({
+      feedId: "f1",
+      feedName: "Grok Bot",
+      line: waiting!,
+      receivedAt: new Date("2026-10-28T00:00:00Z"),
+    });
+    expect(w.type).toBe("office_waiting");
+    expect(w.text).toContain("is waiting on the owner: Approve the re-adds");
+    expect(w.additionalMetadata?.people).toContain("jane@acme.com");
   });
 });

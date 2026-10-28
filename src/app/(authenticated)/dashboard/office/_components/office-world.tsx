@@ -105,6 +105,7 @@ export function OfficeWorld({
   isHidden,
   onPlaces,
   toolbarStart,
+  toolbarEnd,
   freeTime,
   replay,
 }: {
@@ -115,9 +116,11 @@ export function OfficeWorld({
   isHidden: (bot: OfficeBot) => boolean;
   onPlaces: (places: Map<string, Place>) => void;
   toolbarStart?: ReactNode;
-  // 4 to 6 AM, or a replay: everyone is out at the dumpster.
+  toolbarEnd?: ReactNode;
+  // 4 to 6 AM, a night running now, or a replay: everyone is out back.
   freeTime: boolean;
-  replay: ReplayLine[] | null;
+  // Lines to play over the speakers; live plays the newest as they land.
+  replay: { lines: ReplayLine[]; live: boolean } | null;
 }) {
   const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -183,14 +186,28 @@ export function OfficeWorld({
     sim.sync(bots, performance.timeOrigin + performance.now());
   }, [sim, bots, freeTime]);
 
-  const replayRef = useRef<{ lines: ReplayLine[]; startedAt: number } | null>(
-    null,
-  );
+  const replayRef = useRef<{
+    lines: ReplayLine[];
+    live: boolean;
+    startedAt: number;
+  } | null>(null);
+  const replayKey = replay
+    ? `${replay.live ? "live" : "replay"}:${replay.lines.length}`
+    : "";
   useEffect(() => {
-    replayRef.current = replay
-      ? { lines: replay, startedAt: performance.now() }
-      : null;
-  }, [replay]);
+    if (!replay) {
+      replayRef.current = null;
+      return;
+    }
+    // A live night keeps its clock; only a fresh replay restarts it.
+    const keep =
+      replay.live && replayRef.current?.live
+        ? replayRef.current.startedAt
+        : performance.now();
+    replayRef.current = { ...replay, startedAt: keep };
+    // replayKey covers what changes; replay itself is a new object each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replayKey]);
 
   useEffect(() => {
     try {
@@ -409,6 +426,7 @@ export function OfficeWorld({
       <div className="flex items-center gap-2 border-b py-2 pr-2 pl-3">
         <div className="min-w-0 flex-1">{toolbarStart}</div>
         <div className="flex shrink-0 items-center gap-1">
+          {toolbarEnd}
           <OfficeLegend />
           <Button
             variant="ghost"

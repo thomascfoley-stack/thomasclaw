@@ -30,7 +30,7 @@ export type FrameInput = {
   // Bots close enough to the player to speak, nearest first.
   speaking: string[];
   // Last night's conversation playing back at the dumpster, if on.
-  replay: { lines: ReplayLine[]; startedAt: number } | null;
+  replay: { lines: ReplayLine[]; live: boolean; startedAt: number } | null;
 };
 
 export type ReplayLine = { speakerId: string; speaker: string; text: string };
@@ -537,9 +537,11 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   // Replay: last night's lines, one at a time, over whoever said them.
   if (f.replay?.lines.length) {
     const lines = f.replay.lines;
-    const index =
-      Math.floor(Math.max(0, t - f.replay.startedAt) / REPLAY_STEP_MS) %
-      lines.length;
+    // Live: the newest line and the one before it. Replay: cycle through.
+    const index = f.replay.live
+      ? lines.length - 1
+      : Math.floor(Math.max(0, t - f.replay.startedAt) / REPLAY_STEP_MS) %
+        lines.length;
     const replayed: Box[] = [];
     const show = (line: ReplayLine | undefined, alpha: number) => {
       if (!line) return;
