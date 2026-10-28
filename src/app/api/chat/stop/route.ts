@@ -4,6 +4,7 @@ import { db } from "~/server/clients/db";
 import {
   abortRun,
   markRunEnded,
+  markRunStopped,
   runIsFresh,
   waitForRunEnd,
 } from "~/server/api/routers/trustclaw/agent/run-registry";
@@ -55,18 +56,19 @@ export async function POST(request: Request) {
     await markRunEnded(owned.id);
     await clearStreamingMessage(instance.id, owned.id).catch(() => undefined);
   } else if (owned.activeRunStartedAt && runIsFresh(owned.activeRunStartedAt)) {
-    // The run lives on another instance. Signal it via Redis and let it clear
-    // its own claim when it aborts - clearing the claim here would let a new
-    // send race the still-live orphan into the same conversation. Answer only
-    // once it has wound down, so the client's refetch shows the chat idle.
+    // The run lives on another instance. Mark its claim as stopped (the
+    // run's driver polls the row) and let it clear the marker when it aborts
+    // - clearing the claim here would let a new send race the still-live
+    // orphan into the same conversation. Redis, when configured, is a faster
+    // second signal. Answer only once it has wound down, so the client's
+    // refetch shows the chat idle.
     await requestRunAbort(owned.id, owned.activeRunStartedAt).catch(
       () => undefined,
     );
-    ended = await waitForRunEnd(
-      owned.id,
-      owned.activeRunStartedAt,
-      REMOTE_STOP_WAIT_MS,
-    );
+    const marker = await markRunStopped(owned.id);
+    ended =
+      marker === null ||
+      (await waitForRunEnd(owned.id, marker, REMOTE_STOP_WAIT_MS));
   } else {
     // Nothing running - the run finished before the click landed.
     ended = true;

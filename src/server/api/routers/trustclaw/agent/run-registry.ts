@@ -81,6 +81,55 @@ export function releaseLocalController(
   }
 }
 
+// Stop reaches a run on another serverless instance through the claim column
+// itself: the stop route moves the claim to this marker (1ms before it), the
+// run's driver polls for it and aborts, and its release clears the marker.
+// The Redis flag (requestRunAbort) is only a fast path - with Redis absent or
+// down, a stop that landed on another instance used to do nothing. The
+// marker stays a fresh claim, so a new send can't race the winding-down run.
+export function stopMarker(claimedAt: Date): Date {
+  return new Date(claimedAt.getTime() - 1);
+}
+
+// Marks the conversation's live run as stopped. Re-reads once if a segment
+// handoff moved the claim in between. Returns the marker to wait on, or null
+// when nothing was running.
+export async function markRunStopped(
+  conversationId: string,
+): Promise<Date | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await db.conversation.findUnique({
+      where: { id: conversationId },
+      select: { activeRunStartedAt: true },
+    });
+    const claim = row?.activeRunStartedAt ?? null;
+    if (!claim || !runIsFresh(claim)) return null;
+    const marked = await db.conversation.updateMany({
+      where: { id: conversationId, activeRunStartedAt: claim },
+      data: { activeRunStartedAt: stopMarker(claim) },
+    });
+    if (marked.count === 1) return stopMarker(claim);
+  }
+  return null;
+}
+
+// Whether a stop marked any of the run's claims (its own, or the segment it
+// took over from).
+export async function isRunStopMarked(
+  conversationId: string,
+  claims: readonly Date[],
+): Promise<boolean> {
+  const row = await db.conversation.findUnique({
+    where: { id: conversationId },
+    select: { activeRunStartedAt: true },
+  });
+  const current = row?.activeRunStartedAt?.getTime();
+  return (
+    current !== undefined &&
+    claims.some((c) => stopMarker(c).getTime() === current)
+  );
+}
+
 // With claimedAt, only THIS run's claim is released: a run that outlived
 // RUN_STALE_MS (its slot legitimately re-claimed by a successor) can no longer
 // clear the successor's flag on its way out and open the door to a third
@@ -95,7 +144,10 @@ export async function markRunEnded(
     .updateMany({
       where: {
         id: conversationId,
-        ...(claimedAt ? { activeRunStartedAt: claimedAt } : {}),
+        // Its own claim, or the stop marker a stop left on it.
+        ...(claimedAt
+          ? { activeRunStartedAt: { in: [claimedAt, stopMarker(claimedAt)] } }
+          : {}),
       },
       data: { activeRunStartedAt: null },
     })

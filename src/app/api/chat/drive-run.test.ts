@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   markRunEnded: vi.fn(),
   releaseLocalController: vi.fn(),
   isRunAbortRequested: vi.fn(),
+  isRunStopMarked: vi.fn(),
   clearRunAbortRequest: vi.fn(),
   clearStreamingMessage: vi.fn(),
   fetch: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("~/server/clients/db", () => ({
 vi.mock("~/server/api/routers/trustclaw/agent/run-registry", () => ({
   markRunEnded: mocks.markRunEnded,
   releaseLocalController: mocks.releaseLocalController,
+  isRunStopMarked: mocks.isRunStopMarked,
 }));
 vi.mock("~/server/clients/redis", () => ({
   isRedisConfigured: () => false,
@@ -109,6 +111,7 @@ beforeEach(() => {
     fn.mockResolvedValue(undefined);
   }
   mocks.isRunAbortRequested.mockResolvedValue(false);
+  mocks.isRunStopMarked.mockResolvedValue(false);
   mocks.messageFindUnique.mockResolvedValue({
     content: [{ type: "text", text: "rows 1-20 done" }],
   });
@@ -218,7 +221,8 @@ describe("driveRunSegment", () => {
   });
 
   it("does not continue when a stop landed after the last poll", async () => {
-    mocks.isRunAbortRequested.mockResolvedValue(true);
+    // Redis is off in this suite: the stop arrives as the DB claim marker.
+    mocks.isRunStopMarked.mockResolvedValue(true);
 
     await driveRunSegment(
       params(
@@ -279,6 +283,34 @@ describe("driveRunSegment", () => {
     });
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     expect(mocks.markRunEnded).not.toHaveBeenCalled();
+  });
+
+  it("aborts a run whose claim another instance marked as stopped", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const result = fakeResult([step], { hangUntil: controller.signal });
+    mocks.isRunStopMarked.mockResolvedValue(true);
+
+    const driving = driveRunSegment(params(result, controller));
+    await vi.advanceTimersByTimeAsync(2_000);
+    await driving;
+    vi.useRealTimers();
+
+    expect(controller.signal.aborted).toBe(true);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
+  });
+
+  it("releases its stop marker when a stop beat the handoff", async () => {
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 409 }));
+
+    await driveRunSegment(
+      params(
+        fakeResult([step, { type: "finish", finishReason: "tool-calls" }]),
+      ),
+    );
+
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
   });
 
   it("keeps going after a failed tool call when the budget cuts the run", async () => {

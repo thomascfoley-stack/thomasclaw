@@ -4,6 +4,7 @@ import { db } from "~/server/clients/db";
 import { selfUrl } from "~/server/clients/self-url";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
 import {
+  isRunStopMarked,
   markRunEnded,
   releaseLocalController,
 } from "~/server/api/routers/trustclaw/agent/run-registry";
@@ -35,6 +36,9 @@ type RunStream = Awaited<ReturnType<ToolLoopAgent["stream"]>>;
 // work runs in after(). Bounded so a hung request can't eat the time this
 // invocation needs to wind down.
 const CONTINUE_REQUEST_TIMEOUT_MS = 20_000;
+
+// How often a run checks whether a stop was requested from another instance.
+const STOP_POLL_MS = 1_500;
 
 interface DriveRunSegmentParams {
   result: RunStream;
@@ -75,20 +79,19 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
   const watchedClaims = p.previousClaimedAt
     ? [p.claimedAt, p.previousClaimedAt]
     : [p.claimedAt];
-  // Stop must reach runs on other serverless instances: /api/chat/stop sets
-  // a Redis flag (it can't touch this process's AbortController), and this
-  // poller turns the flag into a local abort. Only a flag naming this run's
+  // Stop must reach runs on other serverless instances: /api/chat/stop marks
+  // this run's claim in the DB (and sets a Redis flag when Redis is
+  // configured) - it can't touch this process's AbortController - and this
+  // poller turns either into a local abort. Only a stop naming this run's
   // claims counts. The stop route holds its response until the run winds
   // down, so this interval is most of the stop button's latency.
-  const abortPoll = isRedisConfigured()
-    ? setInterval(() => {
-        isRunAbortRequested(p.conversationId, watchedClaims)
-          .then((requested) => {
-            if (requested) p.runController.abort();
-          })
-          .catch(() => undefined);
-      }, 1000)
-    : null;
+  const abortPoll = setInterval(() => {
+    stopRequested(p.conversationId, watchedClaims)
+      .then((requested) => {
+        if (requested) p.runController.abort();
+      })
+      .catch(() => undefined);
+  }, STOP_POLL_MS);
   // A step still running this close to the platform kill is cut, so there's
   // time left to persist and hand off.
   const hardDeadline = setTimeout(
@@ -152,7 +155,7 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
   } catch (error) {
     runError = error;
   } finally {
-    if (abortPoll) clearInterval(abortPoll);
+    clearInterval(abortPoll);
     clearTimeout(hardDeadline);
   }
 
@@ -218,12 +221,21 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
   });
   if (
     end.kind === "continue" &&
-    !(await isRunAbortRequested(p.conversationId, watchedClaims))
+    !(await stopRequested(p.conversationId, watchedClaims).catch(() => false))
   ) {
     const handoff = await requestContinuation(p);
-    if (handoff !== "failed") {
-      // The next segment (or the stop that beat it) owns the claim now.
+    if (handoff === "handed-off") {
+      // The next segment owns the claim now.
       releaseLocalController(p.conversationId, p.runController);
+      return;
+    }
+    if (handoff === "stopped") {
+      // A stop beat the handoff: release whatever is left of this claim
+      // (its stop marker) so the chat doesn't read as busy until it goes
+      // stale. Conditional, so a claim that moved on is untouched.
+      releaseLocalController(p.conversationId, p.runController);
+      await clearRunAbortRequest(p.conversationId).catch(() => undefined);
+      await markRunEnded(p.conversationId, p.claimedAt);
       return;
     }
     await appendNotice(p.assistantMessageId, SEGMENT_NOTICES.handoffFailed);
@@ -232,6 +244,18 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
   }
   await clearRunAbortRequest(p.conversationId).catch(() => undefined);
   await markRunEnded(p.conversationId, p.claimedAt);
+}
+
+async function stopRequested(
+  conversationId: string,
+  claims: Date[],
+): Promise<boolean> {
+  if (
+    isRedisConfigured() &&
+    (await isRunAbortRequested(conversationId, claims))
+  )
+    return true;
+  return isRunStopMarked(conversationId, claims);
 }
 
 async function requestContinuation(p: DriveRunSegmentParams): Promise<Handoff> {

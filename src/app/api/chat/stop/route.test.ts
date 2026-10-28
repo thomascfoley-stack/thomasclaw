@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   abortRun: vi.fn(),
   markRunEnded: vi.fn(),
   waitForRunEnd: vi.fn(),
+  markRunStopped: vi.fn(),
   requestRunAbort: vi.fn(),
   clearStreamingMessage: vi.fn(),
 }));
@@ -24,6 +25,7 @@ vi.mock("~/server/api/routers/trustclaw/agent/run-registry", () => ({
   abortRun: mocks.abortRun,
   markRunEnded: mocks.markRunEnded,
   waitForRunEnd: mocks.waitForRunEnd,
+  markRunStopped: mocks.markRunStopped,
   runIsFresh: (startedAt: Date | null) =>
     !!startedAt && Date.now() - startedAt.getTime() < 5 * 60 * 1000,
 }));
@@ -60,6 +62,8 @@ describe("POST /api/chat/stop", () => {
       activeRunStartedAt: claimedAt,
     });
     mocks.waitForRunEnd.mockResolvedValue(true);
+    const marker = new Date(claimedAt.getTime() - 1);
+    mocks.markRunStopped.mockResolvedValue(marker);
 
     const res = await POST(stopRequest());
 
@@ -69,9 +73,12 @@ describe("POST /api/chat/stop", () => {
       ended: true,
     });
     expect(mocks.requestRunAbort).toHaveBeenCalledWith("conv_1", claimedAt);
+    // The DB marker reaches the run even with Redis off; the route waits
+    // until the run has cleared it.
+    expect(mocks.markRunStopped).toHaveBeenCalledWith("conv_1");
     expect(mocks.waitForRunEnd).toHaveBeenCalledWith(
       "conv_1",
-      claimedAt,
+      marker,
       expect.any(Number),
     );
   });
