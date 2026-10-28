@@ -1,0 +1,439 @@
+import {
+  hashString,
+  msOf,
+  NAP_AFTER_MIN,
+  type OfficeBot,
+  type Place,
+} from "./office-model";
+import {
+  findPath,
+  tileCenter,
+  tileOf,
+  walkableAt,
+  type Dir,
+  type Pt,
+  type Spot,
+  type World,
+} from "./world-layout";
+
+// Who is where on the map, and how they get there. Bots that are working,
+// waiting or blocked sit at their desk; idle bots nap after 70 minutes, the
+// two longest-idle awake ones play tennis, and the rest wander between the
+// kitchen, lounge, bathroom, bench and their desk. Moves follow
+// breadth-first paths along the tiles. The player is "You", steered by
+// keys, clicks or taps.
+
+export const PLAYER_ID = "__you__";
+const BOT_SPEED = 46;
+const PLAYER_SPEED = 80;
+const TALK_RANGE = 28;
+
+type Mode = "work" | "nap" | "tennis" | "wander" | "away" | "player";
+type Activity = "desk" | "kitchen" | "lounge" | "bath" | "bench" | "stroll";
+const PLAN: [Activity, number][] = [
+  ["desk", 3],
+  ["kitchen", 3],
+  ["lounge", 2],
+  ["bench", 2],
+  ["bath", 1],
+  ["stroll", 1],
+];
+const STEP: Record<Dir, Pt> = {
+  up: { x: 0, y: -1 },
+  down: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+};
+
+export type Actor = {
+  id: string;
+  x: number;
+  y: number;
+  path: Pt[];
+  dir: Dir;
+  stride: number;
+  spot: Spot | null;
+  goal: Place;
+  place: Place;
+  hidden: boolean;
+  mode: Mode;
+  until: number;
+  cycle: number;
+  faceTo: Pt | null;
+};
+
+function noise(seed: number): number {
+  const x = Math.sin(seed) * 10000;
+  return x - Math.floor(x);
+}
+
+export class WorldSim {
+  readonly actors = new Map<string, Actor>();
+  held: Dir | null = null;
+  motion = true;
+  onPlaces: (() => void) | null = null;
+  private readonly world: World;
+  private readonly taken = new Map<string, string>();
+  private synced = false;
+  private dirty = false;
+
+  constructor(world: World) {
+    this.world = world;
+    const start = world.spawn.px;
+    this.actors.set(PLAYER_ID, {
+      id: PLAYER_ID,
+      x: start.x,
+      y: start.y,
+      path: [],
+      dir: "up",
+      stride: 0,
+      spot: null,
+      goal: "stroll",
+      place: "stroll",
+      hidden: false,
+      mode: "player",
+      until: 0,
+      cycle: 0,
+      faceTo: null,
+    });
+  }
+
+  get player(): Actor {
+    return this.actors.get(PLAYER_ID)!;
+  }
+
+  sync(bots: OfficeBot[], now: number) {
+    const move = this.motion && this.synced;
+    this.synced = true;
+    const ids = new Set(bots.map((b) => b.id));
+    for (const id of [...this.actors.keys()]) {
+      if (id !== PLAYER_ID && !ids.has(id)) {
+        this.release(id);
+        this.actors.delete(id);
+      }
+    }
+
+    const idle = bots
+      .filter((b) => b.status === "idle" && this.world.desks.has(b.id))
+      .map((b) => {
+        const ms = msOf(b.lastActiveAt);
+        return { b, mins: ms === null ? 0 : Math.max(0, (now - ms) / 60000) };
+      });
+    const napping = new Set(
+      idle.filter((x) => x.mins >= NAP_AFTER_MIN).map((x) => x.b.id),
+    );
+    const awake = idle
+      .filter((x) => x.mins < NAP_AFTER_MIN)
+      .sort((a, b) => b.mins - a.mins || a.b.name.localeCompare(b.b.name));
+    const tennis = new Set(
+      awake.length >= 2 ? [awake[0]!.b.id, awake[1]!.b.id] : [],
+    );
+
+    for (const bot of bots) {
+      const desk = this.world.desks.get(bot.id);
+      if (!desk) continue;
+      let a = this.actors.get(bot.id);
+      if (!a) {
+        const start = desk.seat.px;
+        a = {
+          id: bot.id,
+          x: start.x,
+          y: start.y,
+          path: [],
+          dir: "up",
+          stride: 0,
+          spot: null,
+          goal: "desk",
+          place: "desk",
+          hidden: true,
+          mode: "away",
+          until: 0,
+          cycle: hashString(bot.id) % 97,
+          faceTo: null,
+        };
+        this.actors.set(bot.id, a);
+      }
+      if (bot.status === "offline" || bot.status === "unknown") {
+        this.leave(a);
+      } else if (bot.status !== "idle") {
+        a.mode = "work";
+        this.go(a, desk.seat, "desk", move);
+      } else if (napping.has(bot.id)) {
+        a.mode = "nap";
+        const bed =
+          a.spot?.key.startsWith("bed:") === true
+            ? a.spot
+            : this.free(this.world.spots.beds, a.id, 0);
+        const couch = bed ? null : this.free(this.world.spots.lounge, a.id, 0);
+        if (bed) this.go(a, bed, "nap", move);
+        else if (couch) this.go(a, couch, "lounge", move);
+        else this.go(a, desk.seat, "desk", move);
+      } else if (tennis.has(bot.id)) {
+        a.mode = "tennis";
+        const side =
+          a.spot?.key.startsWith("court:") === true
+            ? a.spot
+            : this.free(this.world.spots.court, a.id, 0);
+        if (side) this.go(a, side, "court", move);
+      } else if (a.mode !== "wander" || now >= a.until) {
+        a.mode = "wander";
+        this.wander(a, now, move);
+      }
+    }
+  }
+
+  step(dtMs: number, now: number) {
+    for (const a of this.actors.values()) {
+      if (a.hidden) continue;
+      if (a.mode === "player" && !a.path.length && this.held)
+        this.stepPlayer(a);
+      if (a.path.length) {
+        const speed = a.mode === "player" ? PLAYER_SPEED : BOT_SPEED;
+        this.advance(a, (dtMs * speed) / 1000);
+        if (a.mode === "player" && !a.path.length && this.held)
+          this.stepPlayer(a);
+      } else if (a.mode === "wander" && now >= a.until) {
+        this.wander(a, now, this.motion);
+      }
+    }
+    if (this.dirty) {
+      this.dirty = false;
+      this.onPlaces?.();
+    }
+  }
+
+  // A key press moves at least one tile, even if released before the next frame.
+  press(dir: Dir) {
+    this.held = dir;
+    const p = this.player;
+    if (!p.path.length) this.stepPlayer(p);
+  }
+
+  walkPlayerTo(tile: Pt) {
+    const p = this.player;
+    const target = { x: tile.x, y: tile.y };
+    const near = (t: Pt) =>
+      walkableAt(this.world, t.x, t.y) &&
+      Math.abs(t.x - target.x) + Math.abs(t.y - target.y) <= 1;
+    const path = findPath(this.world, tileOf(p), target, (t) =>
+      walkableAt(this.world, target.x, target.y)
+        ? t.x === target.x && t.y === target.y
+        : near(t),
+    );
+    if (!path) return;
+    p.faceTo = null;
+    p.path = path.map(tileCenter);
+  }
+
+  approach(botId: string) {
+    if (!this.motion) return;
+    const bot = this.actors.get(botId);
+    const desk = this.world.desks.get(botId);
+    const present = !!bot && !bot.hidden;
+    const target = present ? tileOf(bot) : desk ? desk.seat.tile : null;
+    if (!target) return;
+    const p = this.player;
+    const path = findPath(this.world, tileOf(p), target, (t) => {
+      const d = Math.abs(t.x - target.x) + Math.abs(t.y - target.y);
+      return d === 1 && walkableAt(this.world, t.x, t.y);
+    });
+    if (!path) return;
+    p.faceTo = present
+      ? { x: bot.x, y: bot.y }
+      : { x: target.x * 16 + 8, y: target.y * 16 + 8 };
+    p.path = path.map(tileCenter);
+    if (!p.path.length) this.face(p, p.faceTo);
+  }
+
+  nearestBot(): string | null {
+    const p = this.player;
+    let best: string | null = null;
+    let bestDist = TALK_RANGE;
+    for (const a of this.actors.values()) {
+      if (a.id === PLAYER_ID || a.hidden) continue;
+      const d = Math.hypot(a.x - p.x, a.y - 4 - p.y);
+      if (d < bestDist) {
+        best = a.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  hitTest(x: number, y: number): string | null {
+    const visible = [...this.actors.values()]
+      .filter((a) => !a.hidden && a.id !== PLAYER_ID)
+      .sort((a, b) => b.y - a.y);
+    for (const a of visible) {
+      const top = a.place === "nap" ? a.y - 24 : a.y - 20;
+      if (x >= a.x - 8 && x <= a.x + 8 && y >= top && y <= a.y + 3) return a.id;
+    }
+    for (const desk of this.world.desks.values()) {
+      if (
+        x >= desk.x * 16 &&
+        x < (desk.x + 2) * 16 &&
+        y >= desk.y * 16 - 6 &&
+        y < (desk.y + 2) * 16
+      ) {
+        return desk.botId;
+      }
+    }
+    return null;
+  }
+
+  places(): Map<string, Place> {
+    const out = new Map<string, Place>();
+    for (const a of this.actors.values()) {
+      if (a.id !== PLAYER_ID) out.set(a.id, a.hidden ? "away" : a.place);
+    }
+    return out;
+  }
+
+  private wander(a: Actor, now: number, move: boolean) {
+    a.cycle += 1;
+    const seed = hashString(a.id) + a.cycle * 7919;
+    const total = PLAN.reduce((n, [, w]) => n + w, 0);
+    let roll = noise(seed) * total;
+    let activity: Activity = "desk";
+    for (const [name, weight] of PLAN) {
+      if (roll < weight) {
+        activity = name;
+        break;
+      }
+      roll -= weight;
+    }
+    a.until = now + 20_000 + noise(seed + 1) * 30_000;
+    const desk = this.world.desks.get(a.id);
+    if (!desk) return;
+    const spots = this.world.spots;
+    const list =
+      activity === "kitchen"
+        ? spots.coffee
+        : activity === "lounge"
+          ? spots.lounge
+          : activity === "bath"
+            ? spots.bath
+            : activity === "bench"
+              ? spots.bench
+              : activity === "stroll"
+                ? spots.stroll
+                : null;
+    const spot = list ? this.free(list, a.id, noise(seed + 2)) : null;
+    if (spot) this.go(a, spot, activity, move);
+    else this.go(a, desk.seat, "desk", move);
+  }
+
+  private free(list: Spot[], id: string, r: number): Spot | null {
+    const open = list.filter((s) => {
+      const owner = this.taken.get(s.key);
+      return !owner || owner === id;
+    });
+    return open[Math.floor(r * open.length)] ?? null;
+  }
+
+  private go(a: Actor, spot: Spot, place: Place, move: boolean) {
+    a.goal = place;
+    if (!a.hidden && a.spot?.key === spot.key) {
+      if (!a.path.length) this.setPlace(a, place);
+      return;
+    }
+    this.release(a.id);
+    this.taken.set(spot.key, a.id);
+    a.spot = spot;
+    if (a.hidden) {
+      a.hidden = false;
+      const from = move ? this.world.spawn.px : spot.px;
+      a.x = from.x;
+      a.y = from.y;
+    }
+    const path = move ? findPath(this.world, tileOf(a), spot.tile) : null;
+    if (!path) {
+      a.x = spot.px.x;
+      a.y = spot.px.y;
+      a.path = [];
+      this.arrive(a);
+      return;
+    }
+    a.path = [...path.slice(0, -1).map(tileCenter), spot.px];
+    this.setPlace(a, "walk");
+  }
+
+  private leave(a: Actor) {
+    if (a.hidden) return;
+    this.release(a.id);
+    a.spot = null;
+    a.path = [];
+    a.hidden = true;
+    a.mode = "away";
+    this.setPlace(a, "away");
+  }
+
+  private release(id: string) {
+    for (const [key, owner] of this.taken) {
+      if (owner === id) this.taken.delete(key);
+    }
+  }
+
+  private arrive(a: Actor) {
+    if (a.spot) a.dir = a.spot.face;
+    this.setPlace(a, a.goal);
+  }
+
+  private setPlace(a: Actor, place: Place) {
+    if (a.place === place) return;
+    a.place = place;
+    this.dirty = true;
+  }
+
+  private face(a: Actor, to: Pt) {
+    const dx = to.x - a.x;
+    const dy = to.y - a.y;
+    a.dir =
+      Math.abs(dx) > Math.abs(dy)
+        ? dx > 0
+          ? "right"
+          : "left"
+        : dy > 0
+          ? "down"
+          : "up";
+  }
+
+  private stepPlayer(a: Actor) {
+    const dir = this.held;
+    if (!dir) return;
+    a.dir = dir;
+    a.faceTo = null;
+    const t = tileOf(a);
+    const next = { x: t.x + STEP[dir].x, y: t.y + STEP[dir].y };
+    if (walkableAt(this.world, next.x, next.y)) a.path = [tileCenter(next)];
+  }
+
+  private advance(a: Actor, distance: number) {
+    let left = distance;
+    while (left > 0 && a.path.length) {
+      const target = a.path[0]!;
+      const dx = target.x - a.x;
+      const dy = target.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 0.01) this.face(a, target);
+      if (len <= left) {
+        a.x = target.x;
+        a.y = target.y;
+        a.path.shift();
+        left -= len;
+        a.stride += len;
+      } else {
+        a.x += (dx / len) * left;
+        a.y += (dy / len) * left;
+        a.stride += left;
+        left = 0;
+      }
+    }
+    if (a.path.length) return;
+    if (a.mode === "player") {
+      if (a.faceTo) this.face(a, a.faceTo);
+    } else {
+      this.arrive(a);
+    }
+  }
+}

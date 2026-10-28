@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { PixelCanvas } from "./pixel-canvas";
-import { drawLive } from "./pixel-art";
+import { drawLive } from "./sprites";
 import { prefersReducedMotion, subscribeFrame } from "./animation-loop";
 import { byNewest, shortTime, type OfficeBot } from "./office-model";
 

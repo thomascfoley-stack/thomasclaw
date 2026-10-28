@@ -7,14 +7,16 @@ export type BotStatus = OfficeBot["status"];
 export type Place =
   | "desk"
   | "nap"
+  | "court"
+  | "kitchen"
+  | "lounge"
   | "bath"
-  | "yard"
-  | "court-left"
-  | "court-right";
+  | "bench"
+  | "stroll"
+  | "walk"
+  | "away";
 
 export const NAP_AFTER_MIN = 70;
-export const BREAK_MS = 28_000;
-export const WALK_MS = 3_200;
 export const FEED_STALE_MS = 90 * 60 * 1000;
 export const REFRESH_MS = 15_000;
 
@@ -55,24 +57,17 @@ export const STATUS_LED: Record<BotStatus, string> = {
   unknown: "#c3b1ff",
 };
 
-export const WHERE: Record<Place | "walk", string> = {
+export const WHERE: Record<Place, string> = {
   desk: "At their desk",
   nap: "Nap room, sleeping",
-  bath: "Bathroom, short break",
-  yard: "Backyard, short break",
-  "court-left": "Backyard tennis court",
-  "court-right": "Backyard tennis court",
+  court: "Backyard tennis court",
+  kitchen: "Kitchen, grabbing a coffee",
+  lounge: "Lounge, on the couch",
+  bath: "Bathroom break",
+  bench: "Backyard bench",
+  stroll: "Stretching their legs",
   walk: "Walking between rooms",
-};
-
-export const SHORT_PLACE: Record<Place | "walk", string> = {
-  desk: "",
-  nap: "Napping",
-  bath: "Bathroom",
-  yard: "Backyard",
-  "court-left": "Court",
-  "court-right": "Court",
-  walk: "Walking",
+  away: "Not in the office",
 };
 
 export function msOf(iso: string | null | undefined): number | null {
@@ -119,47 +114,6 @@ export function isActiveToday(bot: OfficeBot, nowMs: number): boolean {
     today(bot.lastActiveAt) ||
     bot.recentActivity.some((a) => today(a.at))
   );
-}
-
-// Idle bots drift around the floor: idle 70 minutes or more naps, the two
-// longest-idle bots under that play tennis, and every BREAK_MS beat the next
-// remaining idle bot steps out to the bathroom or the backyard bench.
-export function computePlacement(
-  bots: OfficeBot[],
-  nowMs: number,
-  beat: number,
-): Map<string, Place> {
-  const map = new Map<string, Place>();
-  const idle: { bot: OfficeBot; mins: number }[] = [];
-  for (const bot of bots) {
-    if (bot.status !== "idle") {
-      map.set(bot.id, "desk");
-      continue;
-    }
-    const ms = msOf(bot.lastActiveAt);
-    idle.push({
-      bot,
-      mins: ms === null ? 0 : Math.max(0, (nowMs - ms) / 60000),
-    });
-  }
-  for (const x of idle) if (x.mins >= NAP_AFTER_MIN) map.set(x.bot.id, "nap");
-  const rest = idle
-    .filter((x) => x.mins < NAP_AFTER_MIN)
-    .sort((a, b) => b.mins - a.mins || a.bot.name.localeCompare(b.bot.name));
-  const tennis = rest.length >= 2 ? 2 : 0;
-  rest
-    .slice(0, tennis)
-    .forEach((x, i) =>
-      map.set(x.bot.id, i === 0 ? "court-left" : "court-right"),
-    );
-  const movers = rest.slice(tennis);
-  for (const x of movers) map.set(x.bot.id, "desk");
-  if (movers.length) {
-    const slot = beat % (movers.length * 2);
-    const who = movers[Math.floor(slot / 2)];
-    if (who) map.set(who.bot.id, slot % 2 === 0 ? "bath" : "yard");
-  }
-  return map;
 }
 
 export type RoomTheme = {
@@ -217,9 +171,23 @@ export function roomTheme(team: string): RoomTheme {
   for (const [re, theme] of FIXED_THEMES) if (re.test(team)) return theme;
   const hue = hashString(team) % 360;
   return {
-    accent: `hsl(${hue} 48% 64%)`,
-    floor: `hsl(${hue} 18% 14%)`,
-    wall: `hsl(${hue} 18% 9%)`,
-    rug: `hsl(${hue} 18% 20%)`,
+    accent: hslHex(hue, 0.48, 0.64),
+    floor: hslHex(hue, 0.18, 0.14),
+    wall: hslHex(hue, 0.18, 0.09),
+    rug: hslHex(hue, 0.18, 0.2),
   };
+}
+
+function hslHex(h: number, s: number, l: number): string {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) =>
+    l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return `#${[f(0), f(8), f(4)]
+    .map((v) =>
+      Math.round(v * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
 }
