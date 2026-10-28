@@ -43,6 +43,7 @@ model User {
   accounts        Account[]
   instances       ComposioClawInstance[]
   onboardingState OnboardingState?
+  officeFeed      OfficeFeed?
 
   @@unique([email])
   @@map("user")
@@ -1353,4 +1354,33 @@ model RadarJudgeCall {
 
   @@index([createdAt])
   @@map("radar_judge_call")
+}
+
+// Bot Office (docs/bot-office.md): an outside agent platform (Grok Bot) that
+// pushes its bots' status snapshot to POST /api/office/feed. One feed per
+// user. The bearer token is stored only as its sha256 hash; the latest
+// validated snapshot replaces the previous one (operational status, not
+// knowledge: the bots' text is mirrored into the user's HydraDB collection).
+model OfficeFeed {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  name        String    @default("Grok Bot")
+  tokenHash   String    @unique
+  // Last four characters of the token, so the UI can tell tokens apart.
+  tokenHint   String
+  // Normalized snapshot (officeFeedSnapshot), validated again on read.
+  snapshot    Json?
+  // The snapshot's own generatedAt, when it sent a valid one.
+  generatedAt DateTime?
+  receivedAt  DateTime?
+  pushCount   Int       @default(0)
+  // Why the last rejected push was rejected (bad JSON, schema, too large).
+  lastError   String?
+  lastErrorAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("office_feed")
 }

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Building2,
   LogOut,
   Menu,
   MessageCircle,
@@ -42,6 +43,7 @@ export function DashboardNavbar({
   const isToolkits = pathname.startsWith("/dashboard/toolkits");
   const isRadar = pathname.startsWith("/dashboard/radar");
   const isAssistant = pathname.startsWith("/dashboard/assistant");
+  const isOffice = pathname.startsWith("/dashboard/office");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
@@ -91,12 +93,10 @@ export function DashboardNavbar({
             <Menu className="h-5 w-5" />
           </Button>
         )}
-        {/* The Radar tab needs the room on phones: only then is the brand
-            hidden below sm (Chat still links home). The theme toggle always
-            stays visible. */}
-        <div
-          className={canSeeRadar || canSeeAssistant ? "hidden sm:flex" : "flex"}
-        >
+        {/* The nav tabs need the room on phones, so the brand is hidden
+            below sm (Chat still links home). The theme toggle always stays
+            visible. */}
+        <div className="hidden sm:flex">
           <TrustClawBrand size="sm" logoLink="/dashboard" />
         </div>
       </div>
@@ -141,6 +141,26 @@ export function DashboardNavbar({
             </Button>
           </TooltipTrigger>
           <TooltipContent>Toolkits</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              aria-label="Bot Office"
+              className={`h-10 w-10 ${isOffice ? "bg-primary/15 text-primary" : ""}`}
+            >
+              <Link
+                href="/dashboard/office"
+                aria-current={isOffice ? "page" : undefined}
+              >
+                <Building2 className="h-4 w-4" />
+              </Link>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Bot Office</TooltipContent>
         </Tooltip>
 
         {canSeeAssistant && (

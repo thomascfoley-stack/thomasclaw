@@ -1,0 +1,520 @@
+import moment from "moment-timezone";
+import { z } from "zod";
+import type { Prisma } from "~/generated/prisma/client";
+import { SOURCE_KINDS, sourceKind } from "~/server/assistant/sources/kinds";
+import type {
+  OfficeActivity,
+  OfficeBot,
+  OfficeWaitItem,
+} from "./office-bot.schema";
+
+// This app's own agents as Bot Office desks, mapped from the rows that
+// already describe them: chat threads (Conversation.activeRunStartedAt is
+// the live run claim), scheduled tasks (CronJob + CronRun), Assistant
+// Sources (AssistantSource + AssistantSyncRun) and Radar (RadarScan,
+// RadarAction). Pure functions over selected rows; load-office.ts queries.
+
+export const OFFICE_TEAMS = {
+  chats: "Chats",
+  schedules: "Scheduled tasks",
+  assistant: "Assistant",
+  radar: "Radar",
+} as const;
+
+// Mirrors agent/run-registry.ts RUN_STALE_MS: an older claim is a dead run.
+const RUN_STALE_MS = 5 * 60 * 1000;
+// A segmented cron chain can run up to 30 segments of ~255s.
+const CRON_RUN_STALE_MS = 3 * 60 * 60 * 1000;
+// Mirrors server/cron/run-single-job.ts AUTO_PAUSE_THRESHOLD.
+const AUTO_PAUSE_THRESHOLD = 3;
+// Mirrors the Sources sync claim's stale reclaim.
+const SOURCE_SYNC_STALE_MS = 10 * 60 * 1000;
+const SCAN_STALE_MS = 6 * 60 * 60 * 1000;
+const ACTIVITY_MAX = 5;
+const TASK_MAX = 220;
+
+export const RADAR_CONVERSATION_PREFIX = "Radar · ";
+export const SCHEDULED_CONVERSATION_TITLE = "Scheduled tasks";
+
+function clamp(
+  value: string | null | undefined,
+  max = TASK_MAX,
+): string | null {
+  const s = (value ?? "").replace(/\s+/g, " ").trim();
+  if (!s) return null;
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+function isoOf(at: Date | null | undefined): string | null {
+  return at ? at.toISOString() : null;
+}
+
+function fresh(at: Date | null | undefined, now: Date, maxMs: number) {
+  return !!at && now.getTime() - at.getTime() < maxMs;
+}
+
+// ---------- chats ----------
+
+const textParts = z.union([
+  z.string(),
+  z.array(
+    z
+      .object({ type: z.string(), text: z.string().optional() })
+      .passthrough()
+      .nullable()
+      .catch(null),
+  ),
+]);
+
+// The visible text of a stored message: user rows hold text parts, assistant
+// rows hold text plus tool parts. Hidden prompts (Radar draft requests,
+// segment continuations) start with a tag or bracket and are skipped.
+export function messageText(content: Prisma.JsonValue): string | null {
+  const parsed = textParts.safeParse(content);
+  if (!parsed.success) return null;
+  const raw =
+    typeof parsed.data === "string"
+      ? parsed.data
+      : parsed.data
+          .flatMap((p) => (p?.type === "text" && p.text ? [p.text] : []))
+          .join(" ");
+  const s = raw.replace(/\s+/g, " ").trim();
+  if (!s || s.startsWith("<") || s.startsWith("[Automatic continuation")) {
+    return null;
+  }
+  return s;
+}
+
+export const officeConversationSelect = {
+  id: true,
+  title: true,
+  kind: true,
+  activeRunStartedAt: true,
+  lastMessageAt: true,
+} satisfies Prisma.ConversationSelect;
+export type OfficeConversationRow = Prisma.ConversationGetPayload<{
+  select: typeof officeConversationSelect;
+}>;
+
+export const officeMessageSelect = {
+  conversationId: true,
+  role: true,
+  source: true,
+  content: true,
+  createdAt: true,
+} satisfies Prisma.MessageSelect;
+export type OfficeMessageRow = Prisma.MessageGetPayload<{
+  select: typeof officeMessageSelect;
+}>;
+
+export function isChatDesk(c: OfficeConversationRow): boolean {
+  return (
+    c.kind === "chat" &&
+    c.title !== SCHEDULED_CONVERSATION_TITLE &&
+    !c.title.startsWith(RADAR_CONVERSATION_PREFIX)
+  );
+}
+
+export function chatBot(
+  conversation: OfficeConversationRow,
+  messages: OfficeMessageRow[],
+  now: Date,
+  options: { assistantThread?: boolean } = {},
+): OfficeBot {
+  const live = fresh(conversation.activeRunStartedAt, now, RUN_STALE_MS);
+  const mine = messages
+    .filter((m) => m.conversationId === conversation.id)
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .flatMap((m) => {
+      const text = messageText(m.content);
+      return text ? [{ ...m, text }] : [];
+    });
+  const lastUser = mine.find((m) => m.role === "user");
+  const lastReply = mine.find((m) => m.role === "assistant");
+  const channel = mine[0]?.source;
+  const role = options.assistantThread
+    ? "Your Assistant: brief, drafts and connected sources"
+    : channel === "telegram"
+      ? "Chat thread on Telegram"
+      : channel === "whatsapp"
+        ? "Chat thread on WhatsApp"
+        : "Chat thread";
+  const currentTask = live
+    ? clamp(lastUser ? `Working on: ${lastUser.text}` : "Working on a reply")
+    : clamp(lastReply?.text ?? lastUser?.text ?? null);
+  return {
+    id: `app:chat:${conversation.id}`,
+    source: "app",
+    name: options.assistantThread ? "Assistant" : conversation.title,
+    team: options.assistantThread ? OFFICE_TEAMS.assistant : OFFICE_TEAMS.chats,
+    role,
+    status: live ? "working" : "idle",
+    currentTask,
+    lastActiveAt: isoOf(
+      live ? conversation.activeRunStartedAt : conversation.lastMessageAt,
+    ),
+    waitingOn: [],
+    recentActivity: mine.slice(0, ACTIVITY_MAX).map((m) => ({
+      at: m.createdAt.toISOString(),
+      text: clamp(m.role === "user" ? `You: ${m.text}` : m.text) ?? "",
+    })),
+    action: options.assistantThread
+      ? { kind: "link", href: "/dashboard/assistant", label: "Open Assistant" }
+      : { kind: "chat", conversationId: conversation.id },
+  };
+}
+
+// ---------- scheduled tasks ----------
+
+export const officeCronJobSelect = {
+  id: true,
+  kind: true,
+  expression: true,
+  prompt: true,
+  timezone: true,
+  enabled: true,
+  lastRunAt: true,
+  nextRunAt: true,
+  lastError: true,
+  consecutiveFailures: true,
+  runs: {
+    orderBy: { startedAt: "desc" },
+    take: ACTIVITY_MAX,
+    select: {
+      status: true,
+      trigger: true,
+      startedAt: true,
+      finishedAt: true,
+      error: true,
+      resultText: true,
+    },
+  },
+} satisfies Prisma.CronJobSelect;
+export type OfficeCronJobRow = Prisma.CronJobGetPayload<{
+  select: typeof officeCronJobSelect;
+}>;
+
+function scheduleName(job: OfficeCronJobRow): string {
+  if (job.kind === "assistant_brief") return "Daily brief";
+  const firstLine = job.prompt.split("\n")[0] ?? job.prompt;
+  return clamp(firstLine, 48) ?? "Scheduled task";
+}
+
+export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
+  const latest = job.runs[0];
+  const running =
+    latest?.status === "running" &&
+    fresh(latest.startedAt, now, CRON_RUN_STALE_MS);
+  const autoPaused =
+    !job.enabled && job.consecutiveFailures >= AUTO_PAUSE_THRESHOLD;
+  const status = running
+    ? "working"
+    : autoPaused
+      ? "blocked"
+      : !job.enabled
+        ? "offline"
+        : latest?.status === "failed"
+          ? "blocked"
+          : "idle";
+  const waitingOn: OfficeWaitItem[] = autoPaused
+    ? [
+        {
+          item: `Paused after ${job.consecutiveFailures} failed runs${
+            job.lastError ? `: ${clamp(job.lastError, 160)}` : ""
+          }. Fix it, then resume.`,
+          since: isoOf(
+            latest?.finishedAt ?? latest?.startedAt ?? job.lastRunAt,
+          ),
+        },
+      ]
+    : [];
+  const next =
+    job.enabled && job.nextRunAt
+      ? `next run ${moment.tz(job.nextRunAt, job.timezone || "UTC").format("ddd MMM D, h:mm A z")}`
+      : job.enabled
+        ? "next run not scheduled"
+        : "paused";
+  const recentActivity: OfficeActivity[] = job.runs.map((run) => ({
+    at: isoOf(run.finishedAt ?? run.startedAt),
+    text:
+      clamp(
+        run.status === "running"
+          ? `Started a ${run.trigger === "manual" ? "manual " : ""}run`
+          : run.status === "failed"
+            ? `Failed: ${run.error ?? "unknown error"}`
+            : `Done: ${run.resultText ?? "finished"}`,
+      ) ?? "",
+  }));
+  return {
+    id: `app:cron:${job.id}`,
+    source: "app",
+    name: scheduleName(job),
+    team:
+      job.kind === "assistant_brief"
+        ? OFFICE_TEAMS.assistant
+        : OFFICE_TEAMS.schedules,
+    role: `Scheduled task (${job.expression}, ${next})`,
+    status,
+    currentTask: clamp(running ? `Running now: ${job.prompt}` : job.prompt),
+    lastActiveAt: isoOf(
+      latest?.finishedAt ?? latest?.startedAt ?? job.lastRunAt,
+    ),
+    waitingOn,
+    recentActivity,
+    action: { kind: "schedule", jobId: job.id, enabled: job.enabled },
+  };
+}
+
+// ---------- Assistant sources ----------
+
+export const officeSourceSelect = {
+  id: true,
+  kind: true,
+  toolkitSlug: true,
+  status: true,
+  recordCount: true,
+  syncLockedAt: true,
+  lastSyncStartedAt: true,
+  lastSyncedAt: true,
+  lastError: true,
+  lastErrorAt: true,
+  runs: {
+    orderBy: { startedAt: "desc" },
+    take: ACTIVITY_MAX,
+    select: {
+      status: true,
+      trigger: true,
+      startedAt: true,
+      finishedAt: true,
+      fetched: true,
+      ingested: true,
+      deleted: true,
+      failed: true,
+      error: true,
+    },
+  },
+} satisfies Prisma.AssistantSourceSelect;
+export type OfficeSourceRow = Prisma.AssistantSourceGetPayload<{
+  select: typeof officeSourceSelect;
+}>;
+
+function sourceLabel(kind: string): string {
+  const parsed = sourceKind.safeParse(kind);
+  return parsed.success ? SOURCE_KINDS[parsed.data].label : kind;
+}
+
+export function sourceBot(source: OfficeSourceRow, now: Date): OfficeBot {
+  const label = sourceLabel(source.kind);
+  const syncing = fresh(source.syncLockedAt, now, SOURCE_SYNC_STALE_MS);
+  const disconnected =
+    source.status === "revoked" || source.status === "disconnected";
+  const failing =
+    !!source.lastErrorAt &&
+    (!source.lastSyncedAt || source.lastErrorAt > source.lastSyncedAt);
+  const status = syncing
+    ? "working"
+    : disconnected
+      ? "blocked"
+      : source.status === "paused"
+        ? "offline"
+        : failing
+          ? "blocked"
+          : "idle";
+  const currentTask = syncing
+    ? `Syncing ${label} into your knowledge`
+    : disconnected
+      ? `${label} connection is ${source.status}`
+      : failing
+        ? `Last sync failed: ${source.lastError ?? "unknown error"}`
+        : source.status === "paused"
+          ? "Paused"
+          : `Up to date with ${source.recordCount} records`;
+  return {
+    id: `app:source:${source.id}`,
+    source: "app",
+    name: label,
+    team: OFFICE_TEAMS.assistant,
+    role: `Assistant source (${source.toolkitSlug}), ${source.recordCount} records`,
+    status,
+    currentTask: clamp(currentTask),
+    lastActiveAt: isoOf(source.lastSyncStartedAt ?? source.lastSyncedAt),
+    waitingOn: disconnected
+      ? [
+          {
+            item: `Reconnect ${label} in Assistant > Sources`,
+            since: isoOf(source.lastErrorAt),
+          },
+        ]
+      : [],
+    recentActivity: source.runs.map((run) => ({
+      at: isoOf(run.finishedAt ?? run.startedAt),
+      text:
+        clamp(
+          run.status === "running"
+            ? `Started a ${run.trigger} sync`
+            : run.error
+              ? `Sync ${run.status}: ${run.error}`
+              : `Sync ${run.status}: ${run.fetched} fetched, ${run.ingested} saved, ${run.deleted} removed`,
+        ) ?? "",
+    })),
+    action: {
+      kind: "link",
+      href: "/dashboard/assistant/sources",
+      label: "Open Sources",
+    },
+  };
+}
+
+// ---------- Radar ----------
+
+export const officeScanSelect = {
+  id: true,
+  kind: true,
+  trigger: true,
+  status: true,
+  statusChangedAt: true,
+  startedAt: true,
+  completedAt: true,
+  error: true,
+  signalsInserted: true,
+  repsJoined: true,
+  repsDeparted: true,
+} satisfies Prisma.RadarScanSelect;
+export type OfficeScanRow = Prisma.RadarScanGetPayload<{
+  select: typeof officeScanSelect;
+}>;
+
+const SCAN_DONE = new Set(["completed", "partial", "failed"]);
+
+function scanLine(scan: OfficeScanRow): string {
+  const what = scan.kind === "roster" ? "Roster scan" : "Activity scan";
+  if (!SCAN_DONE.has(scan.status)) return `${what} ${scan.status}`;
+  if (scan.status === "failed") {
+    return `${what} failed${scan.error ? `: ${scan.error}` : ""}`;
+  }
+  return scan.kind === "roster"
+    ? `${what} ${scan.status}: ${scan.repsJoined} reps joined, ${scan.repsDeparted} left`
+    : `${what} ${scan.status}: ${scan.signalsInserted} new signals`;
+}
+
+export function radarScannerBot(scans: OfficeScanRow[], now: Date): OfficeBot {
+  const latest = scans[0];
+  const running =
+    !!latest &&
+    !SCAN_DONE.has(latest.status) &&
+    fresh(latest.statusChangedAt, now, SCAN_STALE_MS);
+  const planLimit =
+    latest?.status === "failed" &&
+    (latest.error ?? "").startsWith("apify_plan_limit");
+  const status = running
+    ? "working"
+    : latest?.status === "failed"
+      ? "blocked"
+      : latest
+        ? "idle"
+        : "unknown";
+  return {
+    id: "app:radar:scanner",
+    source: "app",
+    name: "Radar scanner",
+    team: OFFICE_TEAMS.radar,
+    role: "Scans competitor reps' LinkedIn activity and rosters",
+    status,
+    currentTask: latest ? clamp(scanLine(latest)) : "No scans yet",
+    lastActiveAt: isoOf(latest?.statusChangedAt),
+    waitingOn: planLimit
+      ? [
+          {
+            item: "Raise the Apify monthly usage limit (console.apify.com > Billing); scans are refused until then",
+            since: isoOf(latest.completedAt ?? latest.statusChangedAt),
+          },
+        ]
+      : [],
+    recentActivity: scans.slice(0, ACTIVITY_MAX).map((scan) => ({
+      at: isoOf(scan.completedAt ?? scan.statusChangedAt),
+      text: clamp(scanLine(scan)) ?? "",
+    })),
+    action: { kind: "link", href: "/dashboard/radar", label: "Open Radar" },
+  };
+}
+
+export const officeRadarActionSelect = {
+  id: true,
+  kind: true,
+  status: true,
+  summary: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.RadarActionSelect;
+export type OfficeRadarActionRow = Prisma.RadarActionGetPayload<{
+  select: typeof officeRadarActionSelect;
+}>;
+
+const ACTION_STATUS_LABEL: Record<string, string> = {
+  draft: "Drafted",
+  approved: "Approved",
+  sending: "Sending",
+  sent: "Sent",
+  failed: "Failed",
+  unknown: "Unconfirmed",
+  cancelled: "Cancelled",
+  done_manually: "Done by hand",
+};
+
+export function radarDrafterBot(
+  actions: OfficeRadarActionRow[],
+  radarConversations: OfficeConversationRow[],
+  now: Date,
+): OfficeBot {
+  const live = radarConversations.find((c) =>
+    fresh(c.activeRunStartedAt, now, RUN_STALE_MS),
+  );
+  const waitingOn: OfficeWaitItem[] = actions.flatMap((a) =>
+    a.status === "draft"
+      ? [{ item: `Review: ${a.summary}`, since: a.createdAt.toISOString() }]
+      : a.status === "unknown"
+        ? [
+            {
+              item: `Check whether this went out: ${a.summary}`,
+              since: a.updatedAt.toISOString(),
+            },
+          ]
+        : [],
+  );
+  const latest = actions[0];
+  const status = live ? "working" : waitingOn.length ? "waiting" : "idle";
+  const currentTask = live
+    ? `Drafting for ${live.title.slice(RADAR_CONVERSATION_PREFIX.length)}`
+    : waitingOn.length
+      ? `${waitingOn.length} ${waitingOn.length === 1 ? "draft is" : "drafts are"} waiting for your review`
+      : latest
+        ? `${ACTION_STATUS_LABEL[latest.status] ?? latest.status}: ${latest.summary}`
+        : "No drafts yet";
+  const lastConversation = radarConversations[0]?.lastMessageAt;
+  const lastAction = latest?.updatedAt;
+  const lastActive =
+    live?.activeRunStartedAt ??
+    (lastConversation && lastAction
+      ? lastConversation > lastAction
+        ? lastConversation
+        : lastAction
+      : (lastConversation ?? lastAction ?? null));
+  return {
+    id: "app:radar:drafter",
+    source: "app",
+    name: "Radar drafter",
+    team: OFFICE_TEAMS.radar,
+    role: "Drafts outreach and shares for Radar accounts",
+    status,
+    currentTask: clamp(currentTask),
+    lastActiveAt: isoOf(lastActive),
+    waitingOn: waitingOn.slice(0, 20),
+    recentActivity: actions.slice(0, ACTIVITY_MAX).map((a) => ({
+      at: a.updatedAt.toISOString(),
+      text:
+        clamp(`${ACTION_STATUS_LABEL[a.status] ?? a.status}: ${a.summary}`) ??
+        "",
+    })),
+    action: { kind: "link", href: "/dashboard/radar", label: "Open Radar" },
+  };
+}

@@ -1,0 +1,67 @@
+# Bot Office
+
+A live, animated floor at `/dashboard/office` that shows every agent the user runs at a desk: what each is doing, what is waiting on the user, and what changed recently. Ported from the Bot Office page Grok Bot built (a static `index.html` plus a Grok Bot canvas), so the look, rooms and rules match it.
+
+## Scope
+
+**Shipped**
+
+- One floor for two kinds of agents:
+  - **This app's agents**, built per request from the rows that already describe them (`src/server/office/app-bots.ts`, loaded by `load-office.ts`): chat threads from the last 7 days (working while `Conversation.activeRunStartedAt` is fresh), scheduled tasks (`CronJob` + its last `CronRun`s; auto-paused jobs are blocked and waiting on the user), and, behind their own gates, the Assistant (thread, daily brief, each Source) and Radar (the scanner, from `RadarScan`; the drafter, whose `draft` actions are the user's inbox).
+  - **Outside bots** from a connected platform (Grok Bot today) that pushes its `status.json` to `POST /api/office/feed`.
+- Rooms per team, desks with live screens, a nap room (idle 70 minutes or more), a backyard tennis court (the two longest-idle bots under that), bathroom and bench breaks every 28 seconds, walkers between rooms, a Waiting on you inbox, a live activity ticker, status and team filters, and a detail panel (a bottom sheet on phones).
+- Real time: the floor refetches every 15 seconds and on focus. App desks are live; outside desks update on every push.
+- Commands for this app's agents from the detail panel: open a chat thread, run a scheduled task now, pause or resume it, open the Assistant's Sources or Radar. Outside bots stay view-only here; their commands go through their own platform.
+- The agent's `office_status` tool returns the same floor as data, so chat and Telegram can answer "what is everyone working on?" or "what is waiting on me?".
+- Outside bots are mirrored into HydraDB: each new or changed bot is one `office_bot` app-knowledge document in the user's collection (`office_<sha256(feedId:botId)>`, upserted), so `hydra_search` and knowledge recall find them. Neon keeps only the latest snapshot (`OfficeFeed.snapshot`).
+
+**Not in this version**
+
+- Sending commands to outside bots. That needs the platform to accept them (an inbound API or webhook on Grok Bot's side).
+- A history of snapshots in Neon. HydraDB holds each bot's latest document; earlier states are replaced.
+- Plan and usage numbers for this app's own agents. The header shows usage only when the feed reports it.
+
+## Feed contract
+
+`POST /api/office/feed` with `Authorization: Bearer office_…` (from Office > Outside bots > Connect) and the same JSON Grok Bot's Bot Office already writes:
+
+```json
+{
+  "generatedAt": "ISO-8601 with offset",
+  "usage": {
+    "plan": "string|null",
+    "usedPercent": "number|null",
+    "resetsAt": "string|null",
+    "topConsumers": [{ "name": "string", "share": "string" }]
+  },
+  "bots": [
+    {
+      "id": "string",
+      "name": "string",
+      "team": "string",
+      "role": "string",
+      "status": "working|idle|waiting_on_thomas|blocked|offline|unknown",
+      "currentTask": "string",
+      "lastActiveAt": "ISO-8601|null",
+      "waitingOnThomas": [{ "item": "string", "since": "ISO-8601|null" }],
+      "recentActivity": [{ "at": "ISO-8601", "text": "string" }]
+    }
+  ]
+}
+```
+
+- `waitingOnYou` and `waitingOn` are accepted for `waitingOnThomas`; `waiting`, `waiting_on_you` and `waiting_on_user` for the status.
+- Parsing is lenient per field (`src/server/office/feed-payload.ts`): a bad value becomes null and a malformed entry is dropped. A body without a `bots` array, with more than 200 bots, over 1 MB, or not JSON is refused (422, 422, 413, 400) and the reason shows on the connect card.
+- `GET` with the same token returns `{ ok, name, pushCount, receivedAt }`, for checking the token.
+- One feed per user. Rotating the token stops the old one at once and keeps the snapshot; disconnecting drops the snapshot (HydraDB documents stay).
+
+## Connecting Grok Bot
+
+1. Office > Outside bots > Connect Grok Bot. Copy the instructions it shows (the token is shown once).
+2. Paste them to the bot that refreshes `status.json` (Bongo). After each refresh it runs:
+
+```bash
+curl -sS -X POST https://<app>/api/office/feed -H "Authorization: Bearer office_…" -H "Content-Type: application/json" --data-binary @status.json
+```
+
+Grok Bot's box blocks inbound tunnels, not outbound HTTPS, so a push works where hosting the page did not.
