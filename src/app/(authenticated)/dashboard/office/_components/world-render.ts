@@ -1,9 +1,15 @@
 import type { OfficeBot } from "./office-model";
-import { avatarSpec, drawAvatar, PLAYER_SPEC, type Pose } from "./sprites";
+import {
+  avatarSpec,
+  drawAvatar,
+  drawRoomba,
+  PLAYER_SPEC,
+  type Pose,
+} from "./sprites";
 import { drawCabinet, drawRack } from "./fixtures";
 import { drawSigns, penFor, type Pen } from "./world-tiles";
 import type { World } from "./world-layout";
-import { PLAYER_ID, type Actor, type WorldSim } from "./world-sim";
+import { PLAYER_ID, ROOMBA_ID, type Actor, type WorldSim } from "./world-sim";
 
 // One frame of the office: the cached static layer, desk screens, then
 // every avatar sorted by depth, then speech bubbles and name tags on top.
@@ -229,7 +235,40 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   const visible = [...sim.actors.values()]
     .filter((a) => !a.hidden)
     .sort((a, b) => a.y - b.y);
+  const selectedActor = f.selectedId ? sim.actors.get(f.selectedId) : null;
+  const selectedStation = f.selectedId
+    ? world.stations.get(f.selectedId)
+    : null;
+  const spot =
+    selectedActor && !selectedActor.hidden
+      ? { x: selectedActor.x, y: selectedActor.y }
+      : selectedStation
+        ? { x: (selectedStation.x + 1) * 16, y: selectedStation.y * 16 + 12 }
+        : null;
+  if (spot) {
+    const r = 14 + Math.sin(t / 300) * 1.5;
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = "#ffd166";
+    ctx.beginPath();
+    ctx.ellipse(
+      spot.x * s,
+      (spot.y - 1) * s,
+      r * s,
+      r * 0.55 * s,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+    ctx.restore();
+  }
+
   for (const a of visible) {
+    if (a.id === ROOMBA_ID) {
+      drawRoomba(ctx, s, a.x, a.y - 2, t);
+      continue;
+    }
     const isPlayer = a.id === PLAYER_ID;
     const bot = f.bots.get(a.id);
     if (!isPlayer && !bot) continue;
@@ -291,6 +330,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     rank: number;
   }[] = [];
   for (const a of visible) {
+    if (a.id === ROOMBA_ID) continue;
     if (a.id === PLAYER_ID) {
       tags.push({ a, label: "You", y: a.y + 3, tone: "player", rank: 0 });
       continue;

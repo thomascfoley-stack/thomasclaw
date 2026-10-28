@@ -12,9 +12,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "~/components/ui/sheet";
-import { ActivityTicker } from "./activity-ticker";
 import { BotDetail } from "./bot-detail";
 import { FeedCard } from "./feed-card";
+import { LatestActivity } from "./latest-activity";
 import { OfficeFilters } from "./office-filters";
 import { OfficeStats } from "./office-stats";
 import { OfficeWorld } from "./office-world";
@@ -26,17 +26,6 @@ import {
   type OfficeData,
   type Place,
 } from "./office-model";
-
-const GUIDE: [string, string][] = [
-  ["Desk, typing", "working on something now"],
-  ["Hand up, blue bubble", "waiting on you"],
-  ["Red bubble", "blocked on an error"],
-  ["Kitchen, lounge, yard", "idle, taking a break"],
-  ["Nap room", "idle over an hour"],
-  ["Tennis court", "the two idle longest"],
-  ["Cabinet", "a scheduled task; open drawer = running"],
-  ["Rack", "a connected source; lights chase while syncing"],
-];
 
 export function OfficeScene({ data }: { data: OfficeData }) {
   const isMobile = useIsMobile();
@@ -85,14 +74,6 @@ export function OfficeScene({ data }: { data: OfficeData }) {
         status={status}
         onStatus={setStatus}
       />
-      <OfficeFilters
-        bots={bots}
-        teams={teams}
-        team={team}
-        status={status}
-        onTeam={setTeam}
-      />
-
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <div className="min-w-0">
           {bots.length === 0 && (
@@ -106,56 +87,48 @@ export function OfficeScene({ data }: { data: OfficeData }) {
           )}
           <OfficeWorld
             bots={bots}
+            places={places}
             selectedId={selectedId}
             onSelect={select}
             isHidden={isHidden}
             onPlaces={setPlaces}
+            toolbarStart={
+              <OfficeFilters
+                bots={bots}
+                teams={teams}
+                team={team}
+                status={status}
+                onTeam={setTeam}
+              />
+            }
           />
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          {!isMobile && (
+          {!isMobile && selected && (
             <Card ref={detailRef} className="py-4" aria-label="Selected bot">
               <CardContent className="px-4">
-                {selected ? (
-                  <BotDetail
-                    bot={selected}
-                    place={placeOf(selected.id)}
-                    nowMs={nowMs}
-                    feedName={feedName}
-                    hiddenByFilter={isHidden(selected)}
-                    onClose={() => setSelectedId(null)}
-                  />
-                ) : (
-                  <div>
-                    <h2 className="font-heading text-base font-semibold">
-                      Reading the floor
-                    </h2>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      Click anyone to see what they&apos;re on and what they
-                      need from you.
-                    </p>
-                    <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
-                      {GUIDE.map(([what, means]) => (
-                        <div key={what} className="contents">
-                          <dt className="font-medium whitespace-nowrap">
-                            {what}
-                          </dt>
-                          <dd className="text-muted-foreground">{means}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
-                )}
+                <BotDetail
+                  bot={selected}
+                  place={placeOf(selected.id)}
+                  nowMs={nowMs}
+                  feedName={feedName}
+                  hiddenByFilter={isHidden(selected)}
+                  onClose={() => setSelectedId(null)}
+                />
               </CardContent>
             </Card>
           )}
           <WaitingInbox bots={bots} selectedId={selectedId} onSelect={select} />
+          <LatestActivity
+            bots={bots}
+            nowMs={nowMs}
+            selectedId={selectedId}
+            onSelect={select}
+          />
           <FeedCard nowMs={nowMs} />
         </aside>
       </div>
-
-      <ActivityTicker bots={bots} nowMs={nowMs} onSelect={select} />
 
       {isMobile && (
         <Sheet

@@ -1,10 +1,11 @@
 import { roomTheme } from "./office-model";
 
-// The office as a top-down tile map, Gather style: one carpeted room per
-// team with a desk per bot, corridors and a hallway joining them, a row of
-// shared rooms (lobby, kitchen, lounge, bathroom, nap room) and a backyard
-// with a tennis court. Built from the team list alone, so it only changes
-// when a team or a bot comes or goes.
+// The office as a top-down tile map, Gather style: a lobby, one carpeted
+// room per team, and the kitchen, lounge, bathroom and nap room, packed
+// into rows of a wide building with a hallway down the left and corridors
+// between the rows, and a backyard with a tennis court below. The width is
+// chosen so the whole office fits a wide frame. Built from the team list
+// alone, so it only changes when a team or a bot comes or goes.
 
 export const TILE = 16;
 
@@ -65,6 +66,7 @@ export type FurnitureKind =
   | "bookshelf"
   | "net"
   | "mat"
+  | "window"
   | "cabinet"
   | "rack";
 
@@ -135,23 +137,35 @@ export type World = {
   spawn: Spot;
 };
 
-const COLS = 52;
-const HALL_W = 3;
+const HALL_W = 2;
 const ROOM_X0 = HALL_W + 2;
-const SPAN = COLS - 1 - ROOM_X0;
-const CORRIDOR_H = 3;
-const AMENITY_H = 7;
-const YARD_H = 13;
+const CORRIDOR_H = 2;
+const SHARED_H = 6;
+const YARD_H = 9;
 const PER_ROW = 4;
 const PITCH = 4;
 const FIXTURE_PITCH = 3;
+const MAX_STRETCH = 6;
+const STRETCHY = new Set<RoomKind>(["nap", "lounge", "kitchen"]);
+const MAX_BEDS = 8;
+const TARGET_ASPECT = 1.7;
 const COUCH_BACK = "#8e3b46";
+
+type Plan = {
+  kind: RoomKind;
+  name: string;
+  w: number;
+  h: number;
+  group?: TeamGroup;
+  c: number;
+  fc: number;
+};
 
 // Desks sit in rows of up to four; cabinets and racks line up in rows of
 // their own above them, against the wall.
-function teamRoomSize(members: Member[]) {
-  const agents = members.filter((m) => m.kind === "desk").length;
-  const fixtures = members.length - agents;
+function teamPlan(g: TeamGroup): Plan {
+  const agents = g.members.filter((m) => m.kind === "desk").length;
+  const fixtures = g.members.length - agents;
   const c = Math.min(PER_ROW, Math.max(1, agents));
   const r = agents ? Math.ceil(agents / c) : 0;
   const w = Math.max(
@@ -161,7 +175,19 @@ function teamRoomSize(members: Member[]) {
   );
   const fc = Math.max(1, Math.floor((w - 1) / FIXTURE_PITCH));
   const fr = fixtures ? Math.ceil(fixtures / fc) : 0;
-  return { c, r, fc, fr, w, h: fr * 2 + r * 3 + 2 };
+  return {
+    kind: "team",
+    name: g.team,
+    w,
+    h: Math.max(4, fr * 2 + r * 3 + 2),
+    group: g,
+    c,
+    fc,
+  };
+}
+
+function shared(kind: RoomKind, name: string, w: number): Plan {
+  return { kind, name, w, h: SHARED_H, c: 0, fc: 0 };
 }
 
 function spot(
@@ -216,58 +242,110 @@ export function groupsOfKey(key: string): TeamGroup[] {
   });
 }
 
-export function buildWorld(groups: TeamGroup[]): World {
-  const sized = groups.map((g) => ({ g, ...teamRoomSize(g.members) }));
-  const roomRows: (typeof sized)[] = [];
-  let current: typeof sized = [];
-  let used = 0;
-  for (const s of sized) {
-    const need = current.length ? used + 1 + s.w : s.w;
-    if (current.length && need > SPAN) {
-      roomRows.push(current);
-      current = [s];
-      used = s.w;
+type Placed = { plan: Plan; x: number; y: number; w: number; h: number };
+type Packed = { cols: number; rows: Placed[][]; waste: number };
+
+// First-fit packing: each room goes into the first row with space for it,
+// so the small shared rooms fill gaps beside the big team rooms. A room
+// then grows up to MAX_STRETCH tiles to use its row, and whatever is left
+// over counts as waste.
+function pack(plans: Plan[], cols: number): Packed {
+  const span = cols - 1 - ROOM_X0;
+  const rows: { plans: Plan[]; used: number }[] = [];
+  for (const plan of plans) {
+    const row = rows.find((r) => r.used + 1 + plan.w <= span);
+    if (row) {
+      row.plans.push(plan);
+      row.used += 1 + plan.w;
     } else {
-      current.push(s);
-      used = need;
+      rows.push({ plans: [plan], used: plan.w });
     }
   }
-  if (current.length) roomRows.push(current);
 
-  type Placed = {
-    s: (typeof sized)[number];
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-  };
-  const placed: Placed[] = [];
-  const corridors: number[] = [];
-  let y = 1;
-  for (const row of roomRows) {
-    const height = Math.max(...row.map((r) => r.h));
-    const width = row.reduce((n, r) => n + r.w, 0) + row.length - 1;
-    const extra = SPAN - width;
+  let waste = 0;
+  const placedRows: Placed[][] = [];
+  for (const { plans: rowPlans } of rows) {
+    const height = Math.max(...rowPlans.map((p) => p.h));
+    const width = rowPlans.reduce((n, p) => n + p.w, 0) + rowPlans.length - 1;
+    let extra = Math.max(0, span - width);
+    const grow = rowPlans.map(() => 0);
+    while (extra > 0) {
+      let grew = false;
+      for (let i = 0; i < rowPlans.length && extra > 0; i++) {
+        if (grow[i]! < MAX_STRETCH) {
+          grow[i]! += 1;
+          extra -= 1;
+          grew = true;
+        }
+      }
+      if (!grew) break;
+    }
+    // The nap room, lounge and kitchen can take any leftover: more beds,
+    // a bigger rug, a longer counter. Team rooms stay close to their size.
+    const sponge = rowPlans.findIndex((p) => STRETCHY.has(p.kind));
+    if (sponge >= 0) {
+      grow[sponge]! += extra;
+      extra = 0;
+    }
+    waste += extra;
     let x = ROOM_X0;
-    row.forEach((r, i) => {
-      const w =
-        r.w + Math.floor(extra / row.length) + (i < extra % row.length ? 1 : 0);
-      placed.push({ s: r, x, y, w, h: height });
+    const placed: Placed[] = [];
+    rowPlans.forEach((plan, i) => {
+      const w = Math.min(plan.w + grow[i]!, span);
+      placed.push({ plan, x, y: 0, w, h: height });
       x += w + 1;
     });
-    corridors.push(y + height + 1);
-    y += height + 1 + CORRIDOR_H + 1;
+    placedRows.push(placed);
   }
-  if (corridors.length === 0) {
-    corridors.push(1);
-    y = 1 + CORRIDOR_H + 1;
-  }
+  return { cols, rows: placedRows, waste };
+}
 
-  const amenY = y;
-  const buildingBottom = amenY + AMENITY_H;
+function choosePacking(plans: Plan[]): Packed {
+  const widest = Math.max(...plans.map((p) => p.w));
+  const minCols = Math.max(40, widest + ROOM_X0 + 1);
+  let best: { packed: Packed; score: number } | null = null;
+  for (let cols = minCols; cols <= 112; cols += 4) {
+    const packed = pack(plans, cols);
+    const rowsTall =
+      2 +
+      packed.rows.reduce((n, r) => n + (r[0]?.h ?? 0) + 1 + CORRIDOR_H + 1, 0) +
+      YARD_H;
+    const aspect = cols / rowsTall;
+    const score =
+      Math.abs(aspect - TARGET_ASPECT) + (6 * packed.waste) / (cols * rowsTall);
+    if (!best || score < best.score) best = { packed, score };
+  }
+  return best!.packed;
+}
+
+export function buildWorld(groups: TeamGroup[]): World {
+  const agents = groups.reduce(
+    (n, g) => n + g.members.filter((m) => m.kind === "desk").length,
+    0,
+  );
+  const wantBeds = Math.max(2, Math.min(6, Math.ceil(agents / 4)));
+  const plans: Plan[] = [
+    shared("lobby", "Lobby", 8),
+    ...groups.map(teamPlan),
+    shared("lounge", "Lounge", 11),
+    shared("kitchen", "Kitchen", 9),
+    shared("nap", "Nap room", wantBeds * 2 + 1),
+    shared("bath", "Bathroom", 6),
+  ];
+  const packed = choosePacking(plans);
+  const cols = packed.cols;
+
+  let y = 1;
+  const corridors: number[] = [];
+  for (const row of packed.rows) {
+    for (const p of row) p.y = y;
+    const h = row[0]?.h ?? 0;
+    corridors.push(y + h + 1);
+    y += h + 1 + CORRIDOR_H + 1;
+  }
+  const buildingBottom = y - 1;
   const yardTop = buildingBottom + 1;
   const rows = yardTop + YARD_H + 1;
-  const cols = COLS;
   const size = cols * rows;
   const cell = new Uint8Array(size);
   const floor: (FloorStyle | null)[] = new Array<FloorStyle | null>(size).fill(
@@ -286,6 +364,7 @@ export function buildWorld(groups: TeamGroup[]): World {
     court: [],
     stroll: [],
   };
+  let spawn: Spot | null = null;
   const at = (cx: number, cy: number) => cy * cols + cx;
 
   for (let cy = 0; cy <= buildingBottom; cy++) {
@@ -331,14 +410,13 @@ export function buildWorld(groups: TeamGroup[]): World {
     floor: "hall",
     accent: "#9aa7c7",
   });
-  // Plants and a water cooler down the hallway spine, off the corridor rows.
   const corridorRows = new Set(
-    corridors.flatMap((cy) => [cy - 1, cy, cy + 1, cy + 2, cy + 3]),
+    corridors.flatMap((cy) => [cy - 1, cy, cy + 1, cy + 2]),
   );
-  for (let cy = 2; cy < lastCorridor; cy += 5) {
+  for (let cy = 2; cy < lastCorridor; cy += 4) {
     if (corridorRows.has(cy)) continue;
     put({
-      kind: cy % 10 === 2 ? "plant" : "cooler",
+      kind: cy % 8 === 2 ? "plant" : "cooler",
       x: 1,
       y: cy,
       w: 1,
@@ -359,336 +437,206 @@ export function buildWorld(groups: TeamGroup[]): World {
       accent: "#9aa7c7",
     });
     spots.stroll.push(
-      spot(`stroll:${cy}:a`, Math.floor(cols * 0.35), cy + 1, "right", "stand"),
-      spot(`stroll:${cy}:b`, Math.floor(cols * 0.7), cy + 1, "left", "stand"),
+      spot(`stroll:${cy}:a`, Math.floor(cols * 0.3), cy, "right", "stand"),
+      spot(`stroll:${cy}:b`, Math.floor(cols * 0.65), cy + 1, "left", "stand"),
     );
   }
 
-  for (const p of placed) {
-    const { g, c, fc } = p.s;
-    const accent = roomTheme(g.team).accent;
-    addRoom({
-      kind: "team",
-      name: g.team,
-      subtitle: g.source === "feed" ? "feed" : null,
-      x: p.x,
-      y: p.y,
-      w: p.w,
-      h: p.h,
-      floor: "carpet",
-      accent,
-    });
-    door(p.x + Math.floor(p.w / 2) - 1, p.y + p.h, "hall");
-    const fixtures = g.members.filter((m) => m.kind !== "desk");
-    const agents = g.members.filter((m) => m.kind === "desk");
-    const fixtureCols = Math.min(fc, Math.max(1, fixtures.length));
-    const fixtureOffset = Math.floor(
-      (p.w - (fixtureCols * FIXTURE_PITCH + 1)) / 2,
-    );
-    fixtures.forEach((m, i) => {
-      const fx = p.x + 1 + fixtureOffset + (i % fixtureCols) * FIXTURE_PITCH;
-      const fy = p.y + Math.floor(i / fixtureCols) * 2;
-      put({ kind: m.kind, x: fx, y: fy, w: 2, h: 1, solid: true, accent });
-      stations.set(m.id, {
-        botId: m.id,
-        kind: m.kind,
-        x: fx,
-        y: fy,
-        w: 2,
-        seat: null,
-        stand: { x: fx, y: fy + 1 },
-      });
-    });
-    const deskTop = p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * 2;
-    const offset = Math.floor((p.w - (c * PITCH + 1)) / 2);
-    agents.forEach((m, i) => {
-      const dx = p.x + 1 + offset + (i % c) * PITCH;
-      const dy = deskTop + Math.floor(i / c) * 3;
-      put({ kind: "desk", x: dx, y: dy, w: 2, h: 1, solid: true, accent });
-      stations.set(m.id, {
-        botId: m.id,
-        kind: "desk",
-        x: dx,
-        y: dy,
-        w: 2,
-        seat: spot(
-          `desk:${m.id}`,
-          dx,
-          dy + 1,
-          "up",
-          "sit",
-          { x: (dx + 1) * TILE, y: (dy + 1) * TILE + 12 },
-          "#4a3f63",
-        ),
-        stand: { x: dx + 1, y: dy + 1 },
-      });
-    });
-    put({ kind: "plant", x: p.x, y: p.y, w: 1, h: 1, solid: true });
-    put({ kind: "plant", x: p.x + p.w - 1, y: p.y, w: 1, h: 1, solid: true });
-  }
+  const roomBottomDoor = (p: Placed, style: FloorStyle) =>
+    door(p.x + Math.floor(p.w / 2) - 1, p.y + p.h, style);
 
-  // Shared rooms along the bottom of the building.
-  const widths = { lobby: 8, kitchen: 9, lounge: 11, bath: 6 };
-  const napW =
-    cols -
-    2 -
-    4 -
-    (widths.lobby + widths.kitchen + widths.lounge + widths.bath);
-  let ax = 1;
-  const amenity = (
-    kind: RoomKind,
-    name: string,
-    w: number,
-    style: FloorStyle,
-    accent: string,
-    doorAt = Math.floor(w / 2) - 1,
-  ) => {
-    const room: Room = {
-      kind,
-      name,
-      subtitle: null,
-      x: ax,
-      y: amenY,
-      w,
-      h: AMENITY_H,
-      floor: style,
-      accent,
-    };
-    addRoom(room);
-    door(ax + doorAt, amenY - 1, "hall");
-    ax += w + 1;
-    return room;
-  };
+  for (const row of packed.rows) {
+    for (const p of row) {
+      const { plan } = p;
+      if (plan.kind === "team" && plan.group) {
+        const g = plan.group;
+        const accent = roomTheme(g.team).accent;
+        addRoom({
+          kind: "team",
+          name: g.team,
+          subtitle: g.source === "feed" ? "feed" : null,
+          x: p.x,
+          y: p.y,
+          w: p.w,
+          h: p.h,
+          floor: "carpet",
+          accent,
+        });
+        roomBottomDoor(p, "hall");
+        for (let wx = p.x + 2; wx < p.x + p.w - 2; wx += 5) {
+          put({ kind: "window", x: wx, y: p.y - 1, w: 2, h: 1, solid: false });
+        }
+        const fixtures = g.members.filter((m) => m.kind !== "desk");
+        const agents = g.members.filter((m) => m.kind === "desk");
+        const fixtureCols = Math.min(plan.fc, Math.max(1, fixtures.length));
+        const fixtureOffset = Math.floor(
+          (p.w - (fixtureCols * FIXTURE_PITCH + 1)) / 2,
+        );
+        fixtures.forEach((m, i) => {
+          const fx =
+            p.x + 1 + fixtureOffset + (i % fixtureCols) * FIXTURE_PITCH;
+          const fy = p.y + Math.floor(i / fixtureCols) * 2;
+          put({ kind: m.kind, x: fx, y: fy, w: 2, h: 1, solid: true, accent });
+          stations.set(m.id, {
+            botId: m.id,
+            kind: m.kind,
+            x: fx,
+            y: fy,
+            w: 2,
+            seat: null,
+            stand: { x: fx, y: fy + 1 },
+          });
+        });
+        const deskTop = p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * 2;
+        const offset = Math.floor((p.w - (plan.c * PITCH + 1)) / 2);
+        agents.forEach((m, i) => {
+          const dx = p.x + 1 + offset + (i % plan.c) * PITCH;
+          const dy = deskTop + Math.floor(i / plan.c) * 3;
+          put({ kind: "desk", x: dx, y: dy, w: 2, h: 1, solid: true, accent });
+          stations.set(m.id, {
+            botId: m.id,
+            kind: "desk",
+            x: dx,
+            y: dy,
+            w: 2,
+            seat: spot(
+              `desk:${m.id}`,
+              dx,
+              dy + 1,
+              "up",
+              "sit",
+              { x: (dx + 1) * TILE, y: (dy + 1) * TILE + 12 },
+              "#4a3f63",
+            ),
+            stand: { x: dx + 1, y: dy + 1 },
+          });
+        });
+        put({ kind: "plant", x: p.x, y: p.y, w: 1, h: 1, solid: true });
+        put({
+          kind: "plant",
+          x: p.x + p.w - 1,
+          y: p.y,
+          w: 1,
+          h: 1,
+          solid: true,
+        });
+        continue;
+      }
 
-  const lobby = amenity("lobby", "Lobby", widths.lobby, "lobby", "#e2b15a");
-  door(lobby.x + Math.floor(lobby.w / 2) - 1, buildingBottom, "lobby");
-  put({
-    kind: "reception",
-    x: lobby.x + 2,
-    y: lobby.y + 2,
-    w: 3,
-    h: 1,
-    solid: true,
-  });
-  put({ kind: "plant", x: lobby.x, y: lobby.y, w: 1, h: 1, solid: true });
-  put({
-    kind: "plant",
-    x: lobby.x + lobby.w - 1,
-    y: lobby.y,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "cooler",
-    x: lobby.x + lobby.w - 1,
-    y: lobby.y + 3,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "mat",
-    x: lobby.x + Math.floor(lobby.w / 2) - 1,
-    y: lobby.y + lobby.h - 1,
-    w: 2,
-    h: 1,
-    solid: false,
-  });
-  const spawn = spot(
-    "spawn",
-    lobby.x + Math.floor(lobby.w / 2),
-    lobby.y + lobby.h - 2,
-    "up",
-    "stand",
-  );
+      const room: Room = {
+        kind: plan.kind,
+        name: plan.name,
+        subtitle: null,
+        x: p.x,
+        y: p.y,
+        w: p.w,
+        h: p.h,
+        floor: plan.kind as FloorStyle,
+        accent:
+          plan.kind === "lobby"
+            ? "#e2b15a"
+            : plan.kind === "kitchen"
+              ? "#5ec2e0"
+              : plan.kind === "lounge"
+                ? "#e07a5f"
+                : plan.kind === "bath"
+                  ? "#7fd1c7"
+                  : "#b59cff",
+      };
+      addRoom(room);
+      const bottom = room.y + room.h - 1;
+      const midX = room.x + Math.floor(room.w / 2);
+      const place = (
+        kind: FurnitureKind,
+        x: number,
+        yy: number,
+        w = 1,
+        h = 1,
+        solid = true,
+      ) => put({ kind, x, y: yy, w, h, solid });
 
-  const kitchen = amenity(
-    "kitchen",
-    "Kitchen",
-    widths.kitchen,
-    "kitchen",
-    "#5ec2e0",
-    widths.kitchen - 3,
-  );
-  put({
-    kind: "counter",
-    x: kitchen.x,
-    y: kitchen.y,
-    w: kitchen.w - 3,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "coffee",
-    x: kitchen.x + 1,
-    y: kitchen.y,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "fridge",
-    x: kitchen.x + kitchen.w - 1,
-    y: kitchen.y,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "table",
-    x: kitchen.x + 3,
-    y: kitchen.y + 3,
-    w: 2,
-    h: 2,
-    solid: true,
-  });
-  put({
-    kind: "stool",
-    x: kitchen.x + 2,
-    y: kitchen.y + 3,
-    w: 1,
-    h: 1,
-    solid: false,
-  });
-  put({
-    kind: "stool",
-    x: kitchen.x + 5,
-    y: kitchen.y + 4,
-    w: 1,
-    h: 1,
-    solid: false,
-  });
-  put({
-    kind: "plant",
-    x: kitchen.x,
-    y: kitchen.y + kitchen.h - 1,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  for (let i = 0; i < 3; i++) {
-    spots.coffee.push(
-      spot(`coffee:${i}`, kitchen.x + i, kitchen.y + 1, "up", "stand"),
-    );
-  }
-  spots.coffee.push(
-    spot("coffee:stool:a", kitchen.x + 2, kitchen.y + 3, "right", "stand"),
-  );
-  spots.coffee.push(
-    spot("coffee:stool:b", kitchen.x + 5, kitchen.y + 4, "left", "stand"),
-  );
-
-  const lounge = amenity(
-    "lounge",
-    "Lounge",
-    widths.lounge,
-    "lounge",
-    "#e07a5f",
-    widths.lounge - 3,
-  );
-  door(lounge.x + Math.floor(lounge.w / 2) - 1, buildingBottom, "lounge");
-  put({ kind: "tv", x: lounge.x + 4, y: lounge.y, w: 3, h: 1, solid: true });
-  put({
-    kind: "bookshelf",
-    x: lounge.x + 1,
-    y: lounge.y,
-    w: 2,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "plant",
-    x: lounge.x + lounge.w - 1,
-    y: lounge.y,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "rug",
-    x: lounge.x + 2,
-    y: lounge.y + 2,
-    w: 7,
-    h: 3,
-    solid: false,
-  });
-  for (const cx of [lounge.x + 2, lounge.x + 6]) {
-    put({ kind: "couch", x: cx, y: lounge.y + 4, w: 3, h: 1, solid: false });
-    for (let i = 0; i < 3; i++) {
-      spots.lounge.push(
-        spot(
-          `lounge:${cx + i}`,
-          cx + i,
-          lounge.y + 4,
-          "up",
-          "sit",
-          undefined,
-          COUCH_BACK,
-        ),
-      );
+      if (plan.kind === "lobby") {
+        roomBottomDoor(p, "lobby");
+        place("reception", room.x + 2, room.y + 1, 3);
+        place("plant", room.x, room.y);
+        place("plant", room.x + room.w - 1, room.y);
+        place("cooler", room.x + room.w - 1, room.y + 2);
+        place("mat", midX - 1, bottom, 2, 1, false);
+        place("window", room.x + 2, room.y - 1, 2, 1, false);
+        spawn = spot("spawn", midX, bottom - 1, "up", "stand");
+      } else if (plan.kind === "kitchen") {
+        door(room.x + room.w - 3, room.y + room.h, "hall");
+        place("counter", room.x, room.y, room.w - 3);
+        place("coffee", room.x + 1, room.y);
+        place("fridge", room.x + room.w - 1, room.y);
+        place("table", room.x + 3, room.y + 2, 2, 2);
+        place("stool", room.x + 2, room.y + 2, 1, 1, false);
+        place("stool", room.x + 5, room.y + 3, 1, 1, false);
+        place("plant", room.x, bottom);
+        for (let i = 0; i < 3; i++) {
+          spots.coffee.push(
+            spot(`coffee:${i}`, room.x + i, room.y + 1, "up", "stand"),
+          );
+        }
+        spots.coffee.push(
+          spot("coffee:stool:a", room.x + 2, room.y + 2, "right", "stand"),
+          spot("coffee:stool:b", room.x + 5, room.y + 3, "left", "stand"),
+        );
+      } else if (plan.kind === "lounge") {
+        door(room.x + room.w - 3, room.y + room.h, "hall");
+        place("tv", room.x + 4, room.y, 3);
+        place("bookshelf", room.x + 1, room.y, 2);
+        place("plant", room.x + room.w - 1, room.y);
+        place("rug", room.x + 2, room.y + 2, 7, room.h - 3, false);
+        for (const cx of [room.x + 2, room.x + 6]) {
+          place("couch", cx, bottom - 1, 3, 1, false);
+          for (let i = 0; i < 3; i++) {
+            spots.lounge.push(
+              spot(
+                `lounge:${cx + i}`,
+                cx + i,
+                bottom - 1,
+                "up",
+                "sit",
+                undefined,
+                COUCH_BACK,
+              ),
+            );
+          }
+        }
+      } else if (plan.kind === "bath") {
+        roomBottomDoor(p, "hall");
+        for (let i = 0; i < 3; i++) {
+          place("stall", room.x + i * 2, room.y);
+          spots.bath.push(
+            spot(`bath:${i}`, room.x + i * 2, room.y + 1, "up", "stand"),
+          );
+        }
+        place("sink", room.x + room.w - 1, room.y + 3);
+        place("sink", room.x + room.w - 1, room.y + 4);
+        spots.bath.push(
+          spot("bath:sink", room.x + room.w - 2, room.y + 3, "right", "stand"),
+        );
+      } else if (plan.kind === "nap") {
+        roomBottomDoor(p, "hall");
+        const beds = Math.min(MAX_BEDS, Math.floor((room.w - 1) / 2));
+        for (let i = 0; i < beds; i++) {
+          const bx = room.x + 1 + i * 2;
+          place("bed", bx, room.y, 1, 2, false);
+          if (i < beds - 1) place("nightstand", bx + 1, room.y);
+          spots.beds.push(
+            spot(`bed:${i}`, bx, room.y + 1, "down", "sleep", {
+              x: bx * TILE + 8,
+              y: room.y * TILE + 22,
+            }),
+          );
+        }
+        place("rug", room.x + 1, room.y + 3, room.w - 2, room.h - 4, false);
+      }
     }
   }
 
-  const bath = amenity("bath", "Bathroom", widths.bath, "bath", "#7fd1c7");
-  for (let i = 0; i < 3; i++) {
-    put({
-      kind: "stall",
-      x: bath.x + i * 2,
-      y: bath.y,
-      w: 1,
-      h: 1,
-      solid: true,
-    });
-    spots.bath.push(
-      spot(`bath:${i}`, bath.x + i * 2, bath.y + 1, "up", "stand"),
-    );
-  }
-  put({
-    kind: "sink",
-    x: bath.x + bath.w - 1,
-    y: bath.y + 3,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  put({
-    kind: "sink",
-    x: bath.x + bath.w - 1,
-    y: bath.y + 4,
-    w: 1,
-    h: 1,
-    solid: true,
-  });
-  spots.bath.push(
-    spot("bath:sink", bath.x + bath.w - 2, bath.y + 3, "right", "stand"),
-  );
-
-  const nap = amenity("nap", "Nap room", napW, "nap", "#b59cff");
-  const beds = Math.floor((nap.w - 1) / 2);
-  for (let i = 0; i < beds; i++) {
-    const bx = nap.x + 1 + i * 2;
-    put({ kind: "bed", x: bx, y: nap.y, w: 1, h: 2, solid: false });
-    if (i < beds - 1) {
-      put({ kind: "nightstand", x: bx + 1, y: nap.y, w: 1, h: 1, solid: true });
-    }
-    spots.beds.push(
-      spot(`bed:${i}`, bx, nap.y + 1, "down", "sleep", {
-        x: bx * TILE + 8,
-        y: nap.y * TILE + 22,
-      }),
-    );
-  }
-  put({
-    kind: "rug",
-    x: nap.x + 2,
-    y: nap.y + 4,
-    w: nap.w - 4,
-    h: 2,
-    solid: false,
-  });
-
-  // Backyard.
+  // Backyard, through a door in the bottom wall from the last corridor.
   addRoom({
     kind: "yard",
     name: "Backyard",
@@ -700,36 +648,61 @@ export function buildWorld(groups: TeamGroup[]): World {
     floor: "grass",
     accent: "#7ed348",
   });
-  put({ kind: "tree", x: 2, y: yardTop + 2, w: 2, h: 2, solid: true });
-  put({ kind: "tree", x: 24, y: yardTop + 8, w: 2, h: 2, solid: true });
-  put({ kind: "bench", x: 6, y: yardTop + 4, w: 2, h: 1, solid: false });
+  door(Math.floor(cols / 2) - 1, buildingBottom, "hall");
+  put({ kind: "tree", x: 2, y: yardTop + 1, w: 2, h: 2, solid: true });
+  put({ kind: "bench", x: 6, y: yardTop + 3, w: 2, h: 1, solid: false });
   spots.bench.push(
-    spot("bench:0", 6, yardTop + 4, "down", "sit", {
+    spot("bench:0", 6, yardTop + 3, "down", "sit", {
       x: 6 * TILE + 8,
-      y: (yardTop + 4) * TILE + 11,
+      y: (yardTop + 3) * TILE + 11,
     }),
-  );
-  spots.bench.push(
-    spot("bench:1", 7, yardTop + 4, "down", "sit", {
+    spot("bench:1", 7, yardTop + 3, "down", "sit", {
       x: 7 * TILE + 8,
-      y: (yardTop + 4) * TILE + 11,
+      y: (yardTop + 3) * TILE + 11,
     }),
   );
-  for (const [fx, fy] of [
-    [10, 2],
-    [14, 9],
-    [4, 8],
-    [19, 3],
-    [28, 5],
-  ] as const) {
-    put({ kind: "flowers", x: fx, y: yardTop + fy, w: 1, h: 1, solid: false });
+  const courtW = 15;
+  const court = {
+    x: cols - 2 - courtW,
+    y: yardTop + 1,
+    w: courtW,
+    h: YARD_H - 2,
+  };
+  const flowerAt: [number, number][] = [
+    [10, 1],
+    [13, 6],
+    [4, 6],
+    [17, 2],
+    [court.x - 4, 4],
+  ];
+  for (const [fx, fy] of flowerAt) {
+    if (fx > 3 && fx < court.x - 1) {
+      put({
+        kind: "flowers",
+        x: fx,
+        y: yardTop + fy,
+        w: 1,
+        h: 1,
+        solid: false,
+      });
+    }
   }
-  const court = { x: cols - 2 - 17, y: yardTop + 2, w: 17, h: 9 };
+  if (court.x > 24) {
+    put({
+      kind: "tree",
+      x: court.x - 6,
+      y: yardTop + 5,
+      w: 2,
+      h: 2,
+      solid: true,
+    });
+  }
   for (let cy = court.y; cy < court.y + court.h; cy++) {
-    for (let cx = court.x; cx < court.x + court.w; cx++)
+    for (let cx = court.x; cx < court.x + court.w; cx++) {
       floor[at(cx, cy)] = "court";
+    }
   }
-  const netX = court.x + 8;
+  const netX = court.x + Math.floor(courtW / 2);
   put({
     kind: "net",
     x: netX,
@@ -738,13 +711,14 @@ export function buildWorld(groups: TeamGroup[]): World {
     h: court.h - 2,
     solid: true,
   });
-  const midY = court.y + 4;
+  const midY = court.y + Math.floor(court.h / 2);
   spots.court.push(spot("court:left", court.x + 3, midY, "right", "tennis"));
-  spots.court.push(spot("court:right", court.x + 13, midY, "left", "tennis"));
+  spots.court.push(
+    spot("court:right", court.x + courtW - 4, midY, "left", "tennis"),
+  );
   spots.stroll.push(
-    spot("stroll:yard:a", 12, yardTop + 6, "down", "stand"),
-    spot("stroll:yard:b", 18, yardTop + 9, "left", "stand"),
-    spot("stroll:yard:c", 21, yardTop + 2, "right", "stand"),
+    spot("stroll:yard:a", 11, yardTop + 4, "down", "stand"),
+    spot("stroll:yard:b", 16, yardTop + 7, "left", "stand"),
   );
 
   const walk = new Uint8Array(size);
@@ -767,7 +741,7 @@ export function buildWorld(groups: TeamGroup[]): World {
     furniture,
     stations,
     spots,
-    spawn,
+    spawn: spawn ?? spot("spawn", ROOM_X0 + 2, 2, "up", "stand"),
   };
 }
 

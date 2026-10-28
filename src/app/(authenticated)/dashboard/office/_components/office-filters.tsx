@@ -33,7 +33,7 @@ export function OfficeFilters({
         aria-pressed={on}
         onClick={() => onTeam(t)}
         className={cn(
-          "flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm transition-colors",
+          "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors",
           on
             ? "bg-foreground text-background border-foreground"
             : "bg-card hover:bg-accent text-foreground",
@@ -49,7 +49,7 @@ export function OfficeFilters({
         <span className="whitespace-nowrap">{label}</span>
         <span
           className={cn(
-            "rounded-full px-1.5 text-xs tabular-nums",
+            "rounded-full px-1 text-[10px] tabular-nums",
             on ? "bg-background/20" : "bg-muted text-muted-foreground",
           )}
         >
@@ -61,7 +61,7 @@ export function OfficeFilters({
   return (
     <nav
       aria-label="Rooms"
-      className="-mx-3 flex items-center gap-2 overflow-x-auto px-3 pb-1 md:-mx-4 md:px-4"
+      className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
     >
       {chip("all", "All rooms", null)}
       {teams.map((t) => chip(t, t, roomTheme(t).accent))}
