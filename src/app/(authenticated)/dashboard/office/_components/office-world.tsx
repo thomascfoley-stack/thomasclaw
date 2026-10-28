@@ -21,7 +21,7 @@ import {
   type OfficeBot,
   type Place,
 } from "./office-model";
-import { renderWorld } from "./world-render";
+import { renderWorld, type ReplayLine } from "./world-render";
 import { drawStaticWorld } from "./world-tiles";
 import {
   buildWorld,
@@ -105,6 +105,8 @@ export function OfficeWorld({
   isHidden,
   onPlaces,
   toolbarStart,
+  freeTime,
+  replay,
 }: {
   bots: OfficeBot[];
   places: Map<string, Place>;
@@ -113,6 +115,9 @@ export function OfficeWorld({
   isHidden: (bot: OfficeBot) => boolean;
   onPlaces: (places: Map<string, Place>) => void;
   toolbarStart?: ReactNode;
+  // 4 to 6 AM, or a replay: everyone is out at the dumpster.
+  freeTime: boolean;
+  replay: ReplayLine[] | null;
 }) {
   const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -174,8 +179,18 @@ export function OfficeWorld({
 
   useEffect(() => {
     sim.motion = !prefersReducedMotion();
+    sim.freeTime = freeTime;
     sim.sync(bots, performance.timeOrigin + performance.now());
-  }, [sim, bots]);
+  }, [sim, bots, freeTime]);
+
+  const replayRef = useRef<{ lines: ReplayLine[]; startedAt: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    replayRef.current = replay
+      ? { lines: replay, startedAt: performance.now() }
+      : null;
+  }, [replay]);
 
   useEffect(() => {
     try {
@@ -280,6 +295,7 @@ export function OfficeWorld({
           dim: l.isHidden,
           font,
           speaking: sim.motion ? sim.nearby(HEAR_RANGE, 3) : [],
+          replay: replayRef.current,
         });
         const player = sim.player;
         if (!player.path.length || drag.current) return;

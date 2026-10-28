@@ -1,0 +1,294 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {
+  Cigarette,
+  Mail,
+  MessageSquareText,
+  Play,
+  Square,
+  Zap,
+} from "lucide-react";
+import { trpc, type RouterOutputs } from "~/clients/trpc";
+import {
+  showSuccessToast,
+  showTrpcErrorToast,
+} from "~/components/core/toast-notifications";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Label } from "~/components/ui/label";
+import { Spinner } from "~/components/ui/spinner";
+import { Switch } from "~/components/ui/switch";
+import dayjs from "~/lib/dayjs";
+import { relative, stamp } from "./office-model";
+import { SmokeBreakThread } from "./smoke-break-thread";
+
+export type SmokeBreaksData = RouterOutputs["office"]["getSmokeBreaks"];
+export type SmokeBreakNight = SmokeBreaksData["breaks"][number];
+
+// Last night at the dumpster: the top ideas, who proposed them, whether
+// the morning email went out, and the knobs: replay it on the map, read
+// the whole thread, run one now, turn it or the email off.
+export function SmokeBreakCard({
+  data,
+  isLoading,
+  error,
+  nowMs,
+  replaying,
+  onReplay,
+  onStopReplay,
+  preview = false,
+}: {
+  data: SmokeBreaksData | undefined;
+  isLoading: boolean;
+  error: string | null;
+  nowMs: number;
+  replaying: boolean;
+  onReplay: (night: SmokeBreakNight) => void;
+  onStopReplay: () => void;
+  preview?: boolean;
+}) {
+  const utils = trpc.useUtils();
+  const runNow = trpc.office.runSmokeBreakNow.useMutation();
+  const setSettings = trpc.office.setSmokeBreakSettings.useMutation();
+  const [threadOpen, setThreadOpen] = useState(false);
+
+  const latest = data?.breaks[0] ?? null;
+  const running = latest?.status === "running";
+  const lastGood = data?.breaks.find((b) => b.status === "succeeded") ?? null;
+
+  const handleRun = async () => {
+    try {
+      await runNow.mutateAsync();
+      showSuccessToast(
+        "They're heading out back. Give it a couple of minutes.",
+      );
+      await utils.office.getSmokeBreaks.invalidate();
+    } catch (err) {
+      showTrpcErrorToast(err);
+    }
+  };
+  const handleSetting = async (patch: {
+    enabled?: boolean;
+    email?: boolean;
+  }) => {
+    try {
+      await setSettings.mutateAsync(patch);
+      await utils.office.getSmokeBreaks.invalidate();
+    } catch (err) {
+      showTrpcErrorToast(err);
+    }
+  };
+
+  return (
+    <Card className="gap-3 py-4">
+      <CardHeader className="flex flex-row items-center justify-between px-4">
+        <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+          <Cigarette className="size-4" />
+          Smoke break
+        </CardTitle>
+        <Badge variant="secondary" className="font-mono">
+          4–6 AM
+        </Badge>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 px-4">
+        {isLoading && !data ? (
+          <div className="flex items-center gap-2 text-sm">
+            <Spinner className="size-4" /> Loading…
+          </div>
+        ) : error ? (
+          <p className="text-destructive text-sm">{error}</p>
+        ) : !data ? null : (
+          <>
+            <p className="text-muted-foreground text-xs">
+              Free time at the dumpster: the agents and the house models argue
+              about the business, and the top ideas land in your inbox.
+              {data.nextRunAt
+                ? ` Next: ${stamp(data.nextRunAt)}.`
+                : data.enabled
+                  ? ""
+                  : " Off."}
+            </p>
+
+            {running && (
+              <div className="bg-muted/60 flex items-center gap-2 rounded-lg px-3 py-2 text-sm">
+                <Spinner className="size-4" />
+                Out back right now, started {relative(latest.startedAt, nowMs)}.
+              </div>
+            )}
+
+            {latest?.status === "failed" && (
+              <p className="text-destructive text-xs">
+                Last night fell apart: {latest.error ?? "unknown error"}
+              </p>
+            )}
+
+            {lastGood?.verdict ? (
+              <div className="flex flex-col gap-2.5">
+                <div className="text-xs">
+                  <span className="font-medium">
+                    {dayjs(lastGood.dayKey).format("ddd MMM D")}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {lastGood.verdict.mood}
+                  </span>
+                </div>
+                <ol className="flex flex-col gap-2">
+                  {lastGood.verdict.ideas.map((idea, i) => (
+                    <li
+                      key={`${idea.title}-${i}`}
+                      className="bg-muted/40 rounded-lg px-3 py-2.5"
+                    >
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-heading text-muted-foreground text-sm font-semibold tabular-nums">
+                          {i + 1}
+                        </span>
+                        <span className="text-sm leading-snug font-semibold">
+                          {idea.title}
+                        </span>
+                      </div>
+                      <p className="text-muted-foreground mt-1 text-xs leading-snug">
+                        {idea.summary}
+                      </p>
+                      <p className="mt-1.5 text-xs">
+                        <span className="font-medium">{idea.proposedBy}</span>
+                        {idea.backers.length ? (
+                          <span className="text-muted-foreground">
+                            {" "}
+                            · backed by {idea.backers.join(", ")}
+                          </span>
+                        ) : null}
+                      </p>
+                      <details className="mt-1 text-xs">
+                        <summary className="text-muted-foreground cursor-pointer select-none">
+                          How it came about
+                        </summary>
+                        <p className="mt-1 leading-snug">
+                          {idea.howItCameAbout}
+                        </p>
+                        {idea.pushback && (
+                          <p className="text-muted-foreground mt-1 leading-snug">
+                            Pushback: {idea.pushback}
+                          </p>
+                        )}
+                      </details>
+                      <p className="mt-1.5 text-xs">
+                        <span className="font-medium">First step:</span>{" "}
+                        {idea.nextStep}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+                <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <Mail className="size-3.5 shrink-0" />
+                  {lastGood.emailSentAt ? (
+                    <span>
+                      Emailed to {lastGood.emailTo} at{" "}
+                      {dayjs(lastGood.emailSentAt).format("h:mm A")}.
+                    </span>
+                  ) : lastGood.emailError ? (
+                    <span className="text-destructive">
+                      Email not sent: {lastGood.emailError}{" "}
+                      <Link href="/dashboard/toolkits" className="underline">
+                        Toolkits
+                      </Link>
+                    </span>
+                  ) : (
+                    <span>Email was off for this one.</span>
+                  )}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant={replaying ? "secondary" : "default"}
+                    className="h-8"
+                    onClick={() =>
+                      replaying ? onStopReplay() : onReplay(lastGood)
+                    }
+                    disabled={lastGood.transcript.length === 0}
+                  >
+                    {replaying ? (
+                      <Square className="size-4" />
+                    ) : (
+                      <Play className="size-4" />
+                    )}
+                    {replaying ? "Stop replay" : "Replay on the map"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8"
+                    onClick={() => setThreadOpen(true)}
+                    disabled={lastGood.transcript.length === 0}
+                  >
+                    <MessageSquareText className="size-4" />
+                    Read the thread
+                  </Button>
+                </div>
+              </div>
+            ) : !running ? (
+              <p className="text-muted-foreground text-sm">
+                No smoke break yet.{" "}
+                {data.hasClaude
+                  ? "DeepSeek, Kimi and Claude"
+                  : "DeepSeek and Kimi (add an Anthropic key and Claude joins)"}{" "}
+                come out with your agents.
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="smoke-enabled"
+                    checked={data.enabled}
+                    disabled={preview || setSettings.isPending}
+                    onCheckedChange={(enabled) =>
+                      void handleSetting({ enabled })
+                    }
+                  />
+                  <Label htmlFor="smoke-enabled" className="text-xs">
+                    Nightly
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="smoke-email"
+                    checked={data.email}
+                    disabled={preview || setSettings.isPending}
+                    onCheckedChange={(email) => void handleSetting({ email })}
+                  />
+                  <Label htmlFor="smoke-email" className="text-xs">
+                    Email me
+                  </Label>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8"
+                onClick={() => void handleRun()}
+                disabled={preview || runNow.isPending || running}
+              >
+                {runNow.isPending ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  <Zap className="size-4" />
+                )}
+                Run now
+              </Button>
+            </div>
+          </>
+        )}
+      </CardContent>
+      <SmokeBreakThread
+        night={lastGood}
+        open={threadOpen}
+        onOpenChange={setThreadOpen}
+      />
+    </Card>
+  );
+}

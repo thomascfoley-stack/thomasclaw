@@ -29,7 +29,21 @@ export type FrameInput = {
   font: string;
   // Bots close enough to the player to speak, nearest first.
   speaking: string[];
+  // Last night's conversation playing back at the dumpster, if on.
+  replay: { lines: ReplayLine[]; startedAt: number } | null;
 };
+
+export type ReplayLine = { speakerId: string; speaker: string; text: string };
+const REPLAY_STEP_MS = 4_800;
+
+// Smoke break participant ids map onto office bots: the house models are
+// "app:model:*" residents, everyone else is their own id.
+function actorForSpeaker(sim: WorldSim, speakerId: string): Actor | undefined {
+  return (
+    sim.actors.get(speakerId) ??
+    sim.actors.get(speakerId.replace(/^model:/, "app:model:"))
+  );
+}
 
 function screen(
   p: Pen,
@@ -497,6 +511,55 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       line,
       said,
     );
+  }
+
+  // Cigarette smoke for everyone standing at the dumpster.
+  for (const a of visible) {
+    if (a.path.length || a.spot?.pose !== "smoke") continue;
+    const side = a.dir === "right" ? 3 : -3;
+    for (let i = 0; i < 2; i++) {
+      const u = (t / 1600 + i / 2 + (a.id.length % 5) / 5) % 1;
+      ctx.globalAlpha = 0.45 * (1 - u);
+      ctx.fillStyle = "#d9dde6";
+      ctx.beginPath();
+      ctx.arc(
+        (a.x + side + Math.sin(u * 6) * 1.5) * s,
+        (a.y - 19 - u * 14) * s,
+        (1.2 + u * 2.2) * s,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Replay: last night's lines, one at a time, over whoever said them.
+  if (f.replay?.lines.length) {
+    const lines = f.replay.lines;
+    const index =
+      Math.floor(Math.max(0, t - f.replay.startedAt) / REPLAY_STEP_MS) %
+      lines.length;
+    const replayed: Box[] = [];
+    const show = (line: ReplayLine | undefined, alpha: number) => {
+      if (!line) return;
+      const a = actorForSpeaker(sim, line.speakerId);
+      if (!a || a.hidden) return;
+      ctx.globalAlpha = alpha;
+      speech(
+        ctx,
+        p,
+        s,
+        f.font,
+        a.x,
+        a.y - (a.place === "desk" ? 40 : 27),
+        `${line.speaker}: ${line.text}`,
+        replayed,
+      );
+      ctx.globalAlpha = 1;
+    };
+    show(lines[index], 1);
+    if (index > 0) show(lines[index - 1], 0.55);
   }
 
   const near = f.nearId ? sim.actors.get(f.nearId) : undefined;

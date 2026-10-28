@@ -2,6 +2,8 @@ import moment from "moment-timezone";
 import { z } from "zod";
 import type { Prisma } from "~/generated/prisma/client";
 import { SOURCE_KINDS, sourceKind } from "~/server/assistant/sources/kinds";
+import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
+import { DEFAULT_CLAUDE_VOICE } from "./smoke-break/roster";
 import type {
   OfficeActivity,
   OfficeBot,
@@ -522,4 +524,74 @@ export function radarDrafterBot(
     })),
     action: { kind: "link", href: "/dashboard/radar", label: "Open Radar" },
   };
+}
+
+// ---------- house models ----------
+
+export const MODELS_TEAM = "House models";
+
+// DeepSeek, Kimi and Claude as residents: pick one to chat on, and they all
+// come out to the 4 AM smoke break. The one the chat runs on is "working".
+export function modelBots(params: {
+  selectedModel: string;
+  hasClaude: boolean;
+}): OfficeBot[] {
+  const resident = (
+    key: string,
+    name: string,
+    modelId: string,
+    role: string,
+    available: boolean,
+    unavailableNote: string,
+  ): OfficeBot => {
+    const selected = available && params.selectedModel === modelId;
+    return {
+      id: `app:model:${key}`,
+      source: "app",
+      kind: "agent",
+      name,
+      team: MODELS_TEAM,
+      role,
+      status: !available ? "offline" : selected ? "working" : "idle",
+      currentTask: !available
+        ? unavailableNote
+        : selected
+          ? "Your chat runs on this model right now"
+          : "Available: pick it for a chat, or catch it at the 4 AM smoke break",
+      lastActiveAt: null,
+      waitingOn: [],
+      recentActivity: [],
+      action: available
+        ? { kind: "model", modelId }
+        : { kind: "link", href: "/dashboard/settings", label: "Open Settings" },
+    };
+  };
+  return [
+    resident(
+      "deepseek",
+      "DeepSeek",
+      "house/deepseek-pro",
+      "DeepSeek Pro, a free house model",
+      true,
+      "",
+    ),
+    resident(
+      "kimi",
+      "Kimi",
+      "house/kimi-k3",
+      "Kimi K3, the default free house model",
+      true,
+      "",
+    ),
+    resident(
+      "claude",
+      "Claude",
+      CLAUDE_MODEL_ID_PATTERN.test(params.selectedModel)
+        ? params.selectedModel
+        : DEFAULT_CLAUDE_VOICE,
+      "Claude, on your own Anthropic key",
+      params.hasClaude,
+      "Add your Anthropic API key in Settings to wake Claude",
+    ),
+  ];
 }

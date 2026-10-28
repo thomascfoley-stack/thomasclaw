@@ -388,6 +388,36 @@ function furnitureSprite(
       p(x + 3, y + 7, w - 6, 1, "#3b3252");
       break;
     }
+    case "dumpster":
+      p(x + 2, y + 30, w - 4, 2, "rgba(20,12,30,.3)");
+      p(x + 1, y + 6, w - 2, 24, "#1d1626");
+      p(x + 2, y + 7, w - 4, 22, "#2f7a62");
+      p(x + 2, y + 7, w - 4, 2, "#4aa386");
+      p(x + 2, y + 3, w - 4, 5, "#276852");
+      p(x + 3, y + 2, w - 6, 2, "#3b8d73");
+      p(x + 2, y + 17, w - 4, 1, "#245c4b");
+      for (let i = 0; i < 3; i++) p(x + 6 + i * 12, y + 11, 6, 4, "#245c4b");
+      p(x + 20, y + 20, 10, 5, "#e8e4dc");
+      p(x + 21, y + 21, 8, 3, "#c43b6e");
+      p(x + 4, y + 29, 5, 3, "#1d1626");
+      p(x + w - 9, y + 29, 5, 3, "#1d1626");
+      p(x + 11, y - 1, 9, 2, "#1d1626");
+      p(x + 12, y - 2, 7, 1, "#9aa3b5");
+      break;
+    case "butts":
+      for (const [bx, by] of [
+        [2, 4],
+        [9, 10],
+        [15, 3],
+        [22, 12],
+        [27, 6],
+      ] as const) {
+        p(x + bx, y + by, 3, 1, "#f4f1ea");
+        p(x + bx + 3, y + by, 1, 1, "#e07a3d");
+      }
+      p(x + 18, y + 8, 4, 3, "#c9ccd2");
+      p(x + 19, y + 9, 2, 1, "#ef4444");
+      break;
     case "cabinet":
     case "rack":
       break;

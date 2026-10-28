@@ -383,6 +383,23 @@ export function drawAvatar(
   const frame = st.pose === "walk" ? st.frame : 0;
   const bob = st.pose === "walk" && frame !== 0 ? -1 : 0;
   const rects = [...body(spec, dir, frame), ...head(spec, dir, false)];
+  if (st.pose === "smoke") {
+    const drag = Math.floor(st.t / 1400) % 3 === 0;
+    const arm: Rect[] = drag
+      ? [
+          [0, 9, 2, 1, shade(spec.shirt, -25)],
+          [-1, 7, 1, 2, spec.skin],
+          [-1, 6, 1, 1, "#f4f1ea"],
+          [-1, 5, 1, 1, "#ff8a3d"],
+        ]
+      : [
+          [0, 9, 1, 4, shade(spec.shirt, -25)],
+          [0, 13, 1, 1, spec.skin],
+          [-1, 13, 1, 1, "#f4f1ea"],
+          [-2, 13, 1, 1, "#ff8a3d"],
+        ];
+    rects.push(...(dir === "right" ? mirror(arm) : arm));
+  }
   if (st.pose === "tennis") {
     const up = Math.floor(st.t / 380) % 2 === 0;
     const racket: Rect[] = up

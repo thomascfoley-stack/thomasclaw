@@ -196,6 +196,12 @@ model ComposioClawInstance {
   assistantPrepConsentAt    DateTime?
   assistantPrepConsentModel String?
 
+  // Bot Office smoke break (docs/bot-office.md): the agents' nightly free
+  // time at the dumpster, where they argue about the business. On by
+  // default; the morning email goes to the account's address.
+  smokeBreakEnabled Boolean @default(true)
+  smokeBreakEmail   Boolean @default(true)
+
   // Assistant inbox sorting: consent to send each brief message's sender,
   // recipients, subject and Gmail snippet to the provider behind this model
   // id. The brief sorts with rules only while the selected model differs.
@@ -217,6 +223,7 @@ model ComposioClawInstance {
   channelIdentities ChannelIdentity[]
   channelLinkCodes  ChannelLinkCode[]
   pushDevices       PushDevice[]
+  smokeBreaks       OfficeSmokeBreak[]
 
   @@index([userId])
   @@map("composio_claw_instance")
@@ -1394,4 +1401,33 @@ model OfficeFeed {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("office_feed")
+}
+
+// One nightly (or manual) smoke break: who took part, the whole
+// conversation, the judge's top ideas, and whether the morning email went
+// out. Content lives here because the user reads it back on the Office
+// page; HydraDB gets a copy as knowledge.
+model OfficeSmokeBreak {
+  id           String    @id @default(cuid())
+  instanceId   String
+  // Local date in the user's timezone, "YYYY-MM-DD".
+  dayKey       String
+  trigger      String    @default("schedule") // "schedule" | "manual"
+  status       String    @default("running") // "running" | "succeeded" | "failed"
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  participants Json
+  transcript   Json?
+  ideas        Json?
+  emailTo      String?
+  emailSentAt  DateTime?
+  emailError   String?
+  error        String?
+  inputTokens  Int       @default(0)
+  outputTokens Int       @default(0)
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, startedAt(sort: Desc)])
+  @@map("office_smoke_break")
 }

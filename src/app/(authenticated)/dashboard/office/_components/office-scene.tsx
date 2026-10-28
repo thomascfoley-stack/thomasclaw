@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { trpc } from "~/clients/trpc";
 import Link from "next/link";
 import dayjs from "~/lib/dayjs";
 import { useIsMobile } from "~/lib/use-is-mobile";
@@ -18,6 +19,7 @@ import { LatestActivity } from "./latest-activity";
 import { OfficeFilters } from "./office-filters";
 import { OfficeStats } from "./office-stats";
 import { OfficeWorld } from "./office-world";
+import { SmokeBreakCard, type SmokeBreaksData } from "./smoke-break-card";
 import { WaitingInbox } from "./waiting-inbox";
 import {
   REFRESH_MS,
@@ -29,7 +31,16 @@ import {
 
 const SEEN_KEY = "office:inbox-seen";
 
-export function OfficeScene({ data }: { data: OfficeData }) {
+const FREE_TIME_HOURS = { from: 4, until: 6 };
+
+export function OfficeScene({
+  data,
+  smokeBreaksPreview,
+}: {
+  data: OfficeData;
+  // Sample data for a page that renders the scene without tRPC.
+  smokeBreaksPreview?: SmokeBreaksData;
+}) {
   const isMobile = useIsMobile();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [team, setTeam] = useState("all");
@@ -39,6 +50,19 @@ export function OfficeScene({ data }: { data: OfficeData }) {
   // When the inbox was last looked at, from the previous visit: items newer
   // than this are marked. The mark is written when the page is left.
   const [seenAt, setSeenAt] = useState<number | null>(null);
+  const [replayId, setReplayId] = useState<string | null>(null);
+  const smokeQuery = trpc.office.getSmokeBreaks.useQuery(undefined, {
+    enabled: !smokeBreaksPreview,
+    refetchInterval: 30_000,
+  });
+  const smokeBreaks = smokeBreaksPreview ?? smokeQuery.data;
+  const replayNight = replayId
+    ? (smokeBreaks?.breaks.find((b) => b.id === replayId) ?? null)
+    : null;
+  const hour = dayjs(nowMs).hour();
+  const freeTime =
+    (hour >= FREE_TIME_HOURS.from && hour < FREE_TIME_HOURS.until) ||
+    replayNight !== null;
   const detailRef = useRef<HTMLDivElement>(null);
   const { bots, feed } = data;
 
@@ -139,6 +163,8 @@ export function OfficeScene({ data }: { data: OfficeData }) {
             onSelect={select}
             isHidden={isHidden}
             onPlaces={setPlaces}
+            freeTime={freeTime}
+            replay={replayNight?.transcript ?? null}
             toolbarStart={
               <OfficeFilters
                 bots={bots}
@@ -173,6 +199,16 @@ export function OfficeScene({ data }: { data: OfficeData }) {
             feedName={feedName}
             selectedId={selectedId}
             onSelect={select}
+          />
+          <SmokeBreakCard
+            data={smokeBreaks}
+            isLoading={smokeQuery.isLoading}
+            error={smokeQuery.error?.message ?? null}
+            nowMs={nowMs}
+            replaying={replayNight !== null}
+            onReplay={(night) => setReplayId(night.id)}
+            onStopReplay={() => setReplayId(null)}
+            preview={!!smokeBreaksPreview}
           />
           <LatestActivity
             bots={bots}

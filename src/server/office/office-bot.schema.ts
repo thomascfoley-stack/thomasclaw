@@ -37,6 +37,8 @@ export const officeBotAction = z.discriminatedUnion("kind", [
     enabled: z.boolean(),
   }),
   z.object({ kind: z.literal("link"), href: z.string(), label: z.string() }),
+  // Make this model the chat model and open the chat.
+  z.object({ kind: z.literal("model"), modelId: z.string() }),
 ]);
 export type OfficeBotAction = z.infer<typeof officeBotAction>;
 

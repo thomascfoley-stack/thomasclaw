@@ -139,13 +139,40 @@ describe("WorldSim", () => {
   });
 
   it("lets the other idle bots take a break somewhere", () => {
-    expect(["desk", "kitchen", "lounge", "bath", "bench", "stroll"]).toContain(
-      places.get("fresh"),
-    );
+    expect([
+      "desk",
+      "kitchen",
+      "lounge",
+      "bath",
+      "bench",
+      "stroll",
+      "smoke",
+    ]).toContain(places.get("fresh"));
   });
 
   it("finds the bot under a click", () => {
     const busy = sim.actors.get("busy")!;
     expect(sim.hitTest(busy.x, busy.y - 8)).toBe("busy");
+  });
+});
+
+describe("free time", () => {
+  it("sends everyone who is in the office out to the dumpster", () => {
+    const bots = [
+      bot("busy", "GTM", "working"),
+      bot("asking", "GTM", "waiting"),
+      bot("gone", "GTM", "offline"),
+      bot("sleepy", "Ops", "idle", 200),
+    ];
+    const world = buildWorld(groupsOf(bots));
+    const sim = new WorldSim(world);
+    sim.motion = false;
+    sim.freeTime = true;
+    sim.sync(bots, now);
+    const places = sim.places();
+    expect(places.get("busy")).toBe("smoke");
+    expect(places.get("asking")).toBe("smoke");
+    expect(places.get("sleepy")).toBe("smoke");
+    expect(places.get("gone")).toBe("away");
   });
 });

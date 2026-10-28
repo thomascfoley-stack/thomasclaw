@@ -28,17 +28,35 @@ export const PLAYER_ID = "__you__";
 export const ROOMBA_ID = "__roomba__";
 const ROOMBA_SPEED = 22;
 const BOT_SPEED = 46;
+// Everyone hurries out when free time starts.
+const FREE_TIME_SPEED = 110;
 const PLAYER_SPEED = 80;
 const TALK_RANGE = 28;
 const HIT_RADIUS = 14;
 
-type Mode = "work" | "nap" | "tennis" | "wander" | "away" | "player" | "roomba";
-type Activity = "desk" | "kitchen" | "lounge" | "bath" | "bench" | "stroll";
+type Mode =
+  | "work"
+  | "nap"
+  | "tennis"
+  | "wander"
+  | "away"
+  | "player"
+  | "roomba"
+  | "smoke";
+type Activity =
+  | "desk"
+  | "kitchen"
+  | "lounge"
+  | "bath"
+  | "bench"
+  | "stroll"
+  | "smoke";
 const PLAN: [Activity, number][] = [
   ["desk", 3],
   ["kitchen", 3],
   ["lounge", 2],
   ["bench", 2],
+  ["smoke", 2],
   ["bath", 1],
   ["stroll", 1],
 ];
@@ -75,6 +93,8 @@ export class WorldSim {
   readonly actors = new Map<string, Actor>();
   held: Dir | null = null;
   motion = true;
+  // Free time: everyone who is in the office is out at the dumpster.
+  freeTime = false;
   onPlaces: (() => void) | null = null;
   private readonly world: World;
   private readonly taken = new Map<string, string>();
@@ -180,6 +200,18 @@ export class WorldSim {
       }
       if (bot.status === "offline" || bot.status === "unknown") {
         this.leave(a);
+      } else if (this.freeTime) {
+        a.mode = "smoke";
+        const here =
+          a.spot?.key.startsWith("smoke:") === true
+            ? a.spot
+            : this.free(this.world.spots.smoke, a.id, 0);
+        const overflow = here
+          ? null
+          : this.free(this.world.spots.stroll, a.id, 0);
+        if (here) this.go(a, here, "smoke", move);
+        else if (overflow) this.go(a, overflow, "stroll", move);
+        else this.go(a, seat, "desk", move);
       } else if (bot.status !== "idle") {
         a.mode = "work";
         this.go(a, seat, "desk", move);
@@ -221,7 +253,9 @@ export class WorldSim {
             ? PLAYER_SPEED
             : a.mode === "roomba"
               ? ROOMBA_SPEED
-              : BOT_SPEED;
+              : a.mode === "smoke"
+                ? FREE_TIME_SPEED
+                : BOT_SPEED;
         this.advance(a, (dtMs * speed) / 1000);
         if (a.mode === "player" && !a.path.length && this.held)
           this.stepPlayer(a);
@@ -405,7 +439,9 @@ export class WorldSim {
               ? spots.bench
               : activity === "stroll"
                 ? spots.stroll
-                : null;
+                : activity === "smoke"
+                  ? spots.smoke
+                  : null;
     const spot = list ? this.free(list, a.id, noise(seed + 2)) : null;
     if (spot) this.go(a, spot, activity, move);
     else this.go(a, seat, "desk", move);
