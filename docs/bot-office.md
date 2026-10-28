@@ -14,7 +14,7 @@ A live, animated floor at `/dashboard/office` that shows every agent the user ru
 - The sidebar is **Waiting on you** first: newest first, relative times, items that arrived since the last visit marked "new" (the last-seen time is kept in `localStorage` and written when the page is left), and app bots actionable from the row (Run now / Pause / Resume, Open chat, Open Radar or Sources). Then the latest activity, then the feed card. The tab title carries the count, `(4) Bot Office`, so it reads from any other tab. A one-time hint strip explains walking; it is dismissed into `localStorage`.
 - Real time: the floor refetches every 15 seconds and on focus. App desks are live; outside desks update on every push.
 - Commands for this app's agents from the detail panel: open a chat thread, run a scheduled task now, pause or resume it, open the Assistant's Sources or Radar. Outside bots stay view-only here; their commands go through their own platform.
-- The agent's `office_status` tool returns the same floor as data, so chat and Telegram can answer "what is everyone working on?" or "what is waiting on me?".
+- The agent's `office_status` tool returns the same floor as data, so chat, Telegram and the Assistant thread can answer "what is everyone working on?" or "what is waiting on me?". `smoke_break_ideas` reads the smoke break's ideas and morning email the same way (below).
 - Outside bots are mirrored into HydraDB: each new or changed bot is one `office_bot` app-knowledge document in the user's collection (`office_<sha256(feedId:botId)>`, upserted), so `hydra_search` and knowledge recall find them. Neon keeps only the latest snapshot (`OfficeFeed.snapshot`).
 
 **Not in this version**

@@ -19,6 +19,7 @@ import { isRadarUser } from "~/server/radar/access";
 import { recordTurn, type TurnPart } from "../activity-memory";
 import {
   createCustomTools,
+  createRadarReadTools,
   searchMemoriesForContext,
   getBucketMemories,
 } from "./tools";
@@ -585,6 +586,8 @@ export async function prepareAgentRun(
     Object.assign(
       customTools,
       createAssistantTools({ instanceId, userId: instance.userId }),
+      // Radar users read the team's Radar here too; its write tools stay out.
+      radarUser ? createRadarReadTools(isHydraConfigured()) : {},
     );
   }
 

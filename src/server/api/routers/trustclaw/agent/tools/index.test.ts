@@ -14,6 +14,7 @@ describe("createCustomTools", () => {
       "generate_image",
       "office_status",
       "schedule",
+      "smoke_break_ideas",
     ]);
   });
 
@@ -66,6 +67,7 @@ describe("createCustomTools", () => {
         "memory_search",
         "office_status",
         "schedule",
+        "smoke_break_ideas",
       ]);
     });
 
