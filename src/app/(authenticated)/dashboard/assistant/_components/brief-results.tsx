@@ -2,17 +2,23 @@
 
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
-import { CalendarDays, ExternalLink, Mail } from "lucide-react";
+import { CalendarDays, ChevronDown, ExternalLink, Mail } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
 } from "~/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "~/components/ui/collapsible";
 import dayjs from "~/lib/dayjs";
 import type { AssistantBrief } from "~/server/assistant/brief/brief.schema";
-import { ReplyDraftDialog } from "./reply-draft-dialog";
+import { BriefMailItem } from "./brief-mail-item";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -29,6 +35,12 @@ export function BriefResults({
     partial: "Partial results",
     unavailable: "Unavailable",
   };
+  const mail = {
+    needsYou: data.mail.items.filter((item) => item.verdict === "needs_you"),
+    notSorted: data.mail.items.filter((item) => item.verdict === "not_sorted"),
+    canWait: data.mail.items.filter((item) => item.verdict === "can_wait"),
+  };
+  const sortedBy = data.mail.sorting.model;
 
   return (
     <section aria-label="Generated brief" className="space-y-4">
@@ -125,23 +137,31 @@ export function BriefResults({
                 className="flex items-center gap-2 font-semibold"
               >
                 <Mail aria-hidden="true" className="size-4" />
-                Inbox review candidates
+                Inbox
               </h2>
               <Badge variant="outline">{statuses[data.mail.status]}</Badge>
             </div>
-            <CardDescription>
-              Up to 10 inbox messages from the last 7 days · metadata only
+            <CardDescription className="break-words">
+              Up to 25 inbox messages from the last 7 days ·{" "}
+              {sortedBy ? `sorted by ${sortedBy}` : "rules only"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-muted-foreground text-sm">
-              A bounded sample, not the full inbox or a guarantee of the latest
-              messages. A candidate is not proof a reply is required. Alias-only
-              recipients are not included.
+              {sortedBy
+                ? "Obvious mail is set aside by rules; the model sorts the rest and says why. "
+                : "Not sorted by a model: only promotions, auto-replies and invitation answers are set aside, by rules. "}
+              A bounded sample, not the full inbox. A verdict is not proof a
+              reply is required.
             </p>
             {data.mail.notice && (
               <p className="bg-muted rounded-md p-3 text-sm break-words">
                 {data.mail.notice}
+              </p>
+            )}
+            {data.mail.sorting.notice && (
+              <p className="bg-muted rounded-md p-3 text-sm break-words">
+                {data.mail.sorting.notice}
               </p>
             )}
             {data.mail.status === "partial" && (
@@ -161,35 +181,83 @@ export function BriefResults({
                   : "No messages returned in these partial results."}
               </p>
             ) : (
-              <ul className="divide-y">
-                {data.mail.items.map((message) => (
-                  <li
-                    key={message.id}
-                    className="space-y-2 py-4 first:pt-0 last:pb-0"
-                  >
-                    <h3 className="text-sm font-medium break-words">
-                      {message.subject || "No subject"}
+              <div className="space-y-6">
+                {sortedBy && (
+                  <section aria-labelledby="needs-you-heading">
+                    <h3
+                      id="needs-you-heading"
+                      className="mb-2 text-sm font-semibold"
+                    >
+                      Needs you · {mail.needsYou.length}
                     </h3>
-                    <p className="text-muted-foreground text-sm break-words">
-                      From: {message.from || "Unknown sender"}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3">
-                      {message.url.startsWith("https://") && (
-                        <a
-                          className="text-primary inline-flex min-h-11 items-center gap-1 text-sm underline underline-offset-4"
-                          href={message.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                    {mail.needsYou.length === 0 ? (
+                      <p className="text-muted-foreground text-sm">
+                        Nothing in this sample needs you.
+                      </p>
+                    ) : (
+                      <ul className="divide-y">
+                        {mail.needsYou.map((message) => (
+                          <BriefMailItem
+                            key={message.id}
+                            message={message}
+                            draftsEnabled={draftsEnabled}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )}
+                {mail.notSorted.length > 0 && (
+                  <section aria-labelledby="not-sorted-heading">
+                    <h3
+                      id="not-sorted-heading"
+                      className="mb-2 text-sm font-semibold"
+                    >
+                      Not sorted · {mail.notSorted.length}
+                    </h3>
+                    <ul className="divide-y">
+                      {mail.notSorted.map((message) => (
+                        <BriefMailItem
+                          key={message.id}
+                          message={message}
+                          draftsEnabled={draftsEnabled}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {mail.canWait.length > 0 && (
+                  <Collapsible asChild>
+                    <section aria-labelledby="can-wait-heading">
+                      <CollapsibleTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          className="group -ml-3 min-h-11 font-semibold"
                         >
-                          Open in Gmail
-                          <ExternalLink aria-hidden="true" className="size-3" />
-                        </a>
-                      )}
-                      {draftsEnabled && <ReplyDraftDialog message={message} />}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                          <span id="can-wait-heading">
+                            Can wait · {mail.canWait.length}
+                          </span>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className="size-4 transition-transform group-data-[state=open]:rotate-180"
+                          />
+                        </Button>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent>
+                        <ul className="divide-y">
+                          {mail.canWait.map((message) => (
+                            <BriefMailItem
+                              key={message.id}
+                              message={message}
+                              draftsEnabled={draftsEnabled}
+                            />
+                          ))}
+                        </ul>
+                      </CollapsibleContent>
+                    </section>
+                  </Collapsible>
+                )}
+              </div>
             )}
           </CardContent>
         </Card>

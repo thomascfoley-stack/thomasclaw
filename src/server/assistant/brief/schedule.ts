@@ -20,7 +20,7 @@ export const ASSISTANT_BRIEF_JOB_KIND = "assistant_brief";
 // own prompt section defines the brief's format and rules; this stays short
 // so Settings > Scheduled tasks shows something readable.
 export const ASSISTANT_BRIEF_PROMPT =
-  "Daily brief. Call assistant_brief and assistant_sources (items since yesterday), look up anything you need with hydra_search, then write today's brief in the Assistant thread format: meetings with prep, mail needing a reply or decision, commitments and follow-ups with sources, and suggested automations as text only. Do not draft or contact anyone.";
+  "Daily brief. Call assistant_brief and assistant_sources (items since yesterday), look up anything you need with hydra_search, then write today's brief in the Assistant thread format: meetings with prep, mail the brief marks needs_you with its reason, commitments and follow-ups with sources, and suggested automations as text only. Do not draft or contact anyone.";
 
 export function briefCronExpression(
   time: string,

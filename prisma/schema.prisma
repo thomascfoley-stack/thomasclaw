@@ -195,6 +195,12 @@ model ComposioClawInstance {
   assistantPrepConsentAt    DateTime?
   assistantPrepConsentModel String?
 
+  // Assistant inbox sorting: consent to send each brief message's sender,
+  // recipients, subject and Gmail snippet to the provider behind this model
+  // id. The brief sorts with rules only while the selected model differs.
+  assistantSortingConsentAt    DateTime?
+  assistantSortingConsentModel String?
+
   messages          Message[]
   memories          Memory[]
   cronJobs          CronJob[]

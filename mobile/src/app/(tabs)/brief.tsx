@@ -17,6 +17,10 @@ export default function BriefScreen() {
     retry: false,
   });
   const data = brief.data;
+  const reviewMail =
+    data?.mail.items.filter((mail) => mail.verdict !== "can_wait") ?? [];
+  const canWaitMail =
+    data?.mail.items.filter((mail) => mail.verdict === "can_wait") ?? [];
 
   return (
     <ScrollView
@@ -57,21 +61,39 @@ export default function BriefScreen() {
             ))}
           </BriefSection>
           <BriefSection
-            title="Mail to review"
+            title={data.mail.sorting.model ? "Needs you" : "Mail to review"}
             status={data.mail.status}
-            notice={data.mail.notice}
+            notice={data.mail.sorting.notice ?? data.mail.notice}
             empty="Nothing in the sample needs a look."
-            count={data.mail.items.length}
+            count={reviewMail.length}
           >
-            {data.mail.items.map((mail) => (
+            {reviewMail.map((mail) => (
               <BriefItem
                 key={mail.id}
                 title={mail.subject}
-                detail={mail.from}
+                detail={mail.reason ?? mail.from}
                 url={mail.url}
               />
             ))}
           </BriefSection>
+          {canWaitMail.length > 0 ? (
+            <BriefSection
+              title="Can wait"
+              status={data.mail.status}
+              notice={null}
+              empty=""
+              count={canWaitMail.length}
+            >
+              {canWaitMail.map((mail) => (
+                <BriefItem
+                  key={mail.id}
+                  title={mail.subject}
+                  detail={mail.reason ?? mail.from}
+                  url={mail.url}
+                />
+              ))}
+            </BriefSection>
+          ) : null}
         </>
       ) : null}
     </ScrollView>

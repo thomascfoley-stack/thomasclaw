@@ -53,7 +53,12 @@ beforeEach(() => {
     timezone: "UTC",
     windowStart: "2026-10-21T00:00:00.000Z",
     windowEnd: "2026-10-22T00:00:00.000Z",
-    mail: { status: "ready", notice: null, items: [] },
+    mail: {
+      status: "ready",
+      notice: null,
+      items: [],
+      sorting: { model: null, notice: null, byRules: 0, byModel: 0, failed: 0 },
+    },
     meetings: { status: "ready", notice: null, items: [] },
   });
 });
