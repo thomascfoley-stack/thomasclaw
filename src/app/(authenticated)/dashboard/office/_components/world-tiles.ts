@@ -401,7 +401,7 @@ function courtLines(p: Pen, world: World) {
   p(x0 + qx, Math.round((y0 + y1) / 2), x1 - x0 - qx * 2, 1, line);
 }
 
-function signs(
+export function drawSigns(
   ctx: CanvasRenderingContext2D,
   p: Pen,
   world: World,
@@ -415,20 +415,21 @@ function signs(
     const yard = room.kind === "yard";
     const cx = (room.x + Math.min(room.w, yard ? 8 : room.w) / 2) * TILE;
     const cy = yard ? room.y * TILE + 9 : (room.y - 1) * TILE + 8;
-    const size = 7.5;
-    ctx.font = `700 ${Math.round(size * s)}px ${font}`;
+    ctx.font = `700 ${Math.round(7 * s)}px ${font}`;
     const maxW = (room.w - 1) * TILE * s;
     let label = room.name;
     while (label.length > 3 && ctx.measureText(label).width > maxW - 10 * s) {
       label = `${label.slice(0, -2)}…`;
     }
-    const tw = ctx.measureText(label).width / s + 8;
-    const bg = yard ? "#8a5a2c" : "#2a2140";
+    const tw = ctx.measureText(label).width / s + 10;
+    const bg = yard ? "#8a5a2c" : "#221a33";
+    p(cx - tw / 2 - 1, cy - 7, tw + 2, 14, "rgba(0,0,0,.25)");
     p(cx - tw / 2, cy - 6, tw, 12, bg);
+    p(cx - tw / 2, cy - 6, tw, 1, "rgba(255,255,255,.18)");
     p(cx - tw / 2, cy + 5, tw, 1, room.accent);
-    if (yard) p(cx - 1, cy + 5, 2, 8, "#6b4422");
+    if (yard) p(cx - 1, cy + 6, 2, 8, "#6b4422");
     ctx.fillStyle = yard ? "#fff3d6" : "#ffffff";
-    ctx.fillText(label, Math.round(cx * s), Math.round((cy - 0.2) * s));
+    ctx.fillText(label, Math.round(cx * s), Math.round((cy - 0.3) * s));
   }
   ctx.textAlign = "start";
 }
@@ -437,7 +438,6 @@ export function drawStaticWorld(
   ctx: CanvasRenderingContext2D,
   world: World,
   s: number,
-  font: string,
 ) {
   const p = penFor(ctx, s);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -473,5 +473,4 @@ export function drawStaticWorld(
     const roomIndex = world.roomOf[f.y * world.cols + f.x] ?? -1;
     furnitureSprite(p, f, roomIndex >= 0 ? world.rooms[roomIndex] : undefined);
   }
-  signs(ctx, p, world, s, font);
 }

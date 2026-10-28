@@ -51,6 +51,7 @@ export function createOfficeStatusTool(
           name: b.name,
           team: b.team,
           source: b.source === "feed" ? (office.feed?.name ?? "feed") : "app",
+          kind: b.kind,
           role: b.role,
           status: b.status,
           currentTask: b.currentTask,

@@ -1,27 +1,28 @@
 "use client";
 
-import { AlertTriangle } from "lucide-react";
-import { Card, CardContent } from "~/components/ui/card";
-import { Progress } from "~/components/ui/progress";
+import { AlertTriangle, Cable } from "lucide-react";
+import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { StatusDot } from "./status-dot";
 import {
   FEED_STALE_MS,
-  isActiveToday,
   msOf,
   relative,
   stamp,
+  STATUS_LED,
   type BotStatus,
   type OfficeData,
 } from "./office-model";
 
-const TILES: { label: string; status: BotStatus | null }[] = [
-  { label: "Working now", status: "working" },
-  { label: "Waiting on you", status: "waiting" },
-  { label: "Blocked", status: "blocked" },
-  { label: "Active today", status: null },
+const TILES: { status: BotStatus; label: string; hint: string }[] = [
+  { status: "working", label: "Working", hint: "at their desks right now" },
+  { status: "waiting", label: "Waiting on you", hint: "need a decision" },
+  { status: "blocked", label: "Blocked", hint: "stuck on an error" },
+  { status: "idle", label: "Idle", hint: "on a break or napping" },
 ];
 
+// The page header: what the office is, how live it is, and four big
+// numbers that double as the status filter.
 export function OfficeStats({
   data,
   nowMs,
@@ -35,109 +36,146 @@ export function OfficeStats({
 }) {
   const { bots, feed } = data;
   const count = (s: BotStatus) => bots.filter((b) => b.status === s).length;
-  const activeToday = bots.filter((b) => isActiveToday(b, nowMs)).length;
+  const rooms = new Set(bots.map((b) => b.team)).size;
+  const offline = count("offline") + count("unknown");
   const feedAt = feed?.receivedAt ?? null;
   const feedMs = msOf(feedAt);
   const stale = feedMs !== null && nowMs - feedMs > FEED_STALE_MS;
   const usage = feed?.usage ?? null;
   const usedPct =
     usage?.usedPercent !== null && usage?.usedPercent !== undefined
-      ? Math.max(0, Math.min(100, usage.usedPercent))
+      ? Math.max(0, Math.min(100, Math.round(usage.usedPercent)))
       : null;
 
   return (
-    <div className="flex flex-col gap-3">
-      {stale && feed && (
-        <div
-          role="status"
-          className="border-destructive/40 bg-destructive/10 text-foreground flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"
-        >
-          <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
-          <span>
-            {feed.name} last pushed {relative(feedAt, nowMs)} ({stamp(feedAt)}).
-            Its desks show that snapshot until the next push.
-          </span>
+    <header className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-heading text-2xl font-semibold tracking-tight md:text-3xl">
+              Bot Office
+            </h1>
+            <Badge
+              variant="outline"
+              className="border-chart-2/40 bg-chart-2/10 gap-1.5 pl-1.5"
+            >
+              <span className="relative flex size-2">
+                <span className="bg-chart-2 absolute inline-flex size-full animate-ping rounded-full opacity-60" />
+                <span className="bg-chart-2 relative inline-flex size-2 rounded-full" />
+              </span>
+              Live
+            </Badge>
+          </div>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {bots.length} {bots.length === 1 ? "agent" : "agents"} in {rooms}{" "}
+            {rooms === 1 ? "room" : "rooms"}
+            {offline ? ` · ${offline} out of the office` : ""} · this app
+            {feed ? ` and ${feed.name}` : ""}
+          </p>
         </div>
-      )}
-      <Card className="py-4">
-        <CardContent className="flex flex-col gap-4 px-4 lg:flex-row lg:items-center">
-          <div className="min-w-0 lg:w-64 lg:shrink-0">
-            <h1 className="text-xl font-semibold md:text-2xl">Bot Office</h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-              {bots.length} {bots.length === 1 ? "agent" : "agents"} on the
-              floor. Live, refreshed every 15 seconds.
-            </p>
-            {feed && (
-              <p className="text-muted-foreground mt-0.5 text-xs">
-                {feed.name}:{" "}
-                {feedAt
-                  ? `last push ${relative(feedAt, nowMs)}`
-                  : "waiting for the first push"}
-              </p>
+
+        {feed && (
+          <div
+            className={cn(
+              "bg-card flex items-center gap-3 rounded-xl border px-3 py-2 text-sm",
+              stale && "border-destructive/40",
             )}
-          </div>
-          <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4">
-            {TILES.map((tile) => {
-              const n = tile.status === null ? activeToday : count(tile.status);
-              const tileStatus = tile.status;
-              const pressed = tileStatus !== null && status === tileStatus;
-              return (
-                <button
-                  key={tile.label}
-                  type="button"
-                  disabled={tileStatus === null}
-                  aria-pressed={tileStatus === null ? undefined : pressed}
-                  onClick={() =>
-                    tileStatus && onStatus(pressed ? "all" : tileStatus)
-                  }
-                  className={cn(
-                    "bg-muted/50 enabled:hover:bg-muted rounded-lg border px-3 py-2.5 text-left transition-colors enabled:cursor-pointer",
-                    pressed ? "border-ring" : "border-transparent",
-                  )}
-                >
-                  <div className="flex items-center gap-2 font-mono text-2xl leading-none font-semibold">
-                    {tileStatus && <StatusDot status={tileStatus} />}
-                    {n}
-                  </div>
-                  <div className="text-muted-foreground mt-1 text-xs">
-                    {tile.label}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          {usage && (
-            <div className="text-muted-foreground flex flex-col gap-1.5 text-xs lg:w-60 lg:shrink-0">
-              <div className="flex flex-wrap gap-x-3 gap-y-1">
-                <span>
-                  Plan{" "}
-                  <b className="text-foreground">{usage.plan ?? "unknown"}</b>
-                </span>
-                <span>
-                  Used{" "}
-                  <b className="text-foreground">
-                    {usedPct !== null ? `${usedPct}%` : "unknown"}
-                  </b>
-                </span>
-                <span>
-                  Resets{" "}
-                  <b className="text-foreground">{stamp(usage.resetsAt)}</b>
-                </span>
-              </div>
-              <Progress value={usedPct ?? 0} className="h-1.5" />
-              <div className="truncate">
-                Top:{" "}
-                {usage.topConsumers.length
-                  ? usage.topConsumers
-                      .slice(0, 4)
-                      .map((c) => `${c.name} ${c.share}`)
-                      .join(", ")
-                  : "none reported"}
+          >
+            {stale ? (
+              <AlertTriangle className="text-destructive size-4 shrink-0" />
+            ) : (
+              <Cable className="text-muted-foreground size-4 shrink-0" />
+            )}
+            <div className="min-w-0 leading-tight">
+              <div className="font-medium">{feed.name}</div>
+              <div
+                className={cn(
+                  "text-xs",
+                  stale ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                {feedAt
+                  ? `${stale ? "Stale, last" : "Last"} push ${relative(feedAt, nowMs)}`
+                  : "Waiting for the first push"}
               </div>
             </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+            {usage && usedPct !== null && (
+              <div className="border-border ml-1 border-l pl-3 leading-tight">
+                <div className="text-xs font-medium">
+                  {usage.plan ? `${usage.plan} · ` : ""}
+                  {usedPct}% used
+                </div>
+                <div className="bg-muted mt-1 h-1.5 w-24 overflow-hidden rounded-full">
+                  <div
+                    className={cn(
+                      "h-full rounded-full",
+                      usedPct > 85 ? "bg-destructive" : "bg-primary",
+                    )}
+                    style={{ width: `${usedPct}%` }}
+                  />
+                </div>
+                {usage.resetsAt && (
+                  <div className="text-muted-foreground mt-0.5 text-[11px]">
+                    Resets {stamp(usage.resetsAt)}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div
+        role="group"
+        aria-label="Filter by status"
+        className="grid grid-cols-2 gap-2 md:grid-cols-4"
+      >
+        {TILES.map((tile) => {
+          const n = count(tile.status);
+          const pressed = status === tile.status;
+          return (
+            <button
+              key={tile.status}
+              type="button"
+              aria-pressed={pressed}
+              onClick={() => onStatus(pressed ? "all" : tile.status)}
+              className={cn(
+                "bg-card hover:bg-accent/60 group relative flex min-h-[72px] cursor-pointer flex-col justify-between overflow-hidden rounded-xl border px-3.5 py-3 text-left transition-colors",
+                pressed ? "ring-2 ring-offset-0" : "ring-0",
+              )}
+              style={
+                pressed
+                  ? {
+                      borderColor: STATUS_LED[tile.status],
+                      ["--tw-ring-color" as string]: `${STATUS_LED[tile.status]}55`,
+                    }
+                  : undefined
+              }
+            >
+              <span
+                aria-hidden
+                className="absolute inset-x-0 top-0 h-0.5"
+                style={{
+                  background: STATUS_LED[tile.status],
+                  opacity: pressed ? 1 : 0.5,
+                }}
+              />
+              <div className="flex items-center gap-2">
+                <StatusDot status={tile.status} />
+                <span className="text-sm font-medium">{tile.label}</span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="font-heading text-3xl leading-none font-semibold tabular-nums">
+                  {n}
+                </span>
+                <span className="text-muted-foreground truncate text-xs">
+                  {pressed ? "showing only these" : tile.hint}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </header>
   );
 }

@@ -145,6 +145,7 @@ export function chatBot(
   return {
     id: `app:chat:${conversation.id}`,
     source: "app",
+    kind: "agent",
     name: options.assistantThread ? "Assistant" : conversation.title,
     team: options.assistantThread ? OFFICE_TEAMS.assistant : OFFICE_TEAMS.chats,
     role,
@@ -230,10 +231,10 @@ export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
     : [];
   const next =
     job.enabled && job.nextRunAt
-      ? `next run ${moment.tz(job.nextRunAt, job.timezone || "UTC").format("ddd MMM D, h:mm A z")}`
+      ? `Next run ${moment.tz(job.nextRunAt, job.timezone || "UTC").format("ddd MMM D, h:mm A z")}`
       : job.enabled
-        ? "next run not scheduled"
-        : "paused";
+        ? "Next run not scheduled"
+        : "Paused";
   const recentActivity: OfficeActivity[] = job.runs.map((run) => ({
     at: isoOf(run.finishedAt ?? run.startedAt),
     text:
@@ -248,12 +249,13 @@ export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
   return {
     id: `app:cron:${job.id}`,
     source: "app",
+    kind: "schedule",
     name: scheduleName(job),
     team:
       job.kind === "assistant_brief"
         ? OFFICE_TEAMS.assistant
         : OFFICE_TEAMS.schedules,
-    role: `Scheduled task (${job.expression}, ${next})`,
+    role: `${next} · runs on ${job.expression}`,
     status,
     currentTask: clamp(running ? `Running now: ${job.prompt}` : job.prompt),
     lastActiveAt: isoOf(
@@ -332,6 +334,7 @@ export function sourceBot(source: OfficeSourceRow, now: Date): OfficeBot {
   return {
     id: `app:source:${source.id}`,
     source: "app",
+    kind: "source",
     name: label,
     team: OFFICE_TEAMS.assistant,
     role: `Assistant source (${source.toolkitSlug}), ${source.recordCount} records`,
@@ -416,6 +419,7 @@ export function radarScannerBot(scans: OfficeScanRow[], now: Date): OfficeBot {
   return {
     id: "app:radar:scanner",
     source: "app",
+    kind: "agent",
     name: "Radar scanner",
     team: OFFICE_TEAMS.radar,
     role: "Scans competitor reps' LinkedIn activity and rosters",
@@ -502,6 +506,7 @@ export function radarDrafterBot(
   return {
     id: "app:radar:drafter",
     source: "app",
+    kind: "agent",
     name: "Radar drafter",
     team: OFFICE_TEAMS.radar,
     role: "Drafts outreach and shares for Radar accounts",
