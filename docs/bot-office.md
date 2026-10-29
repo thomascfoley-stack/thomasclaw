@@ -84,6 +84,8 @@ The status feed only carries what each bot says it is doing. To get **everything
 - **Personal memory only.** Items never go into a space, even for a seated bot with sharing on (that still sends its status lines); sharing a conversation into a space stays an explicit act.
 - The instructions in *Bring an agent* tell the platform what to send: every bot and room, all messages, every routine result, every file the crew writes, every approval and decision.
 
+**One-time backfill from the desktop app:** `node scripts/import-grok-bot-cache.mjs` (dry run) and `OFFICE_PASS=office_… node scripts/import-grok-bot-cache.mjs --send` read the Grok Bot Mac app's local transcript caches (`~/Library/Application Support/Grok Bot/sand-client-persistence`: each bot's last ~200 entries, plus the roster; never its secrets or cookies) and push them through this endpoint, with stable ids so a later push from the bot itself replaces rather than duplicates. History older than the cache has to come from the bot (the *Bring an agent* instructions).
+
 ## Grok Bot in memory
 
 Every push mirrors into the owner's HydraDB collection twice over: each changed bot's current state as one document (`office_<hash>`, replaced on change), and **every new activity line and waiting-on-you item as its own document** (`office_line_<hash>`, `office_activity` / `office_waiting`), so the history of what the Grok Bot crew did accumulates instead of being overwritten. Chat recall, `hydra_search` and the smoke break's briefing all find it.
