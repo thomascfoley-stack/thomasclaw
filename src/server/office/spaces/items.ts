@@ -18,6 +18,7 @@ import {
   type SpaceItemKind,
   type SpaceProvenance,
 } from "./documents";
+import { SHARE_TEXT_MAX, SHARE_TITLE_MAX } from "./limits";
 import { firstName, logSpaceEvent } from "./log";
 
 // Shared memory, one explicit share at a time: the document goes to the
@@ -27,8 +28,7 @@ import { firstName, logSpaceEvent } from "./log";
 // error, not a silent success.
 
 const LABEL_MAX = 120;
-export const SHARE_TEXT_MAX = 20_000;
-export const SHARE_TITLE_MAX = 120;
+export { SHARE_TEXT_MAX, SHARE_TITLE_MAX };
 
 export const HYDRA_OFF_MESSAGE =
   "Shared memory needs HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE.";

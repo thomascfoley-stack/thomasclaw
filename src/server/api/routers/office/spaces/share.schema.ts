@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { SHARE_TEXT_MAX, SHARE_TITLE_MAX } from "~/server/office/spaces/items";
+import {
+  SHARE_TEXT_MAX,
+  SHARE_TITLE_MAX,
+} from "~/server/office/spaces/limits";
 
 export const shareToSpaceInput = z.object({
   spaceId: z.string().min(1),
