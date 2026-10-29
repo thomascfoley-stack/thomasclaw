@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { layoutGraph } from "./memory-graph.layout";
+import { layoutGraph } from "./entity-graph.layout";
 
 const OPTS = { width: 800, height: 460, padding: 44, iterations: 60 };
 

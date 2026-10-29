@@ -17,19 +17,27 @@ export function FreeTimeButton({
   disabled = false,
   size = "sm",
   className,
+  spaceId,
 }: {
   live: boolean;
   disabled?: boolean;
   size?: "sm" | "default";
   className?: string;
+  // A space's night instead of the viewer's own.
+  spaceId?: string;
 }) {
   const utils = trpc.useUtils();
-  const start = trpc.office.runSmokeBreakNow.useMutation();
+  const startMine = trpc.office.runSmokeBreakNow.useMutation();
+  const startSpace = trpc.office.spaces.runSmokeBreakNow.useMutation();
+  const start = spaceId ? startSpace : startMine;
   const handleStart = async () => {
     try {
-      await start.mutateAsync();
+      if (spaceId) await startSpace.mutateAsync({ spaceId });
+      else await startMine.mutateAsync();
       showSuccessToast("Free time. Everyone's heading out back.");
-      await utils.office.getSmokeBreaks.invalidate();
+      await (spaceId
+        ? utils.office.spaces.getSmokeBreaks.invalidate({ spaceId })
+        : utils.office.getSmokeBreaks.invalidate());
     } catch (error) {
       showTrpcErrorToast(error);
     }

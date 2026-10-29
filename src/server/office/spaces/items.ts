@@ -1,0 +1,210 @@
+import "server-only";
+import { TRPCError } from "@trpc/server";
+import { db } from "~/server/clients/db";
+import {
+  hydraDeleteKnowledge,
+  hydraIngestAppKnowledge,
+  isHydraConfigured,
+  type HydraAppSource,
+} from "~/server/clients/hydradb";
+import { recordActivityForUser } from "~/server/api/routers/trustclaw/activity-memory";
+import {
+  requireSpaceOwner,
+  spaceCollection,
+  type SpaceMembership,
+} from "./access";
+import {
+  renderSpaceDocument,
+  type SpaceItemKind,
+  type SpaceProvenance,
+} from "./documents";
+import { firstName, logSpaceEvent } from "./log";
+
+// Shared memory, one explicit share at a time: the document goes to the
+// space's HydraDB collection (upsert, under a stable id), its id and who put
+// it there go to Neon, the log gets a line. Deleting reverses all three and
+// uses HydraDB's strict delete, so a delete that removed nothing is an
+// error, not a silent success.
+
+const LABEL_MAX = 120;
+export const SHARE_TEXT_MAX = 20_000;
+export const SHARE_TITLE_MAX = 120;
+
+export const HYDRA_OFF_MESSAGE =
+  "Shared memory needs HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE.";
+
+async function memberProvenance(
+  membership: SpaceMembership,
+  at: Date,
+): Promise<SpaceProvenance> {
+  const user = await db.user.findUnique({
+    where: { id: membership.userId },
+    select: { name: true, email: true },
+  });
+  return {
+    spaceId: membership.space.id,
+    spaceName: membership.space.name,
+    owner: { name: firstName(user?.name), email: user?.email ?? "" },
+    at,
+  };
+}
+
+export async function recordSpaceItem(params: {
+  spaceId: string;
+  hydraId: string;
+  kind: SpaceItemKind;
+  userId: string;
+  botId?: string | null;
+  label: string;
+}): Promise<void> {
+  await db.officeSpaceItem.upsert({
+    where: { spaceId_hydraId: { spaceId: params.spaceId, hydraId: params.hydraId } },
+    create: {
+      spaceId: params.spaceId,
+      hydraId: params.hydraId,
+      kind: params.kind,
+      userId: params.userId,
+      botId: params.botId ?? null,
+      label: params.label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX),
+    },
+    update: { label: params.label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX) },
+  });
+}
+
+export async function shareToSpace(params: {
+  membership: SpaceMembership;
+  title: string;
+  text: string;
+  kind?: Extract<SpaceItemKind, "share" | "task_result">;
+  botId?: string | null;
+  bot?: { name: string; via: string } | null;
+  id?: string;
+  now?: Date;
+}): Promise<{ id: string; hydraId: string }> {
+  if (!isHydraConfigured()) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: HYDRA_OFF_MESSAGE });
+  }
+  const text = params.text.trim();
+  const title = params.title.replace(/\s+/g, " ").trim();
+  if (!text || !title) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Give the share a title and some text.",
+    });
+  }
+  const now = params.now ?? new Date();
+  const { space, userId } = params.membership;
+  const kind = params.kind ?? "share";
+  const provenance = {
+    ...(await memberProvenance(params.membership, now)),
+    bot: params.bot ?? null,
+  };
+  const hydraId =
+    params.id ?? `space_${kind}_${crypto.randomUUID().replace(/-/g, "")}`;
+  const source: HydraAppSource = renderSpaceDocument({
+    id: hydraId,
+    kind,
+    title,
+    text: text.slice(0, SHARE_TEXT_MAX),
+    provenance,
+  });
+  const result = await hydraIngestAppKnowledge({
+    collection: spaceCollection(params.membership),
+    source,
+  });
+  if (result.status === "failed") {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: `HydraDB didn't take the share: ${result.error ?? "unknown error"}`,
+    });
+  }
+  await recordSpaceItem({
+    spaceId: space.id,
+    hydraId,
+    kind,
+    userId,
+    botId: params.botId ?? null,
+    label: title,
+  });
+  await logSpaceEvent(space.id, {
+    userId,
+    kind: "shared",
+    label: `${provenance.owner.name} shared "${title.slice(0, 80)}"`,
+  });
+  recordActivityForUser(userId, {
+    kind: "space",
+    title: `Shared "${title.slice(0, 80)}" with the ${space.name} space`,
+    key: `space_item_${hydraId}`,
+  });
+  const row = await db.officeSpaceItem.findUnique({
+    where: { spaceId_hydraId: { spaceId: space.id, hydraId } },
+    select: { id: true },
+  });
+  return { id: row?.id ?? hydraId, hydraId };
+}
+
+export async function listSpaceItems(
+  membership: SpaceMembership,
+  take = 40,
+) {
+  const rows = await db.officeSpaceItem.findMany({
+    where: { spaceId: membership.space.id },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: {
+      id: true,
+      kind: true,
+      userId: true,
+      botId: true,
+      label: true,
+      createdAt: true,
+    },
+  });
+  const users = await db.user.findMany({
+    where: { id: { in: [...new Set(rows.map((r) => r.userId))] } },
+    select: { id: true, name: true },
+  });
+  const nameOf = new Map(users.map((u) => [u.id, firstName(u.name)]));
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    label: r.label,
+    botId: r.botId,
+    ownerUserId: r.userId,
+    ownerName: nameOf.get(r.userId) ?? "Someone",
+    mine: r.userId === membership.userId,
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+// The item's owner or the space's owner may delete it.
+export async function deleteSpaceItem(params: {
+  membership: SpaceMembership;
+  itemId: string;
+}): Promise<void> {
+  const { space, userId } = params.membership;
+  const item = await db.officeSpaceItem.findFirst({
+    where: { id: params.itemId, spaceId: space.id },
+    select: { id: true, hydraId: true, userId: true, label: true },
+  });
+  if (!item) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "No such item." });
+  }
+  if (item.userId !== userId) requireSpaceOwner(params.membership);
+  if (isHydraConfigured()) {
+    await hydraDeleteKnowledge({
+      collection: spaceCollection(params.membership),
+      ids: [item.hydraId],
+    });
+  }
+  await db.officeSpaceItem.delete({ where: { id: item.id } });
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { name: true },
+  });
+  await logSpaceEvent(space.id, {
+    userId,
+    kind: "deleted",
+    label: `${firstName(user?.name)} removed "${item.label.slice(0, 80)}" from the space's memory`,
+  });
+}

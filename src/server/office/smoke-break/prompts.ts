@@ -30,6 +30,8 @@ export function personaSystemPrompt(params: {
   // What the office combed through before the night (context.ts).
   briefing: string;
   earlierIdeas: string[];
+  // A space's night: who is there and whose memory the briefing is.
+  setting?: string;
 }): string {
   const { participant: p } = params;
   const who = p.self
@@ -38,7 +40,8 @@ export function personaSystemPrompt(params: {
   return [
     who,
     "",
-    "It is 4 AM, free time. Everyone is out at the dumpster behind the office, smoking and arguing about the business: ideas, concepts, strategies, what to build, what to stop, who to sell to. Nobody is reporting status; this is where the real talk happens.",
+    params.setting ??
+      "It is 4 AM, free time. Everyone is out at the dumpster behind the office, smoking and arguing about the business: ideas, concepts, strategies, what to build, what to stop, who to sell to. Nobody is reporting status; this is where the real talk happens.",
     "",
     "House rules:",
     "- Be specific and opinionated. Name numbers, customers, competitors and steps when you can. No corporate filler.",
@@ -79,18 +82,28 @@ export function roundInstruction(
   return `${heard}Round 3, pick. Which single idea from tonight would you bet on, and what's the very first step tomorrow? Name whose idea it is. Under ${WORD_LIMITS.pick} words, no bullet points. You are ${participant.name}.`;
 }
 
+// A space's judge also names which member owns each idea and what it drew on.
+export type JudgeSpace = { name: string; members: string[] };
+
 export function judgePrompt(params: {
   ownerName: string;
   transcript: SmokeBreakLine[];
   participants: SmokeBreakParticipant[];
+  space?: JudgeSpace;
 }): string {
+  const space = params.space;
+  const ideaShape = space
+    ? '{"mood":"one line on how the night went","ideas":[{"title":"short title","summary":"what the idea is, in plain words, 2-3 sentences","proposedBy":"who first put it on the table","howItCameAbout":"how it surfaced and changed in the conversation, who pushed back, who improved it","backers":["names who backed it"],"pushback":"the strongest objection, or null","nextStep":"the first concrete step tomorrow","owner":"which member of the space should own it (one of the member names)","sources":["the shared items or bots the idea drew on, named as they appear in the conversation"]}]}'
+    : '{"mood":"one line on how the night went","ideas":[{"title":"short title","summary":"what the idea is, in plain words, 2-3 sentences","proposedBy":"who first put it on the table","howItCameAbout":"how it surfaced and changed in the conversation, who pushed back, who improved it","backers":["names who backed it"],"pushback":"the strongest objection, or null","nextStep":"the first concrete step tomorrow"}]}';
   return [
-    `You moderated a 4 AM smoke break where ${params.ownerName}'s AI agents and the house models argued about the business. Read the whole conversation and pick the top 2 or 3 ideas for ${params.ownerName}'s morning email.`,
+    space
+      ? `You moderated a smoke break for the ${space.name} space, where the agents its members seated (${space.members.join(", ")}) and the house models argued about the business from what the space knows. Read the whole conversation and pick the top 2 or 3 ideas for the members' morning email. Every idea must name an owner from the members and the shared material it came from.`
+      : `You moderated a 4 AM smoke break where ${params.ownerName}'s AI agents and the house models argued about the business. Read the whole conversation and pick the top 2 or 3 ideas for ${params.ownerName}'s morning email.`,
     "",
     "Judge on: concrete and actionable, grounded in what the agents actually know, and how much support or productive pushback it drew. Prefer ideas the group sharpened over ones nobody engaged with.",
     "",
     "Return ONLY a JSON object, no prose, no code fences, shaped exactly like:",
-    '{"mood":"one line on how the night went","ideas":[{"title":"short title","summary":"what the idea is, in plain words, 2-3 sentences","proposedBy":"who first put it on the table","howItCameAbout":"how it surfaced and changed in the conversation, who pushed back, who improved it","backers":["names who backed it"],"pushback":"the strongest objection, or null","nextStep":"the first concrete step tomorrow"}]}',
+    ideaShape,
     "",
     `Participants: ${params.participants.map((p) => p.name).join(", ")}.`,
     "",

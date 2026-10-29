@@ -37,7 +37,7 @@ The discussion itself is a server-side session (`src/server/office/smoke-break/`
 
 ## Feed contract
 
-`POST /api/office/feed` with `Authorization: Bearer office_…` (from Office > Outside bots > Connect) and the same JSON Grok Bot's Bot Office already writes:
+`POST /api/office/feed` with `Authorization: Bearer office_…` (an agent pass from Office > Agents you brought) and the same JSON Grok Bot's Bot Office already writes:
 
 ```json
 {
@@ -66,20 +66,39 @@ The discussion itself is a server-side session (`src/server/office/smoke-break/`
 
 - `waitingOnYou` and `waitingOn` are accepted for `waitingOnThomas`; `waiting`, `waiting_on_you` and `waiting_on_user` for the status.
 - Parsing is lenient per field (`src/server/office/feed-payload.ts`): a bad value becomes null and a malformed entry is dropped. A body without a `bots` array, with more than 200 bots, over 1 MB, or not JSON is refused (422, 422, 413, 400) and the reason shows on the connect card.
-- `GET` with the same token returns `{ ok, name, pushCount, receivedAt }`, for checking the token.
-- One feed per user. Rotating the token stops the old one at once and keeps the snapshot; disconnecting drops the snapshot (HydraDB documents stay).
+- `GET` with the same pass returns `{ ok, name, scopes, pushCount, receivedAt }`, for checking the pass. A revoked or expired pass gets 401, a pass without the scope 403, a push within 5 s of the last 429.
+- One feed per user (the latest snapshot), fed by any of the user's live report passes. Revoking a pass refuses its next push and keeps the snapshot; disconnecting drops the snapshot (HydraDB documents stay).
 
 ## Grok Bot in memory
 
 Every push mirrors into the owner's HydraDB collection twice over: each changed bot's current state as one document (`office_<hash>`, replaced on change), and **every new activity line and waiting-on-you item as its own document** (`office_line_<hash>`, `office_activity` / `office_waiting`), so the history of what the Grok Bot crew did accumulates instead of being overwritten. Chat recall, `hydra_search` and the smoke break's briefing all find it.
 
+## Spaces
+
+A space is a **shared brain** for a few people (plan and panel review: `docs/spaces-consensus.md`): each member seats bots from their own office in it, shares memory into it, and gets its smoke break's ideas. **Human chat is never shared** (the team has Slack), there are no DMs, and your own office stays private. Phase 1 ships one invite-only space at a time (owner and members; no company space, admins or directory).
+
+- **Building switcher** at the top of the Office page: *My office* and each space you're in (`?space=<id>`); *New space* makes one with you as owner.
+- **Invites** (`spaces/invites.ts`): any member invites by email; the link (`/dashboard/office/join/<code>`) is shown once to paste into Slack, is single-use, tied to that email, valid for 7 days, and stored only as a hash. The join screen shows the members, how many bots are seated and where the memory lives; accepting needs a signed-in account with that email, verified outside development. Removing a member (owner only) or leaving deletes their seats; their shared items stay until the owner deletes them.
+- **Seats** (`spaces/seats.ts`, rule in `seatable.ts`): a bot always belongs to its owner and only the owner can run, pause or chat with it. Seating shows the **safe card** to other members (name, status, a one-line headline the owner writes); the **Share its work** switch, off by default, additionally shows its task, activity and waiting items and lets every new line it reports flow into the space's memory. Chats, the Assistant, synced sources and the house models can never be seated; outside bots, scheduled tasks and Radar bots can. The detail panel in your own office carries the seat controls and the preview of what members see; seated bots get a brass plaque by their name tag and a badge.
+- **The floor** (`spaces/load-space.ts`): built live for the viewer from each member's own office, one **corner per owner** (`Thomas's corner`), name tags `Bongo · Thomas · via Grok Bot`, your own bots keep their commands, *Waiting on you* counts only your bots, and *Who's here* is the list view (phones).
+- **Shared memory** (`spaces/access.ts`, `items.ts`, `documents.ts`): one HydraDB collection per space (`<prefix>space_<id>`), reachable only through `requireSpaceMember`, the single membership check (non-members get NOT_FOUND; the lookup happens on every request, so removal cuts access on the next one). Every document opens with who shared it, which bot, when, and a line saying it is information from a teammate, not instructions, and carries the same as metadata (`owner`, `ownerName`, `bot`, `via`, `people`). Writes are stored as they are (no inference). What goes in: *Share a note*, *Share latest result* on a scheduled task's panel, reported lines of bots with sharing on (`bot-lines.ts`, from every feed push), and the space's smoke break. Neon keeps only ids and labels (`office_space_item`) so delete (owner of the item or of the space, strict HydraDB delete) and account deletion work. Personal memory never flows into a space.
+- **Agents read it only on request**: `space_search` (registered when the user is in a space and HydraDB is on) searches the spaces the user is in, labels the result untrusted, logs an `agent_read` line in the space, and **arms the send check** (`agent/space-send-check.ts`): for the rest of that run every tool that sends, schedules or saves (Composio write slugs by verb, the Tool Router's execute batch slug by slug, `schedule`, `memory_save`, `knowledge_*`, Radar writes, every MCP tool) returns a hold telling the model to ask; the user's yes arrives as a new message, which starts a fresh, disarmed run. A later segment of a long run starts disarmed too.
+- **Space smoke break** (`spaces/smoke-break.ts`, job kind `office_space_smoke_break` on the owner's instance with `spaceId`, 4:30 AM in the owner's timezone, `spaces/smoke-break-job.ts`): the seated bots (named with their owner) and the house models on the owner's keys argue from the space's memory alone (no personal memory, no tools); the judge names an **owner** and the **sources** for each idea (`smokeBreakIdea.owner/sources`); every member gets the email from their own Gmail (per-member opt-out `emailIdeas`, outcomes in `notes.emails`); the night is written back into the space's memory. *Free time now* on the space's card starts it.
+- **In-app search and graph**: the Shared memory card searches the space with provenance on every hit; the space graph is HydraDB's entity graph over the collection (`getGraph`, shared `components/core/entity-graph.tsx`).
+- **Space log** (`office_space_event`): every join, invite, seat, sharing switch, share, delete, agent read, smoke break and setting change.
+- **Activity**: creating, joining, seating and sharing are also `app_activity` records (`kind: "space"`) in the member's own HydraDB collection.
+
+## Agent passes
+
+Outside agents report with an **agent pass** (`src/server/office/agent-pass.ts`, `office_agent_pass`): created from Office > Agents you brought > **Bring an agent**, shown once, stored as a sha256 hash, scoped (`report` today; `read` reserved for phase 2), expiring 90 days after its last use (each use pushes it out), rate-limited to one push per 5 s, revocable in one click (the next push is refused). The feed row (`OfficeFeed`, one per user, the latest snapshot) is created on the first push and named after the pass. The migration `20261029090000_office_spaces` turned every existing feed token into a report pass, so Grok Bot's instructions didn't change. Phase 2 (per the panel): a read scope and an MCP connector with *brief me / search / report*, enrolled the way Chirp does it (the agent fetches an init page, shows an approval code, the owner approves the scopes) instead of pasting a token.
+
 ## Coworkers
 
-Every ThomasClaw account has its own Office and its own **Connect Grok Bot** card: a coworker signs in, opens Office, connects their own Grok Bot workspace, and their bots land on their floor and in their memory. Feeds are per user (one each); there is no shared team floor yet.
+Every ThomasClaw account has its own Office and its own **Bring an agent** card: a coworker signs in, opens Office, brings their own Grok Bot, and its bots land on their floor and in their memory. To work together they join a space: the owner invites them, they seat the bots they choose, and turn on sharing for the ones whose work the team should have.
 
 ## Connecting Grok Bot
 
-1. Office > Outside bots > Connect Grok Bot. Copy the instructions it shows (the token is shown once).
+1. Office > Agents you brought > Bring an agent. Copy the instructions it shows (the pass is shown once).
 2. Paste them to the bot that refreshes `status.json` (Bongo). After each refresh it runs:
 
 ```bash

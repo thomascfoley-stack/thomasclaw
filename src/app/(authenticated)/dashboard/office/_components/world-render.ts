@@ -31,6 +31,8 @@ export type FrameInput = {
   speaking: string[];
   // Last night's conversation playing back at the dumpster, if on.
   replay: { lines: ReplayLine[]; live: boolean; startedAt: number } | null;
+  // Bots the viewer seated in a space: a small plaque hangs by the tag.
+  plaques: Set<string>;
 };
 
 export type ReplayLine = { speakerId: string; speaker: string; text: string };
@@ -217,6 +219,24 @@ function nameTag(
   ctx.textAlign = "center";
   ctx.fillText(label, cx, top + h / 2 + 0.5 * f.dpr);
   ctx.textAlign = "start";
+}
+
+// A small brass plaque on the tag's left edge: this bot sits in a space.
+function plaque(
+  ctx: CanvasRenderingContext2D,
+  box: Box,
+  f: Pick<FrameInput, "dpr">,
+) {
+  const w = 5 * f.dpr;
+  const h = Math.max(4 * f.dpr, box[3] - 4 * f.dpr);
+  const x = box[0] - w - 2 * f.dpr;
+  const y = box[1] + (box[3] - h) / 2;
+  ctx.fillStyle = "#e2b15a";
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 1.5 * f.dpr);
+  ctx.fill();
+  ctx.fillStyle = "#7a5a1c";
+  ctx.fillRect(x + 1.5 * f.dpr, y + h / 2 - 0.5 * f.dpr, w - 3 * f.dpr, f.dpr);
 }
 
 function shortName(name: string): string {
@@ -446,6 +466,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
 
   const tags: {
     a: Pick<Actor, "x" | "y">;
+    id?: string;
     label: string;
     y: number;
     tone: "plain" | "selected" | "player";
@@ -463,6 +484,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     const selected = a.id === f.selectedId;
     tags.push({
       a,
+      id: a.id,
       label: selected ? bot.name : shortName(bot.name),
       y: a.place === "nap" ? a.y + 12 : a.place === "desk" ? a.y + 5 : a.y + 3,
       tone: selected ? "selected" : "plain",
@@ -476,6 +498,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     const selected = st.botId === f.selectedId;
     tags.push({
       a: { x: (st.x + st.w / 2) * 16, y: st.y * 16 + 14 },
+      id: st.botId,
       label: selected ? bot.name : shortName(bot.name),
       y: st.y * 16 + 17,
       tone: selected ? "selected" : "plain",
@@ -484,7 +507,11 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   }
   const drawn: Box[] = [];
   for (const tag of tags.sort((x, y) => x.rank - y.rank || x.a.y - y.a.y)) {
+    const before = drawn.length;
     nameTag(ctx, drawn, tag.label, tag.a.x, tag.y, f, tag.tone, tag.rank <= 2);
+    if (drawn.length > before && tag.id && f.plaques.has(tag.id)) {
+      plaque(ctx, drawn[drawn.length - 1]!, f);
+    }
   }
 
   // Signs hang on the wall above fixtures and bubbles, so they stay legible.

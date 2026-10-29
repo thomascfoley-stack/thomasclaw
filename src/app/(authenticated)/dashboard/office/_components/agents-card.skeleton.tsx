@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
 
-export function FeedCardSkeleton() {
+export function AgentsCardSkeleton() {
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="px-4">

@@ -26,9 +26,9 @@ import {
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import {
-  connectFeedInput,
-  type ConnectFeedInput,
-} from "~/server/api/routers/office/connectFeed.schema";
+  createAgentPassInput,
+  type CreateAgentPassInput,
+} from "~/server/api/routers/office/createAgentPass.schema";
 
 function botInstructions(endpoint: string, token: string): string {
   return [
@@ -39,29 +39,29 @@ function botInstructions(endpoint: string, token: string): string {
     '  -H "Content-Type: application/json" \\',
     "  --data-binary @status.json",
     "",
-    "A 200 reply means the office updated. Keep the token secret.",
+    "A 200 reply means the office updated. Keep the pass in an environment variable, never in a prompt; it expires after 90 days without use and can be revoked from the Office page.",
   ].join("\n");
 }
 
-export function FeedConnectDialog({
+// "Bring an agent": names the agent, mints its pass (shown once) and hands
+// over the push instructions.
+export function BringAgentDialog({
   open,
   onOpenChange,
   endpoint,
   defaultName,
-  rotating,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   endpoint: string;
   defaultName: string;
-  rotating: boolean;
 }) {
   const utils = trpc.useUtils();
-  const connect = trpc.office.connectFeed.useMutation();
+  const create = trpc.office.createAgentPass.useMutation();
   const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const form = useForm<ConnectFeedInput>({
-    resolver: zodResolver(connectFeedInput),
+  const form = useForm<CreateAgentPassInput>({
+    resolver: zodResolver(createAgentPassInput),
     defaultValues: { name: defaultName },
   });
 
@@ -74,9 +74,9 @@ export function FeedConnectDialog({
     onOpenChange(next);
   };
 
-  const onSubmit = async (values: ConnectFeedInput) => {
+  const onSubmit = async (values: CreateAgentPassInput) => {
     try {
-      const result = await connect.mutateAsync(values);
+      const result = await create.mutateAsync(values);
       setToken(result.token);
       await Promise.all([
         utils.office.getFeed.invalidate(),
@@ -98,18 +98,12 @@ export function FeedConnectDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {token
-              ? "Send this to your bot"
-              : rotating
-                ? "Rotate the feed token"
-                : "Connect an agent platform"}
+            {token ? "Give this to your agent" : "Bring an agent"}
           </DialogTitle>
           <DialogDescription>
             {token
-              ? "This token is shown once. Paste these instructions into the bot that writes status.json (for Grok Bot, the bot running Bot Office)."
-              : rotating
-                ? "The current token stops working at once. The desks keep the last snapshot until the next push."
-                : "Your platform pushes its status.json here, and its bots join the floor next to this app's agents."}
+              ? "This pass is shown once. Paste these instructions into the agent that writes status.json (for Grok Bot, the bot running Bot Office)."
+              : "The agent gets its own pass to report what it's doing. It can be revoked any time, and it expires after 90 days without use."}
           </DialogDescription>
         </DialogHeader>
 
@@ -140,7 +134,7 @@ export function FeedConnectDialog({
                 name="name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Platform name</FormLabel>
+                    <FormLabel>Agent or platform</FormLabel>
                     <FormControl>
                       <Input placeholder="Grok Bot" {...field} />
                     </FormControl>
@@ -151,11 +145,11 @@ export function FeedConnectDialog({
               <DialogFooter>
                 <Button
                   type="submit"
-                  disabled={connect.isPending}
+                  disabled={create.isPending}
                   className="h-10 md:h-9"
                 >
-                  {connect.isPending && <Spinner className="size-4" />}
-                  {rotating ? "Rotate token" : "Create token"}
+                  {create.isPending && <Spinner className="size-4" />}
+                  Create pass
                 </Button>
               </DialogFooter>
             </form>

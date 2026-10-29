@@ -31,6 +31,7 @@ export const ACTIVITY_KINDS = [
   "conversation",
   "onboarding",
   "radar",
+  "space",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 

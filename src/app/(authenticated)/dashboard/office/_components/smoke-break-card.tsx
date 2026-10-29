@@ -19,6 +19,10 @@ import { SmokeBreakThread } from "./smoke-break-thread";
 export type SmokeBreaksData = RouterOutputs["office"]["getSmokeBreaks"];
 export type SmokeBreakNight = SmokeBreaksData["breaks"][number];
 
+// A space's night: the settings go through the space, the nightly switch
+// is the owner's, and the email is per member.
+export type SmokeBreakSpace = { id: string; name: string; role: "owner" | "member" };
+
 // What the office read before the night: proof the ideas come from the
 // real business, not from thin air.
 function ContextLine({ night }: { night: SmokeBreakNight }) {
@@ -71,6 +75,7 @@ export function SmokeBreakCard({
   onReplay,
   onStopReplay,
   preview = false,
+  space = null,
 }: {
   data: SmokeBreaksData | undefined;
   isLoading: boolean;
@@ -80,9 +85,12 @@ export function SmokeBreakCard({
   onReplay: (night: SmokeBreakNight) => void;
   onStopReplay: () => void;
   preview?: boolean;
+  space?: SmokeBreakSpace | null;
 }) {
   const utils = trpc.useUtils();
-  const setSettings = trpc.office.setSmokeBreakSettings.useMutation();
+  const setMine = trpc.office.setSmokeBreakSettings.useMutation();
+  const setSpace = trpc.office.spaces.setSettings.useMutation();
+  const setSettings = space ? setSpace : setMine;
   const [threadOpen, setThreadOpen] = useState(false);
 
   const latest = data?.breaks[0] ?? null;
@@ -94,8 +102,17 @@ export function SmokeBreakCard({
     email?: boolean;
   }) => {
     try {
-      await setSettings.mutateAsync(patch);
-      await utils.office.getSmokeBreaks.invalidate();
+      if (space) {
+        await setSpace.mutateAsync({
+          spaceId: space.id,
+          smokeBreakEnabled: patch.enabled,
+          emailIdeas: patch.email,
+        });
+        await utils.office.spaces.getSmokeBreaks.invalidate({ spaceId: space.id });
+      } else {
+        await setMine.mutateAsync(patch);
+        await utils.office.getSmokeBreaks.invalidate();
+      }
     } catch (err) {
       showTrpcErrorToast(err);
     }
@@ -109,7 +126,7 @@ export function SmokeBreakCard({
           Smoke break
         </CardTitle>
         <Badge variant="secondary" className="font-mono">
-          4–6 AM
+          {space ? "4:30 AM" : "4–6 AM"}
         </Badge>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-4">
@@ -122,8 +139,9 @@ export function SmokeBreakCard({
         ) : !data ? null : (
           <>
             <p className="text-muted-foreground text-xs">
-              Free time at the dumpster: the agents and the house models argue
-              about the business, and the top ideas land in your inbox.
+              {space
+                ? `Free time at ${space.name}'s dumpster: the bots everyone seated argue from what the space knows, and every member gets the top ideas, each from their own Gmail.`
+                : "Free time at the dumpster: the agents and the house models argue about the business, and the top ideas land in your inbox."}
               {data.nextRunAt
                 ? ` Next: ${stamp(data.nextRunAt)}.`
                 : data.enabled
@@ -216,6 +234,15 @@ export function SmokeBreakCard({
                           </p>
                         )}
                       </details>
+                      {(idea.owner ?? idea.sources.length > 0) && (
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {idea.owner ? `Owner: ${idea.owner}` : ""}
+                          {idea.owner && idea.sources.length ? " · " : ""}
+                          {idea.sources.length
+                            ? `Drew on: ${idea.sources.join("; ")}`
+                            : ""}
+                        </p>
+                      )}
                       <p className="mt-1.5 text-xs">
                         <span className="font-medium">First step:</span>{" "}
                         {idea.nextStep}
@@ -226,7 +253,15 @@ export function SmokeBreakCard({
                 <QuietList night={lastGood} />
                 <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
                   <Mail className="size-3.5 shrink-0" />
-                  {lastGood.emailSentAt ? (
+                  {space && lastGood.emailSentAt ? (
+                    <span>
+                      Emailed to{" "}
+                      {Object.values(lastGood.emails).filter((v) => v === "sent").length}{" "}
+                      {Object.values(lastGood.emails).filter((v) => v === "sent").length === 1 ? "member" : "members"}{" "}
+                      at {dayjs(lastGood.emailSentAt).format("h:mm A")}
+                      {lastGood.emailError ? `; not to ${lastGood.emailError}` : "."}
+                    </span>
+                  ) : lastGood.emailSentAt ? (
                     <span>
                       Emailed to {lastGood.emailTo} at{" "}
                       {dayjs(lastGood.emailSentAt).format("h:mm A")}.
@@ -287,7 +322,11 @@ export function SmokeBreakCard({
                   <Switch
                     id="smoke-enabled"
                     checked={data.enabled}
-                    disabled={preview || setSettings.isPending}
+                    disabled={
+                      preview ||
+                      setSettings.isPending ||
+                      (space !== null && space.role !== "owner")
+                    }
                     onCheckedChange={(enabled) =>
                       void handleSetting({ enabled })
                     }
@@ -308,7 +347,11 @@ export function SmokeBreakCard({
                   </Label>
                 </div>
               </div>
-              <FreeTimeButton live={running} disabled={preview} />
+              <FreeTimeButton
+                live={running}
+                disabled={preview}
+                spaceId={space?.id}
+              />
             </div>
           </>
         )}

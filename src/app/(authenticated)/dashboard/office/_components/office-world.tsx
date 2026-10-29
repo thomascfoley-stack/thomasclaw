@@ -108,6 +108,7 @@ export function OfficeWorld({
   toolbarEnd,
   freeTime,
   replay,
+  plaques,
 }: {
   bots: OfficeBot[];
   places: Map<string, Place>;
@@ -121,6 +122,8 @@ export function OfficeWorld({
   freeTime: boolean;
   // Lines to play over the speakers; live plays the newest as they land.
   replay: { lines: ReplayLine[]; live: boolean } | null;
+  // Bot ids the viewer seated in a space (a plaque by their name tag).
+  plaques?: Set<string>;
 }) {
   const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -145,6 +148,7 @@ export function OfficeWorld({
     isHidden,
     onPlaces,
     hoverId: null as string | null,
+    plaques: new Set<string>(),
   });
 
   const layoutKey = layoutKeyOf(groupBots(bots));
@@ -166,6 +170,7 @@ export function OfficeWorld({
     latest.current.selectedId = selectedId;
     latest.current.isHidden = isHidden;
     latest.current.onPlaces = onPlaces;
+    latest.current.plaques = plaques ?? new Set();
   });
 
   useEffect(() => {
@@ -313,6 +318,7 @@ export function OfficeWorld({
           font,
           speaking: sim.motion ? sim.nearby(HEAR_RANGE, 3) : [],
           replay: replayRef.current,
+          plaques: latest.current.plaques,
         });
         const player = sim.player;
         if (!player.path.length || drag.current) return;
