@@ -69,6 +69,21 @@ The discussion itself is a server-side session (`src/server/office/smoke-break/`
 - `GET` with the same pass returns `{ ok, name, scopes, pushCount, receivedAt }`, for checking the pass. A revoked or expired pass gets 401, a pass without the scope 403, a push within 5 s of the last 429.
 - One feed per user (the latest snapshot), fed by any of the user's live report passes. Revoking a pass refuses its next push and keeps the snapshot; disconnecting drops the snapshot (HydraDB documents stay).
 
+## Everything in memory (POST /api/office/memory)
+
+The status feed only carries what each bot says it is doing. To get **everything that happens inside the platform** into the owner's memory, the agent also pushes items to `POST /api/office/memory` with the same pass (`memory-ingest.ts`, `memory-payload.ts`, `memory-documents.ts`; the pass's `report` scope covers it):
+
+```json
+{ "items": [ { "id": "stable id", "bot": "Gus", "room": "Outbound", "kind": "message|routine|document|failure|note",
+               "at": "ISO-8601", "author": "who wrote it", "text": "the full text", "url": "optional" } ] }
+```
+
+- Lenient per item (an item without a `bot` or `text` is dropped and counted); at most 100 items and 2 MB per push, 20,000 characters per item. A bare array works too.
+- Each item becomes one app-knowledge document in the owner's own HydraDB collection (`gb_<sha256>`, type `<platform>_<kind>`, metadata `platform`, `bot`, `room`, `kind`, `people`), opening with where and when. The id is `sha256(owner, bot, your id)`, or a hash of the content when you send none, so re-pushing an item replaces it: an agent can send overlapping windows safely. Nothing is stored in Neon but a count (`OfficeFeed.memoryCount`, `lastMemoryAt`, shown on the Agents card).
+- No minimum interval (an agent catching up can burst), and a memory push renews the pass without stamping `lastUsedAt`, so it never delays the status push behind it.
+- **Personal memory only.** Items never go into a space, even for a seated bot with sharing on (that still sends its status lines); sharing a conversation into a space stays an explicit act.
+- The instructions in *Bring an agent* tell the platform what to send: every bot and room, all messages, every routine result, every file the crew writes, every approval and decision.
+
 ## Grok Bot in memory
 
 Every push mirrors into the owner's HydraDB collection twice over: each changed bot's current state as one document (`office_<hash>`, replaced on change), and **every new activity line and waiting-on-you item as its own document** (`office_line_<hash>`, `office_activity` / `office_waiting`), so the history of what the Grok Bot crew did accumulates instead of being overwritten. Chat recall, `hydra_search` and the smoke break's briefing all find it.

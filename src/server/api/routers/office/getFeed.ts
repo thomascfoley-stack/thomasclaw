@@ -15,6 +15,8 @@ export const getFeed = protectedProcedure.query(async ({ ctx }) => {
         receivedAt: true,
         generatedAt: true,
         pushCount: true,
+        memoryCount: true,
+        lastMemoryAt: true,
         lastError: true,
         lastErrorAt: true,
         createdAt: true,

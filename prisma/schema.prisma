@@ -1398,6 +1398,10 @@ model OfficeFeed {
   generatedAt DateTime?
   receivedAt  DateTime?
   pushCount   Int       @default(0)
+  // Items the agent has pushed into the owner's memory (POST
+  // /api/office/memory): messages, routine results, documents, failures.
+  memoryCount  Int       @default(0)
+  lastMemoryAt DateTime?
   // Why the last rejected push was rejected (bad JSON, schema, too large).
   lastError   String?
   lastErrorAt DateTime?

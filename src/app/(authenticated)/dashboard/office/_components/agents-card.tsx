@@ -88,8 +88,9 @@ export function AgentsCard({ nowMs }: { nowMs: number }) {
           <p className="text-muted-foreground text-xs">
             Bring bots from another platform onto the floor. Grok Bot&apos;s
             Bot Office already writes status.json every 30 minutes; give it a
-            pass and each refresh lands here, in your memory, and in any space
-            you seat its bots in.
+            pass and each refresh lands here and in your memory, along with
+            everything else that happens inside it (messages, routine results,
+            files, failures), and in any space you seat its bots in.
           </p>
         ) : (
           <ul className="flex flex-col gap-1.5">
@@ -135,6 +136,18 @@ export function AgentsCard({ nowMs }: { nowMs: number }) {
                 {feed.receivedAt
                   ? `${stamp(feed.receivedAt.toISOString())} (${relative(feed.receivedAt.toISOString(), nowMs)})`
                   : "none yet"}
+              </b>
+            </span>
+            <span>
+              In your memory from {feed.name}:{" "}
+              <b className="text-foreground">
+                {feed.memoryCount === 0
+                  ? "nothing yet"
+                  : `${feed.memoryCount.toLocaleString()} ${feed.memoryCount === 1 ? "item" : "items"}${
+                      feed.lastMemoryAt
+                        ? `, latest ${relative(feed.lastMemoryAt.toISOString(), nowMs)}`
+                        : ""
+                    }`}
               </b>
             </span>
             {feed.lastError && feed.lastErrorAt && (
