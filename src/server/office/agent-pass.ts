@@ -52,7 +52,11 @@ export async function authenticateAgentPass(
   token: string | null,
   scope: PassScope,
   now = new Date(),
+  // The memory endpoint takes bursts (an agent catching up), so it opts out
+  // of the status push's minimum interval.
+  options: { minIntervalMs?: number } = {},
 ): Promise<AgentPassAuth> {
+  const minIntervalMs = options.minIntervalMs ?? PASS_MIN_INTERVAL_MS;
   if (!token) {
     return { ok: false, status: 401, error: "Missing office_ bearer token" };
   }
@@ -85,13 +89,14 @@ export async function authenticateAgentPass(
     return { ok: false, status: 403, error: `This pass can't ${scope}` };
   }
   if (
+    minIntervalMs > 0 &&
     pass.lastUsedAt &&
-    now.getTime() - pass.lastUsedAt.getTime() < PASS_MIN_INTERVAL_MS
+    now.getTime() - pass.lastUsedAt.getTime() < minIntervalMs
   ) {
     return {
       ok: false,
       status: 429,
-      error: `Too many calls: wait ${Math.ceil(PASS_MIN_INTERVAL_MS / 1000)}s between pushes`,
+      error: `Too many calls: wait ${Math.ceil(minIntervalMs / 1000)}s between pushes`,
     };
   }
   return {
@@ -100,12 +105,18 @@ export async function authenticateAgentPass(
   };
 }
 
-// Each use pushes the expiry out another 90 days.
-export async function touchAgentPass(id: string, now = new Date()): Promise<void> {
+// Each use pushes the expiry out another 90 days. A memory push renews the
+// pass without stamping lastUsedAt, which the status push's interval reads,
+// so a memory push never makes the status push right behind it wait.
+export async function touchAgentPass(
+  id: string,
+  now = new Date(),
+  options: { stamp?: boolean } = {},
+): Promise<void> {
   await db.officeAgentPass.update({
     where: { id },
     data: {
-      lastUsedAt: now,
+      ...(options.stamp === false ? {} : { lastUsedAt: now }),
       expiresAt: new Date(now.getTime() + PASS_IDLE_DAYS * DAY_MS),
       useCount: { increment: 1 },
     },

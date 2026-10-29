@@ -39,7 +39,20 @@ function botInstructions(endpoint: string, token: string): string {
     '  -H "Content-Type: application/json" \\',
     "  --data-binary @status.json",
     "",
-    "A 200 reply means the office updated. Keep the pass in an environment variable, never in a prompt; it expires after 90 days without use and can be revoked from the Office page.",
+    "A 200 reply means the office updated.",
+    "",
+    "Also push everything that happens inside the platform into ThomasClaw's memory, so it can be searched and used by the other agents. At least every 30 minutes, and after each finished conversation, routine run or failure, send what is new since your last push:",
+    "",
+    `curl -sS -X POST ${endpoint.replace(/\/feed$/, "/memory")} \\`,
+    `  -H "Authorization: Bearer ${token}" \\`,
+    '  -H "Content-Type: application/json" \\',
+    "  --data-binary @memory-batch.json",
+    "",
+    'memory-batch.json is {"items":[{"id":"a stable id for this item","bot":"Gus","room":"Outbound","kind":"message","at":"ISO-8601","author":"who wrote it","text":"the full text"}]}. kind is message, routine, document, failure or note.',
+    "",
+    "Cover every bot and every room: all messages (the humans', yours and the other bots'), every routine run's result, every file the crew writes to the workspace (failure logs, notes, briefs), and every approval card and decision. Up to 100 items per push; use stable ids so a repeat replaces the earlier copy instead of duplicating it.",
+    "",
+    "Keep the pass in an environment variable, never in a prompt; it expires after 90 days without use and can be revoked from the Office page.",
   ].join("\n");
 }
 
