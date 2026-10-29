@@ -44,6 +44,9 @@ model User {
   instances       ComposioClawInstance[]
   onboardingState OnboardingState?
   officeFeed      OfficeFeed?
+  agentPasses     OfficeAgentPass[]
+  spacesOwned     OfficeSpace[]
+  spaceSeats      OfficeSpaceMember[]
 
   @@unique([email])
   @@map("user")
@@ -653,9 +656,13 @@ model Memory {
 model CronJob {
   id         String    @id @default(cuid())
   instanceId String
-  // "agent" (a prompt the agent runs in "Scheduled tasks") or
-  // "assistant_brief" (the daily brief, run in the Assistant thread).
+  // "agent" (a prompt the agent runs in "Scheduled tasks"),
+  // "assistant_brief" (the daily brief, run in the Assistant thread),
+  // "office_smoke_break" (the owner's nightly free time) or
+  // "office_space_smoke_break" (a space's, on the space owner's instance).
   kind       String    @default("agent")
+  // The space a space smoke break belongs to (docs/bot-office.md, Spaces).
+  spaceId    String?
   expression String
   prompt     String
   timezone   String    @default("UTC")
@@ -680,6 +687,7 @@ model CronJob {
   runs     CronRun[]
 
   @@index([instanceId, nextRunAt])
+  @@index([spaceId])
   @@map("composio_claw_cron_job")
 }
 
@@ -1382,10 +1390,8 @@ model RadarJudgeCall {
 model OfficeFeed {
   id          String    @id @default(cuid())
   userId      String    @unique
+  // The name of the agent that last pushed (its pass's name).
   name        String    @default("Grok Bot")
-  tokenHash   String    @unique
-  // Last four characters of the token, so the UI can tell tokens apart.
-  tokenHint   String
   // Normalized snapshot (officeFeedSnapshot), validated again on read.
   snapshot    Json?
   // The snapshot's own generatedAt, when it sent a valid one.
@@ -1410,6 +1416,8 @@ model OfficeFeed {
 model OfficeSmokeBreak {
   id           String    @id @default(cuid())
   instanceId   String
+  // Set for a space's smoke break (run on the space owner's instance).
+  spaceId      String?
   // Local date in the user's timezone, "YYYY-MM-DD".
   dayKey       String
   trigger      String    @default("schedule") // "schedule" | "manual"
@@ -1431,5 +1439,147 @@ model OfficeSmokeBreak {
   instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
 
   @@index([instanceId, startedAt(sort: Desc)])
+  @@index([spaceId, startedAt(sort: Desc)])
   @@map("office_smoke_break")
+}
+
+// --- Spaces (docs/bot-office.md, Spaces) -----------------------------------
+//
+// A space is a shared brain for a few people: each member seats bots from
+// their own office in it, shares memory into its own HydraDB collection and
+// gets its smoke break's ideas. Human chat is never shared. Neon holds the
+// membership, the seats, the ids of what the collection holds and the log;
+// never the shared content.
+
+model OfficeSpace {
+  id                String   @id @default(cuid())
+  name              String
+  ownerUserId       String
+  smokeBreakEnabled Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  owner   User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  members OfficeSpaceMember[]
+  invites OfficeSpaceInvite[]
+  seats   OfficeSpaceSeat[]
+  items   OfficeSpaceItem[]
+  events  OfficeSpaceEvent[]
+
+  @@index([ownerUserId])
+  @@map("office_space")
+}
+
+model OfficeSpaceMember {
+  id         String   @id @default(cuid())
+  spaceId    String
+  userId     String
+  role       String   @default("member") // "owner" | "member"
+  // The morning email with the space's ideas, from the member's own Gmail.
+  emailIdeas Boolean  @default(true)
+  joinedAt   DateTime @default(now())
+
+  space OfficeSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, userId])
+  @@index([userId])
+  @@map("office_space_member")
+}
+
+// Single-use, tied to one email, valid for 7 days. Only the hash is stored.
+model OfficeSpaceInvite {
+  id         String    @id @default(cuid())
+  spaceId    String
+  email      String
+  codeHash   String    @unique
+  codeHint   String
+  invitedBy  String
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  acceptedBy String?
+  revokedAt  DateTime?
+
+  space OfficeSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId])
+  @@map("office_space_invite")
+}
+
+// A bot from a member's own office, shown in the space. Seating shows the
+// bot (name, status, a headline the owner writes); shareWork additionally
+// lets its reported lines flow into the space's memory.
+model OfficeSpaceSeat {
+  id        String   @id @default(cuid())
+  spaceId   String
+  userId    String
+  botId     String
+  headline  String?
+  shareWork Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  space OfficeSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, userId, botId])
+  @@index([userId])
+  @@map("office_space_seat")
+}
+
+// The ids of what the space's HydraDB collection holds, with who put each
+// there, so "delete what I shared" and account deletion work. No content.
+model OfficeSpaceItem {
+  id        String   @id @default(cuid())
+  spaceId   String
+  hydraId   String
+  kind      String // "share" | "bot_line" | "task_result" | "smoke_break"
+  userId    String
+  botId     String?
+  label     String
+  createdAt DateTime @default(now())
+
+  space OfficeSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, hydraId])
+  @@index([spaceId, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("office_space_item")
+}
+
+// The Space log: every join, seat, share, delete and agent read.
+model OfficeSpaceEvent {
+  id        String   @id @default(cuid())
+  spaceId   String
+  userId    String?
+  kind      String
+  label     String
+  createdAt DateTime @default(now())
+
+  space OfficeSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId, createdAt(sort: Desc)])
+  @@map("office_space_event")
+}
+
+// The agent pass: the one credential an outside agent uses to report its
+// status (and, later, read). Shown once; only the hash is stored; expires
+// after 90 days without use; revocable in one click.
+model OfficeAgentPass {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  tokenHint  String
+  scopes     String[]  @default(["report"])
+  useCount   Int       @default(0)
+  lastUsedAt DateTime?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("office_agent_pass")
 }

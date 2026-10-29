@@ -28,7 +28,12 @@ import {
 import { toPrismaJson } from "~/server/api/routers/trustclaw/agent/context/build-context";
 import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
 import { SMOKE_BREAK_JOB_KIND } from "~/server/office/smoke-break/job";
-import { runSmokeBreak } from "~/server/office/smoke-break/run";
+import {
+  runSmokeBreak,
+  type SmokeBreakResult,
+} from "~/server/office/smoke-break/run";
+import { runSpaceSmokeBreak } from "~/server/office/spaces/smoke-break";
+import { SPACE_SMOKE_BREAK_JOB_KIND } from "~/server/office/spaces/smoke-break-job";
 import { notifyInstanceDevices } from "~/server/assistant/push/devices";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
@@ -79,6 +84,7 @@ const jobSelect = {
   id: true,
   instanceId: true,
   kind: true,
+  spaceId: true,
   expression: true,
   prompt: true,
   timezone: true,
@@ -307,7 +313,26 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
   // that finishes within one segment, so it takes the job's lock and run
   // row and settles them here.
   if (job.kind === SMOKE_BREAK_JOB_KIND) {
-    await runSmokeBreakJob(ctx, s.invocationStartedAt);
+    await runSmokeBreakJob(ctx, () =>
+      runSmokeBreak({
+        instanceId: job.instanceId,
+        trigger: "schedule",
+        deadlineAt: s.invocationStartedAt + SMOKE_BREAK_BUDGET_MS,
+      }),
+    );
+    return "ended";
+  }
+  if (job.kind === SPACE_SMOKE_BREAK_JOB_KIND) {
+    const spaceId = job.spaceId;
+    await runSmokeBreakJob(ctx, () =>
+      spaceId
+        ? runSpaceSmokeBreak({
+            spaceId,
+            trigger: "schedule",
+            deadlineAt: s.invocationStartedAt + SMOKE_BREAK_BUDGET_MS,
+          })
+        : Promise.reject(new Error("This job has no space")),
+    );
     return "ended";
   }
 
@@ -545,14 +570,10 @@ const SMOKE_BREAK_BUDGET_MS = 230_000;
 
 async function runSmokeBreakJob(
   ctx: FinalizeContext,
-  invocationStartedAt: number,
+  run: () => Promise<SmokeBreakResult>,
 ): Promise<void> {
   try {
-    const result = await runSmokeBreak({
-      instanceId: ctx.job.instanceId,
-      trigger: "schedule",
-      deadlineAt: invocationStartedAt + SMOKE_BREAK_BUDGET_MS,
-    });
+    const result = await run();
     const note = result.emailError
       ? ` Email not sent: ${result.emailError}`
       : result.emailSentAt

@@ -4,6 +4,7 @@ import { db } from "~/server/clients/db";
 import { canUseAssistantBrief } from "~/server/assistant/access";
 import { isRadarUser } from "~/server/radar/access";
 import { syncSmokeBreakJob } from "./smoke-break/job";
+import { SPACE_SMOKE_BREAK_JOB_KIND } from "./spaces/smoke-break-job";
 import {
   chatBot,
   cronBot,
@@ -78,7 +79,9 @@ async function loadAppBots(params: {
           })
         : null,
       db.cronJob.findMany({
-        where: { instanceId },
+        // A space's smoke break job lives on its owner's instance but
+        // belongs to the space's floor, not this one.
+        where: { instanceId, kind: { not: SPACE_SMOKE_BREAK_JOB_KIND } },
         orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }, { id: "asc" }],
         take: CRON_DESKS,
         select: officeCronJobSelect,
@@ -158,7 +161,13 @@ async function loadAppBots(params: {
   return bots;
 }
 
-export async function loadOffice(userId: string, now = new Date()) {
+export async function loadOffice(
+  userId: string,
+  now = new Date(),
+  // ensureJob: schedule the user's smoke break on first load (the user's own
+  // office does; a space loading a member's office doesn't).
+  options: { ensureJob?: boolean } = {},
+) {
   const [user, instance, feed] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
@@ -200,7 +209,7 @@ export async function loadOffice(userId: string, now = new Date()) {
         hasClaude: !!instance.anthropicApiKey,
       })
     : [];
-  if (instance)
+  if (instance && options.ensureJob !== false)
     ensureSmokeBreakJobOnce(instance.id, instance.smokeBreakEnabled);
 
   return {

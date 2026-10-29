@@ -16,6 +16,8 @@ describe("renderSmokeBreakEmail", () => {
         backers: ["Sally", "DeepSeek"],
         pushback: "Kimi: hard to forecast.",
         nextStep: "Model three customers' bills.",
+        owner: null,
+        sources: [],
       },
     ],
     participants: [

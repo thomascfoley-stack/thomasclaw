@@ -9,6 +9,7 @@ import { createKnowledgeIngestTool } from "./knowledge-ingest";
 import { createKnowledgeAddUrlTool } from "./knowledge-add-url";
 import { createOfficeStatusTool } from "./office-status";
 import { createSmokeBreakIdeasTool } from "./smoke-break-ideas";
+import { createSpaceSearchTool } from "./space-search";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
@@ -31,6 +32,14 @@ interface CustomToolOptions {
   // Competitor Deal Radar tools, only for users who pass the Radar gate
   // (docs/radar-redesign-plan.md 6.4). Null = no Radar tools.
   radar?: RadarToolActor | null;
+  // The spaces the user is in (docs/bot-office.md, Spaces): adds
+  // space_search, whose first call arms the run's send check (onRead).
+  spaces?: {
+    userId: string;
+    userName: string;
+    spaces: { id: string; name: string }[];
+    onRead: () => void;
+  } | null;
 }
 
 export function createCustomTools(
@@ -38,7 +47,7 @@ export function createCustomTools(
   userTimezone = "UTC",
   options: CustomToolOptions = {},
 ): ToolSet {
-  const { activeBucket, incognito = false, radar = null } = options;
+  const { activeBucket, incognito = false, radar = null, spaces = null } = options;
   const hydra = options.hydra ?? isHydraConfigured();
 
   const tools: ToolSet = {
@@ -63,6 +72,9 @@ export function createCustomTools(
   if (hydra) {
     tools.hydra_search = createHydraSearchTool(instanceId);
     tools.hydra_relations = createHydraRelationsTool(instanceId);
+    if (spaces && spaces.spaces.length > 0) {
+      tools.space_search = createSpaceSearchTool(spaces);
+    }
     if (!incognito) {
       // Knowledge ingestion is a write path - same incognito rule as memory.
       tools.knowledge_ingest = createKnowledgeIngestTool(instanceId);

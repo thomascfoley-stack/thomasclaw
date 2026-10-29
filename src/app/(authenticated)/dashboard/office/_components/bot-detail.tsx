@@ -5,6 +5,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { BotActions } from "./bot-actions";
 import { drawFixturePortrait } from "./fixtures";
+import { SeatControls } from "./seat-controls";
 import { PixelCanvas } from "./pixel-canvas";
 import { avatarSpec, drawPortrait } from "./sprites";
 import { StatusDot } from "./status-dot";
@@ -18,6 +19,16 @@ import {
   type OfficeBot,
   type Place,
 } from "./office-model";
+
+// App bots that can sit in a space get the seat controls; the ones that
+// can't (chats, the Assistant, sources, the models) get the reason.
+function SeatSection({ bot, spaceId }: { bot: OfficeBot; spaceId?: string }) {
+  return (
+    <Section title="Spaces">
+      <SeatControls bot={bot} spaceId={spaceId} />
+    </Section>
+  );
+}
 
 function Section({
   title,
@@ -36,6 +47,13 @@ function Section({
   );
 }
 
+export type SpaceSeatInfo = {
+  owner: { name: string; mine: boolean };
+  via: string;
+  shared: boolean;
+  headline: string | null;
+};
+
 export function BotDetail({
   bot,
   place,
@@ -43,6 +61,8 @@ export function BotDetail({
   feedName,
   hiddenByFilter,
   onClose,
+  seatedIn = [],
+  space = null,
 }: {
   bot: OfficeBot;
   place: Place;
@@ -50,6 +70,10 @@ export function BotDetail({
   feedName: string | null;
   hiddenByFilter: boolean;
   onClose?: () => void;
+  // Spaces this bot (one of the viewer's own) sits in: the plaques.
+  seatedIn?: { spaceId: string; spaceName: string; shareWork: boolean }[];
+  // Set on a space's floor: whose bot this is and what it shows.
+  space?: ({ id: string; name: string } & SpaceSeatInfo) | null;
 }) {
   const theme = roomTheme(bot.team);
   const lastActive = relative(bot.lastActiveAt, nowMs);
@@ -131,11 +155,49 @@ export function BotDetail({
               {bot.team}
             </Badge>
             <Badge variant="secondary">{kindLabel}</Badge>
+            {seatedIn.map((s) => (
+              <Badge
+                key={s.spaceId}
+                variant="outline"
+                className="gap-1 border-[#e2b15a]/60 text-[#a67c2e]"
+              >
+                <span
+                  aria-hidden
+                  className="inline-block h-2.5 w-1.5 rounded-[1px] bg-[#e2b15a]"
+                />
+                {s.spaceName}
+                {s.shareWork ? " · sharing" : ""}
+              </Badge>
+            ))}
+            {space && (
+              <Badge
+                variant="outline"
+                className="gap-1 border-[#e2b15a]/60 text-[#a67c2e]"
+              >
+                {space.owner.mine ? "Yours" : `${space.owner.name}'s`} · via{" "}
+                {space.via}
+                {space.shared ? " · sharing work" : ""}
+              </Badge>
+            )}
           </div>
         </div>
       </div>
 
-      <BotActions bot={bot} feedName={feedName} />
+      {space && !space.owner.mine ? (
+        <p className="text-muted-foreground text-xs">
+          {space.owner.name} owns this bot and is the only one who can run,
+          pause or chat with it.{" "}
+          {space.shared
+            ? "They share its work with the space."
+            : "They show its name, status and a headline; its work stays in their office."}
+        </p>
+      ) : (
+        <BotActions bot={bot} feedName={feedName} />
+      )}
+
+      {(!space || space.owner.mine) && (
+        <SeatSection bot={bot} spaceId={space?.id} />
+      )}
 
       <Section title="Right now">
         <p className="bg-muted/60 rounded-lg px-3 py-2 text-sm leading-snug">

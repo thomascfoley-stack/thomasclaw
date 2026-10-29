@@ -13,14 +13,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "~/components/ui/sheet";
+import { AgentsCard } from "./agents-card";
 import { BotDetail } from "./bot-detail";
-import { FeedCard } from "./feed-card";
 import { LatestActivity } from "./latest-activity";
 import { OfficeFilters } from "./office-filters";
 import { OfficeStats } from "./office-stats";
 import { OfficeWorld } from "./office-world";
 import { FreeTimeButton } from "./free-time-button";
 import { SmokeBreakCard, type SmokeBreaksData } from "./smoke-break-card";
+import { SpaceSwitcher } from "./space-switcher";
 import { WaitingInbox } from "./waiting-inbox";
 import {
   REFRESH_MS,
@@ -59,6 +60,21 @@ export function OfficeScene({
       query.state.data?.breaks[0]?.status === "running" ? 4_000 : 30_000,
   });
   const smokeBreaks = smokeBreaksPreview ?? smokeQuery.data;
+  // Where the viewer's own bots sit: a plaque on the map, badges on the panel.
+  const seatsQuery = trpc.office.spaces.mySeats.useQuery(undefined, {
+    enabled: !smokeBreaksPreview,
+    staleTime: 15_000,
+  });
+  const seats = seatsQuery.data ?? [];
+  const plaques = new Set(seats.map((s) => s.botId));
+  const seatedIn = (botId: string) =>
+    seats
+      .filter((s) => s.botId === botId)
+      .map((s) => ({
+        spaceId: s.spaceId,
+        spaceName: s.spaceName,
+        shareWork: s.shareWork,
+      }));
   const replayNight = replayId
     ? (smokeBreaks?.breaks.find((b) => b.id === replayId) ?? null)
     : null;
@@ -145,6 +161,7 @@ export function OfficeScene({
       <title>
         {waitingCount ? `(${waitingCount}) Bot Office` : "Bot Office"}
       </title>
+      {!smokeBreaksPreview && <SpaceSwitcher current={null} />}
       <OfficeStats
         data={data}
         nowMs={nowMs}
@@ -170,6 +187,7 @@ export function OfficeScene({
             isHidden={isHidden}
             onPlaces={setPlaces}
             freeTime={freeTime}
+            plaques={plaques}
             replay={
               liveNight
                 ? { lines: liveNight.transcript, live: true }
@@ -205,6 +223,7 @@ export function OfficeScene({
                   feedName={feedName}
                   hiddenByFilter={isHidden(selected)}
                   onClose={() => setSelectedId(null)}
+                  seatedIn={seatedIn(selected.id)}
                 />
               </CardContent>
             </Card>
@@ -233,7 +252,7 @@ export function OfficeScene({
             selectedId={selectedId}
             onSelect={select}
           />
-          <FeedCard nowMs={nowMs} />
+          <AgentsCard nowMs={nowMs} />
         </aside>
       </div>
 
@@ -259,6 +278,7 @@ export function OfficeScene({
                 nowMs={nowMs}
                 feedName={feedName}
                 hiddenByFilter={isHidden(selected)}
+                seatedIn={seatedIn(selected.id)}
               />
             )}
           </SheetContent>

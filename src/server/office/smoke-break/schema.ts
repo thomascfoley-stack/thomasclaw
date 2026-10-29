@@ -34,6 +34,10 @@ export const smokeBreakIdea = z.object({
   backers: z.array(z.string().max(80)).max(8).default([]),
   pushback: z.string().max(400).nullable().default(null),
   nextStep: z.string().min(1).max(300),
+  // A space's night names which member should own the idea and what in
+  // the space's memory it came from; the owner's night leaves them empty.
+  owner: z.string().max(80).nullable().default(null),
+  sources: z.array(z.string().max(160)).max(6).default([]),
 });
 export type SmokeBreakIdea = z.infer<typeof smokeBreakIdea>;
 

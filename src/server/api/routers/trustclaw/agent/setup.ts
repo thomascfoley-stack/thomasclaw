@@ -42,6 +42,8 @@ import {
   type CompactionSettings,
 } from "./context/token-estimation";
 import { settleOnAbort } from "./settle-on-abort";
+import { createSpaceSendCheck } from "./space-send-check";
+import { listSpacesForUser } from "~/server/office/spaces/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import type { ReconstructedMessage } from "./types";
 
@@ -173,10 +175,15 @@ export async function prepareAgentRun(
 
   const user = await db.user.findUnique({
     where: { id: instance.userId },
-    select: { timezone: true, email: true, emailVerified: true },
+    select: { timezone: true, email: true, emailVerified: true, name: true },
   });
 
   const userTimezone = user?.timezone ?? "UTC";
+  // The spaces the user is in (docs/bot-office.md, Spaces): named in the
+  // system prompt and searchable through space_search.
+  const spaces = isHydraConfigured()
+    ? await listSpacesForUser(instance.userId).catch(() => [])
+    : [];
   // Radar tools only for users who pass the Radar gate (D12).
   const radarUser =
     user !== null &&
@@ -379,6 +386,7 @@ export async function prepareAgentRun(
       hydra: isHydraConfigured(),
       radar: radarUser && !assistantThread,
       assistant: assistantThread,
+      spaces: spaces.map((s) => s.name),
     }),
   );
 
@@ -575,12 +583,24 @@ export async function prepareAgentRun(
       : loadMcpTools(instanceId),
   ]);
 
+  // Spaces the user is in give the run space_search; the first read arms
+  // the send check, which then holds every write until the user says yes.
+  const sendCheck = createSpaceSendCheck();
   const customTools = createCustomTools(instanceId, userTimezone, {
     activeBucket,
     incognito,
     radar:
       radarUser && user && !assistantThread
         ? { userId: instance.userId, email: user.email, conversationId }
+        : null,
+    spaces:
+      spaces.length && user
+        ? {
+            userId: instance.userId,
+            userName: user.name,
+            spaces: spaces.map((s) => ({ id: s.id, name: s.name })),
+            onRead: sendCheck.arm,
+          }
         : null,
   });
   if (assistantThread) {
@@ -596,11 +616,13 @@ export async function prepareAgentRun(
     );
   }
 
-  const allTools: ToolSet = sanitizeToolResults({
-    ...composioTools,
-    ...customTools,
-    ...mcp.tools,
-  });
+  const allTools: ToolSet = sanitizeToolResults(
+    sendCheck.guard({
+      ...composioTools,
+      ...customTools,
+      ...mcp.tools,
+    }),
+  );
 
   // Resolve the model first (house models ride owner keys; Claude/custom
   // models ride the user's own key). Fails closed with a PRECONDITION_FAILED

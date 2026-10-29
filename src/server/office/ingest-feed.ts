@@ -1,12 +1,12 @@
 import "server-only";
 import moment from "moment-timezone";
 import { db } from "~/server/clients/db";
+import { authenticateAgentPass, touchAgentPass } from "./agent-pass";
 import {
   MAX_FEED_BYTES,
   normalizeFeedPayload,
   officeFeedPayload,
 } from "./feed-payload";
-import { hashOfficeToken } from "./feed-token";
 import {
   changedOfficeBots,
   newOfficeLines,
@@ -15,12 +15,13 @@ import {
 import { parseFeedSnapshot } from "./load-office";
 import type { OfficeBot } from "./office-bot.schema";
 
-// One push from an outside platform: authenticate the bearer token by its
-// hash, validate the status.json body, replace the stored snapshot. Rejected
-// bodies are recorded on the row (lastError) so the connect card can say why.
+// One push from an outside agent: authenticate its pass (live, not expired,
+// allowed to report, not pushing too often), validate the status.json body,
+// replace the owner's stored snapshot. Rejected bodies are recorded on the
+// feed row (lastError) so the card can say why.
 
 export type FeedPushResult =
-  | { ok: false; status: 401 | 400 | 413 | 422; error: string }
+  | { ok: false; status: 401 | 403 | 429 | 400 | 413 | 422; error: string }
   | {
       ok: true;
       feedId: string;
@@ -49,16 +50,19 @@ export async function ingestFeedPush(params: {
   body: string;
   now?: Date;
 }): Promise<FeedPushResult> {
-  if (!params.token) {
-    return { ok: false, status: 401, error: "Missing office_ bearer token" };
-  }
-  const feed = await db.officeFeed.findUnique({
-    where: { tokenHash: hashOfficeToken(params.token) },
-    select: { id: true, name: true, userId: true, snapshot: true },
-  });
-  if (!feed) {
-    return { ok: false, status: 401, error: "Unknown or rotated token" };
-  }
+  const now = params.now ?? new Date();
+  const auth = await authenticateAgentPass(params.token, "report", now);
+  if (!auth.ok) return auth;
+  const { pass } = auth;
+  const feed =
+    (await db.officeFeed.findUnique({
+      where: { userId: pass.userId },
+      select: { id: true, name: true, userId: true, snapshot: true },
+    })) ??
+    (await db.officeFeed.create({
+      data: { userId: pass.userId, name: pass.name },
+      select: { id: true, name: true, userId: true, snapshot: true },
+    }));
   if (Buffer.byteLength(params.body, "utf8") > MAX_FEED_BYTES) {
     return reject(feed.id, 413, `Body is over ${MAX_FEED_BYTES} bytes`);
   }
@@ -80,28 +84,31 @@ export async function ingestFeedPush(params: {
 
   const snapshot = normalizeFeedPayload(parsed.data);
   const previous = feed.snapshot ? parseFeedSnapshot(feed.snapshot) : null;
-  const receivedAt = params.now ?? new Date();
-  await db.officeFeed.update({
-    where: { id: feed.id },
-    data: {
-      snapshot,
-      generatedAt: snapshot.generatedAt
-        ? moment(snapshot.generatedAt).toDate()
-        : null,
-      receivedAt,
-      pushCount: { increment: 1 },
-      lastError: null,
-      lastErrorAt: null,
-    },
-  });
+  await Promise.all([
+    db.officeFeed.update({
+      where: { id: feed.id },
+      data: {
+        name: pass.name,
+        snapshot,
+        generatedAt: snapshot.generatedAt
+          ? moment(snapshot.generatedAt).toDate()
+          : null,
+        receivedAt: now,
+        pushCount: { increment: 1 },
+        lastError: null,
+        lastErrorAt: null,
+      },
+    }),
+    touchAgentPass(pass.id, now),
+  ]);
 
   return {
     ok: true,
     feedId: feed.id,
-    feedName: feed.name,
+    feedName: pass.name,
     userId: feed.userId,
     bots: snapshot.bots.length,
-    receivedAt,
+    receivedAt: now,
     changed: changedOfficeBots(previous?.bots ?? [], snapshot.bots),
     lines: newOfficeLines(previous?.bots ?? [], snapshot.bots),
   };
