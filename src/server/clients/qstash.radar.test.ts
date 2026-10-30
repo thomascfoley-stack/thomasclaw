@@ -63,9 +63,7 @@ describe("upsertQstashSchedule", () => {
       }),
     ).resolves.toEqual({ scheduleId: "radar-tick" });
     const { url, init, headers } = call(0);
-    expect(url).toBe(
-      `https://qstash.upstash.io/v2/schedules/${encodeURIComponent(DEST)}`,
-    );
+    expect(url).toBe(`https://qstash.upstash.io/v2/schedules/${DEST}`);
     expect(init.method).toBe("POST");
     expect(headers.get("Authorization")).toBe("Bearer qstash_test_token");
     expect(headers.get("Upstash-Cron")).toBe("*/10 * * * *");
@@ -123,9 +121,7 @@ describe("publishQstashMessage", () => {
       }),
     ).resolves.toEqual({ messageId: "msg_1" });
     const { url, headers } = call(0);
-    expect(url).toBe(
-      `https://qstash.upstash.io/v2/publish/${encodeURIComponent(DEST)}`,
-    );
+    expect(url).toBe(`https://qstash.upstash.io/v2/publish/${DEST}`);
     expect(headers.get("Upstash-Not-Before")).toBe(
       String(Math.floor(notBefore.getTime() / 1000)),
     );

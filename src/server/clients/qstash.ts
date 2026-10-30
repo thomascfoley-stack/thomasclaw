@@ -17,6 +17,8 @@ import { selfUrl } from "~/server/clients/self-url";
 // Everything here is env-gated: without QSTASH_TOKEN the functions no-op and
 // the sweeper remains the only scheduler (today's behavior).
 
+// QStash takes a URL destination raw in the path (its docs: /v2/publish/https://example.com);
+// percent-encoding it makes the regional endpoints answer 400 "invalid scheme".
 const QSTASH_BASE = `${(env.QSTASH_URL ?? "https://qstash.upstash.io").replace(/\/+$/, "")}/v2`;
 
 export function isQstashEnabled(): boolean {
@@ -50,24 +52,21 @@ export async function scheduleNextFire(
     });
     if (!job?.enabled) return;
 
-    const res = await fetch(
-      `${QSTASH_BASE}/publish/${encodeURIComponent(deliveryUrl())}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.QSTASH_TOKEN}`,
-          "Content-Type": "application/json",
-          // Absolute delivery time (unix seconds). QStash fires at this
-          // moment; retries with backoff on non-2xx.
-          "Upstash-Not-Before": String(Math.floor(nextRunAt.getTime() / 1000)),
-          "Upstash-Retries": "3",
-          // Dedupe: one outstanding fire per job per scheduled minute.
-          "Upstash-Deduplication-Id": `${jobId}:${nextRunAt.getTime()}`,
-        },
-        body: JSON.stringify({ jobId }),
-        signal: AbortSignal.timeout(10_000),
+    const res = await fetch(`${QSTASH_BASE}/publish/${deliveryUrl()}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.QSTASH_TOKEN}`,
+        "Content-Type": "application/json",
+        // Absolute delivery time (unix seconds). QStash fires at this
+        // moment; retries with backoff on non-2xx.
+        "Upstash-Not-Before": String(Math.floor(nextRunAt.getTime() / 1000)),
+        "Upstash-Retries": "3",
+        // Dedupe: one outstanding fire per job per scheduled minute.
+        "Upstash-Deduplication-Id": `${jobId}:${nextRunAt.getTime()}`,
       },
-    );
+      body: JSON.stringify({ jobId }),
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) {
       console.error(
         `[qstash] schedule failed for job ${jobId}: ${res.status} ${await res
@@ -204,21 +203,18 @@ export async function upsertQstashSchedule(a: {
   retries?: number;
 }): Promise<{ scheduleId: string }> {
   if (!env.QSTASH_TOKEN) throw new Error("[qstash] QSTASH_TOKEN is not set");
-  const res = await fetch(
-    `${QSTASH_BASE}/schedules/${encodeURIComponent(a.destination)}`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.QSTASH_TOKEN}`,
-        "Content-Type": "application/json",
-        "Upstash-Cron": a.cron,
-        "Upstash-Schedule-Id": a.scheduleId,
-        "Upstash-Retries": String(a.retries ?? 3),
-      },
-      body: a.body ?? "{}",
-      signal: AbortSignal.timeout(10_000),
+  const res = await fetch(`${QSTASH_BASE}/schedules/${a.destination}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.QSTASH_TOKEN}`,
+      "Content-Type": "application/json",
+      "Upstash-Cron": a.cron,
+      "Upstash-Schedule-Id": a.scheduleId,
+      "Upstash-Retries": String(a.retries ?? 3),
     },
-  );
+    body: a.body ?? "{}",
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) {
     throw new Error(
       `[qstash] schedule upsert failed for ${a.scheduleId}: ${res.status}`,
@@ -292,15 +288,12 @@ export async function publishQstashMessage(a: {
     headers["Upstash-Deduplication-Id"] = a.deduplicationId;
   }
   try {
-    const res = await fetch(
-      `${QSTASH_BASE}/publish/${encodeURIComponent(a.destination)}`,
-      {
-        method: "POST",
-        headers,
-        body: a.body,
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
+    const res = await fetch(`${QSTASH_BASE}/publish/${a.destination}`, {
+      method: "POST",
+      headers,
+      body: a.body,
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) {
       console.error(`[qstash] publish failed: ${res.status}`);
       return null;
