@@ -21,6 +21,12 @@ import { selfUrl } from "~/server/clients/self-url";
 // percent-encoding it makes the regional endpoints answer 400 "invalid scheme".
 const QSTASH_BASE = `${(env.QSTASH_URL ?? "https://qstash.upstash.io").replace(/\/+$/, "")}/v2`;
 
+// QStash rejects a deduplication id with ':' in it ("DeduplicationId cannot
+// contain ':'"), so ids are reduced to letters, digits, '-' and '_'.
+function dedupId(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_-]/g, "-");
+}
+
 export function isQstashEnabled(): boolean {
   return !!env.QSTASH_TOKEN && !!env.NEXT_PUBLIC_APP_URL;
 }
@@ -62,7 +68,7 @@ export async function scheduleNextFire(
         "Upstash-Not-Before": String(Math.floor(nextRunAt.getTime() / 1000)),
         "Upstash-Retries": "3",
         // Dedupe: one outstanding fire per job per scheduled minute.
-        "Upstash-Deduplication-Id": `${jobId}:${nextRunAt.getTime()}`,
+        "Upstash-Deduplication-Id": dedupId(`${jobId}:${nextRunAt.getTime()}`),
       },
       body: JSON.stringify({ jobId }),
       signal: AbortSignal.timeout(10_000),
@@ -285,7 +291,7 @@ export async function publishQstashMessage(a: {
     );
   }
   if (a.deduplicationId) {
-    headers["Upstash-Deduplication-Id"] = a.deduplicationId;
+    headers["Upstash-Deduplication-Id"] = dedupId(a.deduplicationId);
   }
   try {
     const res = await fetch(`${QSTASH_BASE}/publish/${a.destination}`, {

@@ -128,6 +128,23 @@ describe("publishQstashMessage", () => {
     expect(headers.get("Upstash-Deduplication-Id")).toBe("radar-tick-1");
   });
 
+  it("sanitizes the dedupe id and forwards custom headers", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ messageId: "msg_2" }));
+    await publishQstashMessage({
+      destination: DEST,
+      body: "{}",
+      deduplicationId: "chat:conv_1:1700000000000:2",
+      forwardHeaders: { Authorization: "Bearer cron-secret" },
+    });
+    const { headers } = call(0);
+    expect(headers.get("Upstash-Deduplication-Id")).toBe(
+      "chat-conv_1-1700000000000-2",
+    );
+    expect(headers.get("Upstash-Forward-Authorization")).toBe(
+      "Bearer cron-secret",
+    );
+  });
+
   it("returns null when QStash is not enabled or the call fails", async () => {
     mockEnv.env.QSTASH_TOKEN = undefined;
     await expect(
