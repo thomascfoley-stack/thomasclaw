@@ -16,7 +16,7 @@ import { db } from "~/server/clients/db";
 // Everything here is env-gated: without QSTASH_TOKEN the functions no-op and
 // the sweeper remains the only scheduler (today's behavior).
 
-const QSTASH_BASE = "https://qstash.upstash.io/v2";
+const QSTASH_BASE = `${(env.QSTASH_URL ?? "https://qstash.upstash.io").replace(/\/+$/, "")}/v2`;
 
 export function isQstashEnabled(): boolean {
   return !!env.QSTASH_TOKEN && !!env.NEXT_PUBLIC_APP_URL;

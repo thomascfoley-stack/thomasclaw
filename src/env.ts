@@ -65,7 +65,10 @@ export const env = createEnv({
     // QStash push scheduling (optional). When set, each cron job's next fire
     // is a precise QStash one-shot message instead of waiting for the daily
     // sweeper; the sweeper stays on as the self-healing backstop. Signing keys
-    // authenticate inbound QStash deliveries.
+    // authenticate inbound QStash deliveries. QSTASH_URL is the account's
+    // regional endpoint (set by the Upstash integration); the default host
+    // only serves eu-central-1 accounts.
+    QSTASH_URL: z.string().url().optional(),
     QSTASH_TOKEN: z.string().optional(),
     QSTASH_CURRENT_SIGNING_KEY: z.string().optional(),
     QSTASH_NEXT_SIGNING_KEY: z.string().optional(),
@@ -190,6 +193,7 @@ export const env = createEnv({
     WHATSAPP_BUSINESS_NUMBER: process.env.WHATSAPP_BUSINESS_NUMBER,
     WHATSAPP_GRAPH_VERSION: process.env.WHATSAPP_GRAPH_VERSION,
     EXPO_ACCESS_TOKEN: process.env.EXPO_ACCESS_TOKEN,
+    QSTASH_URL: process.env.QSTASH_URL,
     QSTASH_TOKEN: process.env.QSTASH_TOKEN,
     QSTASH_CURRENT_SIGNING_KEY: process.env.QSTASH_CURRENT_SIGNING_KEY,
     QSTASH_NEXT_SIGNING_KEY: process.env.QSTASH_NEXT_SIGNING_KEY,
