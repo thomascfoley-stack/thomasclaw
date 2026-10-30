@@ -110,9 +110,9 @@ export async function gatherContext(params: {
     await Promise.all([
       Promise.all(
         MEMORY_QUERIES.map((q) =>
-          searchMemoriesForContext(params.instanceId, q, undefined, 6).catch(
-            () => [] as string[],
-          ),
+          searchMemoriesForContext(params.instanceId, q, undefined, 6)
+            .then((r) => r.memories)
+            .catch(() => [] as string[]),
         ),
       ),
       hydra
