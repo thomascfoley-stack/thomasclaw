@@ -27,6 +27,9 @@ interface CustomToolOptions {
   // When true, memory tools are omitted entirely (incognito chats neither
   // recall nor write to the long-term memory store).
   incognito?: boolean;
+  // False when this request explicitly turned memory off (memoryOptOut):
+  // the memory tools go, everything else stays.
+  memory?: boolean;
   // Override for tests. Defaults to isHydraConfigured() (env-driven).
   hydra?: boolean;
   // Competitor Deal Radar tools, only for users who pass the Radar gate
@@ -47,7 +50,13 @@ export function createCustomTools(
   userTimezone = "UTC",
   options: CustomToolOptions = {},
 ): ToolSet {
-  const { activeBucket, incognito = false, radar = null, spaces = null } = options;
+  const {
+    activeBucket,
+    incognito = false,
+    memory = true,
+    radar = null,
+    spaces = null,
+  } = options;
   const hydra = options.hydra ?? isHydraConfigured();
 
   const tools: ToolSet = {
@@ -61,7 +70,7 @@ export function createCustomTools(
 
   // Memory lives in HydraDB, so without it there is no memory to offer -
   // advertising the tools would only produce failed saves.
-  if (hydra && !incognito) {
+  if (hydra && !incognito && memory) {
     tools.memory_save = createMemorySaveTool(instanceId, activeBucket);
     tools.memory_search = createMemorySearchTool(instanceId, activeBucket);
   }

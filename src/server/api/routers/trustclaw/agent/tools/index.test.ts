@@ -39,6 +39,17 @@ describe("createCustomTools", () => {
     expect(tools).toHaveProperty("memory_search");
   });
 
+  it("drops only the memory tools when the request opted out of memory", () => {
+    const tools = createCustomTools("instance-1", "UTC", {
+      memory: false,
+      hydra: true,
+    });
+    expect(tools).not.toHaveProperty("memory_save");
+    expect(tools).not.toHaveProperty("memory_search");
+    expect(tools).toHaveProperty("hydra_search");
+    expect(tools).toHaveProperty("knowledge_ingest");
+  });
+
   it("always exposes the schedule tool", () => {
     for (const options of [{}, { incognito: true }, { incognito: false }]) {
       const tools = createCustomTools("instance-1", "UTC", options);

@@ -1,5 +1,6 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
+import { isHydraConfigured } from "~/server/clients/hydradb";
 import { DEFAULT_MEMORY_BUCKET } from "../../memory-buckets";
 import { migrateLegacyMemories, searchMemories } from "./hydra-memory";
 import {
@@ -79,6 +80,17 @@ export async function getBucketMemories(
   }
 }
 
+export interface TurnRecall {
+  memories: string[];
+  // HydraDB didn't answer, even on a retry. The run is told, so it searches
+  // memory itself instead of answering as if nothing was remembered.
+  failed: boolean;
+}
+
+// A failure faster than this is a blip worth one retry; a slower one is a
+// timeout, and retrying would double the wait before the turn starts.
+const QUICK_FAILURE_MS = 2_000;
+
 // Per-turn recall from the active bucket plus General. Never throws: a chat
 // turn must still answer when HydraDB is unreachable (Settings -> Memory shows
 // the failure instead).
@@ -87,7 +99,8 @@ export async function searchMemoriesForContext(
   query: string,
   activeBucket: string = DEFAULT_MEMORY_BUCKET,
   maxResults = 5,
-): Promise<string[]> {
+): Promise<TurnRecall> {
+  if (!isHydraConfigured()) return { memories: [], failed: false };
   // First turn after the switch copies any old Neon memories across. Its
   // failure is logged and retried later - it must not cost this turn recall.
   // Small budget: a large history copies over several turns, never stalling one.
@@ -97,8 +110,8 @@ export async function searchMemoriesForContext(
       err.message,
     );
   });
-  try {
-    const results = await searchMemories({
+  const recall = () =>
+    searchMemories({
       instanceId,
       query,
       buckets: [activeBucket, DEFAULT_MEMORY_BUCKET],
@@ -107,12 +120,18 @@ export async function searchMemoriesForContext(
       // Auto-injected every turn, so keep only hits close to the best one.
       relativeFloor: 0.5,
     });
-    return results.map((r) => r.content);
+  const startedAt = Date.now();
+  try {
+    const results = await recall().catch((err: Error) => {
+      if (Date.now() - startedAt > QUICK_FAILURE_MS) throw err;
+      return recall();
+    });
+    return { memories: results.map((r) => r.content), failed: false };
   } catch (err) {
     console.error(
       `[memory] recall failed for instance ${instanceId}:`,
       err instanceof Error ? err.message : err,
     );
-    return [];
+    return { memories: [], failed: true };
   }
 }

@@ -18,6 +18,10 @@ interface SystemPromptParams {
   uncensored?: boolean;
   // Incognito chats have no memory tools - the prompt must not advertise them.
   incognito?: boolean;
+  // This request explicitly turned memory off (memoryOptOut).
+  memoryOptOut?: boolean;
+  // Automatic recall was attempted and HydraDB didn't answer.
+  recallFailed?: boolean;
   // HydraDB tools are present only when the deploy is configured for it.
   hydra?: boolean;
   // Competitor Deal Radar tools, for users who pass the Radar gate.
@@ -142,7 +146,10 @@ When tool results are large or need processing, use the workbench.
 // Memory tool docs only render when the tools actually exist this turn -
 // incognito strips memory_save/memory_search from the ToolSet, and advertising
 // absent tools makes the model call undeclared names and hallucinate saves.
-const MEMORY_TOOLS_DESCRIPTION = `### memory_save
+const MEMORY_TOOLS_DESCRIPTION = `### HydraDB memory is on for every run
+HydraDB is your long-term memory, and you use it on every run unless the user explicitly tells you not to. Before you answer anything that touches the user, the people and companies they deal with, their projects, preferences, past decisions or earlier work, ground it in memory: the Relevant Memories recalled for this turn first, then memory_search (or hydra_search for documents and past conversations) when those don't cover it. Never answer from general knowledge, or ask the user for something, that memory may already hold without checking first. When the user tells you something durable, save it with memory_save in the same turn.
+
+### memory_save
 Save a durable fact, preference, or piece of context for future conversations. Use this when something is worth remembering long-term - user preferences, key decisions, identifying facts about people/projects, ongoing task state.
 
 When the user explicitly asks you to remember, save, or note something, you MUST call memory_save with it in that same turn. Never tell the user something was saved or remembered unless the tool call actually ran and returned saved: true; if it returned saved: false, say the save failed.
@@ -162,6 +169,17 @@ const INCOGNITO_MEMORY_NOTE = `### Memory is OFF (incognito)
 This chat is in incognito mode: you have NO memory tools and no recall of saved memories. If the user asks you to remember or save something, tell them memory is off because incognito mode is enabled, and that they can turn it back on with the ghost icon in the top bar. Do not claim anything was saved.
 
 `;
+
+// The user's message explicitly turned memory off for this request
+// (memoryOptOut): nothing was recalled and the memory tools are gone.
+const OPT_OUT_MEMORY_NOTE = `### Memory is off for this request
+The user explicitly asked you not to use memory for this request, so nothing was recalled and you have no memory tools this turn. Answer from this conversation and your other tools, ignore any saved memories a knowledge search happens to return, and don't claim anything was saved. Memory is back on with their next message unless they say otherwise.
+
+`;
+
+const RECALL_FAILED_NOTE = `## Memory recall failed
+
+Automatic recall from HydraDB failed this turn, so no memories were injected. Call memory_search before answering anything that may depend on what you know about the user. If that fails too, tell the user memory is unreachable right now instead of answering as if you remember nothing.`;
 
 // HydraDB docs render only when the tools exist this turn (same rule as the
 // memory tools). The knowledge write tools are additionally dropped in
@@ -285,7 +303,8 @@ function withoutContinuity(soul: string): string {
 
 export function buildSystemPrompt(params: SystemPromptParams): string {
   const sections: string[] = [];
-  const memoryTools = Boolean(params.hydra) && !params.incognito;
+  const memoryTools =
+    Boolean(params.hydra) && !params.incognito && !params.memoryOptOut;
   const soul = (text: string) => (memoryTools ? text : withoutContinuity(text));
 
   sections.push("# Claw by Composio Agent");
@@ -333,9 +352,11 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
       "{{MEMORY_SECTION}}",
       params.incognito
         ? INCOGNITO_MEMORY_NOTE
-        : params.hydra
-          ? MEMORY_TOOLS_DESCRIPTION
-          : MEMORY_UNAVAILABLE_NOTE,
+        : !params.hydra
+          ? MEMORY_UNAVAILABLE_NOTE
+          : params.memoryOptOut
+            ? OPT_OUT_MEMORY_NOTE
+            : MEMORY_TOOLS_DESCRIPTION,
     )
       .replace("{{HYDRA_SECTION}}", hydraSection)
       .replace(
@@ -387,6 +408,8 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
     sections.push(
       `## Relevant Memories\n\nMemories from past conversations that may be relevant to the current message:\n\n${memoryLines}`,
     );
+  } else if (memoryTools && params.recallFailed) {
+    sections.push(RECALL_FAILED_NOTE);
   }
 
   const userTime = moment().tz(params.userTimezone);

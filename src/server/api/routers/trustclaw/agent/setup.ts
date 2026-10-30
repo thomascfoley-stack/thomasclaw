@@ -23,6 +23,8 @@ import {
   searchMemoriesForContext,
   getBucketMemories,
 } from "./tools";
+import type { TurnRecall } from "./tools/memory-search";
+import { memoryOptOut } from "./memory-opt-out";
 import { getAlwaysInjectBucketSlugs } from "../bucket-service";
 import { getEnabledSkills } from "../skill-service";
 import { selectSkillsForTurn } from "../skill-retrieval";
@@ -193,6 +195,10 @@ export async function prepareAgentRun(
   // and depend on memory/knowledge injection - a forgotten ghost toggle must
   // not silently gut scheduled tasks or hide their output.
   const incognito = instance.incognitoMode && source !== "cron";
+  // Every run recalls and writes HydraDB memory unless the user explicitly
+  // said otherwise: incognito, or this request telling it not to.
+  const memoryOptedOut = !incognito && memoryOptOut(recallQuery);
+  const memoryOff = incognito || memoryOptedOut;
   const activeBucket = instance.activeMemoryBucket;
 
   // Resolve which session this run writes to, in priority order:
@@ -345,12 +351,13 @@ export async function prepareAgentRun(
 
   // Memory recall, always-inject product knowledge, and enabled skills are
   // independent reads that all feed buildSystemPrompt() - fetch them
-  // concurrently instead of serially. Incognito chats skip all recall.
-  const [relevantMemories, productKnowledge, skills] = await Promise.all([
-    incognito
-      ? Promise.resolve<string[]>([])
+  // concurrently instead of serially. Incognito chats skip all recall; a
+  // request that opted out of memory still gets its skills.
+  const [recall, productKnowledge, skills] = await Promise.all([
+    memoryOff
+      ? Promise.resolve<TurnRecall>({ memories: [], failed: false })
       : searchMemoriesForContext(instanceId, recallQuery, activeBucket),
-    incognito
+    memoryOff
       ? Promise.resolve<string[]>([])
       : getAlwaysInjectBucketSlugs(instanceId).then((buckets) =>
           Promise.all(
@@ -372,7 +379,8 @@ export async function prepareAgentRun(
       identityPrompt: effectiveIdentityPrompt,
       userPrompt: instance.userPrompt,
       activePersonalityName,
-      relevantMemories,
+      relevantMemories: recall.memories,
+      recallFailed: recall.failed,
       productKnowledge,
       skills,
       hasCompactionSummary: !!conversation.lastCompactionSummary,
@@ -383,6 +391,7 @@ export async function prepareAgentRun(
       // free Kimi/DeepSeek (the mainstream path since key-less onboarding).
       uncensored: isHouseModel(instance.anthropicModel) && !personaApplies,
       incognito,
+      memoryOptOut: memoryOptedOut,
       hydra: isHydraConfigured(),
       radar: radarUser && !assistantThread,
       assistant: assistantThread,
@@ -589,6 +598,7 @@ export async function prepareAgentRun(
   const customTools = createCustomTools(instanceId, userTimezone, {
     activeBucket,
     incognito,
+    memory: !memoryOptedOut,
     radar:
       radarUser && user && !assistantThread
         ? { userId: instance.userId, email: user.email, conversationId }
@@ -719,16 +729,19 @@ export async function prepareAgentRun(
         }
 
         // Remember the whole turn (what was said, which tools ran and what
-        // they touched) in HydraDB, next to the user's knowledge.
-        void recordTurn({
-          instanceId,
-          conversationId,
-          conversationTitle: conversation.title,
-          assistantMessageId: assistantMessageRow.id,
-          source,
-          userText: userMessage,
-          parts: assistantParts.filter(isTurnPart),
-        });
+        // they touched) in HydraDB, next to the user's knowledge - unless
+        // the user told this request not to use memory.
+        if (!memoryOptedOut) {
+          void recordTurn({
+            instanceId,
+            conversationId,
+            conversationTitle: conversation.title,
+            assistantMessageId: assistantMessageRow.id,
+            source,
+            userText: userMessage,
+            parts: assistantParts.filter(isTurnPart),
+          });
+        }
 
         const flushSafeMessages = prunedMessages.map((m) =>
           m.role === "user" && typeof m.content === "string"
