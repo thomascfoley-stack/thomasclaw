@@ -8,9 +8,13 @@ const mocks = vi.hoisted(() => ({
   sendChatAction: vi.fn(),
   getTelegramActive: vi.fn(),
   isTelegramContinuationClaimed: vi.fn(),
+  publishSelfPost: vi.fn().mockResolvedValue(false),
   fetch: vi.fn(),
 }));
 
+vi.mock("~/server/clients/qstash", () => ({
+  publishSelfPost: mocks.publishSelfPost,
+}));
 vi.mock("~/env", () => ({
   env: { NEXT_PUBLIC_APP_URL: "https://app.test", CRON_SECRET: "cron-secret" },
 }));

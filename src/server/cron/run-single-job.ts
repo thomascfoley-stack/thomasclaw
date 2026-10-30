@@ -19,7 +19,11 @@ import {
   sendTelegramMessage,
   sendTelegramMessageChunked,
 } from "~/server/clients/telegram";
-import { scheduleNextFire, cancelScheduledFire } from "~/server/clients/qstash";
+import {
+  scheduleNextFire,
+  cancelScheduledFire,
+  publishSelfPost,
+} from "~/server/clients/qstash";
 import {
   dispatchCronQueue,
   nextRunAfterRun,
@@ -510,6 +514,30 @@ type Handoff = "handed-off" | "lost" | "failed";
 async function requestCronContinuation(
   s: CronSegment & { conversationId: string },
 ): Promise<Handoff> {
+  const body = {
+    jobId: s.job.id,
+    invocationId: s.invocationId,
+    runId: s.runId,
+    conversationId: s.conversationId,
+    lockedAt: s.lockedAt?.toISOString() ?? null,
+    now: s.now.toISOString(),
+    segment: s.segment + 1,
+    ...(s.scheduledFor ? { scheduledFor: s.scheduledFor.toISOString() } : {}),
+    queue: s.queue,
+  };
+  // Through QStash when it is on: a direct self-call per segment forms one
+  // invocation chain that Vercel ends with 508 after a few hops. The continue
+  // route re-stamps the lock from this segment's stamp, so a stale delivery
+  // is refused.
+  if (
+    await publishSelfPost({
+      path: "/api/cron/trustclaw/continue",
+      body,
+      deduplicationId: `cron:${s.runId}:${body.segment}`,
+    })
+  ) {
+    return "handed-off";
+  }
   try {
     const res = await fetch(selfUrl("/api/cron/trustclaw/continue"), {
       method: "POST",
@@ -517,19 +545,7 @@ async function requestCronContinuation(
         "Content-Type": "application/json",
         Authorization: `Bearer ${env.CRON_SECRET}`,
       },
-      body: JSON.stringify({
-        jobId: s.job.id,
-        invocationId: s.invocationId,
-        runId: s.runId,
-        conversationId: s.conversationId,
-        lockedAt: s.lockedAt?.toISOString() ?? null,
-        now: s.now.toISOString(),
-        segment: s.segment + 1,
-        ...(s.scheduledFor
-          ? { scheduledFor: s.scheduledFor.toISOString() }
-          : {}),
-        queue: s.queue,
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(CONTINUE_REQUEST_TIMEOUT_MS),
     });
     if (res.status === 202) return "handed-off";
