@@ -2,6 +2,7 @@ import type { FinishReason, ToolLoopAgent } from "ai";
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
 import { selfUrl } from "~/server/clients/self-url";
+import { publishSelfPost } from "~/server/clients/qstash";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
 import {
   isRunStopMarked,
@@ -259,6 +260,24 @@ async function stopRequested(
 }
 
 async function requestContinuation(p: DriveRunSegmentParams): Promise<Handoff> {
+  const body = {
+    conversationId: p.conversationId,
+    instanceId: p.instanceId,
+    claimedAt: p.claimedAt.toISOString(),
+    segment: p.segment + 1,
+  };
+  // Through QStash when it is on, so the segments don't form one chain of
+  // self-invocations (Vercel ends those with 508 after a few hops). The
+  // continue route still checks the claim, so a stale delivery is a no-op.
+  if (
+    await publishSelfPost({
+      path: "/api/chat/continue",
+      body,
+      deduplicationId: `chat:${p.conversationId}:${p.claimedAt.getTime()}:${body.segment}`,
+    })
+  ) {
+    return "handed-off";
+  }
   try {
     const res = await fetch(selfUrl("/api/chat/continue"), {
       method: "POST",
@@ -266,12 +285,7 @@ async function requestContinuation(p: DriveRunSegmentParams): Promise<Handoff> {
         "Content-Type": "application/json",
         Authorization: `Bearer ${env.CRON_SECRET}`,
       },
-      body: JSON.stringify({
-        conversationId: p.conversationId,
-        instanceId: p.instanceId,
-        claimedAt: p.claimedAt.toISOString(),
-        segment: p.segment + 1,
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(CONTINUE_REQUEST_TIMEOUT_MS),
     });
     if (res.status === 202) return "handed-off";

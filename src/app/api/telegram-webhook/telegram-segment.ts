@@ -1,5 +1,6 @@
 import { env } from "~/env";
 import { selfUrl } from "~/server/clients/self-url";
+import { publishSelfPost } from "~/server/clients/qstash";
 import {
   sendTelegramMessage,
   sendTelegramMessageChunked,
@@ -265,27 +266,37 @@ async function requestTelegramContinuation(
     conversationId: string;
   },
 ): Promise<Handoff> {
+  const body = {
+    instanceId: next.instanceId,
+    chatId: next.chatId,
+    updateId: next.updateId,
+    text: next.text,
+    conversationId: next.conversationId,
+    sentText: next.sentText,
+    segment: next.segment,
+  };
+  // Through QStash when it is on, so the segments don't form one chain of
+  // self-invocations (Vercel ends those with 508 after a few hops). The
+  // continue route claims each segment once, so a stale delivery is refused.
+  if (
+    await publishSelfPost({
+      path: "/api/telegram-webhook/continue",
+      body,
+      deduplicationId: `telegram:${next.updateId}:${next.segment}`,
+    })
+  ) {
+    return "handed-off";
+  }
   try {
-    const res = await fetch(
-      selfUrl("/api/telegram-webhook/continue"),
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${env.CRON_SECRET}`,
-        },
-        body: JSON.stringify({
-          instanceId: next.instanceId,
-          chatId: next.chatId,
-          updateId: next.updateId,
-          text: next.text,
-          conversationId: next.conversationId,
-          sentText: next.sentText,
-          segment: next.segment,
-        }),
-        signal: AbortSignal.timeout(CONTINUE_REQUEST_TIMEOUT_MS),
+    const res = await fetch(selfUrl("/api/telegram-webhook/continue"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${env.CRON_SECRET}`,
       },
-    );
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(CONTINUE_REQUEST_TIMEOUT_MS),
+    });
     if (res.status === 202) return "handed-off";
     // 200: a newer message took over between segments.
     if (res.status === 200) return "superseded";

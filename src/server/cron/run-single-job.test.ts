@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   sendTelegramMessageChunked: vi.fn(),
   scheduleNextFire: vi.fn(),
   cancelScheduledFire: vi.fn(),
+  publishSelfPost: vi.fn().mockResolvedValue(false),
   notifyInstanceDevices: vi.fn(),
   fetch: vi.fn(),
   messageUpdateMany: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("~/server/clients/telegram", () => ({
 vi.mock("~/server/clients/qstash", () => ({
   scheduleNextFire: mocks.scheduleNextFire,
   cancelScheduledFire: mocks.cancelScheduledFire,
+  publishSelfPost: mocks.publishSelfPost,
 }));
 vi.mock("~/server/assistant/push/devices", () => ({
   notifyInstanceDevices: mocks.notifyInstanceDevices,
