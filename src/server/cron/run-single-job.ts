@@ -351,6 +351,9 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
     const prepareResult = await prepareAgentRun({
       instanceId: job.instanceId,
       source: "cron",
+      // Only this run's own turns: the shared conversation holds every past
+      // run, and loading it all cost about a million tokens per step.
+      historySince: new Date(s.now.getTime() - 60_000),
       ...(job.kind === ASSISTANT_BRIEF_JOB_KIND
         ? { dedicatedConversationKind: "assistant" as const }
         : { dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE }),

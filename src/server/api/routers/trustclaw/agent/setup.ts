@@ -118,6 +118,11 @@ interface PrepareAgentRunParams {
   // What memory recall and skill selection match against, when the turn's
   // message isn't the user's words (a continuation segment's hidden prompt).
   recallQuery?: string;
+  // Loads only history written at or after this time, and no compaction
+  // summary. Scheduled runs pass their own start time, so a run sees its task
+  // (and its earlier segments) instead of every past run in the shared
+  // conversation, which had grown to a million tokens of context per step.
+  historySince?: Date;
 }
 
 interface PrepareAgentRunResult {
@@ -152,6 +157,7 @@ export async function prepareAgentRun(
     regenerate = false,
     stopWhen = [stepCountIs(100)],
     recallQuery = userMessage,
+    historySince,
   } = params;
 
   // Select only what this function reads - the full row drags every prompt
@@ -479,16 +485,22 @@ export async function prepareAgentRun(
   const personaSwitchNoteRe =
     /^\[Your active personality was just (?:switched|turned off)[^\]]*\]\n\n/;
 
+  const historyFrom =
+    historySince &&
+    (!conversation.lastCompactionAt ||
+      historySince > conversation.lastCompactionAt)
+      ? historySince
+      : conversation.lastCompactionAt;
   const loadedMessages = incognito
     ? []
-    : await loadContextMessages(conversationId, conversation.lastCompactionAt);
+    : await loadContextMessages(conversationId, historyFrom);
   const dbMessages =
     source === "cron"
       ? dropUnansweredUserTurns(loadedMessages)
       : loadedMessages;
   const aiMessages = buildContext(
     dbMessages,
-    incognito ? null : conversation.lastCompactionSummary,
+    incognito || historySince ? null : conversation.lastCompactionSummary,
     // On regenerate the loaded history already ends with this user turn -
     // appending it again would send it to the model twice.
     regenerate ? null : userContent,
