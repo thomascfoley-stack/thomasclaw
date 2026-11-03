@@ -9,7 +9,10 @@ import {
 } from "~/server/clients/hydradb";
 import { selfUrl } from "~/server/clients/self-url";
 import { sendTelegramMessageChunked } from "~/server/clients/telegram";
-import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
+import {
+  claudeKeySourceFor,
+  resolveAgentModel,
+} from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { isRadarUser } from "~/server/radar/access";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
 import { loadOfficeForInstance } from "../load-office";
@@ -72,11 +75,17 @@ export async function availableBotVoices(instanceId: string): Promise<string[]> 
   return botVoices;
 }
 
+// Claude joins on the user's own Anthropic key, or on the company's for a
+// company member without one (claudeKeySourceFor); resolveAgentModel picks
+// the same key when it speaks.
 export function claudeVoiceFor(instance: {
   anthropicApiKey: string | null;
   anthropicModel: string;
+  user: { email: string; emailVerified: boolean } | null;
 }): string | null {
-  if (!instance.anthropicApiKey) return null;
+  if (!claudeKeySourceFor(instance.user, !!instance.anthropicApiKey)) {
+    return null;
+  }
   return CLAUDE_MODEL_ID_PATTERN.test(instance.anthropicModel)
     ? instance.anthropicModel
     : DEFAULT_CLAUDE_VOICE;

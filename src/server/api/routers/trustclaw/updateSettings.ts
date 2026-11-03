@@ -3,24 +3,39 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { recordActivity } from "./activity-memory";
 import { findClaudeModel } from "~/server/clients/anthropic-models";
+import { companyName, isCompanyMember } from "~/server/company/access";
 import { updateSettingsInput } from "./updateSettings.schema";
-import { instanceAnthropicKey, isHouseModel } from "./agent/resolve-model";
+import {
+  assertCompanyModelSelectable,
+  instanceClaudeKey,
+  isHouseModel,
+} from "./agent/resolve-model";
+import { isCompanyModel } from "./agent/company-models";
 
-// A model id must be a house model, a Claude model the caller's Anthropic key
-// can use (live catalog), or one of the caller's own custom models - don't let
-// a client point the agent at an arbitrary id.
+// A model id must be a house model, a company model the caller may use, a
+// Claude model the caller's Anthropic key (or the company's) can use (live
+// catalog), or one of the caller's own custom models - don't let a client
+// point the agent at an arbitrary id.
 async function assertSelectableModel(
   instanceId: string,
+  member: boolean,
   modelId: string,
   notCustomMessage: string,
 ): Promise<void> {
   if (isHouseModel(modelId)) return;
+  if (isCompanyModel(modelId)) {
+    assertCompanyModelSelectable(modelId, member);
+    return;
+  }
   if (!modelId.includes("/")) {
-    const apiKey = await instanceAnthropicKey(instanceId);
-    if (await findClaudeModel(apiKey, modelId)) return;
+    const claudeKey = await instanceClaudeKey(instanceId);
+    if (await findClaudeModel(claudeKey?.apiKey ?? null, modelId)) return;
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: "That Claude model isn't available on your Anthropic key.",
+      message:
+        claudeKey?.source === "company"
+          ? `That Claude model isn't available on the ${companyName()} key.`
+          : "That Claude model isn't available on your Anthropic key.",
     });
   }
   const owned = await db.customModel.findFirst({
@@ -48,9 +63,12 @@ export const updateSettings = protectedProcedure
       });
     }
 
+    const member = isCompanyMember(ctx.session.user);
+
     if (input.anthropicModel) {
       await assertSelectableModel(
         instance.id,
+        member,
         input.anthropicModel,
         "That model isn't in your custom models.",
       );
@@ -61,6 +79,7 @@ export const updateSettings = protectedProcedure
     if (input.agentAModel) {
       await assertSelectableModel(
         instance.id,
+        member,
         input.agentAModel,
         "That voice model isn't in your custom models.",
       );

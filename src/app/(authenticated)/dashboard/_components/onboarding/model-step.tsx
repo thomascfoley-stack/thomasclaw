@@ -90,6 +90,14 @@ export function ModelStep({
     error: houseError,
     refetch: refetchHouse,
   } = trpc.trustclaw.getHouseModels.useQuery();
+  // Company models: empty for anyone who isn't a company member.
+  const {
+    data: companyData,
+    error: companyError,
+    refetch: refetchCompany,
+  } = trpc.trustclaw.getCompanyModels.useQuery();
+  const company = companyData?.company ?? null;
+  const companyModels = companyData?.models ?? [];
 
   const handleModelChange = (val: string) => {
     const model = onboardingModelSchema.safeParse(val);
@@ -98,8 +106,12 @@ export function ModelStep({
   };
 
   const isHouse = value.startsWith("house/");
+  const isClaude = !value.includes("/");
+  // A company member without a key of their own runs Claude on the company's.
+  const claudeOnCompanyKey = claudeData?.keySource === "company";
   const keyOk = apiKey.trim().length >= 20;
-  const nextDisabled = saving || (!isHouse && !keyAlreadySet && !keyOk);
+  const nextDisabled =
+    saving || (isClaude && !claudeOnCompanyKey && !keyAlreadySet && !keyOk);
 
   return (
     <StepLayout
@@ -140,9 +152,43 @@ export function ModelStep({
         )}
       </motion.div>
 
+      {/* Only company members get this section; until the list loads we
+          can't tell, so there is no skeleton for it. */}
+      {companyError ? (
+        <motion.div
+          variants={itemVariants}
+          className="flex items-center gap-2 text-left text-sm"
+        >
+          <span className="text-destructive">
+            Couldn&apos;t load the company models.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetchCompany()}
+          >
+            Try again
+          </Button>
+        </motion.div>
+      ) : company && companyModels.length > 0 ? (
+        <motion.div variants={itemVariants} className="space-y-2 text-left">
+          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            On the {company} key - no key needed
+          </p>
+          <ModelGrid
+            options={companyModels}
+            value={value}
+            onSelect={handleModelChange}
+          />
+        </motion.div>
+      ) : null}
+
       <motion.div variants={itemVariants} className="space-y-2 text-left">
         <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-          Claude - bring your own key
+          {claudeOnCompanyKey
+            ? `Claude - on the ${claudeData?.keyLabel ?? "company key"}`
+            : "Claude - bring your own key"}
         </p>
         {claudeLoading ? (
           <ModelGridSkeleton />
@@ -174,6 +220,14 @@ export function ModelStep({
           <p className="text-muted-foreground text-xs">
             No API key needed - this one runs on the house. You can add an
             Anthropic key later in Settings to unlock the Claude models.
+          </p>
+        </motion.div>
+      ) : !isClaude || claudeOnCompanyKey ? (
+        <motion.div variants={itemVariants} className="text-left">
+          <p className="text-muted-foreground text-xs">
+            No API key needed - this one runs on the company&apos;s key. You can
+            add your own Anthropic key later in Settings; Claude then runs on
+            yours.
           </p>
         </motion.div>
       ) : (

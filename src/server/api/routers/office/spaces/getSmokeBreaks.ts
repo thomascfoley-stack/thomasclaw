@@ -3,6 +3,7 @@ import { db } from "~/server/clients/db";
 import { requireSpaceMember } from "~/server/office/spaces/access";
 import { smokeBreakRow } from "~/server/office/smoke-break/rows";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "~/server/office/spaces/smoke-break-job";
+import { claudeKeySourceFor } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { spaceIdInput } from "./space-id.schema";
 
 const RECENT = 7;
@@ -27,7 +28,12 @@ export const getSmokeBreaks = protectedProcedure
       }),
       db.composioClawInstance.findUnique({
         where: { userId: membership.space.ownerUserId },
-        select: { anthropicApiKey: true, user: { select: { timezone: true } } },
+        select: {
+          anthropicApiKey: true,
+          user: {
+            select: { timezone: true, email: true, emailVerified: true },
+          },
+        },
       }),
     ]);
     return {
@@ -36,7 +42,8 @@ export const getSmokeBreaks = protectedProcedure
       emailTo: ctx.session.user.email,
       timezone: owner?.user.timezone ?? "UTC",
       nextRunAt: job?.enabled ? (job.nextRunAt?.toISOString() ?? null) : null,
-      hasClaude: !!owner?.anthropicApiKey,
+      // The space's smoke break runs on the owner's instance and keys.
+      hasClaude: !!claudeKeySourceFor(owner?.user, !!owner?.anthropicApiKey),
       breaks: rows.map((row, index) => smokeBreakRow(row, index === 0)),
     };
   });
