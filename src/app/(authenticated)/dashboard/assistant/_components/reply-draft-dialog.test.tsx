@@ -20,9 +20,20 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("~/clients/trpc", () => ({
   trpc: {
+    useUtils: () => ({}),
     assistant: {
       createReplyDraft: {
         useMutation: () => ({ mutateAsync: mocks.mutateAsync, ...mocks.state }),
+      },
+      send: {
+        sendDraft: {
+          useMutation: () => ({
+            mutateAsync: vi.fn(),
+            reset: vi.fn(),
+            isPending: false,
+            data: undefined,
+          }),
+        },
       },
     },
   },
@@ -122,5 +133,31 @@ describe("ReplyDraftDialog", () => {
     expect(
       screen.queryByRole("button", { name: /Create draft/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("offers Send on a created draft only when sends are enabled", () => {
+    mocks.state.data = {
+      outcome: "created",
+      draft: {
+        id: "r-5123",
+        messageId: "feed01",
+        threadId: null,
+        to: "sender@example.com",
+        subject: "Re: hi",
+        url: "https://mail.google.com/mail/u/?authuser=me%40example.com#drafts/feed01",
+      },
+      verification: { status: "verified", notice: null },
+      tainted: true,
+    };
+    render(<ReplyDraftDialog message={message} />);
+    fireEvent.click(screen.getByRole("button", { name: "Draft reply" }));
+    expect(
+      screen.queryByRole("button", { name: "Send" }),
+    ).not.toBeInTheDocument();
+    cleanup();
+
+    render(<ReplyDraftDialog message={message} sendsEnabled />);
+    fireEvent.click(screen.getByRole("button", { name: "Draft reply" }));
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
   });
 });

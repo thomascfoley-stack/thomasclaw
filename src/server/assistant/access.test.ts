@@ -4,9 +4,14 @@ const config = vi.hoisted(() => ({
   ASSISTANT_BRIEF_ENABLED: "true" as string | undefined,
   ASSISTANT_BRIEF_ALLOWED_EMAILS: undefined as string | undefined,
   ASSISTANT_DRAFTS_ENABLED: undefined as string | undefined,
+  ASSISTANT_SENDS_ENABLED: undefined as string | undefined,
 }));
 vi.mock("~/env", () => ({ env: config }));
-import { canUseAssistantBrief, canUseAssistantDrafts } from "./access";
+import {
+  canUseAssistantBrief,
+  canUseAssistantDrafts,
+  canUseAssistantSends,
+} from "./access";
 
 const user = { email: "owner@example.com", emailVerified: true };
 
@@ -14,6 +19,7 @@ beforeEach(() => {
   config.ASSISTANT_BRIEF_ENABLED = "true";
   config.ASSISTANT_BRIEF_ALLOWED_EMAILS = undefined;
   config.ASSISTANT_DRAFTS_ENABLED = undefined;
+  config.ASSISTANT_SENDS_ENABLED = undefined;
 });
 
 describe("Assistant brief access", () => {
@@ -51,5 +57,24 @@ describe("Assistant brief access", () => {
     config.ASSISTANT_BRIEF_ENABLED = "true";
     config.ASSISTANT_BRIEF_ALLOWED_EMAILS = "other@example.org";
     expect(canUseAssistantDrafts(user)).toBe(false);
+  });
+
+  it("keeps sends off until their own flag is set, on top of the drafts and brief gates", () => {
+    config.ASSISTANT_DRAFTS_ENABLED = "true";
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_SENDS_ENABLED = "false";
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_SENDS_ENABLED = "true";
+    expect(canUseAssistantSends(user)).toBe(true);
+    expect(canUseAssistantSends({ ...user, emailVerified: false })).toBe(false);
+    expect(canUseAssistantSends(null)).toBe(false);
+    config.ASSISTANT_DRAFTS_ENABLED = undefined;
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_DRAFTS_ENABLED = "true";
+    config.ASSISTANT_BRIEF_ENABLED = "false";
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_BRIEF_ENABLED = "true";
+    config.ASSISTANT_BRIEF_ALLOWED_EMAILS = "other@example.org";
+    expect(canUseAssistantSends(user)).toBe(false);
   });
 });

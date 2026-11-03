@@ -5,9 +5,11 @@ import { ReplyDraftDialog } from "./reply-draft-dialog";
 export function BriefMailItem({
   message,
   draftsEnabled,
+  sendsEnabled = false,
 }: {
   message: AssistantBrief["mail"]["items"][number];
   draftsEnabled: boolean;
+  sendsEnabled?: boolean;
 }) {
   return (
     <li className="space-y-2 py-4 first:pt-0 last:pb-0">
@@ -32,7 +34,9 @@ export function BriefMailItem({
             <ExternalLink aria-hidden="true" className="size-3" />
           </a>
         )}
-        {draftsEnabled && <ReplyDraftDialog message={message} />}
+        {draftsEnabled && (
+          <ReplyDraftDialog message={message} sendsEnabled={sendsEnabled} />
+        )}
       </div>
     </li>
   );

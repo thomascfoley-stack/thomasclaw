@@ -16,12 +16,15 @@ import { MeetingPrepCard } from "./meeting-prep-card";
 import { MemoryCard } from "./memory-card";
 import { WhatsAppLinkCard } from "./whatsapp-link-card";
 
-// draftsEnabled comes from the server page (ASSISTANT_DRAFTS_ENABLED plus the
-// brief gate); the procedure enforces the same flag, this only hides the UI.
+// draftsEnabled / sendsEnabled come from the server page
+// (ASSISTANT_DRAFTS_ENABLED / ASSISTANT_SENDS_ENABLED plus the brief gate);
+// the procedures enforce the same flags, this only hides the UI.
 export function AssistantPageClient({
   draftsEnabled = false,
+  sendsEnabled = false,
 }: {
   draftsEnabled?: boolean;
+  sendsEnabled?: boolean;
 }) {
   const { data, error, isFetching, refetch } = trpc.assistant.getBrief.useQuery(
     undefined,
@@ -103,7 +106,11 @@ export function AssistantPageClient({
           onRetry={() => void refetch()}
         />
       ) : data ? (
-        <BriefResults data={data} draftsEnabled={draftsEnabled} />
+        <BriefResults
+          data={data}
+          draftsEnabled={draftsEnabled}
+          sendsEnabled={sendsEnabled}
+        />
       ) : (
         <Card>
           <CardContent className="space-y-2 py-6 text-center">

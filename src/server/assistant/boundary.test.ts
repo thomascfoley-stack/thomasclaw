@@ -2,15 +2,15 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The Assistant's prep, draft and memory capabilities are reachable only
-// through its own gated tRPC procedures and page. No agent tool,
+// The Assistant's prep, draft, send and memory capabilities are reachable
+// only through its own gated tRPC procedures and page. No agent tool,
 // chat/cron/telegram/voice route, MCP loader or other router may import
-// those modules, so nothing can perform an Assistant write (or bypass its
-// read bounds) from another path. The thread and sources modules (the
+// those modules, so nothing can perform an Assistant write or send (or
+// bypass its read bounds) from another path. The thread and sources modules (the
 // Assistant thread's policy, the sources sweeper) integrate with the agent
 // and cron by design and carry their own boundaries; they are not covered
 // here.
-const guarded = /server\/assistant\/(?:prep|draft|memory)(?:\/|["'])/;
+const guarded = /server\/assistant\/(?:prep|draft|send|memory)(?:\/|["'])/;
 
 const root = join(process.cwd(), "src");
 const assistantRoots = [
@@ -34,7 +34,7 @@ describe("Assistant capability boundary", () => {
     (file) => !assistantRoots.some((dir) => file.startsWith(dir)),
   );
 
-  it("keeps the prep, draft and memory modules private to the Assistant", () => {
+  it("keeps the prep, draft, send and memory modules private to the Assistant", () => {
     const offenders: string[] = [];
     for (const file of outside) {
       const text = readFileSync(file, "utf8");
@@ -60,7 +60,7 @@ describe("Assistant capability boundary", () => {
     ]);
   });
 
-  it("keeps the agent runtime and its entry routes free of prep, draft, memory and router imports", () => {
+  it("keeps the agent runtime and its entry routes free of prep, draft, send, memory and router imports", () => {
     const runtime = [
       "src/server/api/routers/trustclaw/agent",
       "src/server/clients",
