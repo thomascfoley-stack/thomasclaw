@@ -8,6 +8,10 @@ import {
   claimWhatsAppContinuation,
   getWhatsAppActive,
 } from "~/server/clients/redis";
+import {
+  ASSISTANT_NOT_ENABLED_MESSAGE,
+  canUseAssistantBrief,
+} from "~/server/assistant/access";
 import { WHATSAPP_KIND } from "~/server/assistant/channels/whatsapp-link";
 import { runWhatsAppSegment } from "../whatsapp-segment";
 import { whatsAppContinueInput } from "./route.schema";
@@ -50,7 +54,12 @@ export async function POST(request: Request) {
       instanceId,
       status: "active",
     },
-    select: { id: true },
+    select: {
+      id: true,
+      instance: {
+        select: { user: { select: { email: true, emailVerified: true } } },
+      },
+    },
   });
   if (!identity) {
     return new Response("Number not linked", { status: 404 });
@@ -62,6 +71,14 @@ export async function POST(request: Request) {
   }
   if (!(await claimWhatsAppContinuation(messageId, segment))) {
     return new Response("Segment already started", { status: 409 });
+  }
+  // Every segment re-checks the Assistant gate, like each inbound message:
+  // turning it off or removing someone ends the chain without running.
+  if (!canUseAssistantBrief(identity.instance.user)) {
+    await sendWhatsAppText(waId, ASSISTANT_NOT_ENABLED_MESSAGE).catch(
+      () => undefined,
+    );
+    return Response.json({ continued: false });
   }
 
   after(() =>

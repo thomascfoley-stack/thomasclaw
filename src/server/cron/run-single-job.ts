@@ -31,6 +31,7 @@ import {
 } from "./dispatch";
 import { toPrismaJson } from "~/server/api/routers/trustclaw/agent/context/build-context";
 import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
+import { canUserIdUseAssistant } from "~/server/assistant/access";
 import { SMOKE_BREAK_JOB_KIND } from "~/server/office/smoke-break/job";
 import {
   runSmokeBreak,
@@ -96,7 +97,7 @@ const jobSelect = {
   lockedAt: true,
   lockedBy: true,
   consecutiveFailures: true,
-  instance: { select: { telegramChatId: true } },
+  instance: { select: { telegramChatId: true, userId: true } },
 } as const;
 
 function loadJob(jobId: string) {
@@ -143,6 +144,18 @@ export async function runSingleCronJob({
     await startNextQueued(queue, invocationId);
     return;
   }
+  // The daily brief of someone the Assistant gate no longer lets in: skipped
+  // like a job that isn't ours (no run row, no failure counted) and left
+  // scheduled, so it runs again once access returns.
+  if (await isGatedAssistantJob(job)) {
+    await releaseGatedJob(
+      job,
+      invocationId,
+      scheduledFor ? new Date(scheduledFor) : null,
+    );
+    await startNextQueued(queue, invocationId);
+    return;
+  }
 
   const run = await db.cronRun
     .create({
@@ -178,6 +191,71 @@ export async function runSingleCronJob({
     queue,
   });
   if (ended === "ended") await startNextQueued(queue, invocationId);
+}
+
+// The Assistant gate is re-checked on every brief run and segment, so
+// turning ASSISTANT_BRIEF_ENABLED off or removing someone stops the brief.
+// Fails closed: an unreadable user skips the run.
+async function isGatedAssistantJob(job: CronJobRow): Promise<boolean> {
+  if (job.kind !== ASSISTANT_BRIEF_JOB_KIND) return false;
+  const allowed = await canUserIdUseAssistant(job.instance.userId).catch(
+    (error) => {
+      console.error(`[cron/run] job ${job.id} access check failed:`, error);
+      return false;
+    },
+  );
+  return !allowed;
+}
+
+// Frees a gated job without touching its failure streak, last run or last
+// error, and moves it to its next occurrence (re-armed in QStash), so it
+// stays listed and resumes on its own when the gate lets the user back in.
+async function releaseGatedJob(
+  job: CronJobRow,
+  invocationId: string,
+  scheduledFor: Date | null,
+): Promise<void> {
+  const nextRunAt = job.enabled
+    ? nextRunAfterRun(job.expression, job.timezone, scheduledFor)
+    : null;
+  const released = await db.cronJob
+    .updateMany({
+      where: { id: job.id, lockedBy: invocationId },
+      data: { lockedAt: null, lockedBy: null, nextRunAt },
+    })
+    .catch((error) => {
+      console.error(`[cron/run] job ${job.id} release failed:`, error);
+      return { count: 0 };
+    });
+  if (released.count > 0 && job.enabled) {
+    await scheduleNextFire(job.id, nextRunAt).catch(() => undefined);
+  }
+}
+
+export const ASSISTANT_GATED_RUN_ERROR =
+  "Stopped: the Assistant is no longer enabled for this account.";
+
+// A run already in progress when the gate closed: its row is closed with the
+// reason, but like a skip it never counts toward auto-pause.
+async function stopGatedRun(
+  job: CronJobRow,
+  runId: string,
+  invocationId: string,
+  scheduledFor: Date | null,
+): Promise<void> {
+  await db.cronRun
+    .updateMany({
+      where: { id: runId, status: "running" },
+      data: {
+        status: "failed",
+        finishedAt: new Date(),
+        error: ASSISTANT_GATED_RUN_ERROR,
+      },
+    })
+    .catch((error) =>
+      console.error(`[cron/run] closing run ${runId} failed:`, error),
+    );
+  await releaseGatedJob(job, invocationId, scheduledFor);
 }
 
 // A run that never started still frees its job and re-arms its schedule.
@@ -312,6 +390,12 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
     now: s.now,
     scheduledFor: s.scheduledFor,
   };
+
+  // Segment 1 was checked before its run row existed.
+  if (s.segment > 1 && (await isGatedAssistantJob(job))) {
+    await stopGatedRun(job, s.runId, s.invocationId, s.scheduledFor);
+    return "ended";
+  }
 
   // The smoke break is not an agent run: it is its own multi-model session
   // that finishes within one segment, so it takes the job's lock and run
