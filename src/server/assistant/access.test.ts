@@ -12,6 +12,7 @@ const config = vi.hoisted(() => ({
   ALLOWED_EMAIL_DOMAINS: "hydradb.com" as string | undefined,
   ALLOWED_EMAILS: undefined as string | undefined,
   AUTH_DOMAIN_LOCK: "true" as "true" | "false" | undefined,
+  ASSISTANT_SENDS_ENABLED: undefined as string | undefined,
 }));
 const findUser = vi.hoisted(() =>
   vi.fn<
@@ -28,6 +29,7 @@ vi.mock("~/server/clients/db", () => ({
 import {
   canUseAssistantBrief,
   canUseAssistantDrafts,
+  canUseAssistantSends,
   canUserIdUseAssistant,
   isAssistantThreadRefused,
 } from "./access";
@@ -44,6 +46,7 @@ beforeEach(() => {
   config.COMPANY_EMAIL_DOMAINS = undefined;
   config.COMPANY_ALLOWED_EMAILS = undefined;
   config.AUTH_DOMAIN_LOCK = "true";
+  config.ASSISTANT_SENDS_ENABLED = undefined;
 });
 
 describe("Assistant brief access", () => {
@@ -81,6 +84,25 @@ describe("Assistant brief access", () => {
     config.ASSISTANT_BRIEF_ENABLED = "true";
     config.ASSISTANT_BRIEF_ALLOWED_EMAILS = "other@example.org";
     expect(canUseAssistantDrafts(user)).toBe(false);
+  });
+
+  it("keeps sends off until their own flag is set, on top of the drafts and brief gates", () => {
+    config.ASSISTANT_DRAFTS_ENABLED = "true";
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_SENDS_ENABLED = "false";
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_SENDS_ENABLED = "true";
+    expect(canUseAssistantSends(user)).toBe(true);
+    expect(canUseAssistantSends({ ...user, emailVerified: false })).toBe(false);
+    expect(canUseAssistantSends(null)).toBe(false);
+    config.ASSISTANT_DRAFTS_ENABLED = undefined;
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_DRAFTS_ENABLED = "true";
+    config.ASSISTANT_BRIEF_ENABLED = "false";
+    expect(canUseAssistantSends(user)).toBe(false);
+    config.ASSISTANT_BRIEF_ENABLED = "true";
+    config.ASSISTANT_BRIEF_ALLOWED_EMAILS = "other@example.org";
+    expect(canUseAssistantSends(user)).toBe(false);
   });
 });
 

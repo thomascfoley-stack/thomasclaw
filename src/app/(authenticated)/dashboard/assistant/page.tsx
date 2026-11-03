@@ -4,6 +4,7 @@ import { auth } from "~/server/auth";
 import {
   canUseAssistantBrief,
   canUseAssistantDrafts,
+  canUseAssistantSends,
 } from "~/server/assistant/access";
 import { AssistantPageClient } from "./_components/assistant-page-client";
 
@@ -16,6 +17,7 @@ export default async function AssistantPage() {
   return (
     <AssistantPageClient
       draftsEnabled={canUseAssistantDrafts(session?.user ?? null)}
+      sendsEnabled={canUseAssistantSends(session?.user ?? null)}
     />
   );
 }

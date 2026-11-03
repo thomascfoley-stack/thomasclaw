@@ -41,6 +41,10 @@ export const env = createEnv({
     // The Assistant's only write (Gmail reply drafts). Off by default so a
     // merge never enables a write; the owner turns it on explicitly.
     ASSISTANT_DRAFTS_ENABLED: z.enum(["true", "false"]).optional(),
+    // The Send button on Assistant drafts (src/server/assistant/send/). Off
+    // by default and needs the drafts gate too; the user previews the draft
+    // and sends it once with a tap. The agent itself can never send.
+    ASSISTANT_SENDS_ENABLED: z.enum(["true", "false"]).optional(),
 
     // WhatsApp Cloud API as an Assistant channel. Off unless "true", and even
     // then only senders in WHATSAPP_ALLOWED_NUMBERS (comma-separated, digits
@@ -203,6 +207,7 @@ export const env = createEnv({
     ASSISTANT_BRIEF_ENABLED: process.env.ASSISTANT_BRIEF_ENABLED,
     ASSISTANT_BRIEF_ALLOWED_EMAILS: process.env.ASSISTANT_BRIEF_ALLOWED_EMAILS,
     ASSISTANT_DRAFTS_ENABLED: process.env.ASSISTANT_DRAFTS_ENABLED,
+    ASSISTANT_SENDS_ENABLED: process.env.ASSISTANT_SENDS_ENABLED,
     WHATSAPP_ENABLED: process.env.WHATSAPP_ENABLED,
     WHATSAPP_ACCESS_TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
     WHATSAPP_PHONE_NUMBER_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
