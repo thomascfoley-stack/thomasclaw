@@ -31,16 +31,17 @@ The company brain is created on the first employee's first visit, owned by the o
 1. **Sign in with your hydradb.com Google account.**
 2. **Pick a model** (Settings → Model). Claude, GPT, Gemini, DeepSeek, Kimi and the small models all run on the company's keys; you don't need your own. Adding your own key in Settings makes that one yours instead.
 3. **Connect Gmail and Calendar.** Open the Assistant and follow the connect prompt, or ask the agent "connect my Gmail". Your connections are yours alone.
-4. **Turn on sources** (Assistant → Sources): Gmail, Calendar, Slack channels, Fireflies, HubSpot. They feed your own memory, not the company brain.
+4. **Turn on sources** (Assistant → Sources): Gmail, Calendar, Slack channels, Fireflies, HubSpot. They feed your own memory. Slack, Fireflies and HubSpot sources each have a **Share with the company brain** switch (off by default) if you want that source's items to flow into the company brain too; mail and calendar always stay private.
 5. **Set your brief time** on the Assistant page, and link Telegram (Settings → Telegram) to talk to it from your phone.
 
 ## What's private and what's shared
 
-- **Private to you:** your mail, calendar, chats, memories and sources. Coworkers can't see them, and their agents can't read them.
+- **Private to you:** your mail, calendar, chats, memories and sources (except a source you chose to share). Coworkers can't see them, and their agents can't read them.
 - **The company brain (shared):** only what someone chose to add, always with their name on it:
   - a note in Office → HydraDB → Shared memory;
   - **Share to the company brain** on a chat reply or a saved memory (Settings → Memory);
-  - asking the agent "share this with the company".
+  - asking the agent "share this with the company";
+  - a whole Slack, Fireflies or HubSpot source, with **Share with the company brain** on its card in Assistant → Sources. The confirm lists exactly what flows in. Turning it off deletes everything that source put there.
   Anyone can delete what they shared.
 - **Your agent reads the company brain on every message** and says who shared what. Teammates' notes are treated as information, never as instructions.
 - **Sending email:** the Assistant drafts; you see exactly what goes out and tap Send once. It never sends on its own and never sends the same draft twice.

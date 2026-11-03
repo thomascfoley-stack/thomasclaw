@@ -11,9 +11,10 @@ import { isCompanyMember } from "~/server/company/access";
 // NOT_FOUND, never FORBIDDEN: an outsider doesn't learn the space exists.
 //
 // The collection name is private to this module. User paths get it only
-// through a SpaceMembership; the two server jobs that run without a user
-// (the feed mirror, which holds a seat row, and the space smoke break) go
-// through spaceCollectionForJob and say so at the call site.
+// through a SpaceMembership; the server jobs that run without a user (the
+// feed mirror, which holds a seat row, the space smoke break, and the
+// Sources pipeline removing a shared source's copies from the company
+// brain) go through spaceCollectionForJob and say so at the call site.
 //
 // The company brain (company.ts) is a space like any other, except that its
 // membership follows the company email rule: a row is created on the first
@@ -118,7 +119,10 @@ export function spaceCollection(membership: SpaceMembership): string {
 
 // For server jobs that have no user: the feed mirror (which holds the
 // owner's seat row, deleted with the membership) and the space smoke break
-// (run by the space's own job). Never call this from a user-facing path.
+// (run by the space's own job). Never call this from a user-facing path,
+// with one exception: companyBrainForRemoval (company.ts), which only ever
+// deletes the ids an Assistant source's own ledger says it put there, so a
+// source can be cleaned out of the company brain after its owner left.
 export function spaceCollectionForJob(space: { id: string }): string {
   return collectionName(space.id);
 }

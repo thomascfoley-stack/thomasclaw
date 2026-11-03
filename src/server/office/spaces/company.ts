@@ -2,7 +2,11 @@ import "server-only";
 import { TRPCError } from "@trpc/server";
 import { db } from "~/server/clients/db";
 import { companyName, isCompanyMember } from "~/server/company/access";
-import { findSpaceMembership, type SpaceMembership } from "./access";
+import {
+  findSpaceMembership,
+  spaceCollectionForJob,
+  type SpaceMembership,
+} from "./access";
 import { firstName, logSpaceEvent } from "./log";
 import { searchSpace, type SpaceSearchHit } from "./search";
 
@@ -113,6 +117,20 @@ export async function ensureCompanyMembershipForUserId(
     select: { id: true, email: true, emailVerified: true, name: true },
   });
   return ensureCompanyMembership(user);
+}
+
+// For the Assistant Sources pipeline's removals (a server job): the company
+// brain's collection without a membership, so what a former employee's
+// source put there can still be taken out. Writes never use this; they go
+// through the owner's membership. Null when there is no company brain.
+export async function companyBrainForRemoval(): Promise<{
+  spaceId: string;
+  collection: string;
+} | null> {
+  const spaceId = await findCompanySpaceId();
+  return spaceId
+    ? { spaceId, collection: spaceCollectionForJob({ id: spaceId }) }
+    : null;
 }
 
 export const NOT_AN_EMPLOYEE = `The company brain is for ${companyName()} accounts.`;
