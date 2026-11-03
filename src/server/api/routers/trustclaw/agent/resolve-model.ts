@@ -114,6 +114,17 @@ export function isHouseModel(modelId: string): boolean {
   return modelId in HOUSE_MODELS;
 }
 
+// Whether the model gets a tool result's images as images. Only the Anthropic
+// provider is known to send them that way; @ai-sdk/openai's Chat Completions
+// path (house models, OpenAI-compatible customs) JSON-stringifies them into
+// base64 text. Bare ids are Claude presets (resolveAgentModel).
+export function acceptsToolResultImages(modelId: string): boolean {
+  if (isHouseModel(modelId)) return false;
+  const slash = modelId.indexOf("/");
+  if (slash === -1) return true;
+  return modelId.slice(0, slash).toLowerCase() === "anthropic";
+}
+
 function houseNativeKey(modelId: string): string | undefined {
   if (modelId.startsWith("house/deepseek")) return env.DEEPSEEK_API_KEY;
   if (modelId.startsWith("house/kimi")) return env.MOONSHOT_API_KEY;
