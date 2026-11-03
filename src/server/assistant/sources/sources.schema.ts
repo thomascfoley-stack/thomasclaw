@@ -51,6 +51,7 @@ export const syncRunView = z.object({
   unchanged: z.number().int(),
   deleted: z.number().int(),
   failed: z.number().int(),
+  shared: z.number().int(),
   error: z.string().nullable(),
 });
 export type SyncRunView = z.infer<typeof syncRunView>;
@@ -74,6 +75,11 @@ export const sourceView = z.object({
   lastError: z.string().nullable(),
   lastErrorAt: z.string().nullable(),
   recentRuns: z.array(syncRunView),
+  // "Share with the company brain": the switch, what it would copy in (null:
+  // never offered for this kind), and how many copies are there now.
+  shareWithCompany: z.boolean(),
+  companyShare: z.string().nullable(),
+  companyCount: z.number().int(),
 });
 export type SourceView = z.infer<typeof sourceView>;
 

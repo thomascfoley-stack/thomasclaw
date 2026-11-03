@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "~/server/clients/db";
 import { hydraCollectionFor } from "~/server/clients/hydradb";
 import { canUseAssistantBrief } from "~/server/assistant/access";
+import { purgeCompanyCopies, sweepCompanyCopies } from "./company-share";
 import { kindInfo, sourceKind } from "./kinds";
 import { processPendingDeletes, syncSource } from "./sync-runner";
 
@@ -50,8 +51,10 @@ export function pickSweepSources<T extends SweepSource>(
 // timer, or any caller with CRON_SECRET): every active source that is due by
 // its kind's cadence, and whose owner passes the Assistant gate, gets a
 // bounded sync (oldest success first), then sources whose data is being
-// removed get another purge attempt (deletions run whatever the gate says).
-// Never throws; each source records its own outcome.
+// removed get another purge attempt, and copies in the company brain that
+// must go are removed (deletions run whatever the gate says). A removed
+// source's row goes once neither its own collection nor the company brain
+// holds anything of it. Never throws; each source records its own outcome.
 export async function syncDueAssistantSources(
   now: Date,
   startBy: number,
@@ -96,7 +99,14 @@ export async function syncDueAssistantSources(
   const removing = await db.assistantSource.findMany({
     where: {
       status: { in: ["revoked", "disconnected"] },
-      records: { some: { deletePending: true, deletedAt: null } },
+      records: {
+        some: {
+          OR: [
+            { deletePending: true, deletedAt: null },
+            { companyHydraId: { not: null } },
+          ],
+        },
+      },
     },
     select: { id: true, instanceId: true, status: true },
     take: MAX_SOURCES_PER_TICK,
@@ -104,13 +114,23 @@ export async function syncDueAssistantSources(
   for (const source of removing) {
     if (Date.now() > startBy) break;
     try {
+      const deadlineAt = Math.min(Date.now() + 30_000, hardDeadline);
       const result = await processPendingDeletes({
         sourceId: source.id,
         collection: hydraCollectionFor(source.instanceId),
-        deadlineAt: Math.min(Date.now() + 30_000, hardDeadline),
+        deadlineAt,
       });
-      purged += result.deleted;
-      if (result.remaining === 0 && source.status === "disconnected") {
+      const company = await purgeCompanyCopies({
+        sourceId: source.id,
+        everything: true,
+        deadlineAt,
+      });
+      purged += result.deleted + company.removed;
+      if (
+        result.remaining === 0 &&
+        company.remaining === 0 &&
+        source.status === "disconnected"
+      ) {
         await db.assistantSource.delete({ where: { id: source.id } });
       }
     } catch (error) {
@@ -119,6 +139,9 @@ export async function syncDueAssistantSources(
         error instanceof Error ? error.message : error,
       );
     }
+  }
+  if (Date.now() <= startBy) {
+    purged += await sweepCompanyCopies(startBy, hardDeadline);
   }
   return { synced, purged };
 }

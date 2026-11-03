@@ -6,6 +6,7 @@ import { listSources } from "./listSources";
 import { pauseSource } from "./pauseSource";
 import { removeSource } from "./removeSource";
 import { resumeSource } from "./resumeSource";
+import { setCompanyShare } from "./setCompanyShare";
 import { syncSourceNow } from "./syncSourceNow";
 import { updateSource } from "./updateSource";
 
@@ -19,4 +20,5 @@ export const sourcesRouter = router({
   resume: resumeSource,
   syncNow: syncSourceNow,
   remove: removeSource,
+  setCompanyShare,
 });

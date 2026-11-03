@@ -20,7 +20,10 @@ export function SourcesPageClient() {
       const data = query.state.data;
       const busy = data?.sources.some(
         (source) =>
-          source.syncing || source.indexing > 0 || source.pendingDeletes > 0,
+          source.syncing ||
+          source.indexing > 0 ||
+          source.pendingDeletes > 0 ||
+          (!source.shareWithCompany && source.companyCount > 0),
       );
       return busy ? LIVE_REFETCH_MS : false;
     },
@@ -29,6 +32,10 @@ export function SourcesPageClient() {
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const company = trpc.office.spaces.company.useQuery(undefined, {
+    staleTime: 5 * 60_000,
+  });
+  const companyName = company.data?.member ? company.data.name : null;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
@@ -99,7 +106,11 @@ export function SourcesPageClient() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {sources.data.sources.map((source) => (
-              <SourceCard key={source.id} source={source} />
+              <SourceCard
+                key={source.id}
+                source={source}
+                companyName={companyName}
+              />
             ))}
           </div>
         )}
