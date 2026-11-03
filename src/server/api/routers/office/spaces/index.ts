@@ -1,5 +1,6 @@
 import { router } from "~/server/api/trpc";
 import { acceptInvite } from "./acceptInvite";
+import { company } from "./company";
 import { create } from "./create";
 import { deleteItem } from "./deleteItem";
 import { get } from "./get";
@@ -22,12 +23,14 @@ import { setSettings } from "./setSettings";
 import { setSharing } from "./setSharing";
 import { share } from "./share";
 import { shareTaskResult } from "./shareTaskResult";
+import { shareToCompany } from "./shareToCompany";
 import { unseat } from "./unseat";
 
 // Spaces (docs/bot-office.md): every procedure goes through
 // requireSpaceMember, the single membership check.
 export const spacesRouter = router({
   list,
+  company,
   create,
   get,
   getOffice,
@@ -43,6 +46,7 @@ export const spacesRouter = router({
   mySeats,
   share,
   shareTaskResult,
+  shareToCompany,
   listItems,
   deleteItem,
   search,
