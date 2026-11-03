@@ -148,6 +148,15 @@ export const env = createEnv({
     RADAR_ALLOWED_EMAILS: z.string().optional(),
     GOOGLE_HOSTED_DOMAIN: z.string().optional(),
 
+    // The company (src/server/company/access.ts): who counts as an employee
+    // for the company brain and the company-paid model keys. Same rule as
+    // Radar's gate: a verified email in COMPANY_EMAIL_DOMAINS (csv, defaults
+    // to "hydradb.com") or COMPANY_ALLOWED_EMAILS (csv, e.g. contractors).
+    // COMPANY_NAME names the company brain (default "HydraDB").
+    COMPANY_EMAIL_DOMAINS: z.string().optional(),
+    COMPANY_ALLOWED_EMAILS: z.string().optional(),
+    COMPANY_NAME: z.string().optional(),
+
     // Stricter auth controls (docs/competitor-radar.md section 6), optional:
     // AUTH_DOMAIN_LOCK="true" disables password sign-up, denies unverified
     //   users and checks Google's hd claim (ignored without ALLOWED_EMAIL_DOMAINS).
@@ -223,6 +232,9 @@ export const env = createEnv({
     RADAR_APIFY_WEBHOOK_SECRET: process.env.RADAR_APIFY_WEBHOOK_SECRET,
     RADAR_ALLOWED_EMAIL_DOMAINS: process.env.RADAR_ALLOWED_EMAIL_DOMAINS,
     RADAR_ALLOWED_EMAILS: process.env.RADAR_ALLOWED_EMAILS,
+    COMPANY_EMAIL_DOMAINS: process.env.COMPANY_EMAIL_DOMAINS,
+    COMPANY_ALLOWED_EMAILS: process.env.COMPANY_ALLOWED_EMAILS,
+    COMPANY_NAME: process.env.COMPANY_NAME,
     GOOGLE_HOSTED_DOMAIN: process.env.GOOGLE_HOSTED_DOMAIN,
     AUTH_DOMAIN_LOCK: process.env.AUTH_DOMAIN_LOCK,
     AUTH_SSO_ONLY: process.env.AUTH_SSO_ONLY,
