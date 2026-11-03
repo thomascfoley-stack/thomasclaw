@@ -67,8 +67,10 @@ export async function scheduleNextFire(
         // moment; retries with backoff on non-2xx.
         "Upstash-Not-Before": String(Math.floor(nextRunAt.getTime() / 1000)),
         "Upstash-Retries": "3",
-        // Dedupe: one outstanding fire per job per scheduled minute.
-        "Upstash-Deduplication-Id": dedupId(`${jobId}:${nextRunAt.getTime()}`),
+        // No deduplication id: the previous fire was just cancelled, and
+        // QStash drops a publish whose id matches that cancelled message, so
+        // a per-minute id lost the next fire after every manual run. A
+        // duplicate delivery is harmless: the qstash route's claim is atomic.
       },
       body: JSON.stringify({ jobId }),
       signal: AbortSignal.timeout(10_000),
