@@ -62,6 +62,7 @@ function segmentParts(parts: UIMessage["parts"]): MessageSegment[] {
 
 interface AssistantMessageProps {
   message: UIMessage;
+  conversationId: string;
   status: ChatStatus;
   onOpenTerminal: () => void;
   // Set only on the last assistant message while idle - re-runs the turn.
@@ -74,6 +75,7 @@ interface AssistantMessageProps {
 // use-chat-hook) - so historical replies skip re-rendering per streaming tick.
 export const AssistantMessage = memo(function AssistantMessage({
   message,
+  conversationId,
   status,
   onOpenTerminal,
   onRegenerate,
@@ -160,6 +162,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           <ToolCallSegment
             key={segment.part.toolCallId}
             toolCall={segment.part}
+            conversationId={conversationId}
             onOpenTerminal={onOpenTerminal}
           />
         );

@@ -59,3 +59,11 @@ export async function isAssistantThreadRefused(
     !(await canUserIdUseAssistant(userId))
   );
 }
+
+// The Send button on drafts: its own default-off flag on top of the drafts
+// gate (and so the brief gate). Only the user's tap sends; the agent can't.
+export function canUseAssistantSends(
+  user: AssistantUser | null | undefined,
+): boolean {
+  return env.ASSISTANT_SENDS_ENABLED === "true" && canUseAssistantDrafts(user);
+}

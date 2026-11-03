@@ -11,6 +11,7 @@ import { prepareMeetings } from "./prepareMeetings";
 import { recallMemories } from "./recallMemories";
 import { revokePrepConsent } from "./revokePrepConsent";
 import { saveMemory } from "./saveMemory";
+import { sendRouter } from "./send";
 import { sourcesRouter } from "./sources";
 import { threadRouter } from "./thread";
 import { whatsappRouter } from "./whatsapp";
@@ -27,6 +28,7 @@ export const assistantRouter = router({
   revokePrepConsent,
   prepareMeetings,
   createReplyDraft,
+  send: sendRouter,
   saveMemory,
   recallMemories,
   correctMemory,
