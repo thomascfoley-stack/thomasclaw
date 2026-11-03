@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   markRunEnded: vi.fn(),
   isRunAbortRequested: vi.fn(),
   clearRunAbortRequest: vi.fn(),
+  isAssistantThreadRefused:
+    vi.fn<(conversationKind: string, userId: string) => Promise<boolean>>(),
 }));
 
 vi.mock("next/server", () => ({ after: mocks.after }));
@@ -26,6 +28,11 @@ vi.mock("~/server/clients/redis", () => ({
   clearRunAbortRequest: mocks.clearRunAbortRequest,
   clearStreamingMessage: vi.fn(),
   setStreamingMessage: vi.fn(),
+}));
+vi.mock("~/server/assistant/access", () => ({
+  ASSISTANT_NOT_ENABLED_MESSAGE:
+    "The Assistant is not enabled for this account.",
+  isAssistantThreadRefused: mocks.isAssistantThreadRefused,
 }));
 vi.mock("../stream-store", () => ({ getStreamContext: () => null }));
 vi.mock("../drive-run", () => ({ driveRunSegment: vi.fn() }));
@@ -52,7 +59,12 @@ function continueRequest(
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.findConversation.mockResolvedValue({ id: "conv_1" });
+  mocks.findConversation.mockResolvedValue({
+    id: "conv_1",
+    kind: "chat",
+    instance: { userId: "user_1" },
+  });
+  mocks.isAssistantThreadRefused.mockResolvedValue(false);
   mocks.isRunAbortRequested.mockResolvedValue(false);
   mocks.markRunEnded.mockResolvedValue(undefined);
   mocks.clearRunAbortRequest.mockResolvedValue(undefined);
@@ -113,6 +125,50 @@ describe("POST /api/chat/continue", () => {
       new Date(claimedAt),
     );
     expect(mocks.after).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends an Assistant-thread run once the gate no longer lets the user in", async () => {
+    mocks.findConversation.mockResolvedValue({
+      id: "conv_1",
+      kind: "assistant",
+      instance: { userId: "user_1" },
+    });
+    mocks.isAssistantThreadRefused.mockResolvedValue(true);
+
+    const res = await POST(continueRequest());
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe(
+      "The Assistant is not enabled for this account.",
+    );
+    expect(mocks.isAssistantThreadRefused).toHaveBeenCalledWith(
+      "assistant",
+      "user_1",
+    );
+    // The previous segment's claim is released so the chat isn't left busy.
+    expect(mocks.markRunEnded).toHaveBeenCalledWith(
+      "conv_1",
+      new Date(claimedAt),
+    );
+    expect(mocks.handOffRun).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it("continues an Assistant-thread run the gate still allows", async () => {
+    mocks.findConversation.mockResolvedValue({
+      id: "conv_1",
+      kind: "assistant",
+      instance: { userId: "user_1" },
+    });
+    mocks.handOffRun.mockResolvedValue({
+      controller: new AbortController(),
+      claimedAt: new Date("2026-10-21T19:04:00.000Z"),
+    });
+
+    const res = await POST(continueRequest());
+
+    expect(res.status).toBe(202);
+    expect(mocks.markRunEnded).not.toHaveBeenCalled();
   });
 
   it("rejects segment numbers past the chain cap", async () => {

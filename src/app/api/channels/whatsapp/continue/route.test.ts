@@ -8,6 +8,12 @@ const mocks = vi.hoisted(() => ({
   claimWhatsAppContinuation: vi.fn(),
   runWhatsAppSegment: vi.fn(),
   sendWhatsAppText: vi.fn(),
+  canUseAssistantBrief:
+    vi.fn<
+      (
+        user: { email: string; emailVerified: boolean } | null | undefined,
+      ) => boolean
+    >(),
 }));
 
 vi.mock("next/server", () => ({ after: mocks.after }));
@@ -21,6 +27,11 @@ vi.mock("~/server/clients/redis", () => ({
 }));
 vi.mock("~/server/clients/whatsapp", () => ({
   sendWhatsAppText: mocks.sendWhatsAppText,
+}));
+vi.mock("~/server/assistant/access", () => ({
+  ASSISTANT_NOT_ENABLED_MESSAGE:
+    "The Assistant is not enabled for this account.",
+  canUseAssistantBrief: mocks.canUseAssistantBrief,
 }));
 vi.mock("~/server/assistant/channels/whatsapp-link", () => ({
   WHATSAPP_KIND: "whatsapp",
@@ -55,7 +66,12 @@ function continueRequest(
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.env.CRON_SECRET = "cron-secret";
-  mocks.findIdentity.mockResolvedValue({ id: "id_1" });
+  mocks.findIdentity.mockResolvedValue({
+    id: "id_1",
+    instance: { user: { email: "owner@example.com", emailVerified: true } },
+  });
+  mocks.canUseAssistantBrief.mockReturnValue(true);
+  mocks.sendWhatsAppText.mockResolvedValue(undefined);
   mocks.getWhatsAppActive.mockResolvedValue("wamid.1");
   mocks.claimWhatsAppContinuation.mockResolvedValue(true);
   mocks.runWhatsAppSegment.mockResolvedValue(undefined);
@@ -119,5 +135,22 @@ describe("POST /api/channels/whatsapp/continue", () => {
     ];
     expect(params).toMatchObject(validBody);
     expect(typeof params.invocationStartedAt).toBe("number");
+  });
+
+  it("ends the chain without running once the gate no longer lets the user in", async () => {
+    mocks.canUseAssistantBrief.mockReturnValue(false);
+    const res = await POST(continueRequest());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ continued: false });
+    expect(mocks.canUseAssistantBrief).toHaveBeenCalledWith({
+      email: "owner@example.com",
+      emailVerified: true,
+    });
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(
+      "447700900123",
+      "The Assistant is not enabled for this account.",
+    );
+    expect(mocks.after).not.toHaveBeenCalled();
+    expect(mocks.runWhatsAppSegment).not.toHaveBeenCalled();
   });
 });
