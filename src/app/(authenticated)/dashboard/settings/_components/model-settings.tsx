@@ -73,6 +73,14 @@ export function ModelSettings({
     refetch: refetchHouse,
   } = trpc.trustclaw.getHouseModels.useQuery();
   const houseModels = houseData?.models ?? [];
+  // Company models: empty for anyone who isn't a company member.
+  const {
+    data: companyData,
+    error: companyError,
+    refetch: refetchCompany,
+  } = trpc.trustclaw.getCompanyModels.useQuery();
+  const companyModels = companyData?.models ?? [];
+  const company = companyData?.company ?? null;
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Retry transient cold-start 5xx (the write is idempotent) so a Vercel-edge
@@ -94,11 +102,14 @@ export function ModelSettings({
     selectedB !== currentModel ||
     selectedA !== (currentAgentAModel ?? AGENT_A_DEFAULT);
 
-  // The shared model option groups (Claude presets, house models, custom).
+  // The shared model option groups (Claude presets, house models, company
+  // models, custom), each labelled with whose key it runs on.
   const modelGroups = (
     <>
       <SelectGroup>
-        <SelectLabel>Claude</SelectLabel>
+        <SelectLabel>
+          {claudeData?.keyLabel ? `Claude · ${claudeData.keyLabel}` : "Claude"}
+        </SelectLabel>
         {claudeModels.map((m) => (
           <SelectItem key={m.value} value={m.value}>
             <span>{m.label}</span>
@@ -119,9 +130,22 @@ export function ModelSettings({
           </SelectItem>
         ))}
       </SelectGroup>
+      {company && companyModels.length > 0 && (
+        <SelectGroup>
+          <SelectLabel>On the {company} key</SelectLabel>
+          {companyModels.map((m) => (
+            <SelectItem key={m.value} value={m.value}>
+              <span>{m.label}</span>
+              <span className="text-muted-foreground ml-2">
+                - {m.description}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      )}
       {customModels.length > 0 && (
         <SelectGroup>
-          <SelectLabel>Custom</SelectLabel>
+          <SelectLabel>Custom · your keys</SelectLabel>
           {customModels.map((m) => (
             <SelectItem key={m.id} value={m.modelId}>
               <span>{m.label}</span>
@@ -193,6 +217,21 @@ export function ModelSettings({
             </Button>
           </div>
         )}
+        {companyError && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the company models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchCompany()}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
         <div className="space-y-2">
           <Label htmlFor="main-model-select">
             Main model - chat, work &amp; tools
@@ -205,7 +244,10 @@ export function ModelSettings({
           </Select>
           <p className="text-muted-foreground text-xs">
             Powers every chat and the heavy multi-tool work. House models run
-            free on the house; Claude and custom models bill to your own key.
+            free on the house.{" "}
+            {company
+              ? `Models under "On the ${company} key" run on the company's keys. Claude runs on your own Anthropic key when you set one, else on the ${company} key. Custom models bill to your own key.`
+              : "Claude and custom models bill to your own key."}
           </p>
         </div>
 

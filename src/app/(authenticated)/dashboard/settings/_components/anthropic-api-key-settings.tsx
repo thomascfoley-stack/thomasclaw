@@ -129,6 +129,17 @@ export function AnthropicApiKeySettings() {
           </div>
         )}
 
+        {!error && !isLoading && !hasKey && data?.companyKey && (
+          <div className="bg-muted/30 flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
+            <CheckCircle2 className="text-chart-2 mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Claude runs on the {data.companyKey} company key for you. Add your
+              own key only if you want Claude billed to your own account; it
+              takes over once saved.
+            </span>
+          </div>
+        )}
+
         {!error && !isLoading && showInput && (
           <div className="space-y-3">
             <div className="space-y-2">
