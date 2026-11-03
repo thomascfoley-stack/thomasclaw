@@ -227,6 +227,7 @@ model ComposioClawInstance {
   channelLinkCodes  ChannelLinkCode[]
   pushDevices       PushDevice[]
   smokeBreaks       OfficeSmokeBreak[]
+  assistantSends    AssistantSend[]
 
   @@index([userId])
   @@map("composio_claw_instance")
@@ -535,6 +536,45 @@ model InboundEvent {
   @@unique([source, externalId])
   @@index([source, senderId, status, createdAt])
   @@map("assistant_inbound_event")
+}
+
+// The Send button on Assistant drafts (src/server/assistant/send/): one row
+// per Gmail draft the user sent from the app, so a draft can go out at most
+// once. sending -> sent | failed | unknown, with Radar's publish protocol: a
+// conditional claim (the unique key), a durable sendingAt marker right
+// before the Composio call, then sent, failed (provably not sent; the user
+// may try again) or unknown (never retried). Ids and hashes only, never
+// email content.
+model AssistantSend {
+  id            String    @id @default(cuid())
+  instanceId    String
+  userId        String
+  // Gmail draft id (users.drafts), not a message id.
+  draftId       String
+  threadId      String?
+  // sha256 of the to/cc/bcc/subject/body the user approved.
+  previewHash   String
+  // sending | sent | failed | unknown
+  status        String    @default("sending")
+  claimToken    String?
+  claimedAt     DateTime?
+  // Written immediately before the provider call: a row still "sending"
+  // with this set may have gone out, so it is never claimed again.
+  sendingAt     DateTime?
+  sentAt        DateTime?
+  // Gmail id of the sent message.
+  sentMessageId String?
+  // A short code, never provider text or content.
+  error         String?
+  attempts      Int       @default(1)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@unique([instanceId, draftId])
+  @@index([instanceId, createdAt])
+  @@map("assistant_send")
 }
 
 // Native app installs that receive push notifications (Expo push tokens),

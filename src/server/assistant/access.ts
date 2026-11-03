@@ -23,3 +23,11 @@ export function canUseAssistantDrafts(
 ): boolean {
   return env.ASSISTANT_DRAFTS_ENABLED === "true" && canUseAssistantBrief(user);
 }
+
+// The Send button on drafts: its own default-off flag on top of the drafts
+// gate (and so the brief gate). Only the user's tap sends; the agent can't.
+export function canUseAssistantSends(
+  user: { email: string; emailVerified: boolean } | null | undefined,
+): boolean {
+  return env.ASSISTANT_SENDS_ENABLED === "true" && canUseAssistantDrafts(user);
+}

@@ -6,7 +6,9 @@ import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import { ToolInvocation } from "../../terminal/tool-invocation";
 import Link from "next/link";
 import { parseManageConnectionsResult } from "../../tool-results/connections/schema";
+import { getCreatedDraftIds } from "../../tool-results/gmail-draft/schema";
 import { trpc } from "~/clients/trpc";
+import { DraftSendActions } from "./draft-send-actions";
 
 interface InlineConnectionAction {
   toolkit: string;
@@ -44,15 +46,18 @@ function getGeneratedImageUrl(
 
 interface ToolCallSegmentProps {
   toolCall: DynamicToolUIPart | ToolUIPart;
+  conversationId: string;
   onOpenTerminal: () => void;
 }
 
 export function ToolCallSegment({
   toolCall,
+  conversationId,
   onOpenTerminal,
 }: ToolCallSegmentProps) {
   const generatedImageUrl = getGeneratedImageUrl(toolCall);
   const connectionActions = getInlineConnectionActions(toolCall);
+  const createdDraftIds = getCreatedDraftIds(toolCall);
 
   const allToolkits = connectionActions.map((a) => a.toolkit);
 
@@ -95,6 +100,12 @@ export function ToolCallSegment({
           className="border-border max-h-[512px] w-auto max-w-full rounded-lg border"
         />
       )}
+      {createdDraftIds.length > 0 && (
+        <DraftSendActions
+          conversationId={conversationId}
+          draftIds={createdDraftIds}
+        />
+      )}
       {connectionActions.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {connectionActions.map((action) =>
@@ -112,7 +123,7 @@ export function ToolCallSegment({
                 href={action.redirectUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors duration-fast ease-out-quad"
+                className="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 duration-fast ease-out-quad inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors"
               >
                 Connect {action.toolkit}
                 <ExternalLink className="size-3" />
