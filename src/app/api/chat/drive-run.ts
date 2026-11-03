@@ -23,6 +23,7 @@ import {
 import { stripToolResultEchoes } from "~/server/api/routers/trustclaw/agent/strip-tool-echoes";
 import {
   INTERRUPTED_TOOL_ERROR,
+  persistedToolOutput,
   settleToolError,
   toolErrorText,
 } from "~/server/api/routers/trustclaw/agent/step-parts";
@@ -131,7 +132,7 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
           const toolPart = toolPartByCallId.get(part.toolCallId);
           if (toolPart) {
             toolPart.state = "output-available";
-            toolPart.output = toPlainRecordSafe(part.output);
+            toolPart.output = persistedToolOutput(part.output);
           }
           break;
         }
