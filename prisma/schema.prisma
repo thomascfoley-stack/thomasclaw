@@ -1460,6 +1460,9 @@ model OfficeSpace {
   name              String
   ownerUserId       String
   smokeBreakEnabled Boolean  @default(true)
+  // The company brain (spaces/company.ts): the one space every employee is
+  // in. At most one row has it (partial unique index in the migration).
+  company           Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

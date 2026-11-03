@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Building2, Plus, Users } from "lucide-react";
+import { Brain, Building2, Plus, Users } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { cn } from "~/lib/utils";
 import { NewSpaceDialog } from "./new-space-dialog";
@@ -66,7 +66,11 @@ export function SpaceSwitcher({ current }: { current: string | null }) {
           `/dashboard/office?space=${s.id}`,
           s.name,
           current === s.id,
-          <Users className="size-4" />,
+          s.company ? (
+            <Brain className="size-4" />
+          ) : (
+            <Users className="size-4" />
+          ),
           s.memberCount,
         ),
       )}

@@ -131,9 +131,7 @@ describe("buildSystemPrompt", () => {
           relevantMemories: ["Prefers short replies"],
         },
       ]) {
-        expect(buildSystemPrompt(params)).not.toContain(
-          "Memory recall failed",
-        );
+        expect(buildSystemPrompt(params)).not.toContain("Memory recall failed");
       }
     });
 
@@ -224,5 +222,60 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("Unhinged Mode");
     expect(prompt).not.toContain("Your name is Luna.");
     expect(prompt).not.toContain("Active Personality: Sherlock");
+  });
+});
+
+describe("the company brain", () => {
+  const companyRecall = {
+    space: "HydraDB",
+    hits: [
+      {
+        text: "Pricing  moved to\nusage-based in October.",
+        title: "Pricing",
+        relevance: 0.9,
+        at: null,
+        from: { owner: "Ana", bot: null, via: null, kind: "share" },
+      },
+      {
+        text: "Acme renewal is at risk.",
+        title: null,
+        relevance: 0.8,
+        at: null,
+        from: { owner: "Raj", bot: "Gus", via: "Grok Bot", kind: "bot_line" },
+      },
+    ],
+  };
+
+  it("recalls what teammates shared, naming who shared it", () => {
+    const prompt = buildSystemPrompt({
+      ...baseParams,
+      hydra: true,
+      spaces: ["HydraDB"],
+      companyBrain: "HydraDB",
+      companyRecall,
+    });
+    expect(prompt).toContain("## From the company brain");
+    expect(prompt).toContain(
+      "- (shared by Ana) Pricing moved to usage-based in October.",
+    );
+    expect(prompt).toContain(
+      "- (shared by Raj's Gus) Acme renewal is at risk.",
+    );
+    expect(prompt).toContain("### The HydraDB company brain");
+    expect(prompt).toContain("**company_brain_share**");
+  });
+
+  it("drops the share tool in incognito and everything for non-employees", () => {
+    const incognito = buildSystemPrompt({
+      ...baseParams,
+      hydra: true,
+      incognito: true,
+      companyBrain: "HydraDB",
+    });
+    expect(incognito).toContain("### The HydraDB company brain");
+    expect(incognito).not.toContain("company_brain_share");
+
+    const outsider = buildSystemPrompt({ ...baseParams, hydra: true });
+    expect(outsider).not.toContain("company brain");
   });
 });
