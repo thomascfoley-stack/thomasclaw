@@ -15,6 +15,10 @@
     {
       "path": "/api/radar/roster",
       "schedule": "0 13 * * 1"
+    },
+    {
+      "path": "/api/sdr/sweep",
+      "schedule": "0 14 * * *"
     }
   ]
 }

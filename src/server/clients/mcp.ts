@@ -219,8 +219,12 @@ export function isMcpAuthError(error: unknown): boolean {
 
 // Connect over Streamable HTTP, falling back to the older SSE transport for
 // servers that only speak that (they answer the POST with 4xx or no JSON-RPC
-// body). Auth failures are not retried. Caller must close().
-async function connect(url: string, headers: McpHeaders): Promise<Client> {
+// body). Auth failures are not retried. Caller must close(). Also used by the
+// SDR, which calls a fixed list of Monaco tools by name (server/sdr/transport.ts).
+export async function connectMcpClient(
+  url: string,
+  headers: McpHeaders,
+): Promise<Client> {
   const target = new URL(url);
   const requestInit: RequestInit = { headers };
 
@@ -276,7 +280,7 @@ export async function validateMcpServer(
 ): Promise<number> {
   let client: Client | null = null;
   try {
-    client = await connect(url, headers);
+    client = await connectMcpClient(url, headers);
     const { tools } = await withTimeout(
       client.listTools(),
       CONNECT_TIMEOUT_MS,
@@ -318,7 +322,7 @@ export async function loadMcpTools(
 
       let client: Client;
       try {
-        client = await connect(url, headers);
+        client = await connectMcpClient(url, headers);
       } catch (error) {
         console.error(
           `[mcp] connect failed for "${server.label}":`,
