@@ -406,9 +406,9 @@ The plan gains eight Appendix B findings (36-43), four live risks in 4.2 (items 
 
 ## Decisions only Thomas can make, after round 2
 
-This list replaces the round-1 list above for anything still open. The first three concern code running in production today.
+This list replaces the round-1 list above for anything still open. The first three concern code running in production today; O10 has since been answered.
 
-1. **O10, the SDR and the floors.** Does the SDR run outside Assistant mode, under the floors, or under a standing authorization for a named, owner-created task that the floors do not cover? No recommendation, because both answers are yours. Needed before M1 step 4.
+1. **O10, the SDR and the floors: answered on 2026-11-03.** The SDR becomes its own build, like Radar: a command center with its own runner, crons, fixed Monaco and Linear tools, and keys. It sits behind its own access check and flag, and its runs are not Assistant runs. It keeps "approves nothing" inside code-enforced caps, a ledger and a kill switch. Your Assistant keeps the floors with no exception. The plan records this in a new 14.2b, with what the build must hold to, and it ships before M1 step 4.
 2. **O5, extended: the smoke breaks' emails.** Round 1's question now also covers each space's night, which sends from every member's Gmail and can be started by any member. Recommended: a verified own address only, the email opt-in at join, and only the scheduled job and the space owner start a night.
 3. **O6, extended: the smoke breaks' models.** It now also covers whose consent covers other members' content on the house models and the space owner's Claude key. Recommended: only voices every current member consented to.
 4. **O7, changed: backstops and QStash.** Should the Assistant's one-shots (the deletion purge, the brief's busy defer) run on QStash, and which Upstash plan does production use? Recommended: yes, with the daily sweep as backstop, plus a publish-failure counter and an alert in M1.
