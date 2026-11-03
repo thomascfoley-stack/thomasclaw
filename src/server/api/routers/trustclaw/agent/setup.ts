@@ -13,7 +13,11 @@ import {
   guardAssistantTools,
 } from "~/server/assistant/thread/policy";
 import { createAssistantTools } from "~/server/assistant/thread/tools";
-import { resolveAgentModel, isHouseModel } from "./resolve-model";
+import {
+  resolveAgentModel,
+  isHouseModel,
+  acceptsToolResultImages,
+} from "./resolve-model";
 import { buildSystemPrompt } from "./system-prompt";
 import { isRadarUser } from "~/server/radar/access";
 import { recordTurn, type TurnPart } from "../activity-memory";
@@ -601,7 +605,9 @@ export async function prepareAgentRun(
     // thread never loads them.
     assistantThread
       ? Promise.resolve({ tools: {} as ToolSet, close: async () => undefined })
-      : loadMcpTools(instanceId),
+      : loadMcpTools(instanceId, {
+          toolResultImages: acceptsToolResultImages(instance.anthropicModel),
+        }),
   ]);
 
   // Spaces the user is in give the run space_search; the first read arms

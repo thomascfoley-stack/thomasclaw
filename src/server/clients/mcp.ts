@@ -1,5 +1,10 @@
-import { tool, jsonSchema, type ToolSet } from "ai";
+import { tool, jsonSchema, type ToolSet, type ToolResultPart } from "ai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import {
+  CallToolResultSchema,
+  type ContentBlock,
+  type Tool as McpToolDefinition,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   StreamableHTTPClientTransport,
   StreamableHTTPError,
@@ -14,6 +19,130 @@ import { decryptSecret, encryptSecret } from "./crypto";
 
 const CLIENT_INFO = { name: "trustclaw", version: "1.0.0" } as const;
 const CONNECT_TIMEOUT_MS = 10_000;
+// Long enough for a slow tool (a cloud phone takes minutes to boot), short
+// enough that one call ends inside a run segment's 200s budget
+// (agent/run-segments.ts) instead of stalling the segment. A progress
+// notification from the server restarts the clock.
+export const MCP_CALL_TIMEOUT_MS = 180_000;
+
+const IMAGE_NOT_SHOWN =
+  "image not shown: this model can't view images returned by tools, so read the screen with a text tool instead";
+
+export type McpToolImage = { mediaType: string; data: string };
+
+// What an MCP tool call hands the agent loop: a record, not MCP's content
+// array. Persisted tool parts must be records (agent/step-parts.ts), and the
+// raw array was saved as {}, so every later turn and segment saw the result
+// as empty. Images stay separate so only models that can view them get them.
+export type McpToolOutput = { text: string; images: McpToolImage[] };
+
+const mcpToolOutputSchema = z.object({
+  text: z.string(),
+  images: z.array(z.object({ mediaType: z.string(), data: z.string() })),
+});
+
+export function toMcpToolOutput(content: ContentBlock[]): McpToolOutput {
+  const lines: string[] = [];
+  const images: McpToolImage[] = [];
+  for (const block of content) {
+    switch (block.type) {
+      case "text":
+        lines.push(block.text);
+        break;
+      case "image":
+        images.push({ mediaType: block.mimeType, data: block.data });
+        break;
+      case "resource":
+        lines.push(
+          "text" in block.resource
+            ? `${block.resource.uri}\n${block.resource.text}`
+            : `[${block.resource.uri}: ${block.resource.mimeType ?? "binary"} content not shown]`,
+        );
+        break;
+      case "resource_link":
+        lines.push(`[${block.name}: ${block.uri}]`);
+        break;
+      case "audio":
+        lines.push(`[${block.mimeType} audio not shown]`);
+        break;
+    }
+  }
+  return { text: lines.join("\n"), images };
+}
+
+// Only some providers send a tool result's image parts as images; the
+// OpenAI-compatible Chat Completions path (the house models) JSON-stringifies
+// them into base64 text. Without `toolResultImages` each image is a note.
+export function mcpModelOutput(
+  output: object,
+  toolResultImages: boolean,
+): ToolResultPart["output"] {
+  const parsed = mcpToolOutputSchema.safeParse(output);
+  // Not an MCP result: a guard's refusal (agent/space-send-check.ts) took
+  // its place.
+  if (!parsed.success) return { type: "text", value: JSON.stringify(output) };
+  const { text, images } = parsed.data;
+  if (images.length === 0) return { type: "text", value: text };
+  if (!toolResultImages) {
+    const notes = images.map((i) => `[${i.mediaType} ${IMAGE_NOT_SHOWN}]`);
+    return {
+      type: "text",
+      value: [text, ...notes].filter(Boolean).join("\n"),
+    };
+  }
+  return {
+    type: "content",
+    value: [
+      ...(text ? [{ type: "text" as const, text }] : []),
+      ...images.map((i) => ({
+        type: "image-data" as const,
+        data: i.data,
+        mediaType: i.mediaType,
+      })),
+    ],
+  };
+}
+
+// One MCP tool as an agent tool. An MCP `isError` result throws, so the run
+// persists it as a failed call instead of a result that reads as success.
+export function mcpTool(
+  client: Pick<Client, "callTool">,
+  serverLabel: string,
+  definition: McpToolDefinition,
+  toolResultImages: boolean,
+) {
+  return tool({
+    description: definition.description ?? `${serverLabel}: ${definition.name}`,
+    inputSchema: jsonSchema(
+      (definition.inputSchema as Parameters<typeof jsonSchema>[0]) ?? {
+        type: "object",
+        properties: {},
+      },
+    ),
+    execute: async (args, { abortSignal }): Promise<McpToolOutput> => {
+      const result = await client.callTool(
+        {
+          name: definition.name,
+          arguments: (args ?? {}) as Record<string, unknown>,
+        },
+        undefined,
+        {
+          timeout: MCP_CALL_TIMEOUT_MS,
+          resetTimeoutOnProgress: true,
+          signal: abortSignal,
+        },
+      );
+      // A legacy `toolResult` answer has no content blocks to show.
+      const parsed = CallToolResultSchema.safeParse(result);
+      const output = toMcpToolOutput(parsed.success ? parsed.data.content : []);
+      if (parsed.success && parsed.data.isError) {
+        throw new Error(output.text || `${definition.name} failed`);
+      }
+      return output;
+    },
+    toModelOutput: ({ output }) => mcpModelOutput(output, toolResultImages),
+  });
+}
 
 export type McpHeaders = Record<string, string>;
 
@@ -162,8 +291,11 @@ export async function validateMcpServer(
 // Load all of an instance's MCP servers' tools for one agent run. Clients stay
 // open for the run; the returned close() tears them down (call it in onFinish).
 // A failing/unreachable server is logged and skipped - never kills the run.
+// `toolResultImages`: the run's model can view images inside tool results
+// (agent/resolve-model.ts acceptsToolResultImages).
 export async function loadMcpTools(
   instanceId: string,
+  options: { toolResultImages: boolean },
 ): Promise<{ tools: ToolSet; close: () => Promise<void> }> {
   const servers = await db.mcpServer.findMany({
     where: { instanceId },
@@ -204,22 +336,12 @@ export async function loadMcpTools(
         clients.push(client);
         for (const t of mcpTools) {
           const name = sanitizeToolName(server.label, t.name);
-          tools[name] = tool({
-            description: t.description ?? `${server.label}: ${t.name}`,
-            inputSchema: jsonSchema(
-              (t.inputSchema as Parameters<typeof jsonSchema>[0]) ?? {
-                type: "object",
-                properties: {},
-              },
-            ),
-            execute: async (args) => {
-              const result = await client.callTool({
-                name: t.name,
-                arguments: (args ?? {}) as Record<string, unknown>,
-              });
-              return result.content;
-            },
-          });
+          tools[name] = mcpTool(
+            client,
+            server.label,
+            t,
+            options.toolResultImages,
+          );
         }
       } catch (error) {
         console.error(
