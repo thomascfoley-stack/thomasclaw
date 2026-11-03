@@ -2,6 +2,8 @@
 
 Review of `docs/assistant-mode-plan.md` (PR #20, branch `docs/assistant-mode-plan`, at `198d046`) against `main` at `bb9c90c`, 2026-10-28. The accepted fixes are applied to the plan in the same PR, so the plan now reads as v3.1. Plan line numbers in this file refer to the plan as reviewed (`198d046`); code citations are at `bb9c90c`.
 
+**Round 2 (2026-11-03)** reconciled the plan with `main` at `485cbf6`, and the plan is now v3.2. Round 2's verdict, counts and the updated list of owner decisions are in the "Round 2" section below. Where the two lists overlap, round 2's supersedes round 1's.
+
 This file and the plan stay out of the public repository (D35).
 
 ## Verdict
@@ -344,7 +346,178 @@ The plan was written against `39ec1b6` and touched up for `bb9c90c`'s thread rea
 - **Fixes.** Eleven editors turned the accepted fixes into 675 exact text edits, one plan region each, and the lead added 13 more to settle the cross-region points below. Each edit was applied by script only if its anchor text occurred exactly once in the plan and no two edits overlapped.
 - **Consistency check after the edits.** No section heading is duplicated or renumbered. Every `D`, `WP`, `Q`, `O`, table-row and Appendix B number the plan cites is defined. Every table row has its header's cell count. No reviewer or judge id, `TODO` or review marker is left in the plan.
 
-## Appendix: every verdict with its evidence
+---
+
+# Round 2 (2026-11-03): reconciliation with `main` at `485cbf6`
+
+The plan is now v3.2. Round 2 checked v3.1 against the 23 commits that landed on `main` after `bb9c90c`, up to `485cbf6`. Five reviewers covered:
+
+- runtime, scheduling and QStash;
+- Spaces;
+- memory ingest and memory by default;
+- the SDR tasks;
+- a re-check of everything round 1 added.
+
+Two judges then re-checked each finding against the code and turned conflicts with the owner's recorded answers into owner questions. Their fixes are applied to the plan in the same PR. Plan line numbers in this section refer to v3.1; code citations are at `485cbf6`.
+
+`main` had also gained a copy of the plan: commit `c1a0763` added the v3 text as `docs/assistant-mode-plan.md`, byte-identical to this branch's `3ffe9a4`. The PR branch now merges `main` and keeps v3.2, so the PR merges cleanly and replaces that copy.
+
+## Round 2 verdict
+
+Two commits landed after `485cbf6` while round 2 ran and are not reconciled here. `f4264e0` (#26) keeps MCP tool results across turns and segment handoffs, which widens finding 38: replayed MCP output now outlives the segment-scoped send check too. `7833311` changes only the SDR's daily ramp.
+
+The plan's design still holds. The facts under it moved in five places.
+
+1. **QStash is live in production (high).** Since 2026-10-30, QStash fires every job at its minute and carries every chat, cron and Telegram segment handoff (`147d95d`). The plan said "production has no QStash" in about 20 places; all are corrected.
+   - QStash is now a dependency on Vercel, not an option. Vercel ends a chain of direct self-calls with a 508 after about five segments, so long runs need QStash or the worker. Q50, WP75 and D18 keep QStash on Vercel.
+   - The daily backstop (O7) and the worker-only send executor (O8) become owner choices.
+   - QStash also brings live hazards, listed as 4.2 item 13: the forwarded `CRON_SECRET`, silent publish fallbacks, claims by id alone, and fires that bypass each account's queue. Fixes are in 9.1 and WP3.
+2. **A Phase 0 item would have broken production (high).** Item 0.11 made the Telegram and WhatsApp continuation claims fail closed without Redis. Production has no usable Redis, so every Telegram and WhatsApp chain would have ended at its first handoff. The claim now moves to a one-time row in Postgres, with Redis as a fast path, and a working app Redis is O9.
+3. **The plan's M1 rollout would stop the owner's live SDR (high, owner decision).** The SDR's scheduled tasks enrol first-contact prospects in Monaco and update Linear through MCP, with "Thomas approves nothing". Turning on Assistant mode for the owner removes MCP from those runs, and floor 3 asks for every first contact, so the plan as written stops the SDR, and a blocked run would still be recorded as succeeded. Both "floors in every mode" and "approves nothing" are the owner's answers, so the plan records the conflict (O10) and does not choose. It also records that unattended runs hold all three legs of the trifecta through MCP (4.2 item 16, Appendix B finding 42), and that a sequencer tool's recipients are invisible to floor 3.
+4. **Spaces and outside agents bring other people's text into a user's runs (high).** The plan had no taint source for either:
+   - `space_search` returns teammates' text;
+   - `gb_*` documents are outside-agent items pushed with an agent pass.
+
+   Both are now taint sources (D6, table P, table A row A25c). The shipped send check becomes the interim gate for space reads, as the thread guard is for the thread. It needs Phase 0 fixes because it disarms in the next segment and the next turn, and it classifies tools by name (finding 38). What it becomes from M2 is O12.
+5. **Two more unattended sends and a new credential (high).**
+   - Each space's smoke break emails every member from that member's own Gmail. Members are on by default, and any member can start a night (finding 43). This extends O5 and O6.
+   - Agent passes replaced the feed token. No deletion path revokes them, and the memory route they authorize has no limiter (finding 36, 4.2 item 14). About 15 v3.1 sentences about the feed token are corrected.
+
+The rest is medium and low. It covers:
+
+- Spaces tables missing from row-level security and deletion;
+- "don't save this" not persisted, so the flush, compaction and memory v2 extraction store it anyway;
+- the recall retry and `failed` signal;
+- stale facts about the smoke break refactor and a fourth `CronJob.kind` (`office_space_smoke_break`);
+- shipped items the plan still listed as open: the DB stop marker, `output-error` persistence and Radar lease recovery.
+
+## Round 2 counts
+
+74 findings from 5 reviewers became 59 verdict entries.
+
+| Outcome | High | Medium | Low | Info | Total |
+|---|---|---|---|---|---|
+| Accepted (as stated or modified) | 15 | 19 | 11 | 0 | 45 |
+| Owner decision | 1 | 6 | 1 | 0 | 8 |
+| Rejected | | | | 1 | 1, plus one proposed Appendix B row |
+| Pointers to the other judge's cluster | | | | | 5 |
+
+The plan gains eight Appendix B findings (36-43), four live risks in 4.2 (items 13-16), seven new owner questions (O8-O14) and four changed or extended ones (O3, O5, O6, O7).
+
+## Decisions only Thomas can make, after round 2
+
+This list replaces the round-1 list above for anything still open. The first three concern code running in production today.
+
+1. **O10, the SDR and the floors.** Does the SDR run outside Assistant mode, under the floors, or under a standing authorization for a named, owner-created task that the floors do not cover? No recommendation, because both answers are yours. Needed before M1 step 4.
+2. **O5, extended: the smoke breaks' emails.** Round 1's question now also covers each space's night, which sends from every member's Gmail and can be started by any member. Recommended: a verified own address only, the email opt-in at join, and only the scheduled job and the space owner start a night.
+3. **O6, extended: the smoke breaks' models.** It now also covers whose consent covers other members' content on the house models and the space owner's Claude key. Recommended: only voices every current member consented to.
+4. **O7, changed: backstops and QStash.** Should the Assistant's one-shots (the deletion purge, the brief's busy defer) run on QStash, and which Upstash plan does production use? Recommended: yes, with the daily sweep as backstop, plus a publish-failure counter and an alert in M1.
+5. **O8: where M2's send executor runs.** Recommended: keep D15, so only the worker sends, even where QStash could deliver a delayed send.
+6. **O9: app Redis in production.** Recommended: claims and dedupe move to Postgres regardless; provision a working Redis before M1 for limiters, the bootstrap scratch and stream resume.
+7. **O11: full send and the user's own scheduled tasks.** 5.1.7 says full send sends them; 5.5.3 and 6.2 say they only propose. Which holds?
+8. **O12: space reads and the send modes.** Recommended: a space read stays a hold on every write in every mode, released only by a previewed confirm matched in code.
+9. **O13: Phase 4 teams and the shipped Spaces.** Recommended: teams extend Spaces, and the rules are decided one by one.
+10. **O14: delegation and shared assistants.** Can they coexist with the Spaces panel's "a bot always belongs to its owner"? Neutral.
+11. **O3, extended.** Whose HydraDB account holds a space's collection once accounts are per user? Recommended: the space owner's.
+
+Two points are relayed rather than plan decisions:
+
+- Check which mailboxes the Monaco campaign "Thomas Email Daily" rotates. The SDR docs and their commit disagree.
+- Decide whether to remove the root-level SDR review notes and the v3 plan copy from `main` now, rather than only from the squashed public tree. They name third parties.
+
+## What `main` shipped after `bb9c90c`, against the plan
+
+| Commit(s) | What shipped | Plan items affected | Status against the plan |
+|---|---|---|---|
+| `40c06de`, `147d95d`, `af8ac8c`, `b46b0a2`, `485cbf6` | QStash in production: regional endpoint, segment handoffs through QStash, raw destinations, deduplication ids, next fire kept after a manual run | Memo, D18, D20, D25, 3.5, 3.8, 5.1.3, 5.3.8, 7.1, 7.5, 7.8 table T, 9.x, 10.12, Q50, WP3, WP75, O7, 14.4, 15; 6.1, 6.4, 6.6; Appendix B 17, 25, 30 | Contradicted "no QStash in production"; QStash is now required on Vercel; corrected |
+| `d04bbb9` | Long runs finish, `output-error` persistence, per-account cron queue with a 23-hour lookahead, Radar lease recovery | 3.1, 4.1, 7.1, 7.5, 9.1, 5.3.8, WP10 | Partly built; QStash fires bypass the queue; marked and fixed |
+| `ce4b1d5` | Stop through a DB stop marker without Redis | 3.1 | Built; corrected |
+| `e6df571`, `2e517a6` | Scheduled runs load only their own turns | WP10, 3.1 | Partly built; the history window starts at the run's first row |
+| `d12bb83`, `087c378` | Spaces: shared HydraDB collections per team, invites, seats, `space_search`, the send check, the space smoke break, agent passes | D4, D6, D34, D36, D40, table A, table P, 8.1, 8.2.3, 6.4, 6.7, WP0, WP11, WP14, 11.6.5, 11.6.6, 13.6.6, WP96, WP97, O3, O5, O6, Appendix B | New and unplanned; folded in as taint, interim gate, RLS, deletion and owner questions O12-O14 |
+| `fea0124`, `705dd4d` | Outside-agent memory ingest (`POST /api/office/memory`, `gb_*` documents) and a backfill script | D6, 5.4.7, 9.4 item 6, WP0 limiter, WP11, 11.6.5, 11.6.6, WP20 | New; tainted, limited, given a content-free id ledger for delete and export |
+| `f47bcbb` | Every run uses HydraDB memory unless the user opts out; recall retry and `failed` | 5.1.7, 5.4.5-5.4.7, WP3, WP5b, WP7 | New; the opt-out is persisted on the message, and recall models the retry |
+| `b67d968`, `a040233`, `170f0ed`, `12e2ee4`, `01ce285`, `dd50abe`, `5769293` | The SDR as scheduled tasks with MCP (docs only in the repo; the tasks live in production `CronJob` rows) | D4, D22, D29, 5.1.7, 5.5.3, 5.5.4, 6.2, 9.4 item 3, WP5a, 10.12, WP0 0.6, 4.2, 3.7 | Conflicts with the floors and the plan's rollout; recorded as O10 and O11 |
+| `c1a0763` | SDR review notes at the repo root and a v3 copy of this plan | 6.8, 6.12, WP20 | The scrub list now names them; this PR supersedes the plan copy |
+| `31294a5` | Docs on run driving and queues | none | No change |
+
+## Round 2 findings
+
+Every accepted finding is fixed in the plan. Owner decisions are recorded in 14.3 and pointed to from the sections they affect. Plan locations are lines of v3.1.
+
+
+### Accepted (45)
+
+| Verdict | Severity | Finding | Plan location (v3.1) |
+|---|---|---|---|
+| JR2A-1 | high | QStash is live in production; the canonical corrected statements | memo 13, 18; section 2 table 205, 213; 3 intro 389; 3.5 576; 3.10 832; 4.1 905; D20 117; 5.1 1045; 5.3 1545; 5.4.2 2135; 7.1 3441; 7.8 3785 and table T rows 1, 2, 5, 17, 18 (3791-3808); 10 intro 4630; WP11 5658; 10.12 … |
+| JR2A-18 | high | RLS has no group for `office_agent_pass`; the Spaces tables follow JR2B-15 | 8.2.3 4255; WP14 5769; migration 2 SQL 6640-6646. |
+| JR2A-19 | high | The space smoke break: a send from every member's Gmail, on by default, startable by any member, on the owner's keys | memo 31; 4.2 item 12 983; O5, O6 14063-14064; 9.1 4509, 4519; 9.4 items 1 and 9 4576, 4584; WP0 limiter table 5073; 6.6 3260; 6.9 3351; table K 3847, 3853, 3857, 6998, 7003; Appendix B 35. |
+| JR2A-2 | high | On Vercel a long run needs QStash or the worker; QStash is a dependency, not an option | D18 115; 5.1.3 1094; 5.3.8 1840, 1848; 5.3 step 5 1974; 7.8 mechanism table 3787; 7.16 4075; 9.1 4534; AC "M1 without a worker" 2059; 12 11184; 13 13425; Q50 13441. |
+| JR2A-4 | high | Phase 0's fail-closed Redis claims would end every Telegram and WhatsApp chain on production, which has no usable Redis | WP3 0.11 5108; AC0.9 4755; 9.1 4521; 4.0 table 1429; 5.3 table 1588; 7.8 3723; table I 6964; 10.10 7067. |
+| JR2B-1 | high | Space content is not a taint source anywhere in the plan, and `space_search` has no tool-policy row | D6 (line 103); 10.9 table A, A21 (6839) and A25b (6844); 11.8 table P (10851); WP5 profile table (5315) and `gateToolSet` (5344); 3.2 (477); 5.1 table (1135); 3.x tool table (717). |
+| JR2B-10 | high | Indirect sends: floor 3 and per-tool classes cannot see a sequencer's recipients | 5.5.4 special cases (2896-2898); 11.6.3 class table (9256). |
+| JR2B-11 | high | A live unattended run holds all three legs of the trifecta through MCP; 3.7, 4.2 and the memo omit it | memo (31); 3.7 (732, 734); 4.2 (968-983); 9.1 MCP item (4520). |
+| JR2B-15 | high | RLS: the Spaces tables are in no policy group, and tenant policies would break Spaces' cross-member reads | 8.2.3 (4252-4259); migration 2 (6615-6616). |
+| JR2B-16 | high | Deletion leaves the user's space content, seats and memberships; the feed keeps mirroring into spaces; the writer lists miss Spaces and the memory route | 6.7 (3310-3317); WP11 tombstone (5658); 11.6.6 steps (9367-9377); D36 (133). |
+| JR2B-17 | high | The space smoke break is a second unattended send, from each member's own Gmail, started by any member, past the owner's off switch | memo (31); 4.2 item 12 (983); 9.1 smoke-break item (4519); WP0 limiter table (5073); O5 and O6 (14063-14064). |
+| JR2B-2 | high | Outside-agent `gb_*` documents are unclassified, untainted and unframed | D6 (103); 5.4.7 hit table (2408-2417); 9.4 item 6 (4581); 9.1 framing (4517); WP3 framing (5234); 5.4.2 (2119). |
+| JR2B-25 | high | "Don't save this" holds for one request, but nothing records it, so the flush, compaction and v2 extraction store it anyway | 5.4.5 directive rule (2212); 5.4.6 (2261, 2269, 2280); 10.8 migration 1 (6240); 9.1. |
+| JR2B-3 | high | The send check disarms in the next segment and the next turn while the space text stays in context, and the turn mirror and compaction launder it | D6 rationale (103); 9.1 (no Spaces item); D4 (101). |
+| JR2B-4 | high | The send check classifies by tool name, so read-named MCP tools pass and an execute batch with no recognised slug runs | D4 (101): "never by tool name"; 9.1 (no item). |
+| JR2A-10 | medium | QStash fires bypass the per-account queue, and a queued job's history window takes in the previous job's turns | 4.1 960; 9.1 4534; 4.2 item 10 981. |
+| JR2A-14 | medium | QStash is a silent single point of failure, and its plan tier is unknown | 7.1 3447; 15 (new row); O7. |
+| JR2A-15 | medium | QStash handoffs made the 30-segment spend multiplier real | Appendix B 17; 4.2 item 3. |
+| JR2A-16 | medium | Agent passes replaced the feed token; every v3.1 sentence about the token, the canonical wording | memo 25; 6.4 3225; 6.7 3310, 3313, 3316, 3329; 8.x 4156, 4259, 4473; 9.1 Spend; 9.3 4568; AC12.5 4860; WP0 5072; WP11 5657, 5658, 5691; WP14 5773; 11.6.6 9363, 9369, 9376; WP53 9745, 9747. |
+| JR2A-25 | medium | Appendix B rows 36-42 proposed by `v31.md` | Appendix B, the table of findings after `b949c5a` (after row 35, line 14174). |
+| JR2A-26 | medium | Two new live risks for 4.2 (items 13 and 14) | 4.2, after item 12 (983). |
+| JR2A-6 | medium | `CRON_SECRET` now travels through Upstash, and a 2-minute continuation token would reject QStash's second retry | 6.1 3127; 6.4 3220; WP3 5239; 7.13 3983; Appendix B 25. |
+| JR2A-7 | medium | WP3's `selfUrl` change would make QStash handoffs undeliverable on self-host and on protected previews | WP3 5241; 7.13 3983; 3.10 826. |
+| JR2A-8 | medium | Stale QStash fires: the claim matches by id alone, and `485cbf6` removed the deduplication id | 3.5 572; 5.3.8 1888; 7.1 3437; 9.1 4534. |
+| JR2A-9 | medium | A QStash handoff is retried and can fail silently; "handoffs are never retried" is false | D25 122; 3.8 746; 7.5 3557, 3560; 7.8 3721; WP3 (new bullet after 5240). |
+| JR2B-13 | medium | The SDR docs and root review notes on `main` hold third-party personal data that 6.12 and WP20 miss | 6.8 (3341); 6.12 (3408); WP20 (5970). |
+| JR2B-18 | medium | Per-space collections on the deployment key contradict D34's "one documented shared collection" | D34 (131); 9.1 (4516); 11.6.5 copy table (9342); 11.6.7 (9396); O3 (14061). |
+| JR2B-21 | medium | Spaces share data between accounts before Phase 0, and invite acceptance is weaker than the plan's own bar | section 15 risk row (14087); 9.1 accounts (4506). |
+| JR2B-22 | medium | An agent pass is now a write credential into other tenants' context, and the memory route has no limiter | 6.4 (3225); WP0 limiter table (5072-5073). |
+| JR2B-27 | medium | Recall now has a fast-failure retry and a `failed` signal that WP3 and `recallForTurn` do not model | WP3 (5233); WP7 (5481). |
+| JR2B-28 | medium | Main's per-request memory text changes the prompt and the tool list, against WP5b's cache design, and pushes gated runs into taint | 5.4.7 (2391); WP5b `buildTurnEnvelope` (5372). |
+| JR2B-29 | medium | `gb_*` content cannot be deleted, exported or moved item by item, against D36 | WP11 forget scopes (5643-5650); 11.6.6 export (9383); 11.6.5 copy table (9339). |
+| JR2B-5 | medium | `smoke_break_ideas` hands the space nights to the space owner's agent without arming the check | 10.9 row A25b (6844). |
+| JR2B-6 | medium | `space_search` writes the model's query into a log every member reads | 5.5.8 egress rule (3017-3022). |
+| JR2A-11 | low | `d04bbb9` and `ce4b1d5` shipped items the plan lists as open | 3.1 413, 420, 438, 440; 7.1 3438-3440, 3452; 7.5 3551. |
+| JR2A-12 | low | On Vercel without QStash or the worker, `d04bbb9`'s lookahead runs a brief up to 23 hours early | 5.3.8 late rule 1889; WP10 5630; table T row 1 (handled in JR2A-1). |
+| JR2A-13 | low | QStash now carries Telegram text and the machine secret, and triggers runs; the processor inventory says otherwise | 6.6 3264; 6.1 3127 (fixed in JR2A-6). |
+| JR2A-20 | low | The space night reads the owner's own seats as "mine" and leaks their unshared work | 9.1 (no item for it). |
+| JR2A-21 | low | 9.1's smoke-break items: the job fix is now one argument, and the once-a-day guard must exclude space nights | 9.1 4519. |
+| JR2A-23 | low | Stale v3.1 facts: the smoke-break refactor, the fourth `CronJob.kind`, `CronJob.spaceId`, counts and citations | per item. |
+| JR2B-12 | low | `RUN_BUDGETS` would end the SDR's runs on a house model, the go-live's own cost advice | WP0 0.6 (5075). |
+| JR2B-23 | low | The Neon content classes miss what Spaces store | 8.1 (4104). |
+| JR2B-24 | low | The shipped inventory, `CronJob.kind` and the migration baseline miss Spaces and memory ingest | D40 (137); 9.3 (4570); migration baseline (4159). |
+| JR2B-26 | low | 5.1.7 says the thread is "always recorded and remembered"; main's per-request opt-out applies there too | 5.1.7 (1166). |
+| JR2B-30 | low | The Grok Bot backfill script defaults to the owner's production host | WP20 scan item (5969). |
+
+### Recorded as owner decisions (8)
+
+| Verdict | Severity | Finding | Plan location (v3.1) |
+|---|---|---|---|
+| JR2B-8 | high | The SDR against the floors (canonical) | D4 (101); D22 (119); D29 (126); 5.1.7 (1169); 5.5.3 (2821, 2853); 6.2 (3135, 3139); 9.4 item 3 (4578); WP5a (5328); table A row A18 (6836); 10.12 M1 steps 4 and 8 (7169, 7173); 14.1 B (14017). |
+| JR2A-24 | medium | O3 and the per-space HydraDB collections | O3 14061; D34 131; 4438; Appendix B 16. |
+| JR2A-3 | medium | What QStash makes optional: the Hobby backstop and the worker-only executor become owner decisions | D15 112; D20 117; 5.3.8 #4 1851; Appendix row 16 of 5.5 2678; WP24; Q18 14030; O7 14065. |
+| JR2A-5 | medium | The plan relies on an app Redis that production does not have | WP8 5546; 9.1 4509; WP0 0.6 5058; 6.9 3359; 5.3.14 1980. |
+| JR2B-19 | medium | Phase 4's teams duplicate and contradict the shipped Spaces | 13.6.6 (13635-13663); WP96 (13829); 13.9. |
+| JR2B-7 | medium | The shipped send check is the interim gate for space reads; what it becomes against D16 and the send modes is the owner's | D4 (101); D16 (113); 5.5.3 (2828-2858). |
+| JR2B-9 | medium | 5.1.7 and 5.5.3 disagree on whether full send covers the user's own scheduled tasks | 5.1.7 (1171); 5.5.3 (2853); 6.2 (3135); 14.1 Q1 (14003). |
+| JR2B-20 | low | Delegation and shared team assistants conflict with "a bot always belongs to its owner" | 13.1 goal 4 (13481); 13.6.6 Delegation and Shared assistants (13661-13663); WP97 (13835). |
+
+### Rejected
+
+- **JR2B-14, The SDR docs contradict their own commit on the sending mailbox.** True, but it concerns the owner's Monaco campaign settings, not the plan. Relay to the owner: check which mailboxes "Thomas Email Daily" rotates.
+- **Proposed Appendix B row on `CRON_SECRET` through Upstash (JR2A-25, row 39 in the reviewer's numbering).** Finding 25 already covers that secret, so its text was widened instead of adding a row.
+
+---
+
+# Appendices
+
+## Round 1 appendix: every verdict with its evidence
 
 Grouped by judge. Each entry names the reviewer findings it covers, what the judge re-checked in the plan, the code or the cited source, the reasoning, and the fix that was applied to the plan. Line numbers are the plan as reviewed (`198d046`).
 
@@ -2647,3 +2820,1659 @@ Covers: from F-P3C-6
 - What I checked: https://docs.expo.dev/push-notifications/what-you-need-to-know/ lists `NotificationResponseReceivedListener` for iOS in the foreground, background and terminated states (Android terminated: the JS task only); https://docs.expo.dev/versions/latest/sdk/notifications/: "Only on Android, the task also runs in response to a notification action tap when the app is backgrounded or terminated", and it does not document what `opensAppToForeground: false` does on iOS. The bearer stays `WHEN_UNLOCKED` (plan 12143; `mobile/src/lib/secure-store.ts` uses the default).
 - Reasoning: The reviewer's "iOS launches the app in the background to deliver the response" is not in Expo's docs, so the UNVERIFIED narrows but stays.
 - Fix to apply: 12146: replace "whether iOS delivers such a tap to JavaScript is UNVERIFIED" with "Expo lists `NotificationResponseReceivedListener` for iOS in background and terminated states (what-you-need-to-know); whether a non-foreground action tap runs it without opening the app is UNVERIFIED, and on a locked iPhone the `WHEN_UNLOCKED` bearer is unreadable anyway (12143)".
+
+## Round 2 appendix: every verdict with its evidence
+
+Grouped by judge. The judges worked with provisional numbers that the plan does not use; read them through this mapping:
+
+- Owner questions: O12 = O10, O13 = O11, O14 = O12, O15 = O13, O16 = O14. O7-O9 are unchanged.
+- Appendix B rows: 40 = 36, 42 = 37, 43 = 38, 44 = 39, 45 = 40, 46 = 41, 47 = 42, 48 = 43.
+- Judge R2-A's rows "36-42 proposed by `v31.md`" are the reviewer's own proposals. JR2A-25 rules on each of them.
+
+
+### Judge R2-A: runtime, QStash, agent passes and the round-1 additions
+
+
+#### JR2A-1: QStash is live in production; the canonical corrected statements
+
+Covers: from F-RT-1; merged: F-V31-9, F-V31-16 rows 13, 3785-3808, 13608, 14071, F-MEM-12 (its QStash facts)
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: contradicted
+- Plan location: memo 13, 18; section 2 table 205, 213; 3 intro 389; 3.5 576; 3.10 832; 4.1 905; D20 117; 5.1 1045; 5.3 1545; 5.4.2 2135; 7.1 3441; 7.8 3785 and table T rows 1, 2, 5, 17, 18 (3791-3808); 10 intro 4630; WP11 5658; 10.12 7156, 7173; 11 7305, 7586, 8087; 12 11107; 13.10 13614; 14.4 14071; 15 14091.
+- What I checked: `docs/sdr-go-live.md:17` (fires "within a second of the minute" through QStash, 2026-10-30); `docs/sdr-tasks.md:92` (QStash in the production logs; the 14:00 UTC sweep "stays on as the backstop"); `git show 485cbf6` (a dedup-id collision made SDR 1 miss every run on 2026-11-03 and wait for the sweep, which proves production fires are QStash's); `src/server/clients/qstash.ts:30-32`, `:44-102`, `:172-186`; `src/server/cron/dispatch.ts:17-29` (the 23-hour lookahead is 0 when QStash is enabled); `src/server/assistant/brief/schedule.ts:79` (`exactTiming = isQstashEnabled()`); `src/app/api/cron/trustclaw/route.ts:217-237` (chain-heal); `vercel.json` (one daily `/api/cron/trustclaw`). I grepped all 155 plan lines that mention QStash and every "no QStash" / "production today" sentence.
+- Reasoning: The plan states in 20 places that production has no QStash; since 2026-10-30 it does. **Facts that change:** (1) every job kind (prompt jobs, the brief, the smoke break, the space night) fires at its minute, and the brief's settings already say so; (2) the chat, cron and Telegram segment handoffs are QStash deliveries (WhatsApp's and the cron queue's are still direct self-calls); (3) the 14:00 UTC sweep is now only the backstop: it re-arms orphaned one-shots and reclaims stale locks, so a lost fire or an undeliverable handoff waits until 14:00 UTC (the SDR 1 miss). **Facts that do not change:** production still routes nothing to the worker; the deletion tombstone's final purge and the M2 expiry backstop still run only at the daily sweep, because nothing schedules them on QStash yet (O7); Sources still sync once a day. The design choices this makes optional are JR2A-3.
+- Fix to apply:
+  1. anchor «**What has shipped.** Production runs on Vercel Hobby with no worker queue and no QStash, and the Assistant gate admits only the owner (owner, 2026-10-21).» → replace with «**What has shipped.** Production runs on Vercel Hobby with no worker queue, and the Assistant gate admits only the owner (owner, 2026-10-21). Since 2026-10-30 production also runs QStash (Upstash): every scheduled job fires at its minute through `/api/cron/qstash`, the chat, cron and Telegram segment handoffs are QStash deliveries (`147d95d`; `src/server/clients/qstash.ts:172-186`), and the 14:00 UTC sweep is the backstop (`docs/sdr-go-live.md:17`).»
+  2. anchor «that runs in the thread at the daily sweep (14:00 UTC);» → replace with «that runs in the thread at its chosen minute through QStash in production (since 2026-10-30), and at the daily sweep (14:00 UTC) on a deployment without QStash or the worker;»
+  3. anchor «runs in the Assistant thread at the daily sweep, 14:00 UTC» → replace with «runs in the Assistant thread at its chosen minute through QStash (production since 2026-10-30), or at the daily sweep, 14:00 UTC, without it»
+  4. anchor «production on Vercel Hobby with no worker queue and no QStash, long runs chained through four `/continue` routes» → replace with «production on Vercel Hobby with QStash and no worker queue, long runs chained through four `/continue` routes (three of them handed off through QStash, `147d95d`)»
+  5. anchor «Production runs on Vercel Hobby with no worker queue and no QStash, so every scheduled job, the brief included, fires at one daily sweep at 14:00 UTC;» → replace with «Production runs on Vercel Hobby with QStash and no worker queue, so every scheduled job, the brief included, fires at its minute, and the daily sweep at 14:00 UTC is the backstop (since 2026-10-30, `docs/sdr-go-live.md:17`);»
+  6. anchor «Production has no QStash (owner, 2026-10-21), so every user job and every brief fires once a day near 14:00 UTC; the brief's UI says so (3.2).» → replace with «Production has run QStash since 2026-10-30 (`docs/sdr-go-live.md:17`; `docs/sdr-tasks.md:92`), so every user job and every brief fires at its minute, and the sweep claims only jobs already due (its 23-hour lookahead is off wherever QStash or the worker runs, `src/server/cron/dispatch.ts:17-29`). On a Vercel deployment with neither, every job fires at the daily sweep, and the brief's UI says so (3.2).»
+  7. anchor «QStash (Upstash) carries prompt-job one-shots and Radar's schedules where it is configured (`src/server/clients/qstash.ts:22-26`, `src/server/radar/config.ts:257`); production has none.» → replace with «QStash (Upstash) carries every job's one-shot fire, the chat, cron and Telegram segment handoffs (`publishSelfPost`, `src/server/clients/qstash.ts:172-186`) and Radar's schedules (`src/server/radar/config.ts:314-330`) where it is configured; production has run it since 2026-10-30, through the account's regional endpoint `QSTASH_URL` (`qstash.ts:22`, `src/env.ts:71`).»
+  8. anchor «1 · M2 (the worker and its queue Redis in production as the timer for Undo and exact-time briefs, D20, D28, D38)» → replace with «1 · M2 (the worker and its queue Redis in production as the timer for Undo, D20, D28, O8; exact-time briefs already fire through QStash in production, D38)»
+  9. anchor «Production routes nothing to the worker today (no `WORKER_QUEUE_ENABLED`, no QStash; owner, 2026-10-21), and whether a Fly machine is deployed is UNVERIFIED.» → replace with «Production routes nothing to the worker today (no `WORKER_QUEUE_ENABLED`; owner, 2026-10-21), and whether a Fly machine is deployed is UNVERIFIED. Since 2026-10-30 production runs QStash, which fires every job at its minute and carries the chat, cron and Telegram segment handoffs (`147d95d`; `docs/sdr-go-live.md:17`).»
+  10. anchor «A minute-level scheduler, the BullMQ worker (QStash optional on the cloud), is required for M2 sends (the 30-second Undo),» → replace with «On Vercel, QStash fires jobs and briefs at their minute (production since 2026-10-30); the BullMQ worker is required for M2 sends (the 30-second Undo; owner, O8),»
+  11. anchor «every Phase 2 timer (tick, wakes, waits), briefs at the exact chosen time, and on a self-hosted instance, which has no Vercel cron.» → replace with «every Phase 2 timer (tick, wakes, waits), briefs at the exact chosen time where QStash is absent, and on a self-hosted instance, which has no Vercel cron.»
+  12. anchor «On Hobby without QStash the only timer is the daily sweep (`vercel.json`, `0 14 * * *`). |» → replace with «On Hobby without QStash the only timer is the daily sweep (`vercel.json`, `0 14 * * *`); with QStash, Hobby has delayed one-shots and minute schedules (https://upstash.com/docs/qstash/features/delay), which production uses for job fires. |»
+  13. anchor «| Production runs on Vercel Hobby with no worker queue and no QStash (owner, 2026-10-21). Segmentation removed the duration reason for the worker; it provides no timer. |» → replace with «| Production runs on Vercel Hobby with no worker queue (owner, 2026-10-21) and, since 2026-10-30, with QStash for job fires and segment handoffs (`147d95d`). Segmentation removed the duration reason for the worker; it provides no timer. |»
+  14. anchor «but production routes nothing to it: there is no `WORKER_QUEUE_ENABLED` and no QStash (owner, 2026-10-21),» → replace with «but production routes nothing to it: there is no `WORKER_QUEUE_ENABLED` (owner, 2026-10-21); since 2026-10-30 production runs QStash, so the brief fires at its minute and segment handoffs are QStash deliveries (`147d95d`),»
+  15. anchor «Production runs on Vercel Hobby with no worker and no QStash (owner, 2026-10-21), and M1 must run there;» → replace with «Production runs on Vercel Hobby with no worker (owner, 2026-10-21) and with QStash since 2026-10-30, and M1 must run there;»
+  16. anchor «production sets neither flag nor QStash (owner, 2026-10-21) | There is no timer under a day on Hobby: no Undo window, no exact-time brief |» → replace with «production sets neither flag (owner, 2026-10-21) but has run QStash since 2026-10-30 | Without QStash there is no timer under a day on Hobby; with it, job fires and the brief are exact, and only M2's Undo waits for the worker (D15, O8) |»
+  17. anchor «(production today, any Vercel-only deployment)» → replace with «(production today, which has QStash but no worker, and any Vercel-only deployment)»
+  18. anchor «(1) **degrades** to a step run from `after()` or the daily sweep, with its latency stated in the UI or the docs» → replace with «(1) **degrades** to a step run from `after()`, a QStash one-shot where QStash is configured (production since 2026-10-30), or the daily sweep, with its latency stated in the UI or the docs»
+  19. anchor «| The tick's brief step, or a QStash one-shot | Degrades: the daily sweep (14:00 UTC, ±59 min on Hobby); the UI promises the sweep's hour |» → replace with «| The tick's brief step, or a QStash one-shot | With QStash (production): a QStash one-shot at its window. Without QStash: degrades to the daily sweep (14:00 UTC, ±59 min on Hobby); the UI promises the sweep's hour |»
+  20. anchor «| Degrades: the execute route re-dispatches the job once after 120 s (WP10), then the day is skipped as `brief_busy` |» → replace with «| With QStash (production): re-published 5 minutes later. Without QStash: the execute route re-dispatches the job once after 120 s (WP10), then the day is skipped as `brief_busy` |»
+  21. anchor «| Degrades: the next daily sweep, up to about 24 h later; the deletion dialog says so |» → replace with «| Degrades: the next daily sweep, up to about 24 h later, unless a QStash one-shot at `purgeAfter` runs it where QStash is configured (owner, O7); the deletion dialog states the latency the deployment keeps |»
+  22. anchor «| QStash only, where configured (`src/server/radar/config.ts:329` at `bb9c90c`) | The Vercel crons `/api/radar/scan` (daily) and `/api/radar/roster` (weekly) |» → replace with «| QStash only, where configured (`src/server/radar/config.ts:318-330`) | QStash every 10 minutes wherever QStash is configured, production included, once the scan route has installed the schedule (`src/server/radar/schedules.ts:32-60`, `src/app/api/radar/scan/route.ts:69`); otherwise the Vercel crons `/api/radar/scan` (daily) and `/api/radar/roster` (weekly) |»
+  23. anchor «| The daily sweep at 14:00 UTC (`src/server/office/smoke-break/job.ts:9-10` at `bb9c90c`) |» → replace with «| QStash at 04:00 local where configured (production since 2026-10-30), otherwise the daily sweep at 14:00 UTC (`src/server/office/smoke-break/job.ts:7-10`); each space's night (`office_space_smoke_break`, 04:30 in the space owner's timezone, `src/server/office/spaces/smoke-break-job.ts:13-14`) runs the same way |»
+  24. anchor «| 19 | Any timer on a self-hosted instance | 6.11, WP16 | 60 s | `cron_sweep` on the worker | Not applicable: a self-hosted instance requires the worker (D20) |» → insert after (a blank line, then a paragraph): «The last column is a Vercel deployment without the worker. Where QStash is configured, as in production since 2026-10-30, rows 1, 2, 16, 17 and 18 run at their minute through QStash with the daily sweep as backstop, and every chat, cron and Telegram segment handoff is a QStash delivery (D18); rows 5 and 10 move onto QStash one-shots only if the owner says so (O7, O8). A Vercel deployment with neither QStash nor the worker also loses every long run after about five segments (`147d95d`).»
+  25. anchor «Production today is Vercel Hobby with no worker queue and no QStash (owner, 2026-10-21), so M1 is built to run there:» → replace with «Production today is Vercel Hobby with no worker queue (owner, 2026-10-21) and, since 2026-10-30, QStash for job fires and segment handoffs, so M1 is built to run there:»
+  26. anchor «(production today, and any deployment without the worker)» → replace with «(any deployment without the worker, production included until O7 puts the purge on a QStash one-shot at `purgeAfter`)»
+  27. anchor «Production today is Vercel Hobby with no worker queue and no QStash, and the Assistant gate admits only the owner (owner, 2026-10-21).» → replace with «Production today is Vercel Hobby with no worker queue, and the Assistant gate admits only the owner (owner, 2026-10-21); since 2026-10-30 it runs QStash for job fires and segment handoffs (`147d95d`).»
+  28. anchor «Dogfood the brief (at the daily sweep), Telegram and WhatsApp in the thread» → replace with «Dogfood the brief (at its window through QStash), Telegram and WhatsApp in the thread»
+  29. anchor «Production runs on Vercel Hobby with no worker queue and no QStash (owner, 2026-10-21), and Phase 2's timers need the worker that M2 brings to production (D20).» → replace with «Production runs on Vercel Hobby with no worker queue (owner, 2026-10-21) and with QStash since 2026-10-30, and Phase 2's timers need the worker that M2 brings to production (D20).»
+  30. anchor «production today runs on Vercel Hobby with no worker and no QStash (owner, 2026-10-21), so no calendar write can run there before M2.» → replace with «production today runs on Vercel Hobby with no worker (owner, 2026-10-21) and with QStash, which never executes a write (D15, O8), so no calendar write can run there before M2.»
+  31. anchor «The worker exists, but production routes nothing to it and has no QStash (owner, 2026-10-21); its only producer is the cron execute route.» → replace with «The worker exists, but production routes nothing to it (owner, 2026-10-21), and production has run QStash since 2026-10-30 for job fires and segment handoffs; the worker's only producer is the cron execute route.»
+  32. anchor «Production runs on Vercel Hobby with no worker queue and no QStash (owner, 2026-10-21). Browser-as-user, browser submits» → replace with «Production runs on Vercel Hobby with no worker queue (owner, 2026-10-21) and with QStash since 2026-10-30. Browser-as-user, browser submits»
+  33. anchor «| QStash, optional: production has none (owner, 2026-10-21); a deployment that uses it publishes to `${NEXT_PUBLIC_APP_URL}/api/cron/qstash` (`qstash.ts:26`) |» → replace with «| QStash: production has run it since 2026-10-30 for job fires, which publish to `${NEXT_PUBLIC_APP_URL}/api/cron/qstash` (`qstash.ts:34-36`), and for segment handoffs, which publish to `selfUrl(path)` (`:179`) |»
+  34. anchor «Production is Vercel Hobby with no QStash and `WORKER_QUEUE_ENABLED` unset.» → replace with «Production is Vercel Hobby with QStash (since 2026-10-30: job fires and segment handoffs, `147d95d`) and `WORKER_QUEUE_ENABLED` unset, and its Redis is unusable (CLAUDE.md; O9).»
+  35. anchor «| Vercel Hobby has no timer under a day: no exact-time brief, no Undo window | Certain / medium | The brief runs at the daily sweep and the UI says so (D38); the worker is required for M2 (D20) |» → replace with «| Vercel Hobby has no timer under a day without QStash: no exact-time brief, no Undo window, and long runs end after about five segments (`147d95d`) | Certain without QStash; production has had QStash since 2026-10-30 / medium | QStash fires jobs and briefs at their minute and carries segment handoffs; the daily sweep is the backstop and the UI says when it is the only timer (D38); the worker is required for M2 sends (D20, O8) |»
+
+
+#### JR2A-2: On Vercel a long run needs QStash or the worker; QStash is a dependency, not an option
+
+Covers: from F-RT-2; merged: F-V31-9 (its reverse point)
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: feasibility
+- Plan location: D18 115; 5.1.3 1094; 5.3.8 1840, 1848; 5.3 step 5 1974; 7.8 mechanism table 3787; 7.16 4075; 9.1 4534; AC "M1 without a worker" 2059; 12 11184; 13 13425; Q50 13441.
+- What I checked: `git show 147d95d` (message: Vercel ends a chain of self-invocations with 508 `INFINITE_LOOP_DETECTED` "after a few hops"; a 16-minute chat run died at its fifth segment; a cron job failed the same way on 2026-10-29); `src/server/clients/qstash.ts:163-186` (`publishSelfPost`, false when QStash is off, then the caller falls back to the direct call); `src/app/api/chat/drive-run.ts:262-280`, `src/server/cron/run-single-job.ts:516-543`, `src/app/api/telegram-webhook/telegram-segment.ts:278-289` (QStash first); `src/app/api/channels/whatsapp/whatsapp-segment.ts:181` and `src/server/cron/dispatch.ts:72` (still direct `fetch(selfUrl(...))`); `runCronJobNow.ts:61` and `dispatch-now.ts:31` are single hops from a user request, not chains. `grep QSTASH cli/src README.md` finds nothing: the deploy CLI configures no QStash. The exact hop limit is not documented by Vercel (UNVERIFIED; the commit's observation is the evidence).
+- Reasoning: D18's "no new machinery" and Q50's "optional exact-time timer" are true only with QStash on every Vercel handoff; WP75 and 1974 are about job fires where the worker runs and stay valid, but on Vercel the web and channel chains still hand off through `/continue` routes even when a worker exists (table T's mechanism row), so QStash cannot be retired there. Fly (13.x) is off Vercel and unaffected. The two remaining direct chains (WhatsApp, the cron queue) belong in Phase 0. The owner's SDR adds a concrete stake (JR2B-32): its weekday fires reach production through QStash (`docs/sdr-tasks.md:92`), so removing QStash would also collapse them into the 14:00 UTC sweep.
+- Fix to apply:
+  1. anchor «Segment chains already run every surface on Vercel Hobby for up to 30 segments (`run-segments.ts:15-20`), so the background needs no new machinery in Phase 1.» → replace with «Segment chains already run every surface on Vercel Hobby for up to 30 segments (`run-segments.ts:15-20`) because each chat, cron and Telegram handoff is a QStash delivery (`147d95d`); Vercel ends a chain of direct self-calls with 508 `INFINITE_LOOP_DETECTED` after a few hops, so on Vercel QStash or the worker is required for long runs. With Phase 0 moving WhatsApp's handoff and the cron queue's dispatch onto QStash too (9.1), the background needs no new machinery in Phase 1.»
+  2. anchor «1. Segment chains made Vercel enough for long runs: up to 30 segments, about 2 hours (`run-segments.ts:19-20`). They did not give it a timer.» → replace with «1. Segment chains made Vercel enough for long runs, up to 30 segments, about 2 hours (`run-segments.ts:19-20`), but only with an external handoff: Vercel ends a chain of direct self-calls with 508 `INFINITE_LOOP_DETECTED` after a few hops (a chat run died at its fifth segment, `147d95d`), so on Vercel each handoff is a QStash delivery (`publishSelfPost`, `src/server/clients/qstash.ts:172-186`). They did not give it a timer.»
+  3. anchor «| no | optional | **Optional on the cloud** for exact-window briefs and legacy prompt jobs; never executes a send |» → replace with «| no | optional | **Required on Vercel** for segment chains past about five segments (`147d95d`), and the minute timer for job fires and briefs there; never executes a send (O8) |»
+  4. anchor «QStash is not a blocker. With it configured (`isQstashEnabled()`, `src/server/clients/qstash.ts:21-23`) prompt jobs and the brief fire at their exact minute» → replace with «QStash is not a blocker for Assistant mode, but on Vercel it is required for long runs: without it a segment chain ends with 508 after about five segments (`147d95d`), so readiness reports a `qstash` warning on a Vercel deployment without the worker, and the deploy CLI, which sets no `QSTASH_*` variable today, asks for it (WP19). With it configured (`isQstashEnabled()`, `src/server/clients/qstash.ts:30-32`; production since 2026-10-30) prompt jobs and the brief fire at their exact minute»
+  5. anchor «| Long runs (segment chains) [shipped] | Cron chains in-process (`continueInline`); web and channel chains through their `/continue` routes | Every chain through its `/continue` route |» → replace with «| Long runs (segment chains) [shipped] | Cron chains in-process (`continueInline`); web and channel chains through their `/continue` routes, handed off through QStash on Vercel | Every chain through its `/continue` route, handed off through QStash on Vercel (chat, cron and Telegram since `147d95d`, WhatsApp from Phase 0); without QStash a Vercel chain ends after about five segments |»
+  6. anchor «**Segment chains depend on self-calls.** Each handoff is an HTTP request to the app's own URL with a 20 s timeout; a failed handoff ends the chain with a notice and is never retried automatically.» → replace with «**Segment chains depend on QStash on Vercel.** With QStash on, the chat, cron and Telegram handoffs are QStash deliveries, retried at most twice and fenced by the continue routes' claim checks (`147d95d`); without it each handoff is a request to the app's own URL with a 20 s timeout, and Vercel ends such a chain with 508 after a few hops. A failed direct handoff ends the chain with a notice; an undeliverable QStash handoff is settled by a failure callback (7.5).»
+  7. anchor «| Q50 | **QStash.** Production has no QStash (owner, 2026-10-21), and after WP75 worker deployments do not use it.» → replace with «| Q50 | **QStash.** Production has run QStash since 2026-10-30 for job fires and segment handoffs (`147d95d`), and after WP75 worker deployments do not use it for prompt jobs.»
+  8. anchor «Removal leaves Vercel deployments without the worker on the daily sweep only | Keep QStash as the optional exact-time timer for those deployments (D20) | Kept |» → replace with «Removal would leave Vercel deployments without the worker on the daily sweep only and end every long run on Vercel after about five segments (`147d95d`) | Keep QStash: required on Vercel for segment handoffs, worker or not, and the exact-time timer of deployments without the worker (D18, D20) | Kept |»
+  9. anchor «- **Removing QStash.** Vercel deployments without the worker keep QStash as the optional exact-time timer (Q50, D20).» → replace with «- **Removing QStash.** Not on Vercel: every Vercel deployment keeps QStash for segment handoffs, worker or not, and deployments without the worker keep it as the exact-time timer (Q50, D18, D20).»
+  10. anchor «the cron runner stays and QStash is kept as the optional exact-time timer of deployments without the worker (AE20, Q50).» → replace with «the cron runner stays and QStash is kept on Vercel as the segment-handoff transport and as the exact-time timer of deployments without the worker (AE20, Q50).»
+  11. anchor «legacy prompt jobs become single-step task routines delivered through `routeNotification` (WP75), after which no user job uses QStash;» → replace with «legacy prompt jobs become single-step task routines delivered through `routeNotification` (WP75), after which no user job's fire uses QStash where the worker runs (web and channel handoffs on Vercel still do, D18);»
+  12. anchor «explicit BullMQ options (`lockDuration`, `maxStalledCount: 0`; `src/server/clients/job-queue.ts:132-138`); a worker boot self-check.» → insert after, as a new bullet on the next line: «- WhatsApp's segment handoff (`src/app/api/channels/whatsapp/whatsapp-segment.ts:181`) and the cron queue's next-job dispatch (`src/server/cron/dispatch.ts:72`) publish through `publishSelfPost` like the chat, cron and Telegram handoffs, so no chain on Vercel is a series of direct self-calls (`147d95d`).»
+  13. anchor «Given a deployment with no worker and no QStash, Then Assistant mode can be enabled,» → replace with «Given a deployment with no worker and no QStash, Then readiness shows the `qstash` warning for long runs on Vercel, Assistant mode can be enabled,»
+
+
+#### JR2A-3: What QStash makes optional: the Hobby backstop and the worker-only executor become owner decisions
+
+Covers: from F-RT-4, F-RT-5; merged: F-V31-14 (d), F-MEM-12 (its D20 and WP11 proposals)
+
+- Verdict: OWNER-DECISION
+- Severity (judged): Medium
+- Category: owner-decision
+- Plan location: D15 112; D20 117; 5.3.8 #4 1851; Appendix row 16 of 5.5 2678; WP24; Q18 14030; O7 14065.
+- What I checked: `src/server/clients/qstash.ts:272-321` (`publishQstashMessage` already takes `notBefore`), `:206-233` (`upsertQstashSchedule`); `src/app/api/cron/qstash/route.ts:23-76` (signature-verified delivery with an atomic claim, the pattern a delayed executor would reuse); Upstash delay, retry, callback and pricing pages (fetched 2026-11-03). O7's text and recommendation (14065); D15's "Only the worker executes" (112); Q18 (14030).
+- Reasoning: Three things the plan presents as necessities are now choices. (a) The Hobby backstop (O7): a QStash one-shot at `purgeAfter` would bring the deletion purge from "within a day" to minutes, and O7's two options (one sweep, more `vercel.json` entries) omit it, so O7 is **changed, not moot**: production now has QStash, but nothing puts the backstops on it. (b) M2's executor: a 30-second Undo could be a delayed, signature-verified delivery to a Vercel route, the ledger's conditional claim absorbing at-least-once delivery; D15 and D20 justify worker-only partly by "Hobby has no timer under a day", which is no longer the whole reason, but self-host parity (D32, no QStash there), one tested execution path, and keeping a third party that holds a bearer away from sends still hold. (c) Q18's queue Redis and two Fly machines follow from (b). None of these overrules a recorded answer, so the plan records the questions (O7 restated, O8) with recommendations; it does not pick.
+- Fix to apply:
+  1. anchor «| O7 | **Backstop cadence on Vercel Hobby.** Without the worker, the expiry backstop and the deletion tombstone's final purge run at the one daily sweep» → replace the whole line with the O7 row given under "Owner decisions surfaced".
+  2. Insert the O8 row given under "Owner decisions surfaced" as a new line right after the O7 row.
+  3. anchor «Only the worker executes; no request, `after()` callback or model loop calls the executor,» → replace with «Only the worker executes (owner, O8); no request, `after()` callback or model loop calls the executor,»
+  4. anchor «Vercel Hobby has no timer under a day (`vercel.json`, `0 14 * * *`), so the Undo window needs the worker.» → replace with «Without QStash, Vercel Hobby has no timer under a day (`vercel.json`, `0 14 * * *`); with QStash a delayed delivery could time the Undo, but the executor stays on the worker (owner, O8).»
+  5. anchor «4. Assistant timers stay off QStash's budget: Free is 1,000 messages a day, and Radar's tick schedule alone takes 144 of them where QStash is configured (`src/server/radar/config.ts:268`).» → replace with «4. QStash's budget is already spent in production on every job fire, every segment handoff and each of their retries, plus 144 messages a day for Radar's tick where its schedule is installed (`src/server/radar/config.ts:318-330`); Free is 1,000 messages a day and each retry is billed (https://upstash.com/pricing/qstash, fetched 2026-11-03). Assistant one-shots (the brief, its busy defer, the tombstone purge) may use it (O7); sends never do (D15, O8).»
+
+
+#### JR2A-4: Phase 0's fail-closed Redis claims would end every Telegram and WhatsApp chain on production, which has no usable Redis
+
+Covers: from F-RT-3
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: reliability
+- Plan location: WP3 0.11 5108; AC0.9 4755; 9.1 4521; 4.0 table 1429; 5.3 table 1588; 7.8 3723; table I 6964; 10.10 7067.
+- What I checked: `src/server/clients/redis.ts:195-202`, `:267-284` (`claimTelegramUpdate` and `claimTelegramContinuation` return `true` without Redis), `:335` (`claimWhatsAppContinuation`); `src/app/api/telegram-webhook/continue/route.ts:58-64` (a refused claim answers 409); `src/app/api/channels/whatsapp/continue/route.ts:63`; CLAUDE.md ("prod Redis has been unusable, so the DB marker is what works"); `prisma/schema.prisma:525-537` (`assistant_inbound_event`, unique `(source, externalId)`); plan 8650 (C1 already plans Telegram rows in that table for Phase 2). Telegram answers 503 in production today (14.4), so nothing breaks yet; it would the day Telegram or WhatsApp is configured.
+- Reasoning: Failing closed on a missing Redis refuses segment 2 of every chain where Redis is absent or broken, and with QStash the 409 is retried twice and then dropped silently. The reviewer's fix (every channel takes the conversation run claim) changes supersede semantics and pulls D7 forward; a Postgres one-time claim gives exactly what 0.11 promises ("never admitted without its one-time claim") with no Redis and no new semantics. Redis stays a fast path.
+- Fix to apply:
+  1. anchor «return `false` when Redis is not configured, so a continuation is never admitted» → replace the whole line with «- Telegram and WhatsApp continuations take a one-time claim in Postgres: the continue routes insert one row per update or message and segment into `assistant_inbound_event` (source `telegram_segment` or `whatsapp_segment`, `externalId` `<id>:<segment>`, `senderId` the chat or sender id; unique on `(source, externalId)`, `prisma/schema.prisma:535`) and answer 200 without starting a segment on a duplicate, so a QStash retry ends there. `claimTelegramContinuation` and `claimWhatsAppContinuation` (`src/server/clients/redis.ts:267-284`, `:335-349`) stay as a fast path in front of it. Production has no usable Redis (CLAUDE.md), so a Redis-only claim that failed closed would end every Telegram and WhatsApp chain at its first handoff.»
+  2. anchor «Given Redis is not configured, When a Telegram or WhatsApp continue request arrives, Then the segment claim fails closed and no segment starts.» → replace with «Given Redis is not configured, When the same Telegram or WhatsApp continue request arrives twice, Then the Postgres claim admits the first, answers 200 to the second without starting a segment, and a chain of three segments completes.»
+  3. anchor «and the Redis segment claims of Telegram and WhatsApp stop admitting a continuation when Redis is absent (`src/server/clients/redis.ts:267-284`).» → replace with «and the Telegram and WhatsApp segment claims are taken once in Postgres, with Redis as a fast path, so a continuation is admitted once with or without Redis (`src/server/clients/redis.ts:267-284`; WP3 0.11).»
+  4. anchor «no continuation admitted without Redis |» → replace with «one Postgres claim per continuation, with or without Redis |»
+  5. anchor «the Redis segment claims of Telegram and WhatsApp stop admitting a continuation when Redis is absent;» → replace with «the Telegram and WhatsApp segment claims move to Postgres, with Redis as a fast path;»
+  6. anchor «the Redis segment claims refuse a continuation when Redis is absent;» → replace with «the Telegram and WhatsApp segment claims are taken once in Postgres, Redis being a fast path;»
+  7. anchor «continuation claims fail closed without Redis» → replace with «continuation claims are taken once in Postgres, with or without Redis»
+  8. anchor «one-time Redis claims per Telegram and WhatsApp segment, failing closed without Redis;» → replace with «one-time Postgres claims per Telegram and WhatsApp segment, with Redis as a fast path;»
+
+
+#### JR2A-5: The plan relies on an app Redis that production does not have
+
+Covers: from F-RT-11
+
+- Verdict: OWNER-DECISION
+- Severity (judged): Medium
+- Category: feasibility
+- Plan location: WP8 5546; 9.1 4509; WP0 0.6 5058; 6.9 3359; 5.3.14 1980.
+- What I checked: `src/server/clients/redis.ts:396-418` (`slidingWindowAllow` returns `true` without Redis and on any error); `src/app/api/chat/route.ts:55-67` (only the chat limiter has a per-process fallback, and only when Redis is not configured); plan 5058 (`allowSpend` already falls back to an in-process window); 5546 (bootstrap scratch `bootstrap:<instanceId>` in Redis, restarted from `profile` when missing); CLAUDE.md on production Redis; Q18 (14030) covers only M2's queue Redis.
+- Reasoning: Severity is medium, not high: claims are fixed by JR2A-4 and `allowSpend` already degrades. What remains is that the Phase 0 sliding-window limits do nothing on a configured-but-broken Redis, and WP8's multi-slice bootstrap would restart every slice. Whether production gets a working Redis or these move to Postgres (the scratch would be a storage-rule exception) is a product and cost call: O9.
+- Fix to apply:
+  1. anchor «lives in a Redis scratch key `bootstrap:<instanceId>` with a 6 h TTL, never in the Neon cursor.» → replace with «lives in a Redis scratch key `bootstrap:<instanceId>` with a 6 h TTL, never in the Neon cursor; this needs a working app Redis on the deployment, which production lacks today (owner, O9).»
+  2. anchor «Per-instance sliding-window limits (reuse `slidingWindowAllow`, `src/server/clients/redis.ts:396`)» → replace with «Per-instance sliding-window limits (reuse `slidingWindowAllow`, `src/server/clients/redis.ts:396`, which allows everything when Redis is absent or failing, `:401-418`, so each limiter also takes the per-process fallback of `src/app/api/chat/route.ts:55-67` on a Redis error until production Redis works, owner O9)»
+  3. Add the O9 row under "Owner decisions surfaced" to 14.3 after O8.
+
+
+#### JR2A-6: `CRON_SECRET` now travels through Upstash, and a 2-minute continuation token would reject QStash's second retry
+
+Covers: from F-RT-6; merged: F-V31-6, Appendix B row 39 as proposed
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: security
+- Plan location: 6.1 3127; 6.4 3220; WP3 5239; 7.13 3983; Appendix B 25.
+- What I checked: `src/server/clients/qstash.ts:172-186` (`forwardHeaders: { Authorization: Bearer CRON_SECRET }`), `:287-289` (sent as `Upstash-Forward-Authorization`); `src/app/api/chat/continue/route.ts:51-60`, `src/app/api/cron/trustclaw/continue/route.ts`, `src/app/api/telegram-webhook/continue/route.ts:31-40` (bearer only, no signature check); `src/app/api/cron/qstash/route.ts:24-37` (the signature check production already runs for fires); Upstash retry and security pages (retries at about 12 s and 2 min 28 s; JWT `sub` is the URL, `body` the SHA-256, lifetime 5 minutes). Whether Upstash's console or DLQ shows forwarded headers is UNVERIFIED; that it stores them with the message is not.
+- Reasoning: The machine secret that starts agent runs is now held by a processor the plan's inventories omit, and the Phase 0 token as specified (2-minute `exp`) would refuse a legitimate second retry. A separate Appendix B row is not needed: finding 25 is this secret; its text is widened instead (row 39 rejected in JR2A-25).
+- Fix to apply:
+  1. anchor «QStash signing keys (legacy prompt jobs and the brief's optional exact-window one-shot; never a send, D20)» → replace with «QStash signing keys (every job fire and, since `147d95d`, the chat, cron and Telegram segment handoffs, which Upstash delivers with the `CRON_SECRET` bearer it stores as `Upstash-Forward-Authorization`, `src/server/clients/qstash.ts:172-186`, `:287-289`; a delivery starts continuation segments, which can call send tools in ordinary chats, and Radar's 10-minute tick, whose publish step posts to Slack, `src/server/radar/tick.ts:604-612`; never the M2 executor, D15, O8)»
+  2. anchor «| `CRON_SECRET` (gen, one per environment) | app, worker |» → replace with «| `CRON_SECRET` (gen, one per environment) | app, worker, and Upstash, which stores it with every QStash handoff until Phase 0 (WP3) |»
+  3. anchor «and the Telegram `update_id` or WhatsApp message id; `exp` is 2 minutes.» → replace with «and the Telegram `update_id` or WhatsApp message id; `exp` is 5 minutes, which covers QStash's two retries at about 12 s and 2 min 28 s (https://upstash.com/docs/qstash/features/retry), and the claim it carries is spent once in Postgres (0.11).»
+  4. anchor «The token also carries the run's token tally for the per-run budget (WP0 0.6).» → insert after, as a new bullet on the next line: «- **QStash handoffs carry no machine secret.** `publishSelfPost` (`src/server/clients/qstash.ts:172-186`) forwards the continuation token instead of `CRON_SECRET`, and the four continue routes accept either a valid `Upstash-Signature` for their public URL and body (as `src/app/api/cron/qstash/route.ts:24-37` does) or the bearer of a direct call, the token being required in both cases. The Telegram handoff body carries ids only; the continue route reads the message text from the run's persisted user message.»
+  5. anchor «From Phase 2, `src/server/machine-auth.ts`: `authorizeMachinePost(req, rawBody, absoluteUrl)` verifies a QStash signature bound to the URL,» → replace with «From Phase 0 the four `/continue` routes verify a QStash signature on QStash handoffs (WP3); from Phase 2, `src/server/machine-auth.ts`: `authorizeMachinePost(req, rawBody, absoluteUrl)` verifies a QStash signature bound to the URL,»
+  6. anchor «The CLI copies the secret to preview and development |» → replace with «The CLI copies the secret to preview and development. Wider since `147d95d`: `publishSelfPost` forwards the secret through Upstash with every chat, cron and Telegram handoff, so Upstash stores it with each message (`src/server/clients/qstash.ts:172-186`, `:287-289`), and the continue routes check only that bearer |»
+
+
+#### JR2A-7: WP3's `selfUrl` change would make QStash handoffs undeliverable on self-host and on protected previews
+
+Covers: from F-RT-7
+
+- Verdict: ACCEPT
+- Severity (judged): Medium
+- Category: consistency
+- Plan location: WP3 5241; 7.13 3983; 3.10 826.
+- What I checked: `src/server/clients/qstash.ts:179` (`destination: selfUrl(a.path)`), `:34-36` (job fires use `NEXT_PUBLIC_APP_URL`); `src/server/clients/self-url.ts:8-13`; `src/app/api/cron/qstash/route.ts:33` (the signature URL is the public URL). WP3's proposed order puts `INTERNAL_APP_URL` first and the preview's own URL outside production; QStash can reach neither an internal address nor a deployment behind Vercel's deployment protection, and the sender has already returned "handed-off".
+- Reasoning: The finding-30 fix is right for direct calls and wrong for QStash destinations; two helpers resolve it. On a protected preview the handoff simply stays direct (and a preview's long runs end after about five segments, which is acceptable for previews).
+- Fix to apply:
+  1. anchor «- **`selfUrl` outside production** (finding 30).» → replace the whole line with «- **`selfUrl` outside production** (finding 30). `src/server/clients/self-url.ts:8-13` prefers `INTERNAL_APP_URL` when set (self-host, WP19), then `https://${VERCEL_URL}` when `VERCEL_ENV` is not `production`, then `VERCEL_PROJECT_PRODUCTION_URL`, then `NEXT_PUBLIC_APP_URL`. Whether Vercel sets `VERCEL_PROJECT_PRODUCTION_URL` on previews is per Vercel's system-environment docs, not re-fetched (UNVERIFIED); the order makes the answer irrelevant. QStash destinations and signature URLs use a second helper, `publicAppUrl(path)`, the deployment's public HTTPS origin: job fires (`src/server/clients/qstash.ts:34-36`, `src/app/api/cron/qstash/route.ts:33`) and segment handoffs, which `publishSelfPost` addresses with `selfUrl` today (`qstash.ts:179`). `publishSelfPost` is used only when `publicAppUrl()` is reachable by QStash (public and not behind deployment protection); otherwise the handoff is direct through `selfUrl`. Radar's self-dispatch (`src/server/radar/runtime.ts:18`) uses `selfUrl`.»
+  2. anchor «Every self-call is built with `selfUrl`, including QStash targets and Radar's tick dispatch, which still use `NEXT_PUBLIC_APP_URL` today» → replace with «Every direct self-call is built with `selfUrl`, Radar's tick dispatch included; QStash destinations and signature URLs use `publicAppUrl()` (WP3), because QStash cannot reach an internal address or a protected preview; the job-fire target and Radar's dispatch still use `NEXT_PUBLIC_APP_URL` today»
+  3. anchor «The QStash target and its signature URL (`qstash.ts:26`; `cron/qstash/route.ts:33`) and Radar's tick self-dispatch (`src/server/radar/dispatch.ts:57-74`) still use `NEXT_PUBLIC_APP_URL`.» → replace with «The QStash job-fire target and its signature URL (`qstash.ts:34-36`; `cron/qstash/route.ts:33`) and Radar's tick self-dispatch (`src/server/radar/dispatch.ts:57-74`) still use `NEXT_PUBLIC_APP_URL`, while QStash segment handoffs use `selfUrl` (`qstash.ts:179`), so a preview's QStash handoff also reaches production (finding 30).»
+
+
+#### JR2A-8: Stale QStash fires: the claim matches by id alone, and `485cbf6` removed the deduplication id
+
+Covers: from F-RT-8
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: reliability
+- Plan location: 3.5 572; 5.3.8 1888; 7.1 3437; 9.1 4534.
+- What I checked: `src/app/api/cron/qstash/route.ts:61-73` (claim on `id`, `enabled` and an unlocked or stale lock; it nulls `nextRunAt`); `src/server/clients/qstash.ts:61-77` (no dedup id since `485cbf6`), `:108-130` (`cancelScheduledFire` ignores the DELETE's status and always clears `qstashMessageId`); `src/app/api/cron/trustclaw/route.ts:224-232` (chain-heal touches only rows with a null message id). A cancel that failed leaves the old message live, and when it fires the job is unlocked, so it runs off schedule; the brief posts twice. Production now runs outward-acting jobs this way (SDR enrolment, `docs/sdr-go-live.md:9`).
+- Reasoning: The plan already has the right check but scoped it to the brief in M1; every kind needs it now. The reviewer's "within 2 minutes of now" would drop legitimately late deliveries (QStash retries land up to about 2 min 40 s late and the route answers 200, so the fire would be lost until the sweep); "set and not in the future, with one minute of clock skew" is enough because the claim nulls `nextRunAt` and finalize moves it forward. Keeping `qstashMessageId` after a failed cancel does not help, because `scheduleNextFire` overwrites it with the new message's id at once; that half is dropped.
+- Fix to apply:
+  1. anchor «a QStash one-shot per job (`src/server/clients/qstash.ts:35-96`, dedup id `${jobId}:${nextRunAt}`)» → replace with «a QStash one-shot per job (`src/server/clients/qstash.ts:44-102`, published with no deduplication id since `485cbf6`; `cancelScheduledFire` clears `qstashMessageId` whatever the DELETE answered, `:108-130`)»
+  2. anchor «the QStash route's claim, which also requires `nextRunAt <= now()` (today it claims by id alone, `cron/qstash/route.ts:61-73`, so a stale one-shot left by a time change could post a second brief);» → replace with «the QStash route's claim, which also requires `nextRunAt` to be set and `nextRunAt <= now() + 60 s` (today it claims by id alone, `cron/qstash/route.ts:61-73`, so a one-shot left by a time change or by a cancel that failed runs the job off schedule, a second brief included); the check lands in Phase 0 for every job kind (9.1);»
+  3. anchor «| M1: promised window, late rule, `nextRunAt` in the QStash claim (5.3.8); M2: the worker's tick |» → replace with «| Phase 0: `nextRunAt` in the QStash claim for every kind (9.1); M1: promised window, late rule (5.3.8); M2: the worker's tick |»
+  4. anchor «explicit BullMQ options (`lockDuration`, `maxStalledCount: 0`; `src/server/clients/job-queue.ts:132-138`); a worker boot self-check.» → insert after, as a new bullet (after JR2A-2's): «- The QStash route claims a job only when `nextRunAt` is set and no later than one minute from now, and otherwise answers 200 without running it, for every job kind (`src/app/api/cron/qstash/route.ts:61-73`; production fires every job through it since 2026-10-30, and `485cbf6` dropped the deduplication id).»
+
+
+#### JR2A-9: A QStash handoff is retried and can fail silently; "handoffs are never retried" is false
+
+Covers: from F-RT-9
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: reliability
+- Plan location: D25 122; 3.8 746; 7.5 3557, 3560; 7.8 3721; WP3 (new bullet after 5240).
+- What I checked: `src/server/clients/qstash.ts:182` (`retries: 2`); `src/app/api/chat/drive-run.ts:270-280` and `run-single-job.ts:536-543` (the sender returns "handed-off" once QStash accepts); `src/app/api/chat/continue/route.ts:76-87` (the stop check is Redis-only, `src/server/clients/redis.ts:149-154` returns false without Redis; a moved claim answers 409); `agent/run-registry.ts:84-163` (`markRunStopped` moves the claim to a marker that only the run's driver or `markRunEnded` clears); `src/app/api/chat/stop/route.ts:58-71` (waits at most 8 s, then answers). A Stop that lands between publish and delivery therefore leaves the marker until `RUN_STALE_MS`; a cron handoff that ends in the DLQ leaves the job locked with `nextRunAt` null and the `CronRun` "running" until the daily sweep (`src/app/api/cron/trustclaw/route.ts:90-117`, `:134-153`).
+- Reasoning: All three problems are real; the window for the Stop case is short (QStash usually delivers within a second), so medium. The reviewer's failure-callback fix is supported by Upstash's documented `Upstash-Failure-Callback`; answering 200 for a stale or stopped claim also stops useless retries. I put the code items in WP3 (Phase 0) because the behaviour is live.
+- Fix to apply:
+  1. anchor «- **Segment handoffs are never retried.** The handoff request has a 20 s timeout (`src/app/api/chat/drive-run.ts:32`);» → replace with «- **Direct segment handoffs are never retried; QStash handoffs are retried by QStash only.** Since `147d95d` a handoff goes through QStash with `Upstash-Retries: 2` (`src/server/clients/qstash.ts:182`), each delivery fenced by the continue route's claim check, and the sender reports `handed-off` once QStash accepts it; an undeliverable one is settled by a failure callback (WP3). A direct handoff request has a 20 s timeout (`src/app/api/chat/drive-run.ts:32`);»
+  2. anchor «and a failed segment handoff is never retried automatically.» → replace with «and a failed direct segment handoff is never retried automatically; a QStash handoff is retried only by QStash, at most twice, and fenced by the continue route (7.5).»
+  3. anchor «A failed segment handoff posts a notice and is never retried (`drive-run.ts:205-215`; `SEGMENT_NOTICES.handoffFailed`).» → replace with «A failed direct segment handoff posts a notice and is never retried (`drive-run.ts:205-215`; `SEGMENT_NOTICES.handoffFailed`); a QStash handoff (`147d95d`) is retried twice by QStash, and one that never arrives leaves the chat busy until `RUN_STALE_MS` and a cron job locked until the next daily sweep.»
+  4. anchor «- QStash retries (`Upstash-Retries: 3`, `qstash.ts:64`) apply to legacy prompt jobs and to the brief's optional one-shot,» → replace the whole line with «- QStash retries apply to job fires (`Upstash-Retries: 3`, `qstash.ts:69`), whose claim makes a retried delivery a no-op while the job is locked, and since `147d95d` to segment handoffs (`Upstash-Retries: 2`, `:182`), which the continue routes fence; QStash never starts the M2 executor (D15, O8).»
+  5. anchor «its handoff request times out at 20 s, inside both the 5-minute conversation window and the 10-minute cron window.» → replace with «its direct handoff request times out at 20 s, inside both the 5-minute conversation window and the 10-minute cron window; a QStash handoff can arrive up to about 2 min 40 s after publish (retries at about 12 s and 2 min 28 s, https://upstash.com/docs/qstash/features/retry), and `handOffRun` and `handOffCronLock` refuse it once the claim has moved.»
+  6. anchor «local test scripts send `CRON_SECRET` from `.env`.» → insert after, as a new bullet on the next line: «- **QStash handoff failures.** `publishSelfPost` (`src/server/clients/qstash.ts:172-186`) sets `Upstash-Failure-Callback` to a signature-verified route that settles the chain as `handoffFailed` (chat: the notice and the claim released; cron: `finalizeFailure` and the lock released; Telegram: the pause notice), per https://upstash.com/docs/qstash/features/callbacks. The chat and cron continue routes answer 200 with `{ continued: false }` for a stale or stopped claim instead of 409, and the chat route clears a stop marker left on the previous claim (`markRunEnded`, `agent/run-registry.ts:138-163`), so a Stop that lands between publish and delivery no longer leaves the chat busy for 5 minutes.»
+
+
+#### JR2A-10: QStash fires bypass the per-account queue, and a queued job's history window takes in the previous job's turns
+
+Covers: from F-RT-10
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: reliability
+- Plan location: 4.1 960; 9.1 4534; 4.2 item 10 981.
+- What I checked: `src/app/api/cron/trustclaw/route.ts:171-207` (only the sweep builds `queueList`); `src/app/api/cron/qstash/route.ts:78-84` (`runSingleCronJob` with no queue); `src/server/cron/dispatch.ts:23-29` (lookahead 0 with QStash, so production's fires are almost all QStash's), `:43-48` (the queue exists because a burst of one account's jobs hit the provider's rate limit together); `src/server/cron/run-single-job.ts:356` (`historySince: now - 60 s`); `agent/context/build-context.ts:132-143` (only unanswered turns are dropped). The SDR schedule (`docs/sdr-go-live.md:9-11`) has overlapping runs of one account (6:00 to 8:30 outbound beside the 7:15 hourly watch).
+- Reasoning: CLAUDE.md's "one account's jobs run one at a time" holds only on the sweep path; production runs the other path. Re-publishing a fire whose instance holds a fresh job lock restores the queue's intent without a new table. The history window should start at the run's own first row.
+- Fix to apply:
+  1. anchor «| QStash fires bypass the worker | `qstash/route.ts:78-84` | 0 | 9.1 |» → replace with «| QStash fires bypass the worker and each account's queue, so one account's jobs run concurrently again on the production path (`d04bbb9` builds queues only in the sweep) | `qstash/route.ts:78-84`; `src/server/cron/dispatch.ts:43-100` | 0 | 9.1 |»
+  2. anchor «explicit BullMQ options (`lockDuration`, `maxStalledCount: 0`; `src/server/clients/job-queue.ts:132-138`); a worker boot self-check.» → insert after, as a new bullet (after JR2A-8's): «- The QStash route re-publishes a fire 2 minutes later, without running it, while another job of the same instance holds a fresh lock, so one account's jobs run one at a time on the QStash path as on the sweep's queue (`src/server/cron/dispatch.ts:43-48`); a cron run loads history from its own first user row, not from 60 s before it starts (`src/server/cron/run-single-job.ts:356`), so a queued job never reads the previous job's turns.»
+  3. anchor «Orphaned runs never count toward auto-pause, QStash fires bypass the worker,» → replace with «Orphaned runs never count toward auto-pause, QStash fires bypass the worker and each account's queue,»
+
+
+#### JR2A-11: `d04bbb9` and `ce4b1d5` shipped items the plan lists as open
+
+Covers: from F-RT-12
+
+- Verdict: ACCEPT
+- Severity (judged): Low
+- Category: partly-shipped
+- Plan location: 3.1 413, 420, 438, 440; 7.1 3438-3440, 3452; 7.5 3551.
+- What I checked: `agent/step-parts.ts:5-31` (`output-error`, `errorText`, `INTERRUPTED_TOOL_ERROR`); `agent/setup.ts:684-688` (`maxRetries: 4`); `agent/run-registry.ts:84-163` and `src/app/api/chat/stop/route.ts:58-71` (DB stop marker); `src/server/radar/tick.ts:250-268` (Radar `sending` reaper); `src/server/api/routers/radar/requestDraft.ts:17`, `:99-133` (100 s budget, claim released; still `after()`); `smoke-break/rounds.ts:97`, `judge.ts:60` (`maxRetries: 1`).
+- Reasoning: Each is shipped as the reviewer says; 7.9 and 7.5 keep only what is still missing.
+- Fix to apply:
+  1. anchor «| Redis flag polled every 1 s, watching this and the previous claim (`drive-run.ts:72-88`) |» → replace with «| a DB stop marker (the claim minus 1 ms) polled every 1.5 s, plus a Redis flag where Redis works, watching this and the previous claim (`ce4b1d5`; `agent/run-registry.ts:84-131`; `drive-run.ts:249-259`) |»
+  2. anchor «only the AI SDK default of 2 retries on the same model applies (`node_modules/ai/dist/index.d.ts:652-654`).» → replace with «agent runs retry 4 times on the same model since `d04bbb9` (`agent/setup.ts:688`).»
+  3. anchor «4. A tool call with no result is stored as `input-available` with output `{}` (`step-parts.ts:23-31`),» → replace the whole line with «4. Since `d04bbb9` a failed or interrupted tool call is stored as `output-error` with `errorText` (`step-parts.ts:5-31`), and `reconstructMessages` replays it as `{ error }` (`build-context.ts:266-270`); it carries no error class and no `abandoned` state (7.9).»
+  4. anchor «Stop (`src/app/api/chat/stop/route.ts`) aborts a run in the same process or sets a Redis flag that the driver polls.» → replace with «Stop (`src/app/api/chat/stop/route.ts`) aborts a run in the same process or, since `ce4b1d5`, moves the claim to a stop marker that the driver polls in the database every 1.5 s, with a Redis flag as a fast path where Redis works (`agent/run-registry.ts:84-131`; `src/app/api/chat/stop/route.ts:58-71`).»
+  5. anchor «| The chat agent sets no `maxRetries` and has no fallback (`agent/setup.ts:618-632`) | SDK retries stack on ours; a provider outage fails the run | 7.5, 7.6 (Phase 2) |» → replace with «| The chat agent sets `maxRetries: 4` since `d04bbb9` and has no fallback (`agent/setup.ts:684-688`) | SDK retries stack on ours; a provider outage fails the run | 7.5, 7.6 (Phase 2), starting from 4 |»
+  6. anchor «| Errored tools persist as `input-available` with `{}` (`agent/step-parts.ts:22-31`) | Failures replay as empty successes | 7.9 (Phase 2) |» → replace with «| Shipped `d04bbb9`: a failed or interrupted call persists as `output-error` with `errorText` and replays as `{ error }` (`agent/step-parts.ts:5-31`; `agent/context/build-context.ts:266-270`) | Failures carry no error class and no `abandoned` state | 7.9 (Phase 2): `classifyError` fields and `abandoned` on top of the shipped state |»
+  7. anchor «| Radar executes approved actions inside the tRPC mutation and has no reaper for `sending` rows» → replace the whole line with «| Radar executes approved actions inside the tRPC mutation (`src/server/api/routers/radar/approveAction.ts:11-23`; `radar/actions.ts:461-537`); since `d04bbb9` Radar's tick reaps `sending` rows, released to `approved` when the send never started and `unknown` when `sendingAt` is set (`src/server/radar/tick.ts:250-268`) | A row released to `approved` waits for a person; there is no confirm retry | M2: the protocol extraction gives Radar the confirm retry and moves the shipped reaper into the shared protocol (7.7) |»
+  8. anchor «| Radar's `requestDraft` runs an unsegmented `runAgent` in `after()` (`src/server/api/routers/radar/requestDraft.ts:93-117`) |» → replace the whole line with «| Radar's `requestDraft` runs an unsegmented `runAgent` in `after()` (`src/server/api/routers/radar/requestDraft.ts:99-133`), aborted at 100 s with its claim released since `d04bbb9` (`:17`, `:103-107`) | A draft that needs more than 100 s fails with a notice instead of being killed | Not planned in Phase 1; Radar-only, behind its flag (D35; 7.16) |»
+  9. anchor «Today the AI SDK's default `maxRetries: 2` is active on every call except the Radar judge, meeting prep and the brief's mail sorting, which set 0, and the smoke break, which sets 1» → replace with «Since `d04bbb9` every agent run sets `maxRetries: 4` (`agent/setup.ts:688`), and the AI SDK's default of 2 applies to the other calls except the Radar judge, meeting prep and the brief's mail sorting, which set 0, and the smoke break, which sets 1»
+  10. anchor «and `src/server/office/smoke-break/run.ts:236`, `:438` at `bb9c90c`)» → replace with «and `src/server/office/smoke-break/rounds.ts:97`, `judge.ts:60`)»
+
+
+#### JR2A-12: On Vercel without QStash or the worker, `d04bbb9`'s lookahead runs a brief up to 23 hours early
+
+Covers: from F-RT-13; merged: F-V31-10
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Low
+- Category: correctness
+- Plan location: 5.3.8 late rule 1889; WP10 5630; table T row 1 (handled in JR2A-1).
+- What I checked: `src/server/cron/dispatch.ts:17-41` (23-hour lookahead only when on Vercel with neither QStash nor the worker; `nextRunAfterRun`), `:102-124` (`releaseQueuedJob` recomputes `nextRunAt` without the brief offset); `src/app/api/cron/trustclaw/route.ts:90-117` (claims `nextRunAt <= now + lookahead` and runs at once); `run-single-job.ts:704`, `:754` (`nextRunAfterRun` in finalize).
+- Reasoning: Not production (which has QStash), but every CLI fork on Vercel without QStash would post the wrong day's brief. The late rule catches late briefs only. Table T's row 1 text is fixed in JR2A-1; WP10 gains the exclusion and the new `nextRunAt` writers.
+- Fix to apply:
+  1. anchor «On a deployment with only the daily sweep, the promised window is the sweep's hour, so the sweep itself is on time.» → replace with «On a deployment with only the daily sweep, the promised window is the sweep's hour, so the sweep itself is on time; since `d04bbb9` that sweep also claims every job due within the next 23 hours and runs it at once (`src/server/cron/dispatch.ts:17-29`, `src/app/api/cron/trustclaw/route.ts:90-117`), which would run a 07:00 Berlin brief the afternoon before, so `assistant_brief` jobs are excluded from the lookahead and `prepareBriefRun` takes its day from the claimed occurrence (WP10).»
+  2. anchor «`src/app/api/cron/trustclaw/route.ts:117` and `:209`: `nextRunAt` comes from `nextRunAtFor(job)`, so the offset holds on every later day, not only the first.» → replace with «`src/app/api/cron/trustclaw/route.ts:117` and `:209`: `nextRunAt` comes from `nextRunAtFor(job)`, so the offset holds on every later day, not only the first; so do the writers `d04bbb9` added, `nextRunAfterRun` (`src/server/cron/dispatch.ts:33-41`, called at `run-single-job.ts:704` and `:754`) and `releaseQueuedJob` (`dispatch.ts:102-124`). `runCronSweep` keeps the 23-hour lookahead for `agent` jobs only, and `prepareBriefRun` takes its day from the claimed occurrence (`scheduledFor`).»
+
+
+#### JR2A-13: QStash now carries Telegram text and the machine secret, and triggers runs; the processor inventory says otherwise
+
+Covers: from F-RT-14
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Low
+- Category: privacy
+- Plan location: 6.6 3264; 6.1 3127 (fixed in JR2A-6).
+- What I checked: `src/app/api/telegram-webhook/telegram-segment.ts:269-289` (body holds `text`, `chatId`, `sentText`); `qstash.ts:183`; Radar tick install (`src/server/radar/schedules.ts:32-60`, `src/app/api/radar/scan/route.ts:69`) and its publish step (`src/server/radar/tick.ts:604-612`). Telegram answers 503 in production (14.4), so the text point is latent; the secret and the triggers are live.
+- Reasoning: The inventory row is wrong today. The reviewer's "carry ids only" alternative is adopted as the WP3 change (JR2A-6 fix 4), which shrinks what Upstash stores.
+- Fix to apply:
+  1. anchor «| Upstash Redis and QStash (cloud) | stream buffers, segment claims, BullMQ job payloads (ids only for sends), QStash bodies for legacy prompt jobs |» → replace with «| Upstash Redis and QStash (cloud; QStash in production since 2026-10-30) | stream buffers, segment claims, BullMQ job payloads (ids only for sends), QStash bodies: job ids for every fire, chat and cron handoff ids, Telegram continuation bodies with the user's message text and chat id until WP3 makes them ids only (`src/app/api/telegram-webhook/telegram-segment.ts:269-289`), and the forwarded `CRON_SECRET` header until Phase 0 |»
+
+
+#### JR2A-14: QStash is a silent single point of failure, and its plan tier is unknown
+
+Covers: from F-RT-15
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: reliability
+- Plan location: 7.1 3447; 15 (new row); O7.
+- What I checked: `src/server/clients/qstash.ts:78-85`, `:97-101`, `:305-319` (failures logged and swallowed; `publishSelfPost` returns false and the caller falls back to a direct self-call); `git show 485cbf6` (one SDR task "missed every run on Nov 3" without any alert); Upstash pricing (Free 1,000 a day, retries billed). Production's Upstash plan is UNVERIFIED.
+- Reasoning: Every fire and handoff now depends on QStash, and both failure modes are invisible; 7.1 schedules the alert for M2 and Phase 2, which is too late for a live dependency. The tier is an owner call, folded into O7.
+- Fix to apply:
+  1. anchor «| `scheduleNextFire` logs and swallows QStash failures (`src/server/clients/qstash.ts:72-78`, `:91-95`) |» → replace the whole line with «| `scheduleNextFire` and `publishQstashMessage` log and swallow QStash failures (`src/server/clients/qstash.ts:78-85`, `:97-101`, `:305-319`) | Silent fall-back: a fire waits for the 14:00 UTC sweep (a scheduled task missed every run on 2026-11-03 this way, `485cbf6`), and a handoff falls back to a direct self-call that Vercel ends after about five segments | M1: a QStash publish-failure and usage counter in the status script with an owner alert (O7); 7.10 (Phase 2: `OpsEvent`) |»
+  2. anchor «| One shared `CRON_SECRET` starts agent runs, and previews address production | Medium / high |» → replace with «| QStash is a silent single point of failure for scheduling and long runs: publish failures and quota refusals fall back without a signal | Medium / medium | A publish-failure and usage counter with an owner alert (M1); a failure callback for handoffs (WP3); the daily sweep as backstop; the plan tier (O7) |
+| One shared `CRON_SECRET` starts agent runs, and previews address production | Medium / high |»
+
+
+#### JR2A-15: QStash handoffs made the 30-segment spend multiplier real
+
+Covers: from F-RT-16
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: security (cost)
+- Plan location: Appendix B 17; 4.2 item 3.
+- What I checked: `git show 147d95d` (chains died at about five segments before it); `agent/run-segments.ts:15-20` (30 segments); `docs/sdr-go-live.md:32` (about 1.2M tokens per outbound run, 12M-15M a day on the owner's own instance).
+- Reasoning: The status change is true and belongs in the finding. "Make the per-run budget the first Phase 0 item" is a sequencing call already covered by WP0 0.6; not adopted as a plan edit.
+- Fix to apply:
+  1. anchor «The web limiter counts the first request only; Telegram, WhatsApp, cron and continuations have no limit |» → replace with «The web limiter counts the first request only; Telegram, WhatsApp, cron and continuations have no limit. Live in full since `147d95d` (2026-10-30): on Vercel a chain of direct self-calls had ended with 508 after about five segments, and QStash handoffs now let a chat, cron or Telegram run reach all 30 |»
+  2. anchor «and segments let one message or cron fire chain 30 segments (findings 3, 17).» → replace with «and segments let one message or cron fire chain 30 segments, which QStash handoffs made reachable in production on 2026-10-30 (findings 3, 17).»
+
+
+#### JR2A-16: Agent passes replaced the feed token; every v3.1 sentence about the token, the canonical wording
+
+Covers: from F-V31-16 rows 25, 3225, 3310, 3316, 3329, 4156, 4259, 4473, 4568, 5072, 5691; merged: F-V31-7 (pass half), F-V31-8 (limiter half), F-SP-14, F-SP-15 (the 6.4 sentence JR2B-22 asks for), F-MEM-8, F-MEM-9, F-MEM-10; sent here by JR2B-31
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: correctness / privacy
+- Plan location: memo 25; 6.4 3225; 6.7 3310, 3313, 3316, 3329; 8.x 4156, 4259, 4473; 9.1 Spend; 9.3 4568; AC12.5 4860; WP0 5072; WP11 5657, 5658, 5691; WP14 5773; 11.6.6 9363, 9369, 9376; WP53 9745, 9747.
+- What I checked: `prisma/migrations/20261029090000_office_spaces/migration.sql:1-40` (creates `office_agent_pass`, copies each feed token into a pass, drops `office_feed.tokenHash` and `tokenHint`); `prisma/schema.prisma:1390-1414` (`OfficeFeed`, no token), `:1572-1589` (`OfficeAgentPass`, cascades only from `User`); `src/server/office/agent-pass.ts:11-142` (sha256, scopes `report`/`read`, 90-day idle expiry, 5 s interval, revoke); `src/server/api/routers/office/createAgentPass.ts:8-15` (no per-user cap); `src/server/office/memory-ingest.ts:41-43` (`minIntervalMs: 0`), `:96-144` (`mirrorMemoryItems`); `memory-payload.ts:10-11` (100 items, 2 MB); `src/app/api/office/feed/route.ts:34-56` (`mirrorLinesIntoSpaces` runs outside `if (instance)`); `src/app/api/office/memory/route.ts:29-36`; `deleteInstance.ts:6-48` (touches neither `office_feed` nor passes); `src/server/office/spaces/bot-lines.ts:20-70`. `feed-token.ts` still exists and supplies the hashing (`agent-pass.ts:4`).
+- Reasoning: Every "deleting `office_feed` revokes the token" sentence is false since `d12bb83`, so WP11 as written would leave every pass valid after a reset, and a later push would recreate the feed row, write `gb_*` items and mirror lines into spaces. The memory route has no limit at all, and a per-pass key multiplies with unlimited passes, so limits key on the user. The blast radius now crosses tenants through spaces with sharing on. Classification of `gb_*` (taint) is R2-B's; this verdict changes only credentials, limits, writers and deletion.
+- Fix to apply:
+  1. anchor «with a per-user `office_` token stored as a sha256 hash (`OfficeFeed`)» → replace with «with an agent pass (`office_agent_pass`, `d12bb83`: any number per user, created in Office › Bring an agent, shown once, sha256 only, scope `report`, expiring 90 days after last use, revocable; `src/server/office/agent-pass.ts:11-142`), which since `fea0124` also pushes up to 100 items per call into the user's collection (`POST /api/office/memory`)»
+  2. anchor «| `office_` feed tokens (one per user; only the sha256 is stored, `OfficeFeed.tokenHash`, `src/server/office/feed-token.ts`) | app |» → replace the whole line with «| Agent passes (`office_agent_pass`, `d12bb83`: any number per user, sha256 only, scope `report` with `read` reserved, expiring 90 days after last use, revocable; `src/server/office/agent-pass.ts:11-142`) | app | push bot status into that user's Office floor and HydraDB collection, and up to 100 items per call into the collection as `gb_*` documents (`POST /api/office/memory`); a pass also writes into other tenants' context: lines it pushes reach every space where the user seated that bot with sharing on (`src/server/office/spaces/bot-lines.ts:20-37`), where other members' `space_search`, space nights and morning emails read them | revoke in Office › Agents you brought; one pass per agent |»
+  3. anchor «the user's `office_feed` row (keyed by the user: its pushed snapshot and a feed token that still authenticates)» → replace with «the user's `office_feed` row (its pushed snapshot) and `office_agent_pass` rows (keyed by the user: every pass still authenticates, and a push re-creates `office_feed`, writes `gb_*` items into whatever instance the user has and mirrors lines into every space with a sharing seat, `src/app/api/office/feed/route.ts:34-56`), the user's memberships, seats and shared items in other people's spaces, and the spaces the user owns with their collections (`prisma/schema.prisma:1458-1589`)»
+  4. (Dropped to avoid a double edit: JR2B-16 fix 2 replaces this tombstone sentence and adds `mirrorMemoryItems` and the Spaces writers.)
+  5. anchor «and the user's `office_feed` row (which revokes its feed token) included.» → replace with «and the user's `office_feed` row included; every `office_agent_pass` of the user is revoked first, because passes are keyed by the user and survive the instance (`prisma/schema.prisma:1572-1589`), and the user's shared items leave every space collection (6.7's Spaces paragraph).»
+  6. anchor «8. Delete the Postgres rows, including `User`, `Account`, `Session` and `office_feed`.» → replace with «8. Delete the Postgres rows, including `User`, `Account`, `Session`, `office_feed` and `office_agent_pass`.»
+  7. anchor «`office_feed`, one row per user: the feed token's sha256 and the latest pushed snapshot (`0f9097f`)» → replace with «`office_feed`, one row per user: the latest pushed snapshot (`0f9097f`); its token columns moved to `office_agent_pass` in `20261029090000_office_spaces`»
+  8. anchor «the Office feed's lookup by token hash (`src/app/api/office/feed/route.ts`, `src/server/office/ingest-feed.ts`);» → replace with «the agent-pass lookup by token hash (`authenticateAgentPass`, `src/server/office/agent-pass.ts:63-74`) for the feed route (`src/app/api/office/feed/route.ts`, `src/server/office/ingest-feed.ts`), which switches to the tenant client once the pass resolves the user;» (JR2B-15 fix 2 adds the memory route and the Spaces paths to the same list.)
+  9. anchor «and the user's `office_feed` row, which revokes its feed token;» → replace with «and the user's `office_feed` row, every `office_agent_pass` of the user revoked;»
+  10. anchor «`feed-token.ts`, `ingest-feed.ts`), `src/app/api/office/feed/route.ts`, `office_feed`, the `office_status` tool» → replace with «`feed-token.ts`, `agent-pass.ts`, `ingest-feed.ts`, `memory-ingest.ts`), `src/app/api/office/feed/route.ts`, `src/app/api/office/memory/route.ts`, `office_feed`, `office_agent_pass`, the `office_status` tool»
+  11. anchor «`office_feed` under RLS and in deletion (WP14, WP11);» → replace with «`office_feed` and `office_agent_pass` under RLS and in deletion, passes revoked (WP14, WP11);»
+  12. anchor «the feed's `office_*` documents tainted and under the tombstone (WP5, WP11); a limiter on the feed route (WP0);» → replace with «the feed's `office_*` documents tainted and under the tombstone (WP5, WP11); limiters on the feed and memory routes keyed per user (WP0; the feed has 5 s per pass today, `agent-pass.ts:91-101`, the memory route none);»
+  13. anchor «the Bot Office feed and its token, Assistant settings)» → replace with «the Bot Office feed snapshot and the user's agent passes (revoked), Assistant settings)»
+  14. anchor «| `office_feed` | `office-feed:<hashOfficeToken(token)>` | 60 per 10 min (proposed) |» → replace the whole line with «| `office_feed` | `office-feed:<userId>` (a user can hold several passes) | 60 per 10 min (proposed); today 5 s per pass (`src/server/office/agent-pass.ts:91-101`) | `src/app/api/office/feed/route.ts:16-26`, before `ingestFeedPush`: each push is up to 1 MB, a HydraDB write on the deployment key and a mirror into every space with a sharing seat |» (JR2B-22 fix 1 adds the `office_memory` and `space_smoke_break_now` rows.)
+  15. anchor «- `generate_image` gets a per-instance daily cap.» → insert after, as a new bullet on the next line: «- The Bot Office feed and memory routes are limited per user, not per pass (`office-feed:<userId>`, `office-memory:<userId>`, WP0), and a user holds at most 10 live agent passes (`src/server/api/routers/office/createAgentPass.ts:8-15`).»
+  16. anchor «the user's `office_feed` row (its pushed snapshot and its feed token, which then stops authenticating)» → replace with «the user's `office_feed` row (its pushed snapshot) with every `office_agent_pass` of the user revoked, so no outside agent writes into the account afterwards»
+  17. (Dropped to avoid a double edit: JR2B-16 fix 3 appends `mirrorMemoryItems` and the Spaces writers to this WP11 list; its citations are marked `at bb9c90c` and stay correct.)
+  18. anchor «deletes the user's `office_feed` row (keyed by the user, so the instance cascade misses it and its feed token would keep authenticating; `prisma/schema.prisma:1382-1403` at `bb9c90c`;» → replace with «deletes the user's `office_feed` row and revokes every `office_agent_pass` of the user (both keyed by the user, so the instance cascade misses them and the passes would keep authenticating; `prisma/schema.prisma:1390-1414`, `:1572-1589`;»
+  19. anchor «the Bot Office feed's lookups by token hash (`src/app/api/office/feed/route.ts`, `src/server/office/ingest-feed.ts`, at `bb9c90c`)» → replace with «the agent-pass lookups by token hash (`src/server/office/agent-pass.ts`, `src/app/api/office/feed/route.ts`, `src/server/office/ingest-feed.ts`, `src/app/api/office/memory/route.ts`, `src/server/office/memory-ingest.ts`), each switching to the tenant client once the pass resolves the user, and the Spaces files (8.2.3)»
+  20. anchor «and the instance and the user's `office_feed` row (which revokes the Bot Office feed token) are deleted, keeping the login.» → replace with «and the instance and the user's `office_feed` row are deleted and every `office_agent_pass` of the user is revoked, keeping the login.»
+  21. anchor «Bot Office feed push, smoke-break job and HydraDB write refuses the instance» → replace with «Bot Office feed or memory push (every agent pass of the user is revoked here), smoke-break or space smoke-break job and HydraDB write refuses the instance»
+  22. anchor «the Bot Office's `office_feed` row (its feed token and pushed snapshot, `prisma/schema.prisma:1382-1403` at `bb9c90c`)» → replace with «the Bot Office's `office_feed` row (its pushed snapshot) and `office_agent_pass` rows (`prisma/schema.prisma:1390-1414`, `:1572-1589`), and the user's space memberships and owned spaces once the Spaces step (6.7's Spaces paragraph, step 7a) has run»
+  23. anchor «then deletes the instance and the user's `office_feed` row and keeps the user.» → replace with «then deletes the instance and the user's `office_feed` row, revokes the user's agent passes and keeps the user.»
+  24. anchor «`src/app/api/office/feed/route.ts` (the push and its `after()` mirror, `:31-45` at `bb9c90c`)» → replace with «`src/app/api/office/feed/route.ts` (the push and its `after()` mirrors, `:34-56`) and `src/app/api/office/memory/route.ts` (`:29-36`)»
+
+
+#### JR2A-17: Spaces outlive every deletion path
+
+Covers: from F-V31-7 (Spaces half); same finding as JR2B-16 (F-SP-8)
+
+- Verdict: MERGED into R2-B (JR2B-16), plus one complementary pointer
+- Severity (judged): as JR2B-16
+- Category: privacy
+- Plan location: WP11 `deleteInstance` steps (5687-5695).
+- What I checked: `src/server/api/routers/trustclaw/deleteInstance.ts:6-48` (no Spaces row, no space collection); `prisma/schema.prisma:1458-1567` (space rows cascade only from `User` or `OfficeSpace`; `office_space_item` has no user relation); `src/server/api/routers/office/spaces/leave.ts:8-20` (an owner cannot leave, and `routers/office/spaces/` has no delete procedure); `src/server/office/spaces/items.ts:181` (`deleteSpaceItem`); `src/server/office/spaces/smoke-break.ts:283-286` (`emailTo`). Pass revocation, the agent-pass half of F-V31-7, is JR2A-16.
+- Reasoning: JR2B-16 already adds 6.7's Spaces paragraph, the Spaces writers to both tombstone lists and 11.6.6 step 7a, on the same facts. WP11's own `deleteInstance` step list, which implementers follow, still lacks the step, so one pointer is added and nothing else.
+- Fix to apply:
+  1. anchor «3. purge HydraDB with the instance's target (`purgeInstanceFromHydra` takes the `HydraTarget`, WP17);» → insert after, as a new step on the next line: «  3a. run the Spaces step of 6.7's Spaces paragraph: the user's shared items strict-deleted from every space collection, seats and memberships deleted, owned spaces deleted with their collections, jobs and nights after the members are told, and the user's address removed from other space nights' `emailTo`; `deleteInstance` reaches none of these rows today (`src/server/api/routers/trustclaw/deleteInstance.ts:6-48`; `prisma/schema.prisma:1458-1567`);»
+
+
+#### JR2A-18: RLS has no group for `office_agent_pass`; the Spaces tables follow JR2B-15
+
+Covers: from F-V31-2; merged: F-MEM-9 (the pass table's group, sent here by JR2B-31); the `office_space*` half is MERGED into R2-B (JR2B-15)
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: correctness / security
+- Plan location: 8.2.3 4255; WP14 5769; migration 2 SQL 6640-6646.
+- What I checked: plan 4253-4257 (no `office_agent_pass` and no `office_space*` table in any group); `prisma/schema.prisma:1572-1589` (`office_agent_pass.userId`, cascade from `User`); `src/server/office/agent-pass.ts:63-74` (lookup by token hash before any session), `:126-145` (revoke and list by `userId`); for Spaces, `src/server/office/spaces/load-space.ts:50-72` and `smoke-break.ts:105-146`, `:263` (cross-member reads by design).
+- Reasoning: At the cutover `office_agent_pass` would either refuse every pass or pass the RLS check unprotected, the round-1 `office_feed` failure mode; a design that breaks shipped behaviour, so high. It is user-keyed, so it joins the `userId` group, with the token lookup on the system client (JR2A-16 fix 8). For the six `office_space*` tables this verdict adopts JR2B-15's membership policies (`app_space_ids()`) with cross-member reads on the system client after `requireSpaceMember`; the "system client only, no grant" row `v31.md` proposed is not applied, so the two verdicts do not conflict.
+- Fix to apply:
+  1. anchor «| Tenant, by `userId` | `composio_claw_instance`, `onboarding_state`, `office_feed` (`0f9097f`) |» → replace with «| Tenant, by `userId` | `composio_claw_instance`, `onboarding_state`, `office_feed` (`0f9097f`), `office_agent_pass` (`d12bb83`) |»
+  2. anchor «`composio_claw_instance`, `onboarding_state` and `office_feed` (`:1382-1403` at `bb9c90c`) key on» → replace with «`composio_claw_instance`, `onboarding_state`, `office_feed` (`:1390-1414`) and `office_agent_pass` (`:1572-1589`) key on»
+  3. anchor «ALTER TABLE "onboarding_state" ENABLE ROW LEVEL SECURITY;» → replace with «ALTER TABLE "office_agent_pass" ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "tenant_isolation" ON "office_agent_pass"
+  USING ("userId" = app_user_id()) WITH CHECK ("userId" = app_user_id());
+ALTER TABLE "onboarding_state" ENABLE ROW LEVEL SECURITY;»
+
+
+#### JR2A-19: The space smoke break: a send from every member's Gmail, on by default, startable by any member, on the owner's keys
+
+Covers: from F-V31-1; merged: F-V31-14 (a) and (b); same cluster as JR2B-17 (F-SP-9), whose texts this verdict adopts
+
+- Verdict: ACCEPT-MODIFIED; the owner questions are recorded as extensions of O5 and O6 (OWNER-DECISION, no new number)
+- Severity (judged): High
+- Category: security (unattended outward action) / owner-decision
+- Plan location: memo 31; 4.2 item 12 983; O5, O6 14063-14064; 9.1 4509, 4519; 9.4 items 1 and 9 4576, 4584; WP0 limiter table 5073; 6.6 3260; 6.9 3351; table K 3847, 3853, 3857, 6998, 7003; Appendix B 35.
+- What I checked: `src/server/office/spaces/smoke-break.ts:105-146` (the owner's instance, the owner's `anthropicApiKey`, `availableBotVoices` on the owner's instance), `:230-241` (the judge with the owner's Claude voice and `JUDGE_VOICES`), `:257-272` (`sendGmail(member.userId, { to: member.user.email })` for every member with `emailIdeas`); `src/server/office/smoke-break/send-email.ts:9-38` (each member's own Composio Gmail connection); `prisma/schema.prisma:1462` (`smokeBreakEnabled` default true), `:1483` (`emailIdeas` default true); `src/server/api/routers/office/spaces/create.ts:27` (job enabled at creation); `runSmokeBreakNow.ts:12-37` (any member; with the switch off it reuses the disabled job, and when none exists it calls `syncSpaceSmokeBreakJob(spaceId, true)`, which creates an enabled nightly job, `smoke-break-job.ts:36-71`); `src/server/cron/dispatch-now.ts:9-29` ("Paused jobs stay runnable"); `src/server/cron/run-single-job.ts:329-340` (no gate and no switch check at run time); `docs/spaces-consensus.md:53`, `:67` (the panel the owner adopted chose one email per member from their own Gmail). `SMOKE_BREAK_ENABLED` exists only in the plan.
+- Reasoning: Member B's click makes member C's account send mail and spends owner A's Anthropic key and the deployment's house keys; recipient and template are fixed in code, so it is not exfiltration (high, not critical). **Relation to O5 and O6: extend them, no new O.** O5's options (a code-fixed send-to-self exception, a Gmail draft, off) and O6's (the chosen model, or fixed voices behind a consent that names them) are the same options for a space night, applied per member; what is new (who may start a send from another member's account, whether the email is opt-in, whose consent and keys cover other members' content) are sub-questions of those two rows. JR2B-17 records them the same way, so this verdict adopts its memo sentence (fix 1), its 4.2 item 12 append (fix 2), its 9.1 bullet (fix 3), its O5 and O6 question texts (fixes 5 and 6) and its WP0 row (JR2B-22 fix 1), and adds only what they lack: recommendations for the two extensions, the inventories, table K and 9.4 wording, and finding 35's widening. The enabled-job fact goes into the merged Appendix B row (JR2A-25). Members shaping the night's content through shares and bot lines (taint) is MERGED into R2-B.
+- Fix to apply:
+  1. anchor «`systemPausedAt` and the user's pause, and counted in `outward_sends`. |» → replace with «`systemPausedAt` and the user's pause, and counted in `outward_sends`. For a space's night, the same per member, plus: the email is opt-in, asked at join (`emailIdeas` default false, `prisma/schema.prisma:1483`), and only the scheduled job and the space owner start a night, so another member's click never sends from someone else's account. |»
+  2. anchor «On the hosted cloud every voice also passes O1's training filter. |» → replace with «On the hosted cloud every voice also passes O1's training filter. For a space's night: only voices every current member has consented to, else the space owner's chosen model alone; the space owner's Claude key is used only when the owner chose that voice, and the house voices count toward O2's owner budget. |»
+  3. anchor «`syncSourceNow`, `prepareMeetings`, Radar's `requestDraft` and `office.runSmokeBreakNow`.» → replace with «`syncSourceNow`, `prepareMeetings`, Radar's `requestDraft`, `office.runSmokeBreakNow` and `office.spaces.runSmokeBreakNow`.»
+  4. anchor «the smoke break's fixed DeepSeek and Kimi voices see memory, knowledge and Radar content |» → replace with «the smoke break's fixed DeepSeek and Kimi voices see memory, knowledge and Radar content, and each space's night sends every member's shared content to the same voices and to the space owner's Claude key (`src/server/office/spaces/smoke-break.ts:144-146`, `:230-241`) |»
+  5. anchor «and the smoke break whenever they run on a house slot (`src/server/office/smoke-break/run.ts:51-61` at `bb9c90c`)» → replace with «and the smoke break and each space's night whenever they run on a house slot (`src/server/office/smoke-break/rounds.ts:36-143`, `judge.ts:22-80`; `src/server/office/spaces/smoke-break.ts:193-241`)»
+  6. anchor «`MOONSHOT_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` (`src/env.ts:73-75`)» → replace with «`MOONSHOT_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` (`src/env.ts:80-82`)»
+  7. anchor «(`src/server/cron/run-single-job.ts:250-256` at `bb9c90c`), the smoke-break branch (`:239-242`, for Assistant users;» → replace with «(`src/server/cron/run-single-job.ts:343-372`), the smoke-break branches (`:319-341`; the space night checks each member before that member's email; for Assistant users;»
+  8. anchor «the smoke break of an Assistant user runs only under a provider consent (owner, O6).» → replace with «the smoke break of an Assistant user runs only under a provider consent (owner, O6), and a space night only under the consents O6 settles for it.»
+  9. anchor «| No smoke-break job runs or is created; the switch's default is open (owner, O5) |» → replace with «| No `office_smoke_break` or `office_space_smoke_break` job runs or is created, and neither Free time now starts one; the switch's default is open (owner, O5) |»
+  10. anchor «No smoke-break job runs or is created, for any user;» → replace with «No `office_smoke_break` or `office_space_smoke_break` job runs or is created, for any user or space;»
+  11. anchor «chat continues; the smoke break's email is skipped. From Phase 2» → replace with «chat continues; the smoke break's email and the user's copy of every space night's email are skipped. From Phase 2»
+  12. anchor «the smoke break's email is skipped; chat continues |» → replace with «the smoke break's email and the user's copy of every space night's email are skipped; chat continues |»
+  13. anchor «the brief job, the smoke-break job, the Sources sweeper» → replace with «the brief job, the smoke-break job, the space smoke-break job (per member, before that member's email), the Sources sweeper»
+  14. anchor «no gate, kill switch, ledger or consent applies |» → replace with «no gate, kill switch, ledger or consent applies. Wider since `d12bb83`: each space's night sends the same way from every member's Gmail (finding 48) |»
+  Note to the lead: "finding 48" in fix 14 is R2-B's space-night row (JR2B-17 fix 7, with JR2A-25 fix 1's clause); use its final number.
+
+
+#### JR2A-20: The space night reads the owner's own seats as "mine" and leaks their unshared work
+
+Covers: from F-V31-11
+
+- Verdict: ACCEPT
+- Severity (judged): Low
+- Category: privacy
+- Plan location: 9.1 (no item for it).
+- What I checked: `src/server/office/spaces/smoke-break.ts:137` (`loadSpaceOffice(space.ownerUserId, space.id)`); `load-space.ts:79-99` (`mine` makes the owner's seats `open`, exposing `currentTask`, `waitingOn` and `recentActivity` whatever `shareWork` says); `smoke-break/prompts.ts:8-22` (`describeOffice` puts `currentTask` and `waitingOn` into every prompt); the write-up goes to every member. JR2B-17's 9.1 bullet does not cover it.
+- Reasoning: It breaks the "safe card unless `shareWork`" rule `docs/bot-office.md` promises; the owner's own data, so low.
+- Fix to apply:
+  1. anchor «inherits the `telegram.ts` preview fix above.» → insert after, as a new bullet on the next line: «- The space night reads every seat, the owner's included, as a non-owner would: the headline only unless `shareWork` is on (`src/server/office/spaces/smoke-break.ts:137`, `src/server/office/spaces/load-space.ts:79-99`), so the owner's unshared tasks never reach the write-up every member receives.»
+  2. Appendix B row 42 (JR2A-25).
+
+
+#### JR2A-21: 9.1's smoke-break items: the job fix is now one argument, and the once-a-day guard must exclude space nights
+
+Covers: from F-V31-12
+
+- Verdict: ACCEPT
+- Severity (judged): Low
+- Category: partly-shipped / correctness
+- Plan location: 9.1 4519.
+- What I checked: `src/server/office/load-office.ts:164-169`, `:212-213` (`ensureJob` option, `d12bb83`), `:233-239` (`loadOfficeForInstance` passes no option); callers `agent/tools/office-status.ts:20` and `smoke-break/run.ts:123`; `src/server/office/spaces/smoke-break.ts:148-157` (space nights are `office_smoke_break` rows on the owner's instance with `spaceId` set).
+- Reasoning: As written, the per-`dayKey` guard would find the space night's row and skip the owner's own email.
+- Fix to apply:
+  1. anchor «`office_status` no longer creates its job (job creation moves out of `loadOffice`, `src/server/office/load-office.ts:34-45`, `:203-204` at `bb9c90c`);» → replace with «`office_status` no longer creates its job: `loadOfficeForInstance` (`src/server/office/load-office.ts:233-239`), which `office_status` and the smoke break call, passes `{ ensureJob: false }`, the option `d12bb83` added for Spaces (`:164-169`, `:212-213`), and job creation moves out of `loadOffice`;»
+  2. anchor «(skipped when a row of that day has `emailSentAt`)» → replace with «(skipped when a row of that day with `spaceId: null` has `emailSentAt`, because space nights share the owner's instance, `src/server/office/spaces/smoke-break.ts:148-157`)»
+
+
+#### JR2A-22: The Neon content inventory misses what Spaces store
+
+Covers: from F-V31-13; same finding as JR2B-23 (F-SP-17)
+
+- Verdict: MERGED into R2-B (JR2B-23)
+- Severity (judged): Low
+- Category: privacy (storage rule)
+- Plan location: 8.1 4104.
+- What I checked: `src/server/office/spaces/bot-lines.ts:69`, `:116`; `items.ts:68`; `agent/tools/space-search.ts:65`; `smoke-break.ts:280-286`; `prisma/schema.prisma:1517-1567`.
+- Reasoning: JR2B-23 replaces the same 8.1 sentence with the same columns and the space nights; it states the query as never stored (its JR2B-6 removes it from the log), which is the target state. Applying a second text to the same anchor would conflict, so none is given here.
+- Fix to apply: none here (JR2B-23 fix 1).
+
+
+#### JR2A-23: Stale v3.1 facts: the smoke-break refactor, the fourth `CronJob.kind`, `CronJob.spaceId`, counts and citations
+
+Covers: from F-V31-16 (rows not covered above); merged: F-SP-18
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Low
+- Category: correctness
+- Plan location: per item.
+- What I checked: `git diff --stat bb9c90c..485cbf6` for the cited files; `prisma/schema.prisma:656-692` (CronJob; `kind` `:663`, `spaceId` `:665`), `:697-716` (CronRun); `src/server/office/smoke-break/run.ts:64-83` (voices), `:236-282` (email and Telegram, the Telegram line `:277-282`), `:358-381` (`smoke_*`); `rounds.ts:36-143`; `judge.ts:22-80`; `job.ts:12-13`; `src/server/office/spaces/smoke-break-job.ts:13-14`, `:16-74`; `run-single-job.ts:319-341`, `:349-359`, `:362`, `:590-615`; `agent/tools/index.ts:66-67`, `:72-92`, `:84-86`, `:113-124`; `agent/setup.ts:607-638`; `load-office.ts:32-44`, `:141-146`; 23 files call `after()` at `485cbf6` (22 at `bb9c90c`), and neither Office route sets `maxDuration`; `prisma/migrations/` ends with `20261029090000_office_spaces`, `20261029110000_office_memory_ingest`; `sendGmail`'s importers are `smoke-break/run.ts` and `spaces/smoke-break.ts`. I did not adopt rows whose content is a taint or tool-policy classification (103, 2415-2416, 4581, 5315, 6839, 6844, 10851: R2-B) or the `gb_*` export rows 9339 and 9699 (JR2B-29). Where JR2B-1, JR2B-3, JR2B-17 or JR2B-24 already edit an anchor, the fix here is dropped and says so.
+- Reasoning: Citations into seven moved files and four kind lists are work-package inputs; wrong anchors cost every implementer. "nineteen more" depends on how many Appendix B rows both judges add, so the lead sets that count.
+- Fix to apply:
+  1. (Dropped to avoid a double edit: JR2B-17 fix 1 replaces the memo's line-31 sentence with the two smoke breaks' emails; the lead also updates that line's "nineteen more" to the final count of Appendix B rows after `b949c5a`.)
+  2. anchor «They run behind the same gate, ledger, runner and strict deletes as Gmail's, and like Gmail's they carry no taint and ask no consent.» → insert after, as a new bullet on the next line: «- after `bb9c90c`, at `485cbf6` (2026-11-03): QStash in production (`40c06de`..`485cbf6`): every job fire at its minute through `/api/cron/qstash`, and the chat, cron and Telegram segment handoffs published through QStash with the `CRON_SECRET` bearer forwarded (`147d95d`, `src/server/clients/qstash.ts:172-186`); jobs that finish long runs, a per-account cron queue and a 23-hour sweep lookahead on Vercel without QStash or the worker (`d04bbb9`, `src/server/cron/dispatch.ts:17-100`); Stop through a database stop marker without Redis (`ce4b1d5`); scheduled runs that load only their own answered turns (`e6df571`, `2e517a6`); memory on every run unless the request opts out (`f47bcbb`, `agent/memory-opt-out.ts`); Spaces, a shared brain for a few people with a HydraDB collection per space, `space_search`, a send check after a space read and a nightly space smoke break that emails every member from their own Gmail (`d12bb83`, `087c378`, `src/server/office/spaces/`); agent passes that replace the feed token (`src/server/office/agent-pass.ts`); outside agents pushing items into the owner's collection as `gb_*` documents (`fea0124`, `705dd4d`, `src/app/api/office/memory/route.ts`); and the SDR scheduled tasks (`01ce285`..`5769293`, `docs/sdr-tasks.md`).»
+  3. anchor «(`src/server/office/smoke-break/roster.ts:11-39`, `run.ts:57-61`, `context.ts:109-190`; O6)» → replace with «(`src/server/office/smoke-break/roster.ts:11-39`, `judge.ts:22-26`, `run.ts:64-83`, `context.ts:101`; O6); since `d12bb83` each space's night also sends every member's shared content to the same voices and to the space owner's Claude key (`src/server/office/spaces/smoke-break.ts:144-146`; O6)»
+  4. anchor «(the nightly Bot Office smoke break included, `src/server/office/smoke-break/run.ts:51-61`)» → replace with «(the nightly Bot Office smoke break and each space's night included, `src/server/office/smoke-break/rounds.ts:36-143`, `judge.ts:22-80`, `run.ts:64-83`), the deployment's HydraDB key for `POST /api/office/memory` pushes»
+  5. anchor «`radar_competitors` and `radar_search` (`setup.ts:581-591`, `tools/index.ts:93-104`).» → replace with «`radar_competitors` and `radar_search` (`setup.ts:628-638`, `tools/index.ts:113-124`).» (The `office_status` citation and the `space_search` clause on this line are JR2B-1 fix 8.)
+  6. anchor «`knowledge_ingest` and `knowledge_add_url` stay (`agent/tools/index.ts:46-62`).» → replace with «`knowledge_ingest` and `knowledge_add_url` stay (`agent/tools/index.ts:72-92`); since `f47bcbb` `memory_save` and `memory_search` drop for a request that opts out of memory (`agent/memory-opt-out.ts`).»
+  7. anchor «(`setup.ts:586-591`, `tools/index.ts:93-104`, at `bb9c90c`).» → replace with «(`setup.ts:628-638`, `tools/index.ts:113-124`).» (The `space_search` clause on this line is JR2B-1 fix 9.)
+  8. anchor «**Model.** `CronJob` (`prisma/schema.prisma:636-670`) is recurring only: a `kind` string (`agent`, `assistant_brief` or, since `70524d0`, `office_smoke_break`; `:641`),» → replace with «**Model.** `CronJob` (`prisma/schema.prisma:656-692`) is recurring only: a `kind` string (`agent`, `assistant_brief`, since `70524d0` `office_smoke_break`, and since `d12bb83` `office_space_smoke_break` with `spaceId` set, `:663`, `:665`),»
+  9. anchor «`CronRun` (`:672-692`) keeps a free-text status,» → replace with «`CronRun` (`:697-716`) keeps a free-text status,»
+  10. anchor «by `syncSmokeBreakJob` (`src/server/office/smoke-break/job.ts:12`, `:28-73`) from the first Office load» → append at the end of the line containing it: « Since `d12bb83` `syncSpaceSmokeBreakJob` (`src/server/office/spaces/smoke-break-job.ts:16-74`) also creates one job per space on the space owner's instance, from space creation, the space's settings and any member's Free time now.»
+  11. anchor «(`src/server/api/routers/office/runSmokeBreakNow.ts:17-33` → `src/server/cron/dispatch-now.ts:13-55`, at `bb9c90c`).» → replace with «(`src/server/api/routers/office/runSmokeBreakNow.ts:17-33` → `src/server/cron/dispatch-now.ts:13-55`, at `bb9c90c`), and a space's Free time now, open to any member and runnable while the space's switch is off (`src/server/api/routers/office/spaces/runSmokeBreakNow.ts:14-38`).»
+  12. anchor «Since the Bot Office the per-instance collection also holds three document kinds with no taint tag» → replace with «Since the Bot Office the per-instance collection also holds four document kinds with no taint tag»
+  13. anchor «and `smoke_<id>` (`office_smoke_break`, `src/server/office/smoke-break/run.ts:482-497`).» → replace with «and `smoke_<id>` (`office_smoke_break`, `src/server/office/smoke-break/run.ts:358-381`), and since `fea0124` `gb_<hash>` items that outside agents push (`src/server/office/memory-documents.ts:23-60`). Since `d12bb83` each space has its own collection, `<prefix>space_<spaceId>` (`src/server/office/spaces/access.ts:90-107`).»
+  14. (Dropped: JR2B-1 fix 10 inserts the `space_search` row into this table.)
+  15. anchor «and the Bot Office smoke break (nightly per instance, and on demand through `office.runSmokeBreakNow`) have no limits,» → replace with «the Bot Office smoke break (nightly per instance, and on demand through `office.runSmokeBreakNow`), each space's night (nightly per space, and on demand by any member through `office.spaces.runSmokeBreakNow`) and `POST /api/office/memory` (no interval, `src/server/office/memory-ingest.ts:41-43`) have no limits,»
+  16. anchor «Twenty-two files call `after()` from `next/server` at `bb9c90c`, among them the Bot Office feed, which mirrors pushed bots into HydraDB» → replace with «Twenty-three files call `after()` from `next/server` at `485cbf6`, among them the memory route (`src/app/api/office/memory/route.ts:29-36`, no `maxDuration`) and the Bot Office feed, which mirrors pushed bots into HydraDB and their lines into spaces»; and anchor «(`src/app/api/office/feed/route.ts:31-45`) and sets no `maxDuration`.» → replace with «(`src/app/api/office/feed/route.ts:34-56`) and sets no `maxDuration`.»
+  17. anchor «the Bot Office smoke break sends memory, knowledge and Radar content to DeepSeek and Kimi nightly with no consent |» → replace with «the Bot Office smoke break sends memory, knowledge and Radar content to DeepSeek and Kimi nightly with no consent, and each space's night sends every member's shared content to the same voices and the space owner's Claude key |»
+  18. anchor «the Bot Office smoke break sends one email a night as the user outside any mode (`src/server/office/smoke-break/send-email.ts:27`, at `bb9c90c`) |» → replace with «the Bot Office smoke break sends one email a night as the user outside any mode, and each space's night one from every member's own Gmail (`src/server/office/smoke-break/send-email.ts:27`; `src/server/office/spaces/smoke-break.ts:257-272`) |»
+  19. anchor «(`src/server/office/load-office.ts:31-45`, `:203-204`)» → replace with «(`src/server/office/load-office.ts:32-44`, `:212-213`, reached by `office_status` through `loadOfficeForInstance`, `:233-239`)»
+  20. (Dropped: JR2B-3 fix 2 and JR2B-17 fix 2 anchor on this citation; it stays as written.)
+  21. anchor «no Bot Office smoke-break job runs or is created (4.2 item 12)» → replace with «no `office_smoke_break` or `office_space_smoke_break` job runs or is created (4.2 items 12 and 13)»
+  22. anchor «so at the 14:00 UTC sweep on Hobby (`job.ts:7-10`)» → replace with «so through QStash at 04:00 local in production since 2026-10-30, and at the 14:00 UTC sweep only on Vercel without QStash (`job.ts:7-10`)»
+  23. anchor «`run-single-job.ts:236-242` (at `bb9c90c`) hands it to `runSmokeBreakJob` (`:422-451`)» → replace with «`run-single-job.ts:319-328` hands it to `runSmokeBreakJob` (`:590-615`)»
+  24. anchor «| no Assistant gate or kill switch applies today (4.2 item 12) |» → insert after the whole line, as a new table row: «| The space smoke break (since `d12bb83`; one per space, enabled when the space is created) | its `CronJob(kind="office_space_smoke_break", spaceId)` on the space owner's instance at 04:30 in the owner's timezone (`src/server/office/spaces/smoke-break-job.ts:13-14`, `:16-74`), through the same paths; any member's Free time now (`src/server/api/routers/office/spaces/runSmokeBreakNow.ts:14-38`), also while the space's switch is off | the cron runner, not as an agent run: `run-single-job.ts:329-340` hands it to `runSmokeBreakJob` with `runSpaceSmokeBreak` (`src/server/office/spaces/smoke-break.ts:100-300`) | no gate, kill switch or limiter applies; it emails every member from their own Gmail (4.2 item 12) |»
+  25. anchor «the runner runs in the Assistant thread (`run-single-job.ts:251-257` at `bb9c90c`).» → replace with «the runner runs in the Assistant thread (`run-single-job.ts:349-359`).»
+  26. anchor «marks the Bot Office smoke break; it is not an agent run: `run-single-job.ts:236-242` hands it to `runSmokeBreakJob` (`:422-451`), which settles the lock and the run row itself.» → replace with «marks the Bot Office smoke break, and since `d12bb83` a fourth, `office_space_smoke_break` (`src/server/office/spaces/smoke-break-job.ts:13`), marks a space's night on the space owner's instance with `CronJob.spaceId` set (`prisma/schema.prisma:663-665`); neither is an agent run: `run-single-job.ts:319-341` hands them to `runSmokeBreakJob` (`:590-615`), which settles the lock and the run row itself.»
+  27. anchor «`CronJob.kind` is a string defaulting to `agent` (`prisma/schema.prisma:641`, migration `20261021233000_cron_job_kind`)» → replace with «`CronJob.kind` is a string defaulting to `agent` (`prisma/schema.prisma:663`, migration `20261021233000_cron_job_kind`)»
+  28. anchor «so the brief and smoke-break jobs are never listed, counted or deleted by it» → replace with «so the brief, smoke-break and space smoke-break jobs (the last on a space owner's instance) are never listed, counted or deleted by it»
+  29. anchor «a hidden marker row instead of the visible `<scheduled-task>` prompt (`run-single-job.ts:249`)» → replace with «a hidden marker row instead of the visible `<scheduled-task>` prompt (`run-single-job.ts:362`)»
+  30. anchor «Then it never sees, counts or deletes the brief job or the smoke-break job;» → replace with «Then it never sees, counts or deletes the brief job, the smoke-break job or a space smoke-break job;»
+  31. anchor «the Bot Office smoke break does not, because it calls fixed house slots (`src/server/office/smoke-break/roster.ts:11-39`, `run.ts:57-61` at `bb9c90c`).» → replace with «the Bot Office smoke break and each space's night do not, because they call fixed house slots (`src/server/office/smoke-break/roster.ts:11-39`, `judge.ts:22-26`, `run.ts:64-83`; `src/server/office/spaces/smoke-break.ts:144-146`).»
+  32. anchor «`CronJob.kind` String (`agent`, `assistant_brief` or `office_smoke_break`, `src/server/office/smoke-break/job.ts:12`, `70524d0`;» → replace with «`CronJob.kind` String (`agent`, `assistant_brief`, `office_smoke_break`, `src/server/office/smoke-break/job.ts:12`, `70524d0`, or `office_space_smoke_break` with `CronJob.spaceId`, `d12bb83`;»
+  33. anchor «| `CronJob.kind` | `agent assistant_brief office_smoke_break` | `task_routine` (Phase 2) |» → replace with «| `CronJob.kind` | `agent assistant_brief office_smoke_break office_space_smoke_break` | `task_routine` (Phase 2) |»
+  34. anchor «`CronJob.kind` (`agent`, `assistant_brief` or `office_smoke_break`, `:641`; the third since `70524d0`, `src/server/office/smoke-break/job.ts:12`);» → replace with «`CronJob.kind` (`agent`, `assistant_brief`, `office_smoke_break` or `office_space_smoke_break`, `:663`; the third since `70524d0`, `src/server/office/smoke-break/job.ts:12`, the fourth since `d12bb83`, `src/server/office/spaces/smoke-break-job.ts:13`);»
+  35. anchor «| `CronJob.kind` | `agent assistant_brief office_smoke_break` (`src/server/office/smoke-break/job.ts:12`, `70524d0`) |» → replace with «| `CronJob.kind` | `agent assistant_brief office_smoke_break office_space_smoke_break` (`src/server/office/smoke-break/job.ts:12`, `70524d0`; `src/server/office/spaces/smoke-break-job.ts:13`, `d12bb83`) |»
+  36. anchor «`office_smoke_break` included, through `runCronSweep` (WP16)» → replace with «`office_smoke_break` and `office_space_smoke_break` included, through `runCronSweep` (WP16)»
+  37. (Dropped: JR2B-24 fix 4 inserts the two migration rows.)
+  38. anchor «Four, each with a timestamp after main's newest migration (`20261028130000_office_smoke_break_notes` at `bb9c90c`; D40),» → replace with «Four, each with a timestamp after main's newest migration (`20261029110000_office_memory_ingest` at `485cbf6`; D40),»
+  39. anchor «which sort after the newest migration on `main` (`20261028130000_office_smoke_break_notes` at `bb9c90c`; D40).» → replace with «which sort after the newest migration on `main` (`20261029110000_office_memory_ingest` at `485cbf6`; D40).»
+  40. anchor «| `office_smoke_break` (transcript, ideas, notes) | Postgres | existing (`70524d0`) | User delete; with the instance |» → replace with «| `office_smoke_break` (transcript, ideas, notes; for a space night also every member's address in `emailTo`) | Postgres | existing (`70524d0`; space nights since `d12bb83`) | User delete; with the instance; a space night sits on the space owner's instance and outlives a member's deletion until 6.7's Spaces step runs |»
+  41. (Dropped: JR2B-24 fix 1 inserts the Spaces, memory-ingest and memory-default rows into 9.3.)
+  42. anchor «- `src/server/office/load-office.ts` (at `bb9c90c`): the Assistant thread's Office bot (`:138-142`)» → replace with «- `src/server/office/load-office.ts`: the Assistant thread's Office bot (`:141-146`)»; and anchor «**Files to modify:** `src/server/office/load-office.ts` (at `bb9c90c`): the Assistant thread's Office bot (`:138-142`)» → replace with «**Files to modify:** `src/server/office/load-office.ts`: the Assistant thread's Office bot (`:141-146`)»
+  43. anchor «where `src/server/office/smoke-break/send-email.ts` is the one allowed file while the smoke break's email stays a send (owner, O5).» → replace with «where `src/server/office/smoke-break/send-email.ts` is the one allowed file while the smoke break's email stays a send (owner, O5), and the test asserts that `sendGmail`'s importers are exactly `smoke-break/run.ts` and `spaces/smoke-break.ts` while O5 keeps both.»
+  44. anchor «Reads only, since `bb9c90c` (`createRadarReadTools`, `agent/setup.ts:586-591`);» → replace with «Reads only, since `bb9c90c` (`createRadarReadTools`, `agent/setup.ts:628-638`);»
+  45. anchor «`/api/cron/trustclaw` daily at 14:00 UTC (scheduled jobs of deployments without the worker» → replace with «`/api/cron/trustclaw` daily at 14:00 UTC (the backstop where QStash fires jobs, as in production since 2026-10-30, and the scheduler of Vercel deployments without QStash or the worker»
+
+
+#### JR2A-24: O3 and the per-space HydraDB collections
+
+Covers: from F-V31-14 (c); same question as JR2B-18 (F-SP-10)
+
+- Verdict: OWNER-DECISION, recorded as an extension of O3 (no new number)
+- Severity (judged): Medium
+- Category: owner-decision
+- Plan location: O3 14061; D34 131; 4438; Appendix B 16.
+- What I checked: `src/server/office/spaces/access.ts:90-107` (`<prefix>space_<id>`, on the deployment's HydraDB key, reachable only through a membership); `docs/bot-office.md:98`, `:101` (the join screen shows where the memory lives); Q24 (every user their own HydraDB account); plan 4438 and finding 16 (Radar's is "the one documented shared collection").
+- Reasoning: Q24 and O3 assumed every collection belongs to one user; a space's collection holds several users' content, and no recorded answer says whose account carries it. It is part of O3's provisioning question, not a separate one, which is also how JR2B-18 records it (its fix 5 extends O3's question; its fixes 1-4 handle D34, 9.1, 11.6.5 and 11.6.7). This verdict adds only the recommendation that extension lacks.
+- Fix to apply:
+  1. anchor «The free cloud opens only after it exists and the tenant-to-account binding is tested (D34). |» → replace with «The free cloud opens only after it exists and the tenant-to-account binding is tested (D34). A space's collection goes to the space owner's account, which the join screen already names (`docs/bot-office.md:98`), with a member's shared items strict-deleted from it when the member leaves, is removed or deletes their account (6.7). |»
+
+
+#### JR2A-25: Appendix B rows 36-42 proposed by `v31.md`
+
+- Verdict: per row: 36 MERGED with JR2B-17's row 48 (one clause added); 37 and 38 MERGED into R2-B (its rows 43 and 44); 39 REJECT; 40 ACCEPT-MODIFIED; 41 MERGED with JR2B-22's row 45; 42 ACCEPT
+- Severity (judged): Medium overall
+- Category: security
+- Plan location: Appendix B, the table of findings after `b949c5a` (after row 35, line 14174).
+- What I checked: each row's citations at `485cbf6` (JR2A-6, -16, -19, -20); R2-B's rows 43-48 in `judge-r2b.md`.
+- Reasoning:
+  - **36 (space night sends):** true and live, and the same finding as JR2B-17's row 48. One row only; it gains the fact that when no job exists, a member's click creates an enabled nightly job, which row 48 omits.
+  - **37 (send check per process) and 38 (`space_search` log egress):** taint and send-check findings, R2-B's rows 43 and 44. Numbers 37 and 38 stay unused for the lead to renumber.
+  - **39 (`CRON_SECRET` through Upstash): REJECT** as a separate row: it is finding 25's secret, and finding 25's text is widened instead (JR2A-6 fix 6).
+  - **40 (passes and Spaces outlive deletion):** true; narrowed to the passes, because the Spaces half is JR2B-16's row 46.
+  - **41 (memory route unlimited):** the same finding as JR2B-22's row 45, which already states the missing limit and the unlimited passes; one row only.
+  - **42 (owner's seats read as "mine"):** true as written.
+- Fix to apply:
+  1. In JR2B-17's row 48 text, after «any member can start it as often as the job lock allows, also while the space's switch is off;» add «when no job exists, that click creates an enabled nightly job (`src/server/office/spaces/smoke-break-job.ts:36-71`);» (an edit to R2-B's proposed row, not to the plan).
+  2. anchor «| 35 | Medium | The Bot Office smoke break runs unattended for every user, on by default:» → insert after the whole line, as new table rows: «| 40 | Low-Medium | Agent passes keep authenticating after instance deletion and after "Delete Assistant data": they cascade only from `User`, and a later push re-creates `office_feed`, writes `gb_*` items into whatever instance the user has and mirrors lines into spaces even when no instance exists | `src/server/api/routers/trustclaw/deleteInstance.ts:6-48`; `src/app/api/office/feed/route.ts:34-56`; `prisma/schema.prisma:1572-1589` (at `485cbf6`) | M1 (WP11: passes revoked on every deletion path); Phase 2 `AccountDeletion` |
+| 42 | Low | The space night loads the floor as the owner, so the owner's seated bots count as "mine" and their unshared `currentTask`, `waitingOn` and recent activity reach the prompts, the write-up and every member's email whatever `shareWork` says | `src/server/office/spaces/smoke-break.ts:137`; `src/server/office/spaces/load-space.ts:79-99`; `src/server/office/smoke-break/prompts.ts:8-22` (at `485cbf6`) | Phase 0 (9.1) |»
+  3. anchor «The code that landed adds findings 17-35.» → replace with «The code that landed adds findings 17-35, and the commits up to `485cbf6` add findings 36 onward.»
+
+
+#### JR2A-26: Two new live risks for 4.2 (items 13 and 14)
+
+- Verdict: ACCEPT (new items)
+- Severity (judged): Medium
+- Category: reliability / security
+- Plan location: 4.2, after item 12 (983).
+- What I checked: as JR2A-6, -8, -9, -10 and -14 for item 13; as JR2A-16 for item 14. The space night is not repeated here: JR2B-17 fix 2 appends it to item 12, and R2-B's items 15 and 16 cover space content in runs and MCP.
+- Reasoning: 4.2 lists what affects users now. QStash became production's scheduler and handoff transport with five live hazards, and agent passes are a live credential that no deletion path revokes, feeding an unlimited write route; both belong next to items 3, 5 and 10.
+- Fix to apply:
+  1. anchor «12. **Unattended send as every user.** The Bot Office smoke break, on by default» → insert after the whole line, as new items on the next lines: «13. **QStash is production's scheduler and handoff transport.** Since 2026-10-30 every job fire and every chat, cron and Telegram segment handoff goes through Upstash (`147d95d`): the `CRON_SECRET` bearer is forwarded and stored with each handoff (finding 25); a publish failure falls back silently, fires to the daily sweep and handoffs to direct self-calls that Vercel ends after about five segments; an undeliverable handoff leaves a cron job locked until the 14:00 UTC sweep and a chat busy for up to 5 minutes; the QStash route claims a job by id alone, so a stale or retried fire can run it off schedule; and QStash fires bypass each account's queue (`src/server/clients/qstash.ts:61-130`, `:172-186`; `src/app/api/cron/qstash/route.ts:61-84`). Section 9.1 and WP3 list the fixes; the plan tier and the backstops are O7.
+14. **Outside-agent passes outlive deletion and write without a limit.** Agent passes (`office_agent_pass`, `d12bb83`) cascade only from `User`, so "Delete Claw Instance" leaves them valid and a later push re-creates the feed row and mirrors lines into spaces; `POST /api/office/memory` takes 100 items and 2 MB a push with no interval, on the deployment's HydraDB key, and a user can create any number of passes (`src/server/office/agent-pass.ts:51-106`; `src/server/office/memory-ingest.ts:41-43`; `src/server/api/routers/office/createAgentPass.ts:8-15`; findings 40 and 45).»
+
+
+#### JR2A-27: Findings merged into R2-B
+
+- Verdict: MERGED into R2-B
+- Severity (judged): as R2-B rules
+- Category: taint / send check / SDR, and the Spaces data plane
+- Plan location: D6 103; 5.4.7 2415-2416; 5.5.8 3017; 6.7; 8.1; 8.2.3; 9.4 items 3 and 6; 10.9 A21, A25b, A25c; 11.8 table P 10851; WP5 5315; 10.9 6839.
+- What I checked: that each item's substance is a taint, send-check, egress, SDR or Spaces data-plane question that `judge-r2b.md` rules on: F-V31-3 (JR2B-3), F-V31-4 (JR2B-5), F-V31-5 (JR2B-6), F-V31-15 (JR2B-8), the taint half of F-V31-8 (JR2B-2), F-V31-16's rows for lines 103, 2415-2416, 4581, 5315, 6839, 6844 and 10851 (JR2B-1), Appendix B rows 37 and 38 (R2-B's 43 and 44), the Spaces half of F-V31-2 (JR2B-15), the Spaces half of F-V31-7 (JR2B-16) and F-V31-13 (JR2B-23).
+- Reasoning: Owned or already ruled on by Judge R2-B. The facts I verified on the way (`smoke_break_ideas` filters only by `instanceId`, `agent/tools/smoke-break-ideas.ts:34-35`; the query is logged at `agent/tools/space-search.ts:65`; `deleteInstance` touches no Spaces row) agree with `judge-r2b.md`. JR2A-21's `spaceId: null` guard is a separate correctness point and stands regardless.
+- Fix to apply: none here.
+
+
+### Judge R2-B: Spaces, memory ingest, memory by default and the SDR
+
+
+#### JR2B-1: Space content is not a taint source anywhere in the plan, and `space_search` has no tool-policy row
+
+Covers: from F-SP-5; merged: F-SP-16
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: security
+- Plan location: D6 (line 103); 10.9 table A, A21 (6839) and A25b (6844); 11.8 table P (10851); WP5 profile table (5315) and `gateToolSet` (5344); 3.2 (477); 5.1 table (1135); 3.x tool table (717).
+- What I checked: `grep` finds no `space_search`, `office_space` or space taint source anywhere in the plan. `agent/tools/space-search.ts:14-15`, `:72-77` returns `untrusted: true` and a notice; `src/server/office/spaces/documents.ts:28-29`, `:48-58` opens every space document with provenance and an untrusted line. `agent/tools/index.ts:84-86` registers the tool whenever HydraDB is on and the user is in a space, incognito included. The thread branch `agent/setup.ts:628-639` deletes only `schedule` and `generate_image`, so the thread keeps it, and the brief runs in the thread (`src/server/cron/run-single-job.ts:351-359`, `dedicatedConversationKind: "assistant"`). Space documents live in per-space collections (`src/server/office/spaces/access.ts:90-107`), never in the user's own collection.
+- Reasoning: Other members' text and their outside bots' lines now reach every member's runs, and the plan's gate would treat that read as untainted, then replace the only shipped hold. Because space documents sit in their own collections, `filterHitsForRun` never sees them; the right absorption is a tool-level taint source, like `radar_search` (A25): D6 and table P name it, table A gets row A25c, WP5 marks run taint on it, the brief profile drops it and the thread keeps it as a tainted R0 read. Its result addresses join `RunTaint.seenAddresses`, so floor 3 treats them as untyped.
+- Fix to apply:
+  1. D6. Replace
+     ```text
+     Bot Office feed text (`office_feed`) and smoke-break output is tainted.
+     ```
+     with
+     ```text
+     Bot Office feed text (`office_feed`), items an outside agent pushes to the Office memory route (`office_memory`), everything read through `space_search` (`space:<spaceId>`: other members' notes, shared task results, their seated bots' lines and the space smoke break's write-ups) and smoke-break output is tainted.
+     ```
+  2. D6. Replace
+     ```text
+     the Bot Office feed's documents (`office_*`, `office_line_*`) and smoke-break documents (`smoke_*`, derived from tainted inputs)
+     ```
+     with
+     ```text
+     the Bot Office feed's documents (`office_*`, `office_line_*`), smoke-break documents (`smoke_*`, derived from tainted inputs), the Office memory route's documents (`gb_*`, `src/server/office/memory-documents.ts:23-60` at `485cbf6`) and every document in a space's collection (`<prefix>space_<id>`, which opens with its provenance and an untrusted line, `src/server/office/spaces/documents.ts:28-29`, `:48-58`)
+     ```
+  3. Table P. Insert line after the line containing
+     ```text
+     and smoke-break output, model text over memory, Sources and Radar (`smoke_break`).
+     ```
+     the bullet
+     ```text
+     - Spaces and outside agents (shipped on `main` in `d12bb83` and `fea0124`, not gated): everything `space_search` returns, which is other members' notes, shared task results, their seated bots' lines and the space smoke break's write-ups (`space:<spaceId>`, `src/server/api/routers/trustclaw/agent/tools/space-search.ts:49-77`), and the items an outside agent pushes with an agent pass to `POST /api/office/memory` (`office_memory`, the `gb_*` documents of `src/server/office/memory-ingest.ts:96-144`).
+     ```
+  4. Table A. Insert line after the line containing
+     ```text
+     smoke-break output `<untrusted source="smoke_break">`; taint the run | Same | Same | Unchanged |
+     ```
+     the row
+     ```text
+     | A25c | Space reads (members of a space) | `space_search` | Allow (R0); results framed `<untrusted source="space:<name>">` with who shared each hit; taint the run (`space:<spaceId>`) and add the results' addresses to `RunTaint.seenAddresses`; the query is never stored where another member can read it; main's space send check stays a second wrapper and holds every write until the user confirms (owner, O14) | Same | Same | The shipped send check with section 9.1's Spaces fixes; results labelled untrusted as shipped (`agent/tools/space-search.ts:72-77`) |
+     ```
+  5. A21. Replace
+     ```text
+     no knowledge or memory write; segment budgets (`office_status`, `smoke_break_ideas` and the Radar reads are removed from the brief run)
+     ```
+     with
+     ```text
+     no knowledge or memory write; segment budgets (`office_status`, `smoke_break_ideas`, `space_search` and the Radar reads are removed from the brief run)
+     ```
+  6. WP5 profile table. Replace
+     ```text
+     `brief_compose` only (`office_status`, `smoke_break_ideas` and the Radar reads are removed from the brief run)
+     ```
+     with
+     ```text
+     `brief_compose` only (`office_status`, `smoke_break_ideas`, `space_search` and the Radar reads are removed from the brief run)
+     ```
+  7. WP5 `gateToolSet`. Replace
+     ```text
+     marks `RunTaint` on every `R0` read and every `hydra_search` result, and collects every address
+     ```
+     with
+     ```text
+     marks `RunTaint` on every `R0` read, every `hydra_search` result and every `space_search` result (source `space:<spaceId>`), and collects every address
+     ```
+  8. 3.2 (line 477). Replace
+     ```text
+     `agent/tools/index.ts:49-50`) and, for Radar users, `radar_queue`
+     ```
+     with
+     ```text
+     `agent/tools/index.ts:49-50`), since `d12bb83` `space_search` for members of a space (every chat, incognito included, `agent/tools/index.ts:84-86` at `485cbf6`) and, for Radar users, `radar_queue`
+     ```
+  9. 5.1 table (line 1135). Replace
+     ```text
+     `agent/tools/index.ts:49-50` at `bb9c90c`) and, for Radar users
+     ```
+     with
+     ```text
+     `agent/tools/index.ts:49-50` at `bb9c90c`), since `d12bb83` `space_search` for members of a space (`agent/tools/index.ts:84-86` at `485cbf6`) and, for Radar users
+     ```
+  10. 3.x tool table. Insert line after the line containing
+      ```text
+      | `office_status`, `smoke_break_ideas` | Every chat, incognito and the Assistant thread included (`bb9c90c`) |
+      ```
+      the row
+      ```text
+      | `space_search` | Every chat of a member of a space when HydraDB is configured, incognito, the Assistant thread and the brief run included (`d12bb83`, `agent/tools/index.ts:84-86`) | Searches the shared collections of the user's spaces; results labelled untrusted; the first call arms the send check for the rest of that run segment (`agent/space-send-check.ts`) and logs an `agent_read` line in the space |
+      ```
+
+
+#### JR2B-2: Outside-agent `gb_*` documents are unclassified, untainted and unframed
+
+Covers: from F-MEM-6; merged: F-MEM-7
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: security
+- Plan location: D6 (103); 5.4.7 hit table (2408-2417); 9.4 item 6 (4581); 9.1 framing (4517); WP3 framing (5234); 5.4.2 (2119).
+- What I checked: `src/server/office/memory-documents.ts:45-59` writes `gb_<sha256>` with `type` `<platform>_<kind>`, where the platform is the agent pass's name (`src/server/office/memory-ingest.ts:85-86`, `:111-113`), and no taint or untrusted line. They are ingested as `app_knowledge` into `type: "knowledge"` with `upsert` and no `infer` (`src/server/clients/hydradb.ts` `ingestAppKnowledge`), while per-turn recall queries `type: "memory"` (`agent/tools/hydra-memory.ts:132`), so recall cannot inject them. `hydra_search` queries `type: "all"` and returns hits unframed (`agent/tools/hydra-search.ts:26-34`); the smoke break reads the knowledge corpus (`src/server/office/smoke-break/context.ts:80-97`, `:117-123`). The plan's hit table ends with "Any other id | Unclassified | Dropped | Dropped", so v2 would silently drop the shipped feature, and 9.4 item 6 does not list it.
+- Reasoning: The route puts relayed third-party text (other people's messages inside an outside platform) into the user's own corpus behind a bearer pass; it is the same class as `office_feed` and should be treated the same way, which round 1 already settled: tainted, dropped in ungated v2 runs, labelled and tainting in gated runs. The owner is an Assistant user and keeps it labelled, so no new owner decision is needed. High, not critical: ordinary non-Assistant chats have no promised confirm before M2, and Appendix B finding 22 already covers the corpus in general. F-MEM-7 holds: the documents are knowledge, never memory items, though main's comments call it "memory" (`memory-documents.ts:9`), so the plan states it to stop a "fix" toward `type: "memory"`. Framing must not key on the document type, because `gb_*` types are user-named; it keys on positive identification instead (D10).
+- Fix to apply:
+  1. D6: covered by JR2B-1 fixes 1 and 2.
+  2. 5.4.7 hit table. Insert line before the line containing
+     ```text
+     | Any other id | Unclassified | Dropped | Dropped |
+     ```
+     the row
+     ```text
+     | `gb_*` (outside-agent items from `POST /api/office/memory`, type `<platform>_<kind>`, `src/server/office/memory-documents.ts:23-60` at `485cbf6`) | Always tainted, source `office_memory` (text an outside platform pushed with an agent pass, other people's messages included) | Dropped | Labelled; taints the run |
+     ```
+  3. 9.4 item 6. Replace
+     ```text
+     the Bot Office feed's `office_*` and `office_line_*` documents (taint source `office_feed`)
+     ```
+     with
+     ```text
+     the Bot Office feed's `office_*` and `office_line_*` documents (taint source `office_feed`), the Office memory route's `gb_*` documents (taint source `office_memory`)
+     ```
+  4. 9.1. Append (same line) after
+     ```text
+     Recalled memories (`agent/system-prompt.ts:364-369`) and `hydra_search` hits of `conversation_turn` and `app_knowledge` documents are framed as untrusted data.
+     ```
+     the text
+     ```text
+     Every `hydra_search` hit that is not positively identified as a memory item (D10) is framed, so a document type the code does not know, such as the `<platform>_<kind>` types of the `gb_*` items an outside agent pushes (`src/server/office/memory-documents.ts:47` at `485cbf6`), is framed by default.
+     ```
+  5. WP3. Replace
+     ```text
+     hits of type `conversation_turn` and `app_knowledge` (the activity mirror, Sources records, connected-app knowledge) are returned inside
+     ```
+     with
+     ```text
+     every hit that is not positively identified as a memory item (D10), which covers `conversation_turn` and `app_knowledge` documents (the activity mirror, Sources records, connected-app knowledge) and the outside-agent `gb_*` items whose type is `<platform>_<kind>`, is returned inside
+     ```
+  6. 5.4.2. Replace
+     ```text
+     **The memory corpus holds distilled facts only.** Sources records, conversation turns and app activity are knowledge documents in the same collection
+     ```
+     with
+     ```text
+     **The memory corpus holds distilled facts only.** Sources records, conversation turns, app activity and outside-agent items (`gb_*`, `fea0124`; never memory items, extraction evidence or person-card handles) are knowledge documents in the same collection
+     ```
+
+
+#### JR2B-3: The send check disarms in the next segment and the next turn while the space text stays in context, and the turn mirror and compaction launder it
+
+Covers: from F-SP-1
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: security
+- Plan location: D6 rationale (103); 9.1 (no Spaces item); D4 (101).
+- What I checked: the check is closure state created per `prepareAgentRun` (`agent/space-send-check.ts:61-74`; `agent/setup.ts:609`), and its own comment says "A run's later segments start disarmed too" (`:7-13`; `docs/bot-office.md:102`). Tool outputs are replayed from persisted rows (`agent/context/build-context.ts` `reconstructMessages`); a cron segment 2 loads segment 1's rows (`run-single-job.ts:351-359`, `historySince`). Added by me: `recordTurn` copies each tool result (800 characters) and the reply into the user's own `turn_*` document (`src/server/api/routers/trustclaw/activity-memory.ts:40`, `:177`; `agent/setup.ts:746-756`), compaction mirrors its summary into HydraDB memory with `infer: true` (`agent/compaction/run-compaction.ts:186-190`), and `hydra_search` is on the check's read list (`space-send-check.ts:30-41`), so a later run reads the space text without arming anything.
+- Reasoning: The hold lives in one segment's memory; the content lives in the transcript, the turn document and the compaction summary. A scheduled task that reads a space in segment 1 can send in segment 2 with nobody present, and QStash now delivers those handoffs in production (`147d95d`). This is D6's "per-run taint is laundered" inside a live control. High rather than critical: the shipped docs disclose the segment gap, so no confirm is promised there, and the author of the injected text must be a co-member or a co-member's bot. The plan's data taint closes it from M1 once JR2B-1 lands; until then 9.1 needs a fix for every user, because Spaces are not gated.
+- Fix to apply:
+  1. 9.1. Insert line after the line containing
+     ```text
+     Radar results reaching an agent are framed as untrusted, and Radar drafting runs without send tools or MCP (finding 26).
+     ```
+     the bullet (it also carries the fixes of JR2B-4, JR2B-5 and JR2B-6)
+     ```text
+     - **Spaces, for every user** (not gated, `d12bb83`). Main's space send check (`src/server/api/routers/trustclaw/agent/space-send-check.ts`) is the interim gate for runs that read a space (D4) and gets five fixes. (1) It is armed by data, not by one segment's memory: `prepareAgentRun` arms it when the loaded transcript since the last visible user message holds a `space_search` tool part, so every continuation segment of that turn and every segment of a scheduled task stays held (today each segment starts disarmed, `space-send-check.ts:7-13`, `agent/setup.ts:609`). `recordTurn` tags the `turn_*` document of a run whose check armed (`spaceRead: true`), a `hydra_search` hit with that tag arms the check, and compaction does not mirror a summary into HydraDB memory (`agent/compaction/run-compaction.ts:186-190`) when the compacted rows hold a `space_search` part. (2) It classifies by source, not name: every tool from `mcp.tools` and every custom tool outside an explicit read list is held, and an execute batch with no recognised slug is held, as `checkExecuteInput` already does for the thread (`src/server/assistant/thread/policy.ts:97-103`); today a read-named MCP tool such as `fetch_fetch` passes (`space-send-check.ts:47-53`, `src/server/clients/mcp.ts:133-139`) and a batch with no slug runs (`space-send-check.ts:84-99`). Read-named Composio slugs inside the execute tool keep the verb rule until WP5's reviewed list replaces it for Assistant users; for other users that residual is accepted. (3) `smoke_break_ideas` reads only rows with `spaceId: null` (today `agent/tools/smoke-break-ideas.ts:34-35` also returns the space nights stored on the space owner's instance). (4) `space_search` logs that an agent searched, never the query (today 120 characters of it, `agent/tools/space-search.ts:62-66`). (5) `docs/bot-office.md:102` stops saying every MCP tool is held.
+     ```
+  2. 4.2. Insert line after the line containing
+     ```text
+     with previews on (`src/server/office/smoke-break/run.ts:361-366`; finding 35). Whether the email stays is open (O5).
+     ```
+     the item
+     ```text
+     15. **Cross-tenant content in every member's runs, behind a partial hold.** Spaces (`d12bb83`, not gated) let other members' notes, shared task results and their seated bots' lines reach a user's agent through `space_search`. The send check that holds writes after a space read starts disarmed in every continuation segment and every next turn while the text stays in the transcript (`agent/space-send-check.ts:7-13`), and the turn document and the compaction summary carry it into the user's own corpus, where `hydra_search` reads it without arming anything. The check lets read-named MCP tools and execute batches with no recognised slug run (`:47-53`, `:84-99`), `smoke_break_ideas` returns the space nights without arming it (`agent/tools/smoke-break-ideas.ts:34-35`), and each `space_search` writes 120 characters of its query into a log every member reads (`agent/tools/space-search.ts:62-66`; Appendix B findings 43 and 44).
+     ```
+  3. Appendix B. Insert line after the line containing
+     ```text
+     | 35 | Medium | The Bot Office smoke break runs unattended for every user,
+     ```
+     the row
+     ```text
+     | 43 | High | The space send check is held in one segment's memory and classifies by name: it starts disarmed in every continuation segment and next turn while the space text stays in the transcript; the turn mirror and compaction carry space text into the user's own corpus, where `hydra_search` reads it without arming the check; read-named MCP tools and execute batches with no recognised slug pass; `smoke_break_ideas` returns space nights without arming it | `agent/space-send-check.ts:7-13`, `:47-53`, `:84-99`; `agent/setup.ts:609`, `:641-647`; `src/server/api/routers/trustclaw/activity-memory.ts:177`; `agent/compaction/run-compaction.ts:186-190`; `agent/tools/smoke-break-ideas.ts:34-35` (all at `485cbf6`) | Phase 0 (9.1); M1 (WP5, table A row A25c); O14 |
+     ```
+
+
+#### JR2B-4: The send check classifies by tool name, so read-named MCP tools pass and an execute batch with no recognised slug runs
+
+Covers: from F-SP-2
+
+- Verdict: ACCEPT
+- Severity (judged): High
+- Category: security
+- Plan location: D4 (101): "never by tool name"; 9.1 (no item).
+- What I checked: `isWriteTool` (`agent/space-send-check.ts:47-53`) falls through to `isAssistantAllowedSlug` (`src/server/assistant/thread/policy.ts:44-50`), whose read pattern is `_(GET|LIST|FETCH|SEARCH|...)(_|$)`. MCP tools are registered as `<label>_<name>` (`src/server/clients/mcp.ts:133-139`, `:205-221`), so a tool named `fetch` on a server labelled `fetch` becomes `fetch_fetch`, matches `_FETCH$`, has no write verb and runs after a space read. In the execute wrapper, `writes` is `collectToolSlugs(input)` filtered (`space-send-check.ts:89-94`); an empty slug list passes, while the thread guard's `checkExecuteInput` denies it (`policy.ts:97-100`). `docs/bot-office.md:102` says "every MCP tool" is held, which the code does not do.
+- Reasoning: Name classification is what D4 and D22 reject, and here it leaves an egress path open after exactly the read the check exists for. The fix is in JR2B-3's 9.1 bullet, items (2) and (5).
+- Fix to apply: none beyond JR2B-3 fix 1; JR2B-7 fix 1 names the check as the interim gate.
+
+
+#### JR2B-5: `smoke_break_ideas` hands the space nights to the space owner's agent without arming the check
+
+Covers: from F-SP-3
+
+- Verdict: ACCEPT
+- Severity (judged): Medium
+- Category: security
+- Plan location: 10.9 row A25b (6844).
+- What I checked: `agent/tools/smoke-break-ideas.ts:34-35` filters on `instanceId` only and selects `emailTo` and, on request, the transcript. Space nights are rows on the space owner's instance with `spaceId` set (`src/server/office/spaces/smoke-break.ts:148-152`) and every member's address in `emailTo` (`:276-288`). The Office page's own query excludes them (`src/server/api/routers/office/getSmokeBreaks.ts:35`, `spaceId: null`). The check lists the tool as a read (`space-send-check.ts:35`).
+- Reasoning: Other members' material reaches the owner's agent, the thread included, as if it were the owner's own night, and the shipped hold never arms. The code fix is item (3) of JR2B-3's 9.1 bullet.
+- Fix to apply:
+  1. A25b. Replace
+     ```text
+     | A25b | Bot Office reads | `office_status`, `smoke_break_ideas` | Allow (R0) once `office_status` creates no job (9.1);
+     ```
+     with
+     ```text
+     | A25b | Bot Office reads | `office_status`, `smoke_break_ideas` | Allow (R0) once `office_status` creates no job (9.1) and `smoke_break_ideas` returns only rows with `spaceId: null` (space nights are read only through `space_search`, row A25c);
+     ```
+
+
+#### JR2B-6: `space_search` writes the model's query into a log every member reads
+
+Covers: from F-SP-4
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: privacy (egress)
+- Plan location: 5.5.8 egress rule (3017-3022).
+- What I checked: `agent/tools/space-search.ts:62-66` logs "<name>'s agent searched: <first 120 characters of the query>"; `src/server/api/routers/office/spaces/getLog.ts:12-24` returns the last 60 labels to any member; `office_space_event.label` is a plain column (`prisma/schema.prisma:1555-1567`). `space_search` is a read, so the check never holds it.
+- Reasoning: Model-chosen text, which can carry the searcher's private context, lands where other tenants read it, with no confirm in any mode. Medium, not high: the readers are co-members the user joined. The modification adds the rule to 5.5.8 as a general egress rule, since the plan's rule covers only URLs. The code fix is item (4) of JR2B-3's 9.1 bullet.
+- Fix to apply:
+  1. 5.5.8. Insert line after the line containing
+     ```text
+       - (E4) Everything else **asks** once, in every mode (`egress_tainted`), showing the exact URL (and the goal for a browser task); full send never queues it and no rule auto-approves it.
+     ```
+     the item
+     ```text
+       - (E5) Model-chosen text never lands where another tenant can read it without a confirm: a space's log records that an agent searched, never the query (`agent/tools/space-search.ts:62-66` at `485cbf6` writes the first 120 characters of it today).
+     ```
+  2. Appendix B. Insert line after the row 43 added by JR2B-3 (or after the row 35 anchor):
+     ```text
+     | 44 | Medium | `space_search` writes the first 120 characters of the model's query into the space log every member reads: an egress channel to other tenants with no confirm in any mode | `agent/tools/space-search.ts:62-66`; `src/server/api/routers/office/spaces/getLog.ts:12-24` (at `485cbf6`) | Phase 0 (9.1); 5.5.8 rule E5 |
+     ```
+
+
+#### JR2B-7: The shipped send check is the interim gate for space reads; what it becomes against D16 and the send modes is the owner's
+
+Covers: from F-SP-6
+
+- Verdict: OWNER-DECISION (O14), with an ACCEPT for the interim-gate statement
+- Severity (judged): Medium
+- Category: owner-decision
+- Plan location: D4 (101); D16 (113); 5.5.3 (2828-2858).
+- What I checked: the release is model-mediated: the refusal tells the model "Once they say yes in their next message, do it then" (`agent/space-send-check.ts:15-16`), and the next message simply starts a disarmed run; no preview is bound and nothing is ledgered. It holds every write, `memory_save`, `schedule` and `knowledge_*` included (`:19-29`), in every mode. It is a second wrapper inside `sanitizeToolResults` (`agent/setup.ts:61`, applied at `:641-647`; the plan cites `:55` and `:591-595`). The plan's gate would queue a send in full send with Undo, floor 3 only for first contacts (5.5.3, `GateDecision` "queue"). The Spaces panel the owner adopted lists the send check as a decision (`docs/spaces-consensus.md:68`, `:113`); 13.6.6 already says a send another person asked for asks "in every mode, full send included".
+- Reasoning: For every user the check is the only hold on cross-tenant content and should be named the interim gate exactly as D22 names the thread guard. For Assistant users in M1 it costs nothing to keep it behind WP5's gate, since gated runs have no sends or MCP yet. From M2 it is stricter than seatbelt and full send, and choosing between the panel's rule and Q1's "full send sends everything" belongs to the owner.
+- Fix to apply:
+  1. D4. Append (same line) after
+     ```text
+     Main's thread boundary (`setup.ts:290-293`, `src/server/assistant/thread/policy.ts:111-143`) is the interim gate for the Assistant thread until WP5 replaces it (D22).
+     ```
+     the text
+     ```text
+     Main's space send check (`agent/space-send-check.ts`, `d12bb83`), a second wrapper inside `sanitizeToolResults` (now `setup.ts:61`, applied at `:641-647` at `485cbf6`), is likewise the interim gate for every run that read a space, for every user, with section 9.1's fixes; in M1 it stays behind WP5's gate, and what it does from M2 is open (owner, O14).
+     ```
+  2. 5.5.3. Append (same line) after
+     ```text
+     The ToolSet per origin is snapshot-tested.
+     ```
+     the text
+     ```text
+     **Space reads** (`d12bb83`): after `space_search`, main's send check holds every write of the run (9.1); in M1 it stays a second wrapper behind `gateToolSet`. From M2 a held write becomes a previewed `ask` (AskReason `space_read`) matched by code (D16) wherever it asks; whether it asks in full send, and for `memory_save`, `schedule` and knowledge writes as the shipped check does, is open (owner, O14).
+     ```
+  3. 5.5.3. Replace
+     ```text
+     | "unreviewed" | "mcp_unpinned" | "egress_tainted" | "floor2" | "voice_origin";
+     ```
+     with
+     ```text
+     | "unreviewed" | "mcp_unpinned" | "egress_tainted" | "floor2" | "voice_origin" | "space_read";
+     ```
+  4. 14.3: row O14 (see "Owner decisions surfaced"; insert with the other new rows after the line containing `the latency of 7.8's no-worker backstops and the deletion dialog's copy (WP11). |`).
+
+
+#### JR2B-8: The SDR against the floors (canonical)
+
+Covers: from F-SDR-1, F-SDR-2; merged: F-SDR-6
+
+- Verdict: OWNER-DECISION (O12), with neutral plan edits that record it and factual fixes it forces
+- Severity (judged): High
+- Category: owner-decision
+- Plan location: D4 (101); D22 (119); D29 (126); 5.1.7 (1169); 5.5.3 (2821, 2853); 6.2 (3135, 3139); 9.4 item 3 (4578); WP5a (5328); table A row A18 (6836); 10.12 M1 steps 4 and 8 (7169, 7173); 14.1 B (14017).
+- What I checked:
+  - The SDR commits (`b67d968`, `a040233`, `170f0ed`, `12e2ee4`, `dd50abe`, `5769293`, `01ce285`) change only `docs/sdr-tasks.md` and `docs/sdr-go-live.md` (`git show --stat`). The SDR is four `CronJob(kind = 'agent')` prompts: "Thomas approves nothing" (`docs/sdr-tasks.md:3`); SDR 1 and SDR 3 enrol new people and enqueue the Monaco sequences that message them (`:25`, `:43`); SDR 5 sets `do_not_contact` and stops sequences (`:63`); SDR 4 posts a Linear status update.
+  - They run in "Scheduled tasks" (`run-single-job.ts:351-359`) through user MCP servers, loaded into every run that is not the thread (`agent/setup.ts:600-604`) with every listed tool (`mcp.ts:205-221`). The go-live panel set up Monaco and Linear by API key (`panel-thomasclaw-replaces-grokbot.md:62-63`) and assumed "the assistant-mode send modes stay off (K-05)" (`:96`). The Monaco tool names the prompts use (`create_audience`, `add_audiences_to_campaign`, `update_sequence`) match the Monaco MCP schemas I read through this session's connector on 2026-11-03.
+  - In the plan, the Chat profile covers `kind="agent"` cron jobs and does not load MCP (A18; WP5 Purpose). WP5a's interim fix removes MCP from "ordinary chats of a user who passes the gate"; until `getAssistantState` exists, the gate is `canUseAssistantBrief` (`src/server/assistant/access.ts:4-17`), which admits the owner, so the SDR loses MCP at 10.12 M1 step 4, and in any case at step 8. Every SDR recipient is a first contact the owner never typed (SDR 1 takes only people with no outbound, `docs/sdr-tasks.md:25`), and D29 says scheduled prompts do not count as typed. From M2, 5.5.3 lets scheduled tasks only propose.
+  - A blocked run still ends with a text reply ("BLOCKED: <which>", `docs/sdr-tasks.md:47`), which `finalize` records as `succeeded` (`run-single-job.ts:711`), so nothing auto-pauses, and SDR 4 cannot report it because it writes Linear through MCP too.
+- Reasoning: "The floors hold in every mode" (14.1 B) and "Thomas approves nothing" (`docs/sdr-tasks.md:3`) are both the owner's, and under the plan as written no send mode runs the SDR once Assistant mode is on; the plan's own rollout would quietly stop the only live outbound pipeline. The plan cannot choose between the two, so it records the conflict, states the consequence where it happens, and asks before step 4. F-SDR-6 (how the SDR's writes classify: enrolment as an indirect send, opt-outs, Linear notes as R3 per WP49) matters only if the owner keeps the SDR inside Assistant mode; it is listed under O12's "what it changes", and the indirect-send mechanism itself is JR2B-10.
+- Fix to apply:
+  1. 14.3: row O12 (see "Owner decisions surfaced").
+  2. D4. Replace
+     ```text
+     ordinary chats lose MCP, the remote workbench and writes outside Gmail, including the four Gmail send slugs the pilot leaves open (`src/server/assistant/README.md:24-26`),
+     ```
+     with
+     ```text
+     ordinary chats, their scheduled tasks included, lose MCP, the remote workbench and writes outside Gmail, including the four Gmail send slugs the pilot leaves open (`src/server/assistant/README.md:24-26`), which stops the owner's SDR (`docs/sdr-tasks.md`: MCP writes from unattended scheduled tasks; owner, O12),
+     ```
+  3. 9.4 item 3. Append (same line) after
+     ```text
+     lose the four Gmail send slugs, MCP and the remote workbench (D4; WP5); the smoke break's email waits on the owner's answer (owner, O5).
+     ```
+     the text
+     ```text
+     Their scheduled tasks are ordinary chats too (table A, Chat column), so this also removes MCP from the owner's SDR (`docs/sdr-tasks.md`), whose four weekday tasks enrol prospects in Monaco and write Linear through user MCP servers (`agent/setup.ts:600-604` at `485cbf6`); whether the SDR runs outside Assistant mode, under the floors or under a standing authorization is open (owner, O12).
+     ```
+  4. WP5a. Replace
+     ```text
+     Ordinary chats of a user who passes the gate lose `GMAIL_SEND_EMAIL`, `GMAIL_SEND_DRAFT`, `GMAIL_REPLY_TO_THREAD`, `GMAIL_FORWARD_MESSAGE`, MCP and the workbench
+     ```
+     with
+     ```text
+     Ordinary chats of a user who passes the gate (the pilot gate `canUseAssistantBrief`, `src/server/assistant/access.ts:4-17`, until WP4's `getAssistantState` exists; the owner passes it), their `kind = "agent"` scheduled tasks included, lose `GMAIL_SEND_EMAIL`, `GMAIL_SEND_DRAFT`, `GMAIL_REPLY_TO_THREAD`, `GMAIL_FORWARD_MESSAGE`, MCP and the workbench
+     ```
+  5. 10.12 M1 step 4. Append (same line) after
+     ```text
+     WP17's own-key rule for every Assistant path. Watch `composio_shared_key_used` (must stay at zero) and busy replies for a week.
+     ```
+     the text
+     ```text
+     WP5a's ordinary-chat gate removes MCP from the owner's scheduled tasks, which stops the SDR (`docs/sdr-tasks.md`); O12 is answered before this step.
+     ```
+  6. 10.12 M1 step 8. Append (same line) after
+     ```text
+     The owner turns Assistant mode on in the wizard; the existing thread, brief job and provenance-tagged memories carry over.
+     ```
+     the text
+     ```text
+     The gate then covers every chat of the owner, scheduled tasks included (D4; table A row A18), so the SDR's MCP tools stay off unless O12 put the SDR outside Assistant mode. A blocked SDR run ends with a normal "BLOCKED" reply, which the runner records as succeeded (`src/server/cron/run-single-job.ts:711`), so nothing pauses it, and SDR 4 cannot report it because it writes Linear through MCP too.
+     ```
+  7. 6.2 layer 1. Append (same line) after
+     ```text
+     Routine and trigger runs get no R3+ tools and only propose; brief runs get the read-only profile with no draft, knowledge-write or memory-write tool (D38);
+     ```
+     the text
+     ```text
+     the owner's SDR (`docs/sdr-tasks.md`) is a live exception today: four unattended scheduled tasks that enrol prospects in Monaco and write Linear through user MCP servers with no approval (4.2 item 16; owner, O12);
+     ```
+
+
+#### JR2B-9: 5.1.7 and 5.5.3 disagree on whether full send covers the user's own scheduled tasks
+
+Covers: from F-SDR-3
+
+- Verdict: OWNER-DECISION (O13)
+- Severity (judged): Medium
+- Category: consistency
+- Plan location: 5.1.7 (1171); 5.5.3 (2853); 6.2 (3135); 14.1 Q1 (14003).
+- What I checked: 1171 says a user-created job "in full send ... sends, after the 30-second Undo window"; 2853 says from M2 the user's own scheduled tasks "get no R3+ tools and only propose ... in seatbelt and in full send alike"; 3135 says routine runs get no outward tools in any mode; Q1 says full send "sends everything". Round 1 did not rule on it (`grep` of the review file).
+- Reasoning: 1171 follows Q1 literally; 2853 and 3135 narrow it on the plan's Rule-of-Two grounds, which no owner answer records, so the owner must confirm or reject the narrowing. It does not decide O12: floor 3 blocks the SDR under either rule.
+- Fix to apply:
+  1. 5.1.7. Replace
+     ```text
+     in full send it sends, after the 30-second Undo window.
+     ```
+     with
+     ```text
+     in full send it sends, after the 30-second Undo window (5.5.3 says that from M2 such jobs only propose; owner, O13).
+     ```
+  2. 5.5.3. Replace
+     ```text
+     an Approve/Reject card in seatbelt and in full send alike.
+     ```
+     with
+     ```text
+     an Approve/Reject card in seatbelt and in full send alike (5.1.7 says full send sends them; owner, O13).
+     ```
+  3. 14.3: row O13.
+
+
+#### JR2B-10: Indirect sends: floor 3 and per-tool classes cannot see a sequencer's recipients
+
+Covers: from F-SDR-4; merged: F-SDR-6's classification sub-point
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: security
+- Plan location: 5.5.4 special cases (2896-2898); 11.6.3 class table (9256).
+- What I checked: 11.6.3's `write` class is "R3: follows the send mode (bubble wrap and seatbelt ask once, full send queues), with floor 3 on any address in the arguments"; recipient provenance (2898) acts on addresses. Monaco's MCP schemas (read 2026-11-03 through this session's connector): `create_audience` takes `contact_ids` (up to 10,000) or `filters` ("At most 10000 matching contacts ... WARNING: an empty list matches every contact"); `add_audiences_to_campaign(campaign_id, audience_ids)` says "Their contacts are enrolled asynchronously"; `update_sequence(sequence_id, action)` takes `pause`, `resume`, `stop`, `enqueue` or `exclude`; `enroll_contacts_in_campaign` takes up to 10,000 `contact_ids`. None of them carries an address.
+- Reasoning: A sequencer tool the user reviewed as `write` queues in full send and messages up to 10,000 first contacts with no floor-3 confirm, breaking D29's "even in full send". High, not critical: it needs a sequencer MCP server, a `write` review and full send, and the 30-second Undo still applies. Modified from the reviewer: no separate "over 10 recipients" rule (floor 3 already asks for each first contact); protective transitions reuse the existing private-target check instead of becoming R2 on shared CRMs everywhere, which would let an injection stop teammates' campaigns.
+- Fix to apply:
+  1. 5.5.4. Insert line after the line containing
+     ```text
+     From M1, drafts carry `recipientCheck { typedByUser, inSentHistory }` (section 10 WP5, `policy/annotate-draft-recipients.ts`), which floor 3 reads in M2.
+     ```
+     the bullet
+     ```text
+     - **Indirect sends.** A tool that makes a third-party system message people takes ids or a filter, not addresses: enrolling contacts or an audience in a campaign, adding contacts to an audience a campaign uses, enqueuing or resuming a sequence, an audience selected by filter (Monaco's `create_audience` accepts up to 10,000 contacts and warns that an empty filter matches every contact; `add_audiences_to_campaign` enrols asynchronously; `update_sequence` takes `enqueue`, `resume`, `pause`, `stop` or `exclude`; MCP schemas read 2026-11-03). Such a call is R3 with operation `indirect_send`. Before deciding, the gate resolves its recipients through the same server's read tools; floor 3 and the duplicate check apply to each resolved recipient, and a call whose recipients it cannot resolve asks in every mode, full send included. Where an argument selects the transition, the class is per tool and argument value: `enqueue` and `resume` are `indirect_send`; `pause`, `stop` and `exclude`, which only withhold messages, are R2 when the private-target check (5.5.3) confirms the sequence is the user's own, and R3 otherwise.
+     ```
+  2. 11.6.3. Replace
+     ```text
+     with floor 3 on any address in the arguments and the duplicate check
+     ```
+     with
+     ```text
+     with floor 3 on any address in the arguments and on every recipient an indirect send resolves to (5.5.4), and the duplicate check
+     ```
+
+
+#### JR2B-11: A live unattended run holds all three legs of the trifecta through MCP; 3.7, 4.2 and the memo omit it
+
+Covers: from F-SDR-5; merged: F-SDR-10
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: security
+- Plan location: memo (31); 3.7 (732, 734); 4.2 (968-983); 9.1 MCP item (4520).
+- What I checked: `agent/setup.ts:600-604` loads MCP into every non-thread run, cron included; `src/server/clients/mcp.ts:205-221` registers every tool the server lists, with no filter. The SDR header bans sends, Gmail and `execute_sql` in prose only (`docs/sdr-tasks.md:17`), which shows those tools are on offer. SDR 5 reads each contact's LinkedIn messages (`:59`). F-SDR-10: "Do not use memory for this task" matches `agent/memory-opt-out.ts:14`, and `recordTurn` is skipped for opted-out runs (`agent/setup.ts:746`), so SDR actions are recorded only in `Message` and `CronRun`. Not verified: the exact tool list of the production MCP rows (read-only review); the header's bans are enough to show send and SQL tools are loaded.
+- Reasoning: A prospect's reply can steer an unattended run that holds outward tools on the owner's accounts, and prompt text is the only ban; 4.2 must list it. A per-server tool allow-list is least privilege with no approval step, so it fits any O12 answer. Not cross-tenant, so high, not critical. The memo sentence is fixed in JR2B-17 fix 1, which also names the SDR.
+- Fix to apply:
+  1. 4.2. Insert line after the item 15 added by JR2B-3 (or after the line containing the item 12 anchor of JR2B-3 fix 2):
+     ```text
+     16. **Unattended outward actions through MCP.** User MCP servers load into every run that is not the Assistant thread, scheduled tasks included, with every tool the server lists (`agent/setup.ts:600-604`; `src/server/clients/mcp.ts:205-221`). The owner's SDR (`docs/sdr-tasks.md`) runs four weekday tasks that read prospects' replies and contact notes and enrol, enqueue and stop Monaco sequences and write Linear, on a Monaco key that also offers send and SQL tools; prompt text is the only ban (`docs/sdr-tasks.md:17`), and its runs opt out of memory, so they leave no turn document (`agent/setup.ts:746`; Appendix B finding 47; owner, O12).
+     ```
+  2. 9.1. Insert line after the line containing
+     ```text
+     MCP tools can no longer shadow built-in tools, and the tool merge fails on any name collision, Assistant tools included (`setup.ts:591-595`);
+     ```
+     the bullet
+     ```text
+     - MCP servers get a per-server tool allow-list (a nullable `McpServer.enabledTools`, set in Settings; null keeps today's behaviour of offering every listed tool, `src/server/clients/mcp.ts:205-221` at `485cbf6`), and `loadMcpTools` offers only listed tools. It narrows what an unattended scheduled task can reach without adding an approval step.
+     ```
+  3. 3.7. Append (same line) after
+     ```text
+     The only record of an ordinary-chat action is the tool part in `Message.content` (`agent/step-parts.ts:10-45`) and its copy in the turn document (3.6).
+     ```
+     the text
+     ```text
+     A request that opts out of memory (`agent/memory-opt-out.ts:12-28`, `f47bcbb`) writes no turn document (`agent/setup.ts:746-756`), so its actions are recorded only in `Message` and `CronRun`. Every SDR prompt opts out (`docs/sdr-tasks.md:17`), and the SDR's enrolments, sequence changes and Linear writes run from unattended scheduled tasks through user MCP servers, with no ledger or at-most-once protocol (4.2 item 16).
+     ```
+  4. Appendix B. Insert after row 44 (or after the row 35 anchor):
+     ```text
+     | 47 | Medium | MCP servers load every listed tool into every run outside the Assistant thread, unattended scheduled tasks included, so a scheduled task that reads untrusted replies holds outward and destructive tools with prompt-only bans (live in the owner's SDR) | `agent/setup.ts:600-604`; `src/server/clients/mcp.ts:205-221` (at `485cbf6`); `docs/sdr-tasks.md:17` | Phase 0 (9.1 per-server tool allow-list); O12 |
+     ```
+
+
+#### JR2B-12: `RUN_BUDGETS` would end the SDR's runs on a house model, the go-live's own cost advice
+
+Covers: from F-SDR-7
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Low
+- Category: reliability
+- Plan location: WP0 0.6 (5075).
+- What I checked: `docs/sdr-go-live.md:32` (about 1.2M tokens per outbound run, about 480k per reply watch, "Switching the instance to a house model ... cuts the bill"); `run-single-job.ts:60` (`AUTO_PAUSE_THRESHOLD = 3`), `:72-73` (`CRON_SEGMENT_ERRORS.cap` always names `MAX_RUN_SEGMENTS` rounds).
+- Reasoning: The budgets are proposed defaults "tuned by the owner in code", and the failure is loud (auto-pause tells the user), so Low. The plan should still record the live calibration point and make the cap message name the budget. Runtime is Judge R2-A's area; this sentence is SDR-specific and touches no runtime decision.
+- Fix to apply:
+  1. WP0 0.6. Append (same line) after
+     ```text
+     the user's own keys `MAX_RUN_SEGMENTS` (30) and no token cap.
+     ```
+     the text
+     ```text
+     The owner's SDR measured about 1.2M tokens per outbound scheduled run and 480k per reply-watch run on its own Sonnet key (`docs/sdr-go-live.md:32`), above the proposed cron house-model budget, so switching it to a house model would end those runs as `cap` and auto-pause them after three (`src/server/cron/run-single-job.ts:60`); the defaults are set with that in view, and a chain ended by a budget says which budget ended it (today `CRON_SEGMENT_ERRORS.cap` always names `MAX_RUN_SEGMENTS` rounds, `run-single-job.ts:72-73`).
+     ```
+
+
+#### JR2B-13: The SDR docs and root review notes on `main` hold third-party personal data that 6.12 and WP20 miss
+
+Covers: from F-SDR-9
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: privacy
+- Plan location: 6.8 (3341); 6.12 (3408); WP20 (5970).
+- What I checked: `git show --stat c1a0763` adds `docs/assistant-mode-plan.md` (v3) and five root notes; `docs/sdr-go-live.md` names two enrolled prospects; `docs/sdr-tasks.md` holds Monaco campaign, template and user ids and a Linear project id. WP20's "Not published" names only this plan, its working files and the security review.
+- Reasoning: A secret scan does not flag names, so only an explicit list keeps these files out of the squashed public tree. Whether to remove them from `main` now is not a plan matter; I relay it to the owner without an O number. 6.8's "tracked on the branch" is now incomplete.
+- Fix to apply:
+  1. 6.12. Replace
+     ```text
+     - **Internal documents.** This plan and its security review are not published.
+     ```
+     with
+     ```text
+     - **Internal documents.** This plan and its security review are not published, and neither are the SDR notes that the SDR commits and `c1a0763` put on `main`, which name prospects, colleagues and customers and hold Monaco, Linear and Google Sheet ids: `docs/sdr-tasks.md`, `docs/sdr-go-live.md`, `panel-consensus-report.md`, `panel-thomasclaw-replaces-grokbot.md`, `spec-review-for-grokbot.md`, `v2-changes-thomas-approves-nothing.md` and `v3-to-v4-changes.md`. A secret scan does not flag names, so `scripts/oss-check.ts` enforces the list.
+     ```
+  2. WP20. Replace
+     ```text
+     `docs/assistant-mode-plan.md`, this plan's working files and the security review stay out of the public tree; `scripts/oss-check.ts` fails if they are present.
+     ```
+     with
+     ```text
+     `docs/assistant-mode-plan.md`, this plan's working files, the security review and the SDR notes (`docs/sdr-tasks.md`, `docs/sdr-go-live.md`, and at the root `panel-consensus-report.md`, `panel-thomasclaw-replaces-grokbot.md`, `spec-review-for-grokbot.md`, `v2-changes-thomas-approves-nothing.md`, `v3-to-v4-changes.md`) stay out of the public tree; `scripts/oss-check.ts` fails if they are present.
+     ```
+  3. 6.8. Replace
+     ```text
+     the plan is tracked on the `docs/assistant-mode-plan` branch (PR #20)
+     ```
+     with
+     ```text
+     the plan is tracked on the `docs/assistant-mode-plan` branch (PR #20), and an older v3 copy is on `main` since `c1a0763`
+     ```
+
+
+#### JR2B-14: The SDR docs contradict their own commit on the sending mailbox
+
+Covers: from F-SDR-11
+
+- Verdict: REJECT (not a plan finding)
+- Severity (judged): Info
+- Category: consistency
+- Plan location: none.
+- What I checked: the `5769293` message says the email lane "sends only from thomas@hydradb.app"; `docs/sdr-tasks.md:10` says Monaco rotates three mailboxes, agent@ included; `v3-to-v4-changes.md:228-233` asks to disconnect agent@.
+- Reasoning: True, but it concerns the owner's Monaco campaign settings, not the plan. Relay to the owner: check which mailboxes "Thomas Email Daily" rotates.
+- Fix to apply: none.
+
+
+#### JR2B-15: RLS: the Spaces tables are in no policy group, and tenant policies would break Spaces' cross-member reads
+
+Covers: from F-SP-7; merged: F-MEM-9's session-less writer sub-point; `office_agent_pass`'s own group is MERGED into R2-A agent passes
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: security (isolation)
+- Plan location: 8.2.3 (4252-4259); migration 2 (6615-6616).
+- What I checked: no `office_space` in the plan. `prisma/schema.prisma:1458-1567` (six `office_space*` tables; `office_space` keys its owner as `ownerUserId`, `office_space_invite` has no user column). `src/server/office/spaces/load-space.ts:50-72` reads every member's name, email and office through `loadOffice` (their instance, jobs and conversations); the space night sends through each member's Composio (`spaces/smoke-break.ts:263`). The `user` table's planned policy is `self_only` (6647). `memory-ingest.ts:77-81`, `:103-107`, `:136-141` writes `office_feed` and reads the instance by a user resolved from a pass, with no session.
+- Reasoning: At the cutover these reads return nothing or fail, and `office_space` and `office_space_invite` escape the column rule. Modified to state that most Spaces reads are cross-member by design and therefore run on the system client after a membership check, while membership policies protect the space tables themselves.
+- Fix to apply:
+  1. 8.2.3. Insert line after the line containing
+     ```text
+     | The user's own row | `user` | select and update of the editable columns |
+     ```
+     the row
+     ```text
+     | Spaces, by membership (`d12bb83`) | `office_space`, `office_space_member`, `office_space_invite`, `office_space_seat`, `office_space_item`, `office_space_event` | `USING ("spaceId" = ANY(app_space_ids()))` (`id` on `office_space`), with `app_space_ids()` a `SECURITY DEFINER` function over `office_space_member` for `app_user_id()`, the pattern 13.9 defines for teams, moved to M1 | Spaces read across members by design, so those reads run on the system client (below); an invite is looked up by `codeHash` on the system client before membership exists |
+     ```
+  2. 8.2.3 cross-tenant lookups. Append (same line) after
+     ```text
+     push-token registration, because a token moves to whichever instance registered it last (`src/server/assistant/push/devices.ts:11-33`);
+     ```
+     the text
+     ```text
+     the Spaces paths that read other members' rows by design, each after `requireSpaceMember` (`src/server/office/spaces/access.ts:50-79`): each member's office, instance, jobs and conversations and their names and emails (`src/server/office/spaces/load-space.ts:50-72`), the space nights and their job on the space owner's instance (`src/server/api/routers/office/spaces/getSmokeBreaks.ts`), the space smoke break, which opens each member's Composio to send (`src/server/office/spaces/smoke-break.ts:257-271`), and the feed's line mirror into spaces (`src/server/office/spaces/bot-lines.ts:20-37`); the Office memory route, which resolves the user from an agent pass, then writes `office_feed` and reads the instance (`src/server/office/memory-ingest.ts:77-81`, `:103-107`, `:136-141`);
+     ```
+  3. Migration 2. Append (same line) after
+     ```text
+     and `scripts/rls-check.ts --ci` fails the build when a table with an `instanceId` or `userId` column has no policy or no grant and is not system-only.
+     ```
+     the text
+     ```text
+     It also names the `office_space*` tables, because `office_space` (`ownerUserId`) and `office_space_invite` (no user column) would escape the column rule.
+     ```
+
+
+#### JR2B-16: Deletion leaves the user's space content, seats and memberships; the feed keeps mirroring into spaces; the writer lists miss Spaces and the memory route
+
+Covers: from F-SP-8; merged: F-MEM-8's tombstone sub-point; pass revocation is MERGED into R2-A agent passes
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: privacy
+- Plan location: 6.7 (3310-3317); WP11 tombstone (5658); 11.6.6 steps (9367-9377); D36 (133).
+- What I checked: `src/server/api/routers/trustclaw/deleteInstance.ts:6-48` touches no `office_space*` row and no space collection. `office_space_item` and `office_space_seat` have no relation to `User` (`prisma/schema.prisma:1517-1551`). `src/app/api/office/feed/route.ts:40-55` calls `mirrorLinesIntoSpaces` outside `if (instance)`. `leave.ts:21-26` deletes only the seat and membership. A single-item strict delete exists (`src/server/office/spaces/items.ts:181-200`); there is no space-delete path. The tombstone lists at 3313 and 5658 omit `shareToSpace` (`items.ts:74`), `mirrorLinesIntoSpaces`, the space night's write-back and `mirrorMemoryItems` (run in `after()` by `src/app/api/office/memory/route.ts:29-36`).
+- Reasoning: D36 says users can delete anything, and a deleted user's text must not stay in other tenants' search. A space has one owner and no transfer path today, so deleting the account deletes the spaces it owns, with notice to the members; a transfer belongs to Phase 4's roles (O15). Deleting Assistant data alone does not touch Office shares.
+- Fix to apply:
+  1. 6.7. Insert line after the line containing
+     ```text
+     With per-user HydraDB accounts, revoking the user's key also fences late writes.
+     ```
+     the paragraph
+     ```text
+     **Spaces** (`d12bb83`). Instance deletion and account deletion also strict-delete every `office_space_item` the user created from its space collection (one item at a time is possible today, `src/server/office/spaces/items.ts:181-200`), delete the user's seats and memberships, delete every space the user owns with its collection, its `office_space_smoke_break` job and its nights after telling the other members, and remove the user's address from the `emailTo` of other space nights. Today `deleteInstance` touches none of them (`src/server/api/routers/trustclaw/deleteInstance.ts:6-48`), shares and seats have no foreign key to the user (`prisma/schema.prisma:1517-1551`), and the feed route mirrors a user's bot lines into spaces even when no instance exists (`src/app/api/office/feed/route.ts:40-55`); from M1 that mirror runs only while the instance exists and no tombstone is set. Leaving a space or being removed offers "Remove what I shared" (`src/server/api/routers/office/spaces/leave.ts:21-26` keeps the shares today).
+     ```
+  2. 6.7 tombstone list. Replace
+     ```text
+     and the smoke break's `smoke_*` write, `src/server/office/smoke-break/run.ts:482-497` at `bb9c90c`), and every job re-checks it before its write.
+     ```
+     with
+     ```text
+     and the smoke break's `smoke_*` write, `src/server/office/smoke-break/run.ts:482-497` at `bb9c90c`; since `fea0124` and `d12bb83` also the Office memory mirror `mirrorMemoryItems`, `src/server/office/memory-ingest.ts:96-144`, and the space writers `shareToSpace`, `mirrorLinesIntoSpaces` and the space smoke break's write-back, `src/server/office/spaces/items.ts:74`, `bot-lines.ts:20-37`, `smoke-break.ts`, at `485cbf6`), and every job re-checks it before its write.
+     ```
+  3. WP11. Append (same line) after
+     ```text
+     and the smoke break's `smoke_<id>` write (`src/server/office/smoke-break/run.ts:482-497`), both at `bb9c90c`.
+     ```
+     the text
+     ```text
+     Since `fea0124` and `d12bb83` the list also holds `mirrorMemoryItems` (run in `after()` by `src/app/api/office/memory/route.ts:29-36`), `mirrorLinesIntoSpaces` (`src/server/office/spaces/bot-lines.ts:20-37`), `shareToSpace` (`src/server/office/spaces/items.ts:74`) and the space smoke break's write-back (`src/server/office/spaces/smoke-break.ts`), all at `485cbf6`; a space writer checks the tombstone of the instance whose user wrote the content.
+     ```
+  4. 11.6.6. Insert line after the line containing
+     ```text
+     `deployment`: `purgeInstanceFromHydra` (`hydra-purge.ts:15-32`). A 404 counts as done |
+     ```
+     the row
+     ```text
+     | 7a | `purge_spaces` | 6.7's Spaces paragraph: the user's space items strict-deleted from each space collection, seats and memberships deleted, owned spaces deleted with their collections, jobs and nights after the members are told, and the user's address removed from other space nights' `emailTo` |
+     ```
+  5. Appendix B. Insert after row 45 (or the row 35 anchor):
+     ```text
+     | 46 | Medium (privacy) | Spaces sit outside RLS and deletion: the `office_space*` tables are in no policy group, cross-member reads would fail or go unprotected at the cutover, and instance deletion leaves the user's shares in other tenants' space collections and their seats and memberships, while the feed keeps mirroring their bots' lines into spaces | `prisma/schema.prisma:1458-1567`; `src/server/office/spaces/load-space.ts:50-72`; `src/server/api/routers/trustclaw/deleteInstance.ts:6-48`; `src/app/api/office/feed/route.ts:40-55` (at `485cbf6`) | M1 (8.2.3, WP11, WP14); Phase 2 `AccountDeletion` |
+     ```
+
+
+#### JR2B-17: The space smoke break is a second unattended send, from each member's own Gmail, started by any member, past the owner's off switch
+
+Covers: from F-SP-9; merged: F-SP-18's line-31 sub-point
+
+- Verdict: ACCEPT-MODIFIED, plus neutral extensions of the open O5 and O6 rows (owner)
+- Severity (judged): High
+- Category: security (unattended send) and owner-decision
+- Plan location: memo (31); 4.2 item 12 (983); 9.1 smoke-break item (4519); WP0 limiter table (5073); O5 and O6 (14063-14064).
+- What I checked: `src/server/office/spaces/smoke-break.ts:257-271` calls `sendGmail(member.userId, ...)` for every member with `emailIdeas`, default true (`prisma/schema.prisma:1483`); `:144` uses the space owner's Claude key. `runSmokeBreakNow.ts:12-37` lets any member start it; with the switch off, `syncSpaceSmokeBreakJob` returns the disabled job (`smoke-break-job.ts:36-40`) or the fallback creates an enabled one (`runSmokeBreakNow.ts:30`), and `dispatchCronJobNow` runs paused jobs (`src/server/cron/dispatch-now.ts:12-13`). No per-day guard exists. The panel the owner adopted chose "One morning email, each from the member's own Gmail" (`docs/spaces-consensus.md:67`).
+- Reasoning: The per-member send itself is a recorded product choice, so the plan must not remove it. The off-switch bypass, the any-member trigger with no daily guard, and whose consent covers other members' content on the owner's keys are not recorded anywhere, and they carry O5 and O6 across tenants. Round 1's accepted 9.1 smoke-break items apply to the space path unchanged and decide nothing new. The same edit may also arrive from the v31 review (F-V31-1); apply it once.
+- Fix to apply:
+  1. Memo. Replace
+     ```text
+     The one send on `main` outside Radar is the smoke break's email, outside the gate, the kill switches, the ledger and Undo (4.2 item 12, O5).
+     ```
+     with
+     ```text
+     The sends on `main` outside Radar are the two smoke breaks' emails, the user's own night and, since `d12bb83`, each space's night, which mails every member from that member's own Gmail, outside the gate, the kill switches, the ledger and Undo (4.2 item 12, O5). The owner's SDR (`docs/sdr-tasks.md`, live since 2026-10-30) also enrols prospects in Monaco campaigns that message them, from unattended scheduled tasks through user MCP servers (4.2 item 16, O12).
+     ```
+  2. 4.2 item 12. Append (same line) after
+     ```text
+     with previews on (`src/server/office/smoke-break/run.ts:361-366`; finding 35). Whether the email stays is open (O5).
+     ```
+     the text
+     ```text
+     Since `d12bb83` each space's night (`office_space_smoke_break`, on the space owner's instance) also emails every member from that member's own Gmail (`emailIdeas` defaults to true, `prisma/schema.prisma:1483`), any member can start it, also while the space's switch is off, and it runs on the house models and the space owner's Claude key (`src/server/office/spaces/smoke-break.ts:144`, `:257-271`; `src/server/api/routers/office/spaces/runSmokeBreakNow.ts:14-37` at `485cbf6`).
+     ```
+  3. 9.1. Insert line after the line containing
+     ```text
+     The Bot Office smoke break (4.2 item 12): `office_status` no longer creates its job
+     ```
+     the bullet
+     ```text
+     - The space smoke break (`office_space_smoke_break`, `src/server/office/spaces/smoke-break-job.ts:13-14`, `d12bb83`) gets the same items: "Free time now" (`src/server/api/routers/office/spaces/runSmokeBreakNow.ts:14-37`) refuses while the space's switch is off and never creates an enabled job then (today it dispatches the disabled job, `src/server/cron/dispatch-now.ts:12-13`, or creates an enabled one); `SMOKE_BREAK_ENABLED` also stops it; each member's email goes only to a verified own address, at most once per member per `dayKey`, and is skipped under that member's pause once one exists; the limiter row `space_smoke_break_now` applies (WP0). Who consents for whose content, and whether `emailIdeas` stays on by default, wait on O5 and O6.
+     ```
+  4. WP0 limiter row `space_smoke_break_now`: in JR2B-22 fix 1.
+  5. O5. Append (same line) after
+     ```text
+     Does it stay a code-fixed send-to-self exception under the kill switches, become a Gmail draft, or go off by default, for Assistant users and for every user?
+     ```
+     the text
+     ```text
+     Since `d12bb83` each space's night also emails every member from that member's own Gmail (`src/server/office/spaces/smoke-break.ts:257-271` at `485cbf6`; `emailIdeas` defaults to true), started by the space owner's job or by any member's click: does the answer also cover a send from one member's Gmail that another member started?
+     ```
+  6. O6. Append (same line) after
+     ```text
+     Does Q4 ("the model the user chose") bind its roster to the user's chosen, consented model, or may it keep fixed DeepSeek and Kimi voices behind a consent that names them?
+     ```
+     the text
+     ```text
+     A space's night sends every member's shared content to the house models and to the space owner's Claude key (`src/server/office/spaces/smoke-break.ts:96-300`): whose consent covers it, each member's or the space owner's?
+     ```
+  7. Appendix B. Insert after row 47 (or the row 35 anchor):
+     ```text
+     | 48 | Medium | The space smoke break emails every member from that member's own Gmail (on by default); any member can start it as often as the job lock allows, also while the space's switch is off; it runs every member's shared content on the house models and the space owner's Claude key | `src/server/office/spaces/smoke-break.ts:144`, `:257-271`; `src/server/api/routers/office/spaces/runSmokeBreakNow.ts:14-37`; `src/server/cron/dispatch-now.ts:12-13`; `prisma/schema.prisma:1483` (at `485cbf6`) | Phase 0 (9.1); O5, O6 |
+     ```
+
+
+#### JR2B-18: Per-space collections on the deployment key contradict D34's "one documented shared collection"
+
+Covers: from F-SP-10
+
+- Verdict: ACCEPT-MODIFIED, plus a neutral extension of the open O3 row
+- Severity (judged): Medium
+- Category: contradicted
+- Plan location: D34 (131); 9.1 (4516); 11.6.5 copy table (9342); 11.6.7 (9396); O3 (14061).
+- What I checked: `src/server/office/spaces/access.ts:90-107` builds `<prefix>space_<id>` on the deployment key, reachable only through `spaceCollection(membership)` or the job helper `spaceCollectionForJob`.
+- Reasoning: The plan's isolation story names one shared store; there are now two kinds. Where space collections live once accounts are per user is part of O3, not a new question.
+- Fix to apply:
+  1. D34. Replace
+     ```text
+     The one documented shared collection is Radar's `<prefix>radar` on the deployment key, with its own canary.
+     ```
+     with
+     ```text
+     The documented shared collections are Radar's `<prefix>radar` and, since `d12bb83`, one collection per space, `<prefix>space_<id>`, reachable only through a membership (`src/server/office/spaces/access.ts:90-107`), both on the deployment key and each with its own canary: a canary item in a space is never returned to a non-member.
+     ```
+  2. 9.1. Replace
+     ```text
+     `hydraRadarCollection()` is the one documented shared collection.
+     ```
+     with
+     ```text
+     `hydraRadarCollection()` and the per-space collections of `src/server/office/spaces/access.ts:90-107` (`spaceCollection`, `spaceCollectionForJob`) are the documented shared collections.
+     ```
+  3. 11.6.7. Replace
+     ```text
+     the deployment key serves only Radar's shared collection |
+     ```
+     with
+     ```text
+     the deployment key serves only Radar's shared collection and the space collections (`src/server/office/spaces/access.ts:90-107`; which account holds them once accounts are per user is part of O3) |
+     ```
+  4. 11.6.5. Insert line after the line containing
+     ```text
+     | Radar's shared collection | Not moved | It stays on the deployment account by design (D34) |
+     ```
+     the row
+     ```text
+     | Space collections (`<prefix>space_<id>`) | Not moved | They hold several users' content, so one user's move cannot take them; they stay on the deployment account until O3 settles where they live |
+     ```
+  5. O3. Append (same line) after
+     ```text
+     Per-user HydraDB accounts are decided (Q24); cloud users do not bring one, so the cloud needs a HydraDB account-provisioning API, an internal HydraDB ask.
+     ```
+     the text
+     ```text
+     Spaces (`d12bb83`) add collections that several users share, `<prefix>space_<id>` on the deployment key (`src/server/office/spaces/access.ts:90-107`); which account holds them once accounts are per user is part of this answer.
+     ```
+
+
+#### JR2B-19: Phase 4's teams duplicate and contradict the shipped Spaces
+
+Covers: from F-SP-11
+
+- Verdict: OWNER-DECISION (O15)
+- Severity (judged): Medium
+- Category: contradicted
+- Plan location: 13.6.6 (13635-13663); WP96 (13829); 13.9.
+- What I checked: D40 "Shipped names are canonical ... Later phases extend the shipped tables". Spaces ship as `protectedProcedure` with no flag (`src/server/api/routers/office/spaces/index.ts`), owner and member roles (`docs/spaces-consensus.md:11`, `:61`), automatic bot-line mirroring once `shareWork` is on (`src/server/office/spaces/bot-lines.ts:20-37`), on-request reads only (`agent/tools/space-search.ts:9-12`). 13.6.6 plans four roles, the Assistant gate, a per-team HydraDB account and preview-only sharing.
+- Reasoning: D40 settles the names and tables (extend Spaces); which rules win is a product choice the owner made once for Spaces and the plan made differently for teams.
+- Fix to apply:
+  1. 13.6.6. Insert line after the line containing
+     ```text
+     #### 13.6.6 Teams, shared context, delegation and shared assistants (WP96, WP97)
+     ```
+     the paragraph
+     ```text
+     **Shipped first as Spaces.** `d12bb83` ships the concept on `main` as Spaces (`office_space*` tables, `src/server/office/spaces/`, `docs/bot-office.md` § Spaces): owner and member roles, any member invites, no Assistant gate or flag, one collection per space on the deployment key, a seated bot's lines shared automatically once its owner turns sharing on, reads only on request through `space_search`, and a membership check in code. Under D40 this chapter extends those tables and names; which of its rules replace the shipped ones is open (owner, O15), and so is WP97 (owner, O16).
+     ```
+  2. WP96. Insert line after the line containing
+     ```text
+     #### WP96. Teams, RBAC, team RLS and shared context [L] (M7, Teams)
+     ```
+     the text
+     ```text
+     Extends the shipped Spaces (`d12bb83`; D40; owner, O15).
+     ```
+  3. 14.3: row O15.
+
+
+#### JR2B-20: Delegation and shared team assistants conflict with "a bot always belongs to its owner"
+
+Covers: from F-SP-12
+
+- Verdict: OWNER-DECISION (O16)
+- Severity (judged): Low
+- Category: owner-decision
+- Plan location: 13.1 goal 4 (13481); 13.6.6 Delegation and Shared assistants (13661-13663); WP97 (13835).
+- What I checked: `docs/spaces-consensus.md:12` ("A bot always belongs to its owner. Only the owner runs, pauses or chats with it", 4 of 4); `src/server/office/spaces/load-space.ts:96` gives other members' bots no action.
+- Reasoning: WP97 would reverse a panel decision the owner adopted without saying so; only the owner can.
+- Fix to apply: 14.3 row O16; the pointer is in JR2B-19 fix 1.
+
+
+#### JR2B-21: Spaces share data between accounts before Phase 0, and invite acceptance is weaker than the plan's own bar
+
+Covers: from F-SP-13
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: security
+- Plan location: section 15 risk row (14087); 9.1 accounts (4506).
+- What I checked: `src/server/office/spaces/invites.ts:158-160` skips the verified-email check when `NODE_ENV=development`; `:175-185` checks only the email match and `emailVerified`; no fresh session. The Spaces router has no flag.
+- Reasoning: The risk row's "Production admits only the owner" is true of the Assistant, not of Spaces. The reviewer's "finding 1 can forge" is overstated: finding 1 is a takeover of the whole account, so Spaces add little on top; the real gaps are the development bypass and the missing fresh session that AC99.1 asks of team invites.
+- Fix to apply:
+  1. Section 15. Replace
+     ```text
+     Production admits only the owner; Phase 0 and the 9.4 guards before anyone else (D2); the smoke break's Phase 0 items (9.1) and O5 |
+     ```
+     with
+     ```text
+     Production admits only the owner to the Assistant; Phase 0 and the 9.4 guards before anyone else (D2); the smoke break's Phase 0 items (9.1) and O5. Spaces (`d12bb83`, not gated) already share data between accounts, so Phase 0's account-link fix (finding 1) and 9.1's Spaces items land before anyone beyond the owner accepts an invite |
+     ```
+  2. 9.1. Insert line after the line containing
+     ```text
+     - `bearer({ requireSignature: true })`, and `/device/token` returns the signed token (finding 19).
+     ```
+     the bullet
+     ```text
+     - A space invite is accepted only by a verified email in every environment (`src/server/office/spaces/invites.ts:158-160` skips the check under `NODE_ENV=development`, which a self-hoster running `pnpm dev` hits) and on a fresh session (D16), as AC99.1 asks of team invites.
+     ```
+
+
+#### JR2B-22: An agent pass is now a write credential into other tenants' context, and the memory route has no limiter
+
+Covers: from F-SP-15, F-MEM-10; the 6.4 row and the `office_feed` limiter key are MERGED into R2-A agent passes
+
+- Verdict: ACCEPT-MODIFIED (distinct sub-points)
+- Severity (judged): Medium
+- Category: security (cost and blast radius)
+- Plan location: 6.4 (3225); WP0 limiter table (5072-5073).
+- What I checked: `src/server/office/spaces/bot-lines.ts:20-37` mirrors pushed lines into every space where the user seated that bot with `shareWork` on. `src/server/office/memory-ingest.ts:41-43` authenticates with `minIntervalMs: 0`, and `:82` does not stamp `lastUsedAt`; `src/server/office/memory-payload.ts:10-11` allows 100 items and 2 MB a push; `src/server/api/routers/office/createAgentPass.ts:8-16` has no per-user cap. `docs/bot-office.md:83` documents the burst as deliberate.
+- Reasoning: A per-pass key multiplies with every pass a user mints, so the key is the user; the numbers leave room for the documented catch-up burst. For Judge R2-A's 6.4 rewrite, the blast radius must say: "A pass also writes into other tenants' context: lines it pushes reach every space where the user seated that bot with sharing on (`src/server/office/spaces/bot-lines.ts:20-37`), where other members' `space_search`, space nights and morning emails read them."
+- Fix to apply:
+  1. WP0 limiter table. Insert line after the line containing
+     ```text
+     each night is up to 24 house-model calls plus the judge on the owner's keys |
+     ```
+     the rows
+     ```text
+     | `office_memory` | `office-memory:<userId>` | 60 pushes and 20 MB per hour (proposed; the documented catch-up burst fits, `docs/bot-office.md:83`) | `src/app/api/office/memory/route.ts:11-21`, before `ingestMemoryPush`: no interval applies today (`minIntervalMs: 0`, `src/server/office/memory-ingest.ts:41-43`), each push is up to 100 items and 2 MB written to HydraDB on the deployment key, and a user can create any number of passes (`src/server/api/routers/office/createAgentPass.ts:8-16`), so the key is the user, not the pass; at most 10 live passes per user (proposed) |
+     | `space_smoke_break_now` | `smoke-break-now:space:<spaceId>` | 3 per day (proposed) | `src/server/api/routers/office/spaces/runSmokeBreakNow.ts:14-37` at `485cbf6`, before the job is dispatched: any member can start a night that runs on the house models and the space owner's Claude key and emails every member |
+     ```
+  2. Appendix B. Insert after row 44 (or the row 35 anchor):
+     ```text
+     | 45 | Medium | Outside-agent items pushed with an agent pass (`gb_*`) land untainted and unframed in the user's own collection, where `hydra_search` returns them to every chat; the route has no rate limit and a user can mint any number of passes | `src/server/office/memory-ingest.ts:41-43`, `:96-144`; `src/server/office/memory-documents.ts:23-60`; `agent/tools/hydra-search.ts:26-34`; `src/server/api/routers/office/createAgentPass.ts:8-16` (at `485cbf6`) | Phase 0 (9.1 framing, WP0 limiter); M1 (5.4.7 `gb_*` row, 9.4 item 6) |
+     ```
+
+
+#### JR2B-23: The Neon content classes miss what Spaces store
+
+Covers: from F-SP-17
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Low
+- Category: consistency (storage rule)
+- Plan location: 8.1 (4104).
+- What I checked: `src/server/office/spaces/bot-lines.ts:116` (120 characters of each line as `office_space_item.label`), `agent/tools/space-search.ts:65` (query in `office_space_event.label`), `office_space_seat.headline` (`load-space.ts` selects it), space nights stored in `office_smoke_break` with `spaceId`.
+- Reasoning: 8.1 claims an exhaustive list; these are short labels and one table already in class (1). `office_space_invite.email` is an identifier, not content, so it is left out.
+- Fix to apply:
+  1. 8.1. Replace
+     ```text
+     and the latest pushed status, `office_feed.snapshot`.
+     ```
+     with
+     ```text
+     and the latest pushed status, `office_feed.snapshot`; since `d12bb83`, the Spaces labels `office_space_item.label` (120 characters of a share title or bot line, `src/server/office/spaces/bot-lines.ts:116`), `office_space_event.label` (log lines, never an agent's query, 9.1) and `office_space_seat.headline`, and the space nights in `office_smoke_break` (rows with `spaceId`).
+     ```
+
+
+#### JR2B-24: The shipped inventory, `CronJob.kind` and the migration baseline miss Spaces and memory ingest
+
+Covers: from F-SP-18
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Low
+- Category: correctness
+- Plan location: D40 (137); 9.3 (4570); migration baseline (4159).
+- What I checked: `src/server/office/spaces/smoke-break-job.ts:13-14` (`office_space_smoke_break`, `30 4 * * *`); `run-single-job.ts:329-341`; `prisma/migrations/20261029090000_office_spaces/migration.sql` (seven tables, `office_feed.tokenHash` and `tokenHint` dropped at `:39-40`, `CronJob.spaceId` at `:43`, `office_smoke_break.spaceId` at `:46`); `20261029110000_office_memory_ingest` (`memoryCount`, `lastMemoryAt`). The memo line 31 sub-point is fixed in JR2B-17. The smoke-break citations the reviewer flags (`run.ts:482-497`) all say "at `bb9c90c`", so they are not wrong. If Judge R2-A adds a 9.3 row or a baseline row for agent passes, keep one.
+- Fix to apply:
+  1. 9.3. Insert line after the line containing
+     ```text
+     | Thread reads the Office and Radar | `bb9c90c` |
+     ```
+     the rows
+     ```text
+     | Spaces: shared brains, agent passes, `space_search` with the send check, the space smoke break (not gated) | `d12bb83`, `087c378` | `src/server/office/spaces/`, `src/server/api/routers/office/spaces/`, `src/server/office/agent-pass.ts`, `agent/space-send-check.ts`, `agent/tools/space-search.ts`; `office_space*`, `office_agent_pass` | D4, D6, D34, D36, D40 | Table A row A25c; 9.1's Spaces items; RLS (8.2.3) and deletion (6.7); O5, O6, O14, O15 |
+     | Outside-agent memory ingest (not gated) | `fea0124`, `705dd4d` | `src/app/api/office/memory/route.ts`, `src/server/office/memory-ingest.ts`, `memory-documents.ts`, `scripts/import-grok-bot-cache.mjs` | D6, D36 | Taint (5.4.7 `gb_*` row, 9.4 item 6), the limiter (WP0), deletion and export by id (WP11, 11.6.6) |
+     | Memory on by default with a per-request opt-out | `f47bcbb` | `agent/memory-opt-out.ts`, `agent/system-prompt.ts:149-183`, `agent/tools/memory-search.ts:92-137` | D9, D10 | The opt-out marker (5.4.6), the envelope's `memoryNotice` (WP5b), `failed` in `recallForTurn` (WP7) |
+     ```
+  2. D40. Replace
+     ```text
+     `office_smoke_break` from `src/server/office/smoke-break/job.ts:12`, with `task_routine` added in Phase 2)
+     ```
+     with
+     ```text
+     `office_smoke_break` from `src/server/office/smoke-break/job.ts:12`, since `d12bb83` `office_space_smoke_break` with `CronJob.spaceId` from `src/server/office/spaces/smoke-break-job.ts:13`, with `task_routine` added in Phase 2)
+     ```
+  3. D40. Replace
+     ```text
+     (`prisma migrate dev` stamps the time; `20261028130000_office_smoke_break_notes` at `bb9c90c`)
+     ```
+     with
+     ```text
+     (`prisma migrate dev` stamps the time; `20261029110000_office_memory_ingest` at `485cbf6`)
+     ```
+  4. Baseline. Insert line after the line containing
+     ```text
+     | `20261028130000_office_smoke_break_notes` | `office_smoke_break.notes` (`c20b27d`) | The smoke break's quiet reasons, under the table's rules above |
+     ```
+     the rows
+     ```text
+     | `20261029090000_office_spaces` | `office_space`, `office_space_member`, `office_space_invite`, `office_space_seat`, `office_space_item`, `office_space_event`, `office_agent_pass` (existing feed tokens copied into passes; `office_feed.tokenHash` and `tokenHint` dropped), `CronJob.spaceId`, `office_smoke_break.spaceId` (`d12bb83`) | Spaces: membership tables under RLS (8.2.3), cleaned up by deletion (6.7); agent passes: a user-keyed tenant table |
+     | `20261029110000_office_memory_ingest` | `office_feed.memoryCount`, `lastMemoryAt` (`fea0124`) | Counters only; the content is in HydraDB |
+     ```
+
+
+#### JR2B-25: "Don't save this" holds for one request, but nothing records it, so the flush, compaction and v2 extraction store it anyway
+
+Covers: from F-MEM-1; merged: F-MEM-2
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): High
+- Category: privacy
+- Plan location: 5.4.5 directive rule (2212); 5.4.6 (2261, 2269, 2280); 10.8 migration 1 (6240); 9.1.
+- What I checked: `agent/setup.ts:527` marks only incognito rows `hidden`; `:206` computes `memoryOptedOut`; `:746` skips only `recordTurn`; `:764` runs `runPostResponseTasks` regardless, which runs the memory flush (`agent/context/build-context.ts:310`) and compaction, whose summary goes to HydraDB memory with `infer: true` (`agent/compaction/run-compaction.ts:186-190`). `agent/tools/index.ts:73-91` drops only the memory tools; `knowledge_ingest` and `knowledge_add_url` stay. The plan's extraction window (2280) excludes hidden, flush and cron rows but not opted-out rows; the hot-path regex (2261) includes "remember" and "never", which main's own opt-out phrasings contain (`agent/memory-opt-out.ts:12-28`).
+- Reasoning: v2's extraction would systematically store what the user said not to, and main already leaks it through the flush and compaction. F-MEM-2 is absorbed: once extraction skips opted-out rows, the directive rule cannot turn them into a standing preference, and one sentence closes the hot-path trigger.
+- Fix to apply:
+  1. 5.4.6. Append (same line) after
+     ```text
+     Extraction skips hidden rows, so incognito turns (persisted as hidden, `setup.ts:490-505`) are never remembered.
+     ```
+     the text
+     ```text
+     A request that opts out of memory (`agent/memory-opt-out.ts:12-28`, `f47bcbb`) is persisted as a regular row (`agent/setup.ts:527` hides only incognito rows), so its user row and the assistant row it produced carry `Message.memoryOptOut = true`, and extraction (hot and episode), `saveConversationToBucket`, the memory flush and compaction's HydraDB write leave them out; the opted-out request also loses `knowledge_ingest`, `knowledge_add_url`, `memory_update` and `memory_forget`.
+     ```
+  2. 10.8 migration 1. Insert line after the line containing
+     ```text
+     + taintSources String[] @default([])      // e.g. ["gmail","googlecalendar"], ["telegram_forward"], ["voice_intent"]
+     ```
+     the line
+     ```text
+     + memoryOptOut Boolean  @default(false)   // the request said not to use memory (agent/memory-opt-out.ts); extraction, the flush and compaction leave the row out
+     ```
+  3. 5.4.5. Append (same line) after
+     ```text
+     Facts, episodes and commitments do not need a directive.
+     ```
+     the text
+     ```text
+     A message that `memoryOptOut` matches is never a directive and never triggers the hot path, even when it contains "remember" or "never" (`agent/memory-opt-out.ts:12-28`).
+     ```
+  4. 9.1. Insert line after the line containing
+     ```text
+     Telegram sends disable link previews (`src/server/clients/telegram.ts:26-38`); the web renderer shows remote markdown images as links.
+     ```
+     the bullet
+     ```text
+     - A request that opts out of memory (`f47bcbb`) also skips the post-turn memory flush, its rows stay out of the compaction summary written to HydraDB, and it loses `knowledge_ingest` and `knowledge_add_url` (today only `recordTurn` is skipped, `agent/setup.ts:746`, while `runPostResponseTasks` at `:764` runs the flush, `agent/context/build-context.ts:310`, compaction mirrors its summary with `infer: true`, `agent/compaction/run-compaction.ts:186-190`, and `agent/tools/index.ts:73-91` drops only the memory tools).
+     ```
+
+
+#### JR2B-26: 5.1.7 says the thread is "always recorded and remembered"; main's per-request opt-out applies there too
+
+Covers: from F-MEM-3
+
+- Verdict: ACCEPT-MODIFIED (no owner decision)
+- Severity (judged): Low
+- Category: correctness
+- Plan location: 5.1.7 (1166).
+- What I checked: `agent/setup.ts:203-207` computes the opt-out for every source and conversation kind; `CLAUDE.md` states the opt-out as shipped behaviour. D7's "never incognito" rests on ordered turns for typed confirms, and opted-out requests still persist `Message` rows.
+- Reasoning: The opt-out is the owner's newer shipped choice and does not touch D7's reason, so D40 (main is the baseline) settles the wording; no owner question is needed.
+- Fix to apply:
+  1. 5.1.7. Replace
+     ```text
+     the Assistant thread on every channel and the brief are always recorded and remembered.
+     ```
+     with
+     ```text
+     the Assistant thread on every channel and the brief are always recorded, and remembered unless a single request says not to use memory (`agent/memory-opt-out.ts`, `f47bcbb`), which skips recall, the memory tools and the turn document for that request only (`agent/setup.ts:203-207`, `:746`).
+     ```
+
+
+#### JR2B-27: Recall now has a fast-failure retry and a `failed` signal that WP3 and `recallForTurn` do not model
+
+Covers: from F-MEM-4
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: reliability
+- Plan location: WP3 (5233); WP7 (5481).
+- What I checked: `agent/tools/memory-search.ts:92` (`QUICK_FAILURE_MS = 2_000`), `:97` (function start, the plan cites `:85-118`), `:126` (retry when the first failure is fast), `:135` (`failed: true`); `agent/system-prompt.ts:180-183`, `:411` (`RECALL_FAILED_NOTE`).
+- Reasoning: WP3 already says "overall", which spans the retry if one signal covers both attempts; the modification makes that explicit instead of assuming a doubled cap. `recallForTurn` must keep main's distinction between "nothing relevant" and "HydraDB down".
+- Fix to apply:
+  1. WP3. Replace
+     ```text
+     `searchMemoriesForContext` (`:85-118`) gets a 1,500 ms overall `AbortSignal.timeout`;
+     ```
+     with
+     ```text
+     `searchMemoriesForContext` (`:97-137` at `485cbf6`) gets a 1,500 ms overall `AbortSignal.timeout` that spans main's one fast-failure retry (`QUICK_FAILURE_MS`, `:92`, `:126`), so an abort is never retried and returns `failed: true`;
+     ```
+  2. WP7. Replace
+     ```text
+     taint: { tainted, sources, addresses }, lanes: RecallLanes, requestIds: string[] }`. It never throws.
+     ```
+     with
+     ```text
+     taint: { tainted, sources, addresses }, lanes: RecallLanes, requestIds: string[], failed: boolean }`. It never throws; `failed` is true when every lane errored or timed out, and the envelope then carries main's recall-failed note (`agent/system-prompt.ts:180-183`, `:411`), so the model calls `memory_search` or says memory is unreachable instead of answering as if nothing were remembered.
+     ```
+
+
+#### JR2B-28: Main's per-request memory text changes the prompt and the tool list, against WP5b's cache design, and pushes gated runs into taint
+
+Covers: from F-MEM-5
+
+- Verdict: ACCEPT-MODIFIED
+- Severity (judged): Medium
+- Category: consistency
+- Plan location: 5.4.7 (2391); WP5b `buildTurnEnvelope` (5372).
+- What I checked: `agent/system-prompt.ts:149-151` (memory by default: "then memory_search (or hydra_search ...)"), `:175` (`OPT_OUT_MEMORY_NOTE` replaces the memory section, chosen at `:357`), `:180` and `:411` (`RECALL_FAILED_NOTE` appended late in the prompt); `agent/tools/index.ts:73-76` drops two tool definitions on an opted-out request.
+- Reasoning: Each of these varies the cached prefix the plan makes byte-identical, and the habitual `hydra_search` fallback would taint almost every gated run under 5.4.7. Keeping tools registered and refusing in code preserves the cache.
+- Fix to apply:
+  1. WP5b. Replace
+     ```text
+     `buildTurnEnvelope({ now, timezone, channel, memoryBlock, knowledgeLines, skills, pendingActions, pendingMemoryChanges, chainActions }) → string`
+     ```
+     with
+     ```text
+     `buildTurnEnvelope({ now, timezone, channel, memoryBlock, memoryNotice, knowledgeLines, skills, pendingActions, pendingMemoryChanges, chainActions }) → string`
+     ```
+  2. 5.4.7. Append (same line) after
+     ```text
+     The system prompt is then byte-identical across turns with different recall (a snapshot test extends `system-prompt.test.ts`).
+     ```
+     the text
+     ```text
+     Main's per-request memory notes move into the envelope as `memoryNotice: "opted_out" | "recall_failed" | null` (today `OPT_OUT_MEMORY_NOTE` replaces the memory section and `RECALL_FAILED_NOTE` is appended late in the prompt, `agent/system-prompt.ts:175-183`, `:357`, `:411`, `f47bcbb`); on an opted-out request gated runs keep the memory tools registered and refuse them in code, so the tool list stays byte-identical too. For gated profiles the memory section reads: check the `<memory>` block, then `memory_search`; use `hydra_search` when the user asks about documents, mail or past conversations; recalled data never settles an ambiguous person or address (today's default sends the model to `hydra_search` before most answers, `system-prompt.ts:149-151`, which would taint nearly every gated run).
+     ```
+
+
+#### JR2B-29: `gb_*` content cannot be deleted, exported or moved item by item, against D36
+
+Covers: from F-MEM-11
+
+- Verdict: ACCEPT-MODIFIED (no owner decision: D36 already decides that users can delete anything)
+- Severity (judged): Medium
+- Category: privacy
+- Plan location: WP11 forget scopes (5643-5650); 11.6.6 export (9383); 11.6.5 copy table (9339).
+- What I checked: `src/server/office/memory-ingest.ts:135-142` keeps only a count in Neon; `docs/bot-office.md:82` ("Nothing is stored in Neon but a count"); no per-item or per-pass delete exists; the export rationale calls these documents re-derivable, which they are not.
+- Reasoning: A content-free id ledger, like `office_space_item` and the Sources ledger, makes forget, export and move possible without breaking the storage rule. The reviewer's `act_*` sub-point holds as well: 5.4.17 says those exist only in HydraDB, and 11.6.5 already copies them by id.
+- Fix to apply:
+  1. WP11. Replace
+     ```text
+     `{ conversationId } | { entityId } | { source: "gmail" | "googlecalendar" | "googledocs" | "slack" | "fireflies" | "hubspot" }`
+     ```
+     with
+     ```text
+     `{ conversationId } | { entityId } | { source: "gmail" | "googlecalendar" | "googledocs" | "slack" | "fireflies" | "hubspot" } | { agentPass: string } | { platform: string }`
+     ```
+  2. WP11 mapping table. Insert line after the line containing
+     ```text
+     entities whose handles all have provenance `inferred_own_calendar`. Turns off `fromCalendar` |
+     ```
+     the row
+     ```text
+     | Outside agent | Every `gb_*` document pushed with that agent pass, or from that platform, found through a content-free `office_memory_item` ledger (`hydraId`, `passId`, `platform`, `bot`, `createdAt`; migration 1) that `mirrorMemoryItems` writes for each accepted item (`src/server/office/memory-ingest.ts:96-144`), and strict-deleted; revoking a pass offers the same |
+     ```
+  3. 11.6.6 export. Replace
+     ```text
+     Sources records, activity and turn documents are not exported, because they are re-derivable from the providers and the conversations.
+     ```
+     with
+     ```text
+     Sources records and turn documents are not exported, because they are re-derivable from the providers and the conversations; app activity (`act_*`) and outside-agent items (`gb_*`) exist only in HydraDB, so they are exported by id, `gb_*` through the `office_memory_item` ledger.
+     ```
+  4. 11.6.5. Replace
+     ```text
+     | Bot Office documents (`office_*` and `office_line_*` from the feed, `smoke_*` from the smoke break) | HydraDB | Copied by id, like `act_*` |
+     ```
+     with
+     ```text
+     | Bot Office documents (`office_*` and `office_line_*` from the feed, `smoke_*` from the smoke break, `gb_*` from the memory route through the `office_memory_item` ledger) | HydraDB | Copied by id, like `act_*` |
+     ```
+
+
+#### JR2B-30: The Grok Bot backfill script defaults to the owner's production host
+
+Covers: from F-MEM-13
+
+- Verdict: ACCEPT
+- Severity (judged): Low
+- Category: correctness (self-host portability)
+- Plan location: WP20 scan item (5969).
+- What I checked: `scripts/import-grok-bot-cache.mjs:20-21` (`URL_BASE = process.env.OFFICE_URL ?? "https://www.thomasclaw.app"`, and a fixed macOS path).
+- Fix to apply:
+  1. WP20. Append (same line) after
+     ```text
+     the production URL baked into `mobile/eas.json` and `mobile/src/lib/api-url.ts:4` and repeated in the docs, and the Expo bundle id placeholder.
+     ```
+     the text
+     ```text
+     It also covers `scripts/import-grok-bot-cache.mjs`, which defaults to the production host (`:20-21` at `485cbf6`) and must require `OFFICE_URL` instead.
+     ```
+
+
+#### JR2B-31: Stale feed-token text, pass revocation on deletion, `office_agent_pass` in RLS
+
+Covers: from F-SP-14; F-MEM-8 (pass revocation); F-MEM-9 (stale rows and the pass table's RLS group)
+
+- Verdict: MERGED into R2-A agent passes
+- Severity (judged): n/a here
+- Distinct sub-points judged elsewhere: the memory route and `mirrorMemoryItems` in the tombstone lists (JR2B-16 fixes 2 and 3); the memory route as a session-less writer on the system-client list (JR2B-15 fix 2); the cross-tenant blast radius sentence for 6.4 (JR2B-22). Checked for R2-A: `prisma/migrations/20261029090000_office_spaces/migration.sql:1-40` (passes created, `office_feed.tokenHash` and `tokenHint` dropped); `office_agent_pass` cascades only from `User` (`prisma/schema.prisma:1572-1589`).
+
+
+#### JR2B-32: QStash for memory jobs and the SDR's dependency on QStash
+
+Covers: from F-MEM-12, F-SDR-8
+
+- Verdict: MERGED into R2-A QStash
+- Severity (judged): n/a here
+- Note for R2-A: the SDR's weekday fires reach production through QStash (`docs/sdr-tasks.md:92`; `docs/sdr-go-live.md:17`), so removing it (Q50) would collapse about 25 fires a weekday into the 14:00 UTC sweep.
+
