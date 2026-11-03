@@ -81,6 +81,16 @@ export const env = createEnv({
     DEEPSEEK_API_KEY: z.string().optional(),
     MOONSHOT_API_KEY: z.string().optional(),
 
+    // Company-paid model keys, used only for company members
+    // (src/server/company/access.ts), never for anyone else. Claude presets
+    // fall back to ANTHROPIC_API_KEY when the member has no key of their own
+    // (a personal key always wins); the "company/..." slots (GPT, Gemini and
+    // the small models) run on OPENAI_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY,
+    // else on OPENROUTER_API_KEY. All optional; a slot without a key is hidden.
+    ANTHROPIC_API_KEY: z.string().optional(),
+    OPENAI_API_KEY: z.string().optional(),
+    GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
+
     // Owner-funded shared Smallest.ai (voice/TTS) key - every user gets spoken
     // replies without bringing their own. A per-user voice key still overrides it.
     SMALLEST_API_KEY: z.string().optional(),
@@ -209,6 +219,9 @@ export const env = createEnv({
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
     DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
     MOONSHOT_API_KEY: process.env.MOONSHOT_API_KEY,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    GOOGLE_GENERATIVE_AI_API_KEY: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
     SMALLEST_API_KEY: process.env.SMALLEST_API_KEY,
     COMPOSIO_API_KEY: process.env.COMPOSIO_API_KEY,
     // `hydradb` is accepted as an alias: Vercel Secrets can't be renamed once
