@@ -7,6 +7,7 @@ import { AnthropicKeyBanner } from "./_components/anthropic-key-banner";
 import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
 import { canUseAssistantBrief } from "~/server/assistant/access";
+import { isSdrUser } from "~/server/sdr/access";
 
 export default async function DashboardLayout({
   children,
@@ -21,6 +22,7 @@ export default async function DashboardLayout({
     .catch(() => null);
   const canSeeRadar = isRadarUser(session?.user ?? null);
   const canSeeAssistant = canUseAssistantBrief(session?.user ?? null);
+  const canSeeSdr = isSdrUser(session?.user ?? null);
 
   return (
     <TooltipProvider>
@@ -38,6 +40,7 @@ export default async function DashboardLayout({
           <DashboardNavbar
             canSeeRadar={canSeeRadar}
             canSeeAssistant={canSeeAssistant}
+            canSeeSdr={canSeeSdr}
           />
         </ErrorBoundary>
         <ErrorBoundary>

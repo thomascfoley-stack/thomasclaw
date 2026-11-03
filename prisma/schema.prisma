@@ -1642,3 +1642,112 @@ model OfficeAgentPass {
   @@index([userId])
   @@map("office_agent_pass")
 }
+
+// ---- HydraDB SDR (docs/sdr.md) ----------------------------------------------
+// Deployment-level like Radar: no tenant column, access through sdrProcedure
+// (src/server/sdr/access.ts), kill switch SDR_ENABLED. The ledger and run rows
+// hold ids, codes and counts; prospect replies and Linear text never land here.
+
+model SdrSettings {
+  id                  String    @id @default("singleton")
+  // Pauses every lane's scheduled runs at once (manual runs still work).
+  paused              Boolean   @default(false)
+  // enc:v1 (src/server/clients/crypto.ts); never sent to the client or a model.
+  monacoApiKey        String?
+  monacoKeySetAt      DateTime?
+  monacoMcpUrl        String    @default("https://mcp.monaco.com")
+  // get_me must return this Monaco user, so a key made by anyone else stops the run.
+  monacoUserId        String    @default("01a07e48-13a5-7b86-96d7-a34da1ff1ff6")
+  linearApiKey        String?
+  linearKeySetAt      DateTime?
+  linearProjectId     String    @default("89d4f3eb-407d-4a48-a9a9-1f08727adad1")
+  linearAssigneeEmail String    @default("thomas@hydradb.com")
+  emailCampaignId     String    @default("01a19d93-cc30-7349-9afe-7f278f1a7f8c")
+  emailTemplateId     String    @default("01a19d93-9430-791e-b90d-24c8dd8b24c8")
+  linkedinCampaignId  String    @default("01a18ec7-c6bc-75f5-be0e-2b4632feb162")
+  // Companies other people own (the project guide's list for Nishkarsh):
+  // their cards are passed over without screening.
+  reservedCompanies   String[]  @default([])
+  reservedSeededAt    DateTime?
+  updatedByEmail      String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("sdr_settings")
+}
+
+model SdrLane {
+  lane                String    @id // "email_outbound" | "linkedin_outbound" | "reply_watch" | "daily_report"
+  // Lanes start paused: the migration from the old prompt jobs unpauses each
+  // one after its canary (docs/sdr.md).
+  paused              Boolean   @default(true)
+  pausedReason        String? // "new" | "operator" | "auto_failures"
+  tokenBudget         Int       @default(1200000)
+  consecutiveFailures Int       @default(0)
+  // One run per lane at a time (claimed like a cron job lock).
+  lockedAt            DateTime?
+  lockedBy            String?
+  lastRunAt           DateTime?
+  updatedByEmail      String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("sdr_lane")
+}
+
+model SdrRun {
+  id             String    @id @default(cuid())
+  lane           String
+  // The PT slot a scheduled or backstop run belongs to ("2026-11-04T06:10"),
+  // so a duplicate QStash delivery or a backstop pass cannot run it twice;
+  // "manual:<uuid>" for runs started from the command center.
+  slotKey        String
+  trigger        String // schedule | backstop | manual
+  mode           String    @default("live") // live | dry_run
+  // running -> succeeded | failed | blocked, written once by finalize. A
+  // CHECK constraint keeps "succeeded" free of an error or blocked reason.
+  status         String    @default("running")
+  blockedReason  String?
+  error          String?
+  counts         Json      @default("{}")
+  lines          String[]  @default([])
+  limitOverride  Int?
+  tokenBudget    Int
+  inputTokens    Int       @default(0)
+  outputTokens   Int       @default(0)
+  startedByEmail String?
+  startedAt      DateTime  @default(now())
+  finishedAt     DateTime?
+
+  @@unique([lane, slotKey])
+  @@index([lane, startedAt])
+  @@index([startedAt])
+  @@map("sdr_run")
+}
+
+model SdrLedger {
+  id         String   @id @default(cuid())
+  // enrol:<campaign>:<contact> | stage:<issue>:<stage> | opt_out:<contact> |
+  // note:<issue>:<what>:<date> | reply:<contact>:<at> | report:<date>
+  key        String   @unique
+  kind       String // enrol | stage | opt_out | note | reply | report
+  lane       String
+  runId      String
+  status     String // pending | enrolled | queued | excluded | unknown | failed | done
+  ptDate     String // YYYY-MM-DD, America/Los_Angeles
+  contactId  String? // Monaco contact id
+  accountId  String? // Monaco account id
+  campaignId String?
+  sequenceId String?
+  issueId    String? // Linear issue id
+  stage      String? // contacted | interested
+  reasonCode String? // a fixed code, never free text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([lane, ptDate])
+  @@index([kind, contactId])
+  @@index([campaignId, contactId])
+  @@index([createdAt])
+  @@map("sdr_ledger")
+}

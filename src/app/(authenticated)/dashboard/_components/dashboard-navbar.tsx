@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
   LogOut,
+  Megaphone,
   Menu,
   MessageCircle,
   PanelRight,
@@ -33,9 +34,11 @@ import { PersonalityControl } from "./personality-control";
 export function DashboardNavbar({
   canSeeRadar,
   canSeeAssistant = false,
+  canSeeSdr = false,
 }: {
   canSeeRadar: boolean;
   canSeeAssistant?: boolean;
+  canSeeSdr?: boolean;
 }) {
   const pathname = usePathname();
   const isChat = pathname === "/dashboard";
@@ -44,6 +47,7 @@ export function DashboardNavbar({
   const isRadar = pathname.startsWith("/dashboard/radar");
   const isAssistant = pathname.startsWith("/dashboard/assistant");
   const isOffice = pathname.startsWith("/dashboard/office");
+  const isSdr = pathname.startsWith("/dashboard/sdr");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
@@ -202,6 +206,25 @@ export function DashboardNavbar({
               </Button>
             </TooltipTrigger>
             <TooltipContent>Radar</TooltipContent>
+          </Tooltip>
+        )}
+
+        {canSeeSdr && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                aria-label="SDR"
+                className={`h-10 w-10 ${isSdr ? "bg-primary/15 text-primary" : ""}`}
+              >
+                <Link href="/dashboard/sdr">
+                  <Megaphone className="h-4 w-4" />
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>SDR</TooltipContent>
           </Tooltip>
         )}
 
