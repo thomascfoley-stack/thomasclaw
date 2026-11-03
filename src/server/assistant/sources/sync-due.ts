@@ -1,10 +1,15 @@
 import "server-only";
 import { db } from "~/server/clients/db";
 import { hydraCollectionFor } from "~/server/clients/hydradb";
+import { canUseAssistantBrief } from "~/server/assistant/access";
 import { kindInfo, sourceKind } from "./kinds";
 import { processPendingDeletes, syncSource } from "./sync-runner";
 
 const MAX_SOURCES_PER_TICK = 50;
+// Sources of people the Assistant gate leaves out are never synced, so they
+// stay oldest-first forever; scanning past them keeps them from taking every
+// slot of the tick.
+const MAX_SOURCES_SCANNED = 1_000;
 const PER_SOURCE_BUDGET_MS = 90_000;
 
 // Due now: never synced, or last synced longer ago than its kind's cadence.
@@ -20,11 +25,33 @@ export function isSourceDue(
   return now.getTime() - source.lastSyncedAt.getTime() >= everyMs;
 }
 
+type SweepSource = {
+  kind: string;
+  lastSyncedAt: Date | null;
+  instance: { user: { email: string; emailVerified: boolean } };
+};
+
+// What a sweep syncs: sources due by their kind's cadence whose owner the
+// Assistant gate lets in. Checked every sweep, so turning the flag off or
+// removing someone stops their syncs; their records are kept.
+export function pickSweepSources<T extends SweepSource>(
+  sources: readonly T[],
+  now: Date,
+): T[] {
+  return sources
+    .filter(
+      (source) =>
+        isSourceDue(source, now) && canUseAssistantBrief(source.instance.user),
+    )
+    .slice(0, MAX_SOURCES_PER_TICK);
+}
+
 // Reconciliation from a sweep (the daily Vercel cron, the worker's hourly
 // timer, or any caller with CRON_SECRET): every active source that is due by
-// its kind's cadence gets a bounded sync (oldest success first), then sources
-// whose data is being removed get another purge attempt. Never throws; each
-// source records its own outcome.
+// its kind's cadence, and whose owner passes the Assistant gate, gets a
+// bounded sync (oldest success first), then sources whose data is being
+// removed get another purge attempt (deletions run whatever the gate says).
+// Never throws; each source records its own outcome.
 export async function syncDueAssistantSources(
   now: Date,
   startBy: number,
@@ -32,14 +59,22 @@ export async function syncDueAssistantSources(
 ): Promise<{ synced: number; purged: number }> {
   let synced = 0;
   let purged = 0;
-  const active = (
+  const active = pickSweepSources(
     await db.assistantSource.findMany({
       where: { status: "active" },
-      select: { id: true, kind: true, lastSyncedAt: true },
+      select: {
+        id: true,
+        kind: true,
+        lastSyncedAt: true,
+        instance: {
+          select: { user: { select: { email: true, emailVerified: true } } },
+        },
+      },
       orderBy: [{ lastSyncedAt: { sort: "asc", nulls: "first" } }],
-      take: MAX_SOURCES_PER_TICK,
-    })
-  ).filter((source) => isSourceDue(source, now));
+      take: MAX_SOURCES_SCANNED,
+    }),
+    now,
+  );
   for (const source of active) {
     if (Date.now() > startBy) break;
     try {

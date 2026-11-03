@@ -8,12 +8,25 @@ const mocks = vi.hoisted(() => ({
   claimTelegramContinuation: vi.fn(),
   runTelegramSegment: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  findConversation: vi.fn(),
+  canUserIdUseAssistant: vi.fn<(userId: string) => Promise<boolean>>(),
 }));
 
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("~/env", () => ({ env: mocks.env }));
 vi.mock("~/server/clients/db", () => ({
-  db: { composioClawInstance: { findFirst: mocks.findInstance } },
+  db: {
+    composioClawInstance: { findFirst: mocks.findInstance },
+    conversation: { findFirst: mocks.findConversation },
+  },
+}));
+vi.mock("~/server/assistant/access", () => ({
+  ASSISTANT_NOT_ENABLED_MESSAGE:
+    "The Assistant is not enabled for this account.",
+  canUserIdUseAssistant: mocks.canUserIdUseAssistant,
+}));
+vi.mock("~/server/assistant/thread/conversation", () => ({
+  ASSISTANT_CONVERSATION_KIND: "assistant",
 }));
 vi.mock("~/server/clients/redis", () => ({
   getTelegramActive: mocks.getTelegramActive,
@@ -52,7 +65,14 @@ function continueRequest(
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.env.CRON_SECRET = "cron-secret";
-  mocks.findInstance.mockResolvedValue({ id: "inst_1", assistantTelegram: false });
+  mocks.findInstance.mockResolvedValue({
+    id: "inst_1",
+    userId: "user_1",
+    assistantTelegram: false,
+  });
+  mocks.findConversation.mockResolvedValue({ kind: "chat" });
+  mocks.canUserIdUseAssistant.mockResolvedValue(true);
+  mocks.sendTelegramMessage.mockResolvedValue(undefined);
   mocks.getTelegramActive.mockResolvedValue(41);
   mocks.claimTelegramContinuation.mockResolvedValue(true);
   mocks.runTelegramSegment.mockResolvedValue(undefined);
@@ -88,7 +108,7 @@ describe("POST /api/telegram-webhook/continue", () => {
     expect(res.status).toBe(404);
     expect(mocks.findInstance).toHaveBeenCalledWith({
       where: { id: "inst_1", telegramChatId: "chat_1" },
-      select: { id: true, assistantTelegram: true },
+      select: { id: true, userId: true, assistantTelegram: true },
     });
     expect(mocks.after).not.toHaveBeenCalled();
   });
@@ -134,5 +154,62 @@ describe("POST /api/telegram-webhook/continue", () => {
     };
     expect(segment).toMatchObject(validBody);
     expect(typeof segment.invocationStartedAt).toBe("number");
+  });
+
+  it("never checks the Assistant gate for an ordinary Telegram chain", async () => {
+    mocks.canUserIdUseAssistant.mockResolvedValue(false);
+
+    const res = await POST(continueRequest());
+
+    expect(res.status).toBe(202);
+    expect(mocks.canUserIdUseAssistant).not.toHaveBeenCalled();
+  });
+
+  it("ends an Assistant-thread chain once the gate no longer lets the user in", async () => {
+    mocks.findConversation.mockResolvedValue({ kind: "assistant" });
+    mocks.canUserIdUseAssistant.mockResolvedValue(false);
+
+    const res = await POST(continueRequest());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ continued: false });
+    expect(mocks.findConversation).toHaveBeenCalledWith({
+      where: { id: "conv_tg", instanceId: "inst_1" },
+      select: { kind: true },
+    });
+    expect(mocks.canUserIdUseAssistant).toHaveBeenCalledWith("user_1");
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(
+      "chat_1",
+      "The Assistant is not enabled for this account.",
+    );
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it("keeps an allowed Assistant-thread chain in that thread", async () => {
+    mocks.findConversation.mockResolvedValue({ kind: "assistant" });
+
+    const res = await POST(continueRequest());
+
+    expect(res.status).toBe(202);
+    const task = mocks.after.mock.calls[0]![0] as () => Promise<void>;
+    await task();
+    expect(mocks.runTelegramSegment.mock.calls[0]![0]).toMatchObject({
+      assistantThread: true,
+    });
+  });
+
+  it("falls back to the routing flag when the run's conversation is gone", async () => {
+    mocks.findConversation.mockResolvedValue(null);
+    mocks.findInstance.mockResolvedValue({
+      id: "inst_1",
+      userId: "user_1",
+      assistantTelegram: true,
+    });
+    mocks.canUserIdUseAssistant.mockResolvedValue(false);
+
+    const res = await POST(continueRequest());
+
+    expect(res.status).toBe(200);
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 });

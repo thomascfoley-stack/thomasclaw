@@ -2,6 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
 import { db } from "~/server/clients/db";
 import { env } from "~/env";
+import {
+  ASSISTANT_NOT_ENABLED_MESSAGE,
+  isAssistantThreadRefused,
+} from "~/server/assistant/access";
 
 // The B-executor for the real-time voice agent. The LiveKit worker's Agent A
 // (the voice front) calls this when it decides a turn needs real work: it POSTs
@@ -70,9 +74,12 @@ export async function POST(request: Request) {
   if (!instance) return new Response("No instance", { status: 404 });
   const conv = await db.conversation.findFirst({
     where: { id: conversationId, instanceId: instance.id },
-    select: { id: true },
+    select: { id: true, kind: true },
   });
   if (!conv) return new Response("Conversation not found", { status: 404 });
+  if (await isAssistantThreadRefused(conv.kind, userId)) {
+    return new Response(ASSISTANT_NOT_ENABLED_MESSAGE, { status: 403 });
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
