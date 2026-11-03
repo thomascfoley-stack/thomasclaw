@@ -162,6 +162,14 @@ export const env = createEnv({
     RADAR_ALLOWED_EMAILS: z.string().optional(),
     GOOGLE_HOSTED_DOMAIN: z.string().optional(),
 
+    // The HydraDB SDR (docs/sdr.md). SDR_ENABLED is the kill switch: off
+    // unless exactly "true" (page, procedures, routes and runs all check it).
+    // SDR_ALLOWED_EMAILS / SDR_ALLOWED_EMAIL_DOMAINS: who may open the command
+    // center (csv, no default: nobody until one is set).
+    SDR_ENABLED: z.enum(["true", "false"]).optional(),
+    SDR_ALLOWED_EMAILS: z.string().optional(),
+    SDR_ALLOWED_EMAIL_DOMAINS: z.string().optional(),
+
     // The company (src/server/company/access.ts): who counts as an employee
     // for the company brain and the company-paid model keys. Same rule as
     // Radar's gate: a verified email in COMPANY_EMAIL_DOMAINS (csv, defaults
@@ -254,6 +262,9 @@ export const env = createEnv({
     COMPANY_ALLOWED_EMAILS: process.env.COMPANY_ALLOWED_EMAILS,
     COMPANY_NAME: process.env.COMPANY_NAME,
     GOOGLE_HOSTED_DOMAIN: process.env.GOOGLE_HOSTED_DOMAIN,
+    SDR_ENABLED: process.env.SDR_ENABLED,
+    SDR_ALLOWED_EMAILS: process.env.SDR_ALLOWED_EMAILS,
+    SDR_ALLOWED_EMAIL_DOMAINS: process.env.SDR_ALLOWED_EMAIL_DOMAINS,
     AUTH_DOMAIN_LOCK: process.env.AUTH_DOMAIN_LOCK,
     AUTH_SSO_ONLY: process.env.AUTH_SSO_ONLY,
     SSO_VERCEL_CLIENT_ID: process.env.SSO_VERCEL_CLIENT_ID,

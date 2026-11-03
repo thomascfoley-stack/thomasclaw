@@ -3,6 +3,7 @@ import superjson from "superjson";
 import { ZodError } from "zod";
 import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
+import { isSdrUser } from "~/server/sdr/access";
 
 // Context creation
 export const createTRPCContext = async (opts: { headers: Headers }) => {
@@ -72,6 +73,19 @@ export const radarProcedure = protectedProcedure.use(({ ctx, next }) => {
       code: "FORBIDDEN",
       message: "Radar is limited to verified HydraDB accounts.",
     });
+  }
+  return next({ ctx });
+});
+
+/**
+ * HydraDB SDR procedure (docs/sdr.md). Protected, plus the SDR gate:
+ * SDR_ENABLED, an email on SDR_ALLOWED_EMAILS / SDR_ALLOWED_EMAIL_DOMAINS, a
+ * verified email and, in production, the app-wide auth lock. NOT_FOUND
+ * otherwise, so the feature does not announce itself.
+ */
+export const sdrProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (!isSdrUser(ctx.session.user)) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Not found." });
   }
   return next({ ctx });
 });
