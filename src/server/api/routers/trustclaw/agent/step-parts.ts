@@ -1,6 +1,36 @@
 import type { StepResult, ToolSet } from "ai";
+import { z } from "zod";
 import { toPlainRecordSafe } from "./context/build-context";
 import { stripToolResultEchoes } from "./strip-tool-echoes";
+
+const toolImagesSchema = z
+  .object({
+    images: z.array(z.object({ mediaType: z.string(), data: z.string() })),
+  })
+  .passthrough();
+
+// A tool's images (an MCP screenshot, server/clients/mcp.ts) reach the model
+// live but are never persisted: the base64 would ride the Neon row and every
+// later turn's context. Each image keeps its media type, so a replay still
+// shows one was returned and the model takes a fresh one instead.
+export function withoutImageData(
+  output: Record<string, unknown>,
+): Record<string, unknown> {
+  const parsed = toolImagesSchema.safeParse(output);
+  if (!parsed.success || parsed.data.images.length === 0) return output;
+  return {
+    ...output,
+    images: parsed.data.images.map(({ mediaType }) => ({
+      mediaType,
+      omitted: true,
+    })),
+  };
+}
+
+// A tool result as it is persisted on its dynamic-tool part.
+export function persistedToolOutput(output: unknown): Record<string, unknown> {
+  return withoutImageData(toPlainRecordSafe(output));
+}
 
 // Persisted for a call that was still running when its segment was cut.
 export const INTERRUPTED_TOOL_ERROR =
@@ -48,7 +78,7 @@ export function assistantPartsFromSteps(
       // persist A with B's output - and that corrupted transcript feeds back
       // into the model on every later turn.
       const tr = step.toolResults.find((r) => r.toolCallId === tc.toolCallId);
-      const tcResult = tr ? toPlainRecordSafe(tr.output) : null;
+      const tcResult = tr ? persistedToolOutput(tr.output) : null;
 
       const part: Record<string, unknown> = {
         type: "dynamic-tool" as const,

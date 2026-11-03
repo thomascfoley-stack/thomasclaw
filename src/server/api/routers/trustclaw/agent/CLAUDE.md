@@ -151,6 +151,9 @@ Skills are indexed on create/update (`indexSkillInHydra`) as a verbatim `Skill: 
 ### Composio tools (dynamic)
 Created per-session via `getComposioForInstance(instanceId)` → `{ client, composioUserId }`, then `client.create(composioUserId, {...}).tools()`. Key resolution: a per-user BYO key (`ComposioClawInstance.composioApiKey`) wins; otherwise the owner's shared `COMPOSIO_API_KEY` env is used with a NAMESPACED tenant id (`trustclaw_<appUserId>`) so users' OAuth connections stay isolated. With neither, the helper throws `PRECONDITION_FAILED`.
 
+### MCP tools (user-configured)
+`loadMcpTools(instanceId, { toolResultImages })` (`server/clients/mcp.ts`) loads every server in Settings → MCP servers, never for the Assistant thread. Each tool (`mcpTool`) returns a **record** `{ text, images }`, never MCP's raw content array: persisted tool parts must be records, and an array was saved as `{}`, so later turns and segments saw MCP results as empty. An `isError` result throws, so it persists as `output-error`. Calls get `MCP_CALL_TIMEOUT_MS` (180s, inside the segment budget; progress resets it) and the run's abort signal. `toModelOutput` sends images as `image-data` parts only when `acceptsToolResultImages(modelId)` (`resolve-model.ts`) holds - Claude presets and `anthropic/*` customs; `@ai-sdk/openai`'s Chat Completions path (house models) JSON-stringifies them into base64 text, so other models get a "not shown" note instead. Image bytes are never persisted: `persistedToolOutput` (`step-parts.ts`, also used by `app/api/chat/drive-run.ts`) keeps each image's media type with `omitted: true`.
+
 ## System Prompt
 
 Built by `system-prompt.ts`. Sections:
