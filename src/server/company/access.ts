@@ -18,7 +18,8 @@ export const COMPANY_DEFAULT_DOMAINS = "hydradb.com";
 export const COMPANY_DEFAULT_NAME = "HydraDB";
 
 export function companyName(): string {
-  return env.COMPANY_NAME?.trim() || COMPANY_DEFAULT_NAME;
+  const name = env.COMPANY_NAME?.trim();
+  return name && name.length > 0 ? name : COMPANY_DEFAULT_NAME;
 }
 
 export function isCompanyMember(
