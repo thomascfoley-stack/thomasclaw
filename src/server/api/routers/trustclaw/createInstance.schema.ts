@@ -27,11 +27,26 @@ export const HOUSE_MODEL_IDS = [
 
 export const houseModelSchema = z.enum(HOUSE_MODEL_IDS);
 
-// What the onboarding model step may select: a Claude preset (BYO key) or a
-// free house model.
+// Company-funded slots, for company members only (agent/company-models.ts).
+// Like the house slots, each id is a stable routing key that follows a
+// provider's model line.
+export const COMPANY_MODEL_IDS = [
+  "company/gpt",
+  "company/gpt-mini",
+  "company/gemini-flash",
+  "company/gemini-flash-lite",
+] as const;
+
+export type CompanyModelId = (typeof COMPANY_MODEL_IDS)[number];
+
+export const companyModelSchema = z.enum(COMPANY_MODEL_IDS);
+
+// What the onboarding model step may select: a Claude preset (own or company
+// key), a free house model, or a company model.
 export const onboardingModelSchema = z.union([
   claudeModelIdSchema,
   houseModelSchema,
+  companyModelSchema,
 ]);
 
 // Looser id for user-added gateway-style models, e.g. "openai/gpt-4o".

@@ -108,13 +108,13 @@ export const addCustomModel = protectedProcedure
     // Label is optional in the UI - fall back to the model id itself.
     const label = input.label?.length ? input.label : modelId;
 
-    // "house/" is reserved for built-in owner-funded models - a custom row with
-    // that prefix would be silently shadowed by the house route in resolve-model.
-    if (provider === "house") {
+    // "house/" and "company/" are reserved for built-in models - a custom row
+    // with either prefix would be silently shadowed by their routes in
+    // resolve-model.
+    if (provider === "house" || provider === "company") {
       throw new TRPCError({
         code: "BAD_REQUEST",
-        message:
-          'The "house/" prefix is reserved for built-in models. Use a different provider id.',
+        message: `The "${provider}/" prefix is reserved for built-in models. Use a different provider id.`,
       });
     }
 
