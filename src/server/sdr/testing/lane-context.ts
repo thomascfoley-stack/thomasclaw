@@ -1,6 +1,16 @@
 import { ptDateOf } from "../caps";
-import { SDR_DEFAULTS, SDR_LANE_CONFIG } from "../config";
+import {
+  SDR_COMPETITOR_COMPANIES,
+  SDR_DEFAULTS,
+  SDR_LANE_CONFIG,
+} from "../config";
 import { RunReport, type LaneContext } from "../context";
+import {
+  DEFAULT_EMAIL_RAMP,
+  resolveLaneSettings,
+  type LaneLimits,
+  type LaneSettingsRow,
+} from "../lane-settings";
 import { createLinearClient } from "../linear";
 import { createMonacoClient } from "../monaco";
 import { TokenBudget, type ReplyModel } from "../reply";
@@ -23,6 +33,9 @@ export function laneHarness(
     linear?: FakeLinear;
     store?: MemoryStore;
     allowed?: () => Promise<boolean>;
+    // Per-lane settings as the command center would store them.
+    laneRow?: Partial<LaneSettingsRow>;
+    competitorCompanies?: string[];
   } = {},
 ) {
   const monaco = opts.monaco ?? new FakeMonaco();
@@ -31,9 +44,23 @@ export function laneHarness(
   const cfg = SDR_LANE_CONFIG[lane];
   const now = opts.now ?? new Date("2026-11-04T14:10:00Z");
   const dryRun = opts.mode === "dry_run";
-  monaco.campaignTemplates[SDR_DEFAULTS.emailCampaignId] = SDR_DEFAULTS.emailTemplateId;
+  monaco.campaignTemplates[SDR_DEFAULTS.emailCampaignId] =
+    SDR_DEFAULTS.emailTemplateId;
   monaco.campaignTemplates[SDR_DEFAULTS.linkedinCampaignId] = null;
   const report = new RunReport();
+  const limits: LaneLimits = resolveLaneSettings(lane, {
+    cron: null,
+    catchUpMinutes: null,
+    perRun: null,
+    perDay: null,
+    cooldownDays: null,
+    maxScreened: null,
+    lookbackDays: null,
+    autoPauseAfter: null,
+    titlesPrimary: [],
+    titlesSecondary: [],
+    ...opts.laneRow,
+  });
   const ctx: LaneContext = {
     lane,
     runId: "run_test_abcdef",
@@ -48,7 +75,12 @@ export function laneHarness(
       linearProjectId: SDR_DEFAULTS.linearProjectId,
       linearAssigneeEmail: SDR_DEFAULTS.linearAssigneeEmail,
       reservedCompanies: ["Cursor", "OpenAI"],
+      competitorCompanies: opts.competitorCompanies ?? [
+        ...SDR_COMPETITOR_COMPANIES,
+      ],
+      emailRamp: DEFAULT_EMAIL_RAMP,
     },
+    limits,
     monaco: createMonacoClient(monaco.caller, {
       lane,
       tools: cfg.monacoTools,

@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { isSdrEnabled } from "~/server/sdr/access";
+import { laneLimitsOf } from "~/server/sdr/lane-settings-db";
 import { authorizeSdrPost } from "~/server/sdr/route-auth";
 import { runSdrLane, type SdrRunRequest } from "~/server/sdr/runner";
 import { sdrRunBodySchema } from "~/server/sdr/schedule";
@@ -43,9 +44,12 @@ export async function POST(request: Request) {
 
   let req: SdrRunRequest;
   if (auth.via === "qstash" || !body.trigger) {
-    // A scheduled fire: always live, never a canary limit, keyed by its slot.
-    const slot = currentSlot(body.lane, now);
-    if (!slot) return NextResponse.json({ skipped: "no_slot" }, { status: 200 });
+    // A scheduled fire: always live, never a canary limit, keyed by its slot
+    // on the lane's own schedule.
+    const limits = await laneLimitsOf();
+    const slot = currentSlot(limits[body.lane], now);
+    if (!slot)
+      return NextResponse.json({ skipped: "no_slot" }, { status: 200 });
     req = {
       lane: body.lane,
       trigger: "schedule",
@@ -56,7 +60,12 @@ export async function POST(request: Request) {
     if (!body.slotKey) {
       return NextResponse.json({ skipped: "no_slot" }, { status: 400 });
     }
-    req = { lane: body.lane, trigger: "backstop", mode: "live", slotKey: body.slotKey };
+    req = {
+      lane: body.lane,
+      trigger: "backstop",
+      mode: "live",
+      slotKey: body.slotKey,
+    };
   } else {
     req = {
       lane: body.lane,
@@ -72,7 +81,9 @@ export async function POST(request: Request) {
     try {
       const result = await runSdrLane(req);
       if (!result.ran) {
-        console.warn(`[sdr] ${req.lane} ${req.trigger} not run: ${result.reason}`);
+        console.warn(
+          `[sdr] ${req.lane} ${req.trigger} not run: ${result.reason}`,
+        );
       }
     } catch (error) {
       console.error(

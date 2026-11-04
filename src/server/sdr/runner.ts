@@ -8,6 +8,7 @@ import { isSdrEnabled } from "./access";
 import { ptDateOf } from "./caps";
 import { SDR_LANE_CONFIG, SDR_TIMING } from "./config";
 import { errorText, RunReport, type LaneContext } from "./context";
+import { resolveLaneSettings } from "./lane-settings";
 import { runDailyReport } from "./lanes/daily-report";
 import { runEmailOutbound } from "./lanes/email-outbound";
 import { runLinkedinOutbound } from "./lanes/linkedin-outbound";
@@ -26,7 +27,12 @@ import {
 } from "./settings";
 import { dbStore } from "./store-db";
 import { linearCaller, openMonaco } from "./transport";
-import type { SdrLaneId, SdrRunMode, SdrRunStatus, SdrRunTrigger } from "./types";
+import type {
+  SdrLaneId,
+  SdrRunMode,
+  SdrRunStatus,
+  SdrRunTrigger,
+} from "./types";
 
 // One lane run: kill switch and pauses, the lane lock, a run row unique per
 // slot, keys, preflight (Monaco identity, Linear reachable), the lane itself
@@ -51,12 +57,16 @@ export type SdrRunRequest = {
 };
 
 export type SdrRunResult =
-  | { ran: false; reason: "disabled" | "paused" | "lane_busy" | "duplicate_slot" }
+  | {
+      ran: false;
+      reason: "disabled" | "paused" | "lane_busy" | "duplicate_slot";
+    }
   | { ran: true; runId: string; status: Exclude<SdrRunStatus, "running"> };
 
 function isUniqueViolation(error: Error | null): boolean {
   return (
-    error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
   );
 }
 
@@ -147,10 +157,15 @@ async function execute(
 
     let monacoWire: Awaited<ReturnType<typeof openMonaco>>;
     try {
-      monacoWire = await openMonaco({ url: settings.monacoMcpUrl, apiKey: keys.monaco });
+      monacoWire = await openMonaco({
+        url: settings.monacoMcpUrl,
+        apiKey: keys.monaco,
+      });
     } catch (error) {
       report.block("monaco_unreachable");
-      report.line(`Monaco: ${errorText(error instanceof Error ? error : null)}`);
+      report.line(
+        `Monaco: ${errorText(error instanceof Error ? error : null)}`,
+      );
       return await finalize(run, report, budget);
     }
     close = monacoWire.close;
@@ -193,7 +208,9 @@ async function execute(
       }
     } catch (error) {
       report.block("monaco_unreachable");
-      report.line(`Monaco: ${errorText(error instanceof Error ? error : null)}`);
+      report.line(
+        `Monaco: ${errorText(error instanceof Error ? error : null)}`,
+      );
       return await finalize(run, report, budget);
     }
     if (cfg.linearOps.includes("viewer")) {
@@ -201,11 +218,14 @@ async function execute(
         await linear.viewer();
       } catch (error) {
         report.block("linear_unreachable");
-        report.line(`Linear: ${errorText(error instanceof Error ? error : null)}`);
+        report.line(
+          `Linear: ${errorText(error instanceof Error ? error : null)}`,
+        );
         return await finalize(run, report, budget);
       }
     }
 
+    const laneRow = (await getSdrLanes()).get(req.lane);
     const ctx: LaneContext = {
       lane: req.lane,
       runId: run.id,
@@ -213,6 +233,7 @@ async function execute(
       now: run.startedAt,
       ptDate: ptDateOf(run.startedAt),
       settings: runSettings,
+      limits: resolveLaneSettings(req.lane, laneRow),
       monaco,
       linear,
       store: dbStore,
@@ -224,7 +245,8 @@ async function execute(
       clock: () => Date.now(),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       stillAllowed: async () =>
-        isSdrEnabled() && (req.trigger === "manual" || !(await isLanePaused(req.lane))),
+        isSdrEnabled() &&
+        (req.trigger === "manual" || !(await isLanePaused(req.lane))),
     };
     try {
       await LANES[req.lane](ctx);
@@ -253,7 +275,8 @@ async function finalize(
     data: {
       status,
       blockedReason: status === "blocked" ? report.blockedReason : null,
-      error: status === "failed" ? report.errors.join("\n").slice(0, 2000) : null,
+      error:
+        status === "failed" ? report.errors.join("\n").slice(0, 2000) : null,
       counts: report.counts,
       lines:
         status === "blocked" && report.errors.length > 0
@@ -269,7 +292,10 @@ async function finalize(
     const lane = await db.sdrLane.findUnique({ where: { lane: run.lane } });
     if (lane) {
       const streak = nextFailureStreak(lane.consecutiveFailures, status);
-      const autoPause = streak >= SDR_TIMING.autoPauseAfterFailures && !lane.paused;
+      const autoPause =
+        streak >=
+          resolveLaneSettings(run.lane as SdrLaneId, lane).autoPauseAfter &&
+        !lane.paused;
       await db.sdrLane.update({
         where: { lane: run.lane },
         data: {
@@ -279,13 +305,18 @@ async function finalize(
         },
       });
       if (autoPause) {
-        console.warn(`[sdr] lane ${run.lane} paused after ${streak} failed runs`);
+        console.warn(
+          `[sdr] lane ${run.lane} paused after ${streak} failed runs`,
+        );
       }
     }
   }
   if (status !== "succeeded") {
     console.warn(
-      `[sdr] run ${run.id} lane=${run.lane} ${status}: ${report.blockedReason ?? report.errors[0] ?? ""}`.slice(0, 400),
+      `[sdr] run ${run.id} lane=${run.lane} ${status}: ${report.blockedReason ?? report.errors[0] ?? ""}`.slice(
+        0,
+        400,
+      ),
     );
   }
   return status;

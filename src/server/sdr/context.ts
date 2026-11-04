@@ -1,5 +1,6 @@
 import moment from "moment-timezone";
 import { SDR_TIME_ZONE, SDR_TIMING } from "./config";
+import type { EmailRamp, LaneLimits } from "./lane-settings";
 import type { LinearClient } from "./linear";
 import type { MonacoClient } from "./monaco";
 import type { ReplyModel, TokenBudget } from "./reply";
@@ -17,6 +18,8 @@ export type SdrRunSettings = {
   linearProjectId: string;
   linearAssigneeEmail: string;
   reservedCompanies: string[];
+  competitorCompanies: string[];
+  emailRamp: EmailRamp;
 };
 
 const MAX_LINES = 60;
@@ -54,6 +57,9 @@ export type LaneContext = {
   now: Date;
   ptDate: string;
   settings: SdrRunSettings;
+  // The lane's caps, windows and title filters (lane-settings.ts), resolved
+  // once by the runner within the code's ceilings.
+  limits: LaneLimits;
   monaco: MonacoClient;
   linear: LinearClient;
   store: SdrStore;

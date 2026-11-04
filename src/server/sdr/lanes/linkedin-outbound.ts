@@ -1,5 +1,5 @@
 import { SDR_CAPS, SDR_SCREENING } from "../config";
-import { linkedinDailyCap, ptDayStart, runAllowance } from "../caps";
+import { ptDayStart, runAllowance } from "../caps";
 import {
   errorText,
   isDryRun,
@@ -24,8 +24,9 @@ import { ledgerKey } from "../store";
 
 // SDR 3 of 5: Tier 2 LinkedIn outbound (docs/sdr-tasks.md). Screens the
 // operator's Direct, To contact cards in the Linear project against Monaco,
-// enrols up to 5 a run (15 a day) in "Agent Native LinkedIn - Thomas", and
-// writes an "SDR enrolled" or "SDR skipped" note on each screened card.
+// enrols up to ctx.limits.perRun a run (perDay a day) in the lane's LinkedIn
+// campaign, and writes an "SDR enrolled" or "SDR skipped" note on each
+// screened card.
 
 const CAMPAIGN_LABEL = "Agent Native LinkedIn - Thomas (Monaco)";
 
@@ -67,7 +68,10 @@ async function findAccount(
     pageSize: 25,
   });
   const same = loose.rows.filter((a) => companyMatches(a.name, [name]));
-  return { account: same.length === 1 ? (same[0] ?? null) : null, matches: same.length };
+  return {
+    account: same.length === 1 ? (same[0] ?? null) : null,
+    matches: same.length,
+  };
 }
 
 function accountScope(account: MonacoAccount): MonacoFilterRule {
@@ -77,15 +81,21 @@ function accountScope(account: MonacoAccount): MonacoFilterRule {
     : { field: "account.name", condition: "equals", value: account.name ?? "" };
 }
 
-async function screenCard(ctx: LaneContext, card: LinearCard): Promise<Screened> {
+async function screenCard(
+  ctx: LaneContext,
+  card: LinearCard,
+): Promise<Screened> {
   const { account, matches } = await findAccount(ctx, card.title);
   if (!account) {
-    return { ok: false, reason: matches > 1 ? "ambiguous_account" : "no_account" };
+    return {
+      ok: false,
+      reason: matches > 1 ? "ambiguous_account" : "no_account",
+    };
   }
   const blocked = accountBlockReason(account, {
     operatorUserId: ctx.settings.operatorMonacoUserId,
     now: ctx.now,
-    cooldownDays: SDR_SCREENING.linkedinAccountCooldownDays,
+    cooldownDays: ctx.limits.cooldownDays,
   });
   if (blocked) return { ok: false, reason: blocked };
 
@@ -93,7 +103,8 @@ async function screenCard(ctx: LaneContext, card: LinearCard): Promise<Screened>
     filters: [{ field: "account_id", condition: "equals", value: account.id }],
     pageSize: 25,
   });
-  if (hasOpenOpportunity(opps.rows)) return { ok: false, reason: "open_opportunity" };
+  if (hasOpenOpportunity(opps.rows))
+    return { ok: false, reason: "open_opportunity" };
 
   const active = await ctx.monaco.countSequences({
     operator: "and",
@@ -112,12 +123,16 @@ async function screenCard(ctx: LaneContext, card: LinearCard): Promise<Screened>
   if (active > 0) return { ok: false, reason: "active_sequence" };
 
   const since = new Date(
-    ctx.now.getTime() - SDR_SCREENING.linkedinAccountCooldownDays * 86_400_000,
+    ctx.now.getTime() - ctx.limits.cooldownDays * 86_400_000,
   );
   const recent = await ctx.monaco.listContacts({
     filters: [
       { field: "account_id", condition: "equals", value: account.id },
-      { field: "last_outbound_at", condition: "greater_than", value: since.toISOString() },
+      {
+        field: "last_outbound_at",
+        condition: "greater_than",
+        value: since.toISOString(),
+      },
     ],
     pageSize: 1,
   });
@@ -141,6 +156,7 @@ async function screenCard(ctx: LaneContext, card: LinearCard): Promise<Screened>
   const contact = pickLinkedinContact(
     contacts.rows.filter((c) => !enrolled.has(c.id)),
     optedOut,
+    { exact: ctx.limits.titlesPrimary, equivalent: ctx.limits.titlesSecondary },
   );
   if (!contact) return { ok: false, reason: "no_target_title" };
   return { ok: true, pick: { contact, issueId: card.id, company: card.title } };
@@ -183,7 +199,7 @@ export async function runLinkedinOutbound(ctx: LaneContext): Promise<void> {
   const campaignId = ctx.settings.linkedinCampaignId;
   await reconcileEnrolments(ctx, campaignId);
 
-  const cap = linkedinDailyCap();
+  const cap = ctx.limits.perDay ?? SDR_CAPS.linkedin.perDay;
   const monacoCount = await ctx.monaco.countSequences([
     { field: "campaign_id", condition: "equals", value: campaignId },
     {
@@ -197,7 +213,7 @@ export async function runLinkedinOutbound(ctx: LaneContext): Promise<void> {
   ctx.report.count("cap", cap);
   ctx.report.count("today_before", countToday);
   const allowance = runAllowance({
-    perRun: SDR_CAPS.linkedin.perRun,
+    perRun: ctx.limits.perRun,
     cap,
     countToday,
     limitOverride: ctx.limitOverride,
@@ -215,7 +231,12 @@ export async function runLinkedinOutbound(ctx: LaneContext): Promise<void> {
   let after: string | null = null;
 
   pages: for (;;) {
-    if (picks.length >= allowance || screened >= SDR_CAPS.linkedin.maxCardsScreened || nearDeadline(ctx)) break;
+    if (
+      picks.length >= allowance ||
+      screened >= ctx.limits.maxScreened ||
+      nearDeadline(ctx)
+    )
+      break;
     const page = await ctx.linear.listToContactCards({
       first: SDR_CAPS.linkedin.pageSize,
       after,
@@ -223,7 +244,7 @@ export async function runLinkedinOutbound(ctx: LaneContext): Promise<void> {
     for (const card of page.cards) {
       if (
         picks.length >= allowance ||
-        screened >= SDR_CAPS.linkedin.maxCardsScreened ||
+        screened >= ctx.limits.maxScreened ||
         nearDeadline(ctx)
       ) {
         break pages;
@@ -266,15 +287,32 @@ export async function runLinkedinOutbound(ctx: LaneContext): Promise<void> {
     const who = `${sdrText(contactName(pick.contact), 80)}, ${sdrText(pick.contact.title ?? "", 80)}`;
     if (outcome.status === "skipped") continue;
     if (outcome.status === "excluded") {
-      ctx.report.line(`Excluded by Monaco (${outcome.reason ?? "excluded"}): ${who}, ${sdrText(pick.company, 80)}`);
+      ctx.report.line(
+        `Excluded by Monaco (${outcome.reason ?? "excluded"}): ${who}, ${sdrText(pick.company, 80)}`,
+      );
       if (card) {
-        await writeNote(ctx, card, "skipped", `SDR skipped ${ctx.ptDate}: ${SKIP_TEXT.excluded} (${outcome.reason ?? "excluded"})`);
+        await writeNote(
+          ctx,
+          card,
+          "skipped",
+          `SDR skipped ${ctx.ptDate}: ${SKIP_TEXT.excluded} (${outcome.reason ?? "excluded"})`,
+        );
       }
       continue;
     }
-    ctx.report.line(`Enrolled (${outcome.status}): ${who}, ${sdrText(pick.company, 80)}`);
-    if (card && (outcome.status === "queued" || outcome.status === "enrolled")) {
-      await writeNote(ctx, card, "enrolled", sdrText(`SDR enrolled ${ctx.ptDate}: ${who}, ${CAMPAIGN_LABEL}`, 300));
+    ctx.report.line(
+      `Enrolled (${outcome.status}): ${who}, ${sdrText(pick.company, 80)}`,
+    );
+    if (
+      card &&
+      (outcome.status === "queued" || outcome.status === "enrolled")
+    ) {
+      await writeNote(
+        ctx,
+        card,
+        "enrolled",
+        sdrText(`SDR enrolled ${ctx.ptDate}: ${who}, ${CAMPAIGN_LABEL}`, 300),
+      );
     }
   }
 
@@ -284,7 +322,12 @@ export async function runLinkedinOutbound(ctx: LaneContext): Promise<void> {
       return;
     }
     ctx.report.line(`Skipped ${sdrText(card.title, 80)}: ${SKIP_TEXT[reason]}`);
-    await writeNote(ctx, card, "skipped", `SDR skipped ${ctx.ptDate}: ${SKIP_TEXT[reason]}`);
+    await writeNote(
+      ctx,
+      card,
+      "skipped",
+      `SDR skipped ${ctx.ptDate}: ${SKIP_TEXT[reason]}`,
+    );
   }
   if (results.length === 0 && skips.length === 0) {
     ctx.report.line("No candidates left to screen.");

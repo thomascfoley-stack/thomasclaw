@@ -49,7 +49,7 @@ export const SDR_RESERVED_COMPANIES_SEED = [
   "ServiceNow",
   "Ramp",
   "N8N",
-  "Dicovery Loop",
+  "Discovery Loop",
   "Anthropic",
   "Exa",
   "Atlassian",
@@ -180,9 +180,9 @@ export const SDR_BLOCKED_ACCOUNT_STATUSES = [
 ] as const;
 export const SDR_EMAIL_ACCOUNT_STATUSES = ["NEW", "PROSPECTING"] as const;
 
-// Monaco tool names, the full set the SDR may ever call. Send, SQL, merge,
-// delete, campaign, template and step tools are not in it.
-export const SDR_MONACO_TOOLS = [
+// Monaco tool names a lane run may ever call. Send, SQL, merge, delete,
+// campaign, template and step tools are not in it.
+export const SDR_LANE_MONACO_TOOLS = [
   "get_me",
   "list_contacts",
   "get_contact",
@@ -195,7 +195,25 @@ export const SDR_MONACO_TOOLS = [
   "update_sequence",
   "upsert_contact",
 ] as const;
-export type SdrMonacoTool = (typeof SDR_MONACO_TOOLS)[number];
+export type SdrLaneMonacoTool = (typeof SDR_LANE_MONACO_TOOLS)[number];
+
+// Monaco tools the command center calls on the owner's click, never from a
+// run (sdr/campaigns.ts): listing campaigns, templates and senders, and
+// launching or pausing a campaign. A lane's client refuses every one of
+// them; the type of SdrLaneConfig.monacoTools cannot even name them.
+export const SDR_OPERATOR_MONACO_TOOLS = [
+  "list_campaigns",
+  "get_campaign",
+  "list_sequence_templates",
+  "get_sequence_template",
+  "list_users",
+  "create_audience",
+  "create_campaign",
+  "update_campaign",
+] as const;
+export type SdrOperatorMonacoTool = (typeof SDR_OPERATOR_MONACO_TOOLS)[number];
+
+export type SdrMonacoTool = SdrLaneMonacoTool | SdrOperatorMonacoTool;
 
 export const SDR_LINEAR_OPS = [
   "viewer",
@@ -214,7 +232,7 @@ export type SdrLaneConfig = {
   // Fixed PT schedule, QStash's "CRON_TZ=America/Los_Angeles <cron>".
   cron: string;
   scheduleLabel: string;
-  monacoTools: readonly SdrMonacoTool[];
+  monacoTools: readonly SdrLaneMonacoTool[];
   linearOps: readonly SdrLinearOp[];
   // update_sequence actions this lane may apply.
   sequenceActions: readonly ("enqueue" | "stop")[];
@@ -287,7 +305,9 @@ export const SDR_LANE_CONFIG: Record<SdrLaneId, SdrLaneConfig> = {
   },
 };
 
-// Daily caps, enforced by the runner before any enrolment.
+// Daily caps, enforced by the runner before any enrolment. These are the
+// defaults; the command center can lower or raise them per lane within
+// SDR_LIMITS (sdr/lane-settings.ts).
 export const SDR_CAPS = {
   email: {
     perRun: 10,
@@ -301,6 +321,22 @@ export const SDR_CAPS = {
     ],
   },
   linkedin: { perRun: 5, perDay: 15, maxCardsScreened: 36, pageSize: 12 },
+} as const;
+
+// Hard ceilings on what the command center may set per lane. A number past
+// one of these is clamped, so no setting can make a lane enrol more than
+// this a day or screen more than this a run.
+export const SDR_LIMITS = {
+  perRunMax: 25,
+  perDayMax: 100,
+  cooldownDaysMax: 365,
+  maxScreenedMax: 100,
+  lookbackDaysMax: 14,
+  catchUpMinutesMax: 24 * 60,
+  autoPauseAfterMax: 20,
+  tokenBudgetMax: 5_000_000,
+  titlesMax: 40,
+  rampStepsMax: 12,
 } as const;
 
 export const SDR_SCREENING = {

@@ -1665,10 +1665,20 @@ model SdrSettings {
   emailCampaignId     String    @default("01a19d93-cc30-7349-9afe-7f278f1a7f8c")
   emailTemplateId     String    @default("01a19d93-9430-791e-b90d-24c8dd8b24c8")
   linkedinCampaignId  String    @default("01a18ec7-c6bc-75f5-be0e-2b4632feb162")
+  // Names as Monaco had them when the campaign was picked or created from
+  // the command center (display only; the ids are what the lanes act on).
+  emailCampaignName   String?
+  linkedinCampaignName String?
+  // The email ramp (sdr/lane-settings.ts emailRampSchema): steps of
+  // { from: "YYYY-MM-DD", cap }. Null means the code default.
+  emailRamp           Json?
   // Companies other people own (the project guide's list for Nishkarsh):
   // their cards are passed over without screening.
   reservedCompanies   String[]  @default([])
   reservedSeededAt    DateTime?
+  // SDR 1 never emails anyone at these companies. Seeded from config once.
+  competitorCompanies String[]  @default([])
+  competitorSeededAt  DateTime?
   updatedByEmail      String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -1684,6 +1694,21 @@ model SdrLane {
   pausedReason        String? // "new" | "operator" | "auto_failures"
   tokenBudget         Int       @default(1200000)
   consecutiveFailures Int       @default(0)
+  // Per-lane settings (sdr/lane-settings.ts). Null or empty means the code
+  // default in SDR_LANE_CONFIG; every value is clamped to SDR_LIMITS.
+  cron                String?
+  catchUpMinutes      Int?
+  perRun              Int?
+  // Email: a flat daily cap in place of the ramp. LinkedIn: the daily cap.
+  perDay              Int?
+  cooldownDays        Int?
+  maxScreened         Int?
+  lookbackDays        Int?
+  autoPauseAfter      Int?
+  // Title filters: email's first and second pass, LinkedIn's exact and
+  // equivalent titles.
+  titlesPrimary       String[]  @default([])
+  titlesSecondary     String[]  @default([])
   // One run per lane at a time (claimed like a cron job lock).
   lockedAt            DateTime?
   lockedBy            String?

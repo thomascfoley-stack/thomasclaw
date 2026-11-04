@@ -15,19 +15,19 @@ An unattended run that reads prospects' replies and can message prospects holds 
   - `update_sequence` is allowed only for the lane's actions: `enqueue` for the outbound lanes, `stop` for the watch.
   - `upsert_contact` can only set `do_not_contact: true` on an existing contact, by id.
   - Linear stage moves can only add and remove "Outreach stage" labels. Notes are new comments. Descriptions are never edited and relations are never added.
-  - The full Monaco list contains no send, SQL, merge, delete, campaign, template or step tool.
+  - The lane list (`SDR_LANE_MONACO_TOOLS`) contains no send, SQL, merge, delete, campaign, template or step tool. The campaign tools the command center uses (`SDR_OPERATOR_MONACO_TOOLS`, below) are a separate type that `SdrLaneConfig.monacoTools` cannot even name.
 - **Untrusted text stays data.**
   - Linear card text and Monaco notes are matched with fixed patterns and never reach a model.
   - A prospect's reply reaches the model only inside a fenced `<prospect_reply>` block. The system prompt calls that block data. Any tag that could close the fence is neutralised.
   - Opt-outs are caught by rules before the model is asked, so a model that is missing, over budget or manipulated cannot miss one.
   - The model's one-line summary is stripped of links and dashes before it goes into a Linear note.
 - **No general agent surface.** The SDR uses no memory, knowledge, Gmail, Composio, browser or the user's MCP servers.
-- **Caps in code.** The runner enforces:
+- **Caps in code.** The runner enforces, by default:
   - 15 LinkedIn enrolments a day and 5 a run;
   - the email ramp of 20, 30, 40 and 50 a day from Nov 9, Nov 16 and Nov 23, and 10 a run.
 
-  Today's count is the larger of the SDR's own ledger and Monaco's own total, so enrolments made by hand or by the old jobs still count. If Monaco does not report a total, the run fails rather than guessing.
-- **A content-free ledger** (`sdr_ledger`) holds one row per enrolment, stage move, opt-out, note, reply read and daily report. Each row holds ids, codes and dates only. Its unique key (for example `enrol:<campaign>:<contact>`) stops a retried or overlapping run from enrolling a person twice, moving a card twice or posting the report twice.
+  The command center can change these per lane (below), but only inside the ceilings in `SDR_LIMITS` (`config.ts`: at most 25 a run and 100 a day, among others). `resolveLaneSettings` (`lane-settings.ts`) clamps every stored value to them before a run starts, so no setting can take a lane past what the code allows. Today's count is the larger of the SDR's own ledger and Monaco's own total, so enrolments made by hand or by the old jobs still count. If Monaco does not report a total, the run fails rather than guessing.
+- **A content-free ledger** (`sdr_ledger`) holds one row per enrolment, stage move, opt-out, note, reply read, daily report and campaign action from the command center. Each row holds ids, codes and dates only. Its unique key (for example `enrol:<campaign>:<contact>`) stops a retried or overlapping run from enrolling a person twice, moving a card twice or posting the report twice.
 - **Enrolment follows Radar's publish protocol.**
   1. Claim a ledger row per person.
   2. Make one `enroll_contacts_in_campaign` call. Its audience name is unique per run, and Monaco rejects a duplicate name.
@@ -42,12 +42,13 @@ An unattended run that reads prospects' replies and can message prospects holds 
 
 | Where | What |
 |---|---|
-| `src/server/sdr/` | config, access, caps, screening, clients (`monaco.ts`, `linear.ts`, `transport.ts`), ledger (`store.ts`, `store-db.ts`), enrolment (`enrol.ts`), the lanes (`lanes/`), runner, scheduling (`slots.ts`, `schedule.ts`), reply reader (`reply.ts`, `reply-model.ts`) |
+| `src/server/sdr/` | config, access, caps, screening, clients (`monaco.ts`, `linear.ts`, `transport.ts`), ledger (`store.ts`, `store-db.ts`), enrolment (`enrol.ts`), the lanes (`lanes/`), runner, scheduling (`slots.ts`, `schedule.ts`, `cron-schedule.ts`), per-lane settings (`lane-settings.ts`, `lane-settings-db.ts`), campaigns from the command center (`campaigns.ts`), reply reader (`reply.ts`, `reply-model.ts`) |
 | `src/server/api/routers/sdr/` | the command center's procedures, all on `sdrProcedure` |
 | `src/app/(authenticated)/dashboard/sdr/` | the command center page |
 | `src/app/api/sdr/run` | one lane run: QStash schedules (signed) or the cron bearer (backstop, Run now) |
 | `src/app/api/sdr/sweep` | the backstop: the daily Vercel cron, the worker's timer or a manual bearer call |
 | `prisma/migrations/20261104120000_sdr` | `sdr_settings`, `sdr_lane`, `sdr_run`, `sdr_ledger`, the run-status CHECK constraint, and the four lanes seeded paused |
+| `prisma/migrations/20261104150000_sdr_granular_settings` | per-lane settings columns on `sdr_lane`, campaign names, the email ramp and the competitor list on `sdr_settings` |
 
 ## Lanes
 
@@ -59,6 +60,18 @@ An unattended run that reads prospects' replies and can message prospects holds 
 | SDR 4, daily report | `45 9 * * 1-5` | Builds Monaco's counts for both campaigns, the To contact count, today's stage moves and each lane's health. Posts "SDR daily <date>" once as a project status update: On track when every unpaused lane ran clean, At risk otherwise. | get_me, list_sequences | viewer, count_to_contact_cards, post_project_update |
 
 SDR 2 (named competitors) waits for the avatar accounts and has no lane.
+
+The schedules, caps and titles above are the defaults. Each lane card's **Settings** sheet can change them for that lane: the schedule (a window of every 15, 20, 30 or 60 minutes between two hours, or one time a day, on weekdays or every day, or a hand-typed five-field cron, all in Pacific time), the per-run and per-day caps, the account cooldown, the number of cards screened a run (SDR 3), the look-back (SDR 5), the title filters (both passes for SDR 1, exact and equivalent titles for SDR 3), the auto-pause threshold and the token budget. An empty field is the code default; `sdr_lane` stores null for it. Settings also holds the email ramp (steps of date and cap), the reserved and competitor company lists and the ids. A changed schedule re-arms the lane's QStash schedule after the save.
+
+## Campaigns
+
+The **Campaigns** tab reads Monaco's active and paused campaigns, templates and senders live (`campaigns.ts`, `listCampaignsView`) and shows which campaign each outbound lane enrols into. From it the owner can:
+
+- **Use for SDR 1 / SDR 3** (`assignCampaign`, after a confirm): the lane enrols into that campaign from its next run. The server reads the campaign's template and refuses a LinkedIn template for the email lane and the reverse; the email lane also takes the template id, which its daily count is keyed on.
+- **Pause / Resume** (`setCampaignStatus`): the only statuses the SDR ever sets. Completing or archiving a campaign is terminal and never offered.
+- **New campaign** (`launchCampaign`): Monaco creates an empty seed audience named after the campaign (it needs at least one), then the campaign on the chosen template with every send routed to the operator (`distribution.mode: percentage`, 100% to `monacoUserId`), on autopilot at the given daily rate or supervised when none is given, then sets it active or paused as asked, and points a lane at it when asked. Nobody is enrolled until a lane runs. The ledger row `campaign:create:<name>` is claimed before the first Monaco call, so a second click cannot create it twice (Monaco keeps names unique as well).
+
+These are command-center actions, each one click by the owner through an operator client whose tools (`SDR_OPERATOR_MONACO_TOOLS`: `list_campaigns`, `get_campaign`, `list_sequence_templates`, `get_sequence_template`, `list_users`, `create_audience`, `create_campaign`, `update_campaign`) no lane can name, under the same key and `get_me` identity check as a run. A lane run never creates, changes or pauses a campaign; it enrols into the one its settings name, and that is all.
 
 ## Runs, reports and controls
 
@@ -101,7 +114,7 @@ Self-hosted without QStash, the worker (`src/workers/agent/index.ts`) runs the s
    1. Paste a Monaco API key made under Thomas's Monaco login.
    2. Paste a Linear personal API key from the account that owns the cards (thomas@hydradb.com).
    3. Press **Check now**. Both lines must be green, and Monaco must say "Connected as thomas@hydradb.com".
-4. Check the ids under "Campaigns and project" against `docs/sdr-tasks.md`. Check the reserved-company list against the project guide.
+4. Under Campaigns, check that SDR 1 and SDR 3 point at the right campaigns (or pick them by name there). Under Settings, check the reserved-company and competitor lists against the project guide and `docs/sdr-tasks.md`.
 
 ## Canary run plan, per lane
 

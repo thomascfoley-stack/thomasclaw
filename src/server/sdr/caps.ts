@@ -1,8 +1,10 @@
 import moment from "moment-timezone";
 import { SDR_CAPS, SDR_TIME_ZONE } from "./config";
+import { DEFAULT_EMAIL_RAMP, rampCap, type EmailRamp } from "./lane-settings";
 
 // Pure: the daily caps and per-run allowances the runner enforces before any
-// enrolment. Prompt text never sets these.
+// enrolment. Prompt text never sets these; the command center can, within
+// SDR_LIMITS (lane-settings.ts).
 
 export function ptDateOf(now: Date): string {
   return moment.tz(now, SDR_TIME_ZONE).format("YYYY-MM-DD");
@@ -17,12 +19,11 @@ export function ptTimeLabel(now: Date): string {
 }
 
 // The email lane's ramp: the last step whose date is on or before the PT date.
-export function emailDailyCap(ptDate: string): number {
-  let cap: number = SDR_CAPS.email.ramp[0].cap;
-  for (const step of SDR_CAPS.email.ramp) {
-    if (step.from <= ptDate) cap = step.cap;
-  }
-  return cap;
+export function emailDailyCap(
+  ptDate: string,
+  ramp: EmailRamp = DEFAULT_EMAIL_RAMP,
+): number {
+  return rampCap(ramp, ptDate);
 }
 
 export function linkedinDailyCap(): number {

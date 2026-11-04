@@ -12,6 +12,7 @@ import { db } from "~/server/clients/db";
 import { selfUrl } from "~/server/clients/self-url";
 import { isSdrEnabled } from "./access";
 import { SDR_QSTASH_SCHEDULE_PREFIX, SDR_TIMING } from "./config";
+import { laneLimitsOf } from "./lane-settings-db";
 import { getSdrLanes, getSdrSettings } from "./settings";
 import { catchUpSlot, qstashCron, slotKeyOf } from "./slots";
 import {
@@ -59,7 +60,10 @@ export const sdrRunBodySchema = z.object({
   lane: sdrLaneSchema,
   trigger: z.enum(["backstop", "manual"]).optional(),
   mode: sdrRunModeSchema.optional(),
-  slotKey: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(),
+  slotKey: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    .optional(),
   limitOverride: z.number().int().min(0).max(10).nullish(),
   startedByEmail: z.string().email().max(200).nullish(),
 });
@@ -77,9 +81,10 @@ export async function ensureSdrSchedules(): Promise<ScheduleHealth[] | null> {
   if (!isSdrEnabled() || !sdrQstashEnabled()) return null;
   const destination = sdrRouteUrl("run");
   const out: ScheduleHealth[] = [];
+  const limits = await laneLimitsOf();
   for (const lane of SDR_LANES) {
     const scheduleId = scheduleIdOf(lane);
-    const cron = qstashCron(lane);
+    const cron = qstashCron(limits[lane].cron);
     try {
       const current = await getQstashSchedule(scheduleId);
       const upToDate =
@@ -97,12 +102,24 @@ export async function ensureSdrSchedules(): Promise<ScheduleHealth[] | null> {
         });
         console.warn(`[sdr] qstash schedule ${scheduleId} upserted`);
       }
-      out.push({ lane, scheduleId, installed: true, upToDate: true, isPaused: false });
+      out.push({
+        lane,
+        scheduleId,
+        installed: true,
+        upToDate: true,
+        isPaused: false,
+      });
     } catch (error) {
       console.error(
         `[sdr] qstash schedule ${scheduleId} failed: ${error instanceof Error ? error.message : "error"}`,
       );
-      out.push({ lane, scheduleId, installed: false, upToDate: false, isPaused: false });
+      out.push({
+        lane,
+        scheduleId,
+        installed: false,
+        upToDate: false,
+        isPaused: false,
+      });
     }
   }
   return out;
@@ -112,6 +129,7 @@ export async function getSdrScheduleHealth(): Promise<ScheduleHealth[] | null> {
   if (!sdrQstashEnabled()) return null;
   const destination = sdrRouteUrl("run");
   const out: ScheduleHealth[] = [];
+  const limits = await laneLimitsOf();
   for (const lane of SDR_LANES) {
     const scheduleId = scheduleIdOf(lane);
     try {
@@ -123,11 +141,17 @@ export async function getSdrScheduleHealth(): Promise<ScheduleHealth[] | null> {
         upToDate:
           current !== null &&
           current.destination === destination &&
-          current.cron === qstashCron(lane),
+          current.cron === qstashCron(limits[lane].cron),
         isPaused: current?.isPaused ?? false,
       });
     } catch {
-      out.push({ lane, scheduleId, installed: false, upToDate: false, isPaused: false });
+      out.push({
+        lane,
+        scheduleId,
+        installed: false,
+        upToDate: false,
+        isPaused: false,
+      });
     }
   }
   return out;
@@ -206,12 +230,16 @@ export async function sweepSdr(now: Date): Promise<{
 }> {
   if (!isSdrEnabled()) return { closed: 0, dispatched: [] };
   const closed = await closeStaleRuns(now);
-  const [settings, lanes] = await Promise.all([getSdrSettings(), getSdrLanes()]);
+  const [settings, lanes] = await Promise.all([
+    getSdrSettings(),
+    getSdrLanes(),
+  ]);
+  const limits = await laneLimitsOf(lanes);
   const dispatched: SdrLaneId[] = [];
   if (!settings.paused) {
     for (const lane of SDR_LANES) {
       if (lanes.get(lane)?.paused ?? true) continue;
-      const slot = catchUpSlot(lane, now);
+      const slot = catchUpSlot(limits[lane], now);
       if (!slot) continue;
       const slotKey = slotKeyOf(slot);
       const existing = await db.sdrRun.findUnique({
@@ -219,7 +247,14 @@ export async function sweepSdr(now: Date): Promise<{
         select: { id: true },
       });
       if (existing) continue;
-      if (await requestSdrRun({ lane, trigger: "backstop", mode: "live", slotKey })) {
+      if (
+        await requestSdrRun({
+          lane,
+          trigger: "backstop",
+          mode: "live",
+          slotKey,
+        })
+      ) {
         dispatched.push(lane);
       }
     }
