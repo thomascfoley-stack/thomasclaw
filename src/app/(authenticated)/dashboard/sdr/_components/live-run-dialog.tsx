@@ -43,7 +43,15 @@ const OUTBOUND = new Set(["email_outbound", "linkedin_outbound"]);
 
 // A live run outside the schedule: the canary. It writes for real, under
 // the same daily caps; outbound lanes take a smaller per-run limit.
-export function LiveRunDialog({ lane, disabled }: { lane: Lane; disabled: boolean }) {
+export function LiveRunDialog({
+  lane,
+  disabled,
+  hint,
+}: {
+  lane: Lane;
+  disabled: boolean;
+  hint: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const utils = trpc.useUtils();
   const runNow = trpc.sdr.runLaneNow.useMutation({
@@ -75,7 +83,12 @@ export function LiveRunDialog({ lane, disabled }: { lane: Lane; disabled: boolea
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="min-h-11 sm:min-h-9" disabled={disabled}>
+        <Button
+          variant="outline"
+          className="min-h-11 sm:min-h-9"
+          disabled={disabled}
+          title={hint ?? "Writes to Monaco and Linear now"}
+        >
           <Zap className="size-4" />
           Live run
         </Button>
@@ -84,8 +97,8 @@ export function LiveRunDialog({ lane, disabled }: { lane: Lane; disabled: boolea
         <DialogHeader>
           <DialogTitle>Live run: {lane.title}</DialogTitle>
           <DialogDescription>
-            This writes to Monaco and Linear now, even while the lane is
-            paused, under the same daily caps.
+            This writes to Monaco and Linear now, even while the lane is paused,
+            under the same daily caps.
             {outbound
               ? " Monaco messages the people it enrols from its queue."
               : ""}
@@ -106,14 +119,20 @@ export function LiveRunDialog({ lane, disabled }: { lane: Lane; disabled: boolea
                         inputMode="numeric"
                         min={0}
                         max={10}
+                        className="min-h-11 sm:min-h-9"
                         value={field.value ?? ""}
                         onChange={(e) =>
-                          field.onChange(e.target.value === "" ? null : Number(e.target.value))
+                          field.onChange(
+                            e.target.value === ""
+                              ? null
+                              : Number(e.target.value),
+                          )
                         }
                       />
                     </FormControl>
                     <FormDescription>
-                      A canary uses 1 or 2. Empty means the lane&apos;s normal limit.
+                      A canary uses 1 or 2. Empty means the lane&apos;s normal
+                      limit ({lane.effective.perRun}).
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -121,11 +140,20 @@ export function LiveRunDialog({ lane, disabled }: { lane: Lane; disabled: boolea
               />
             ) : null}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 sm:min-h-9"
+                onClick={() => setOpen(false)}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={runNow.isPending}>
-                {runNow.isPending ? <Spinner /> : null}
+              <Button
+                type="submit"
+                className="min-h-11 sm:min-h-9"
+                disabled={runNow.isPending}
+              >
+                {runNow.isPending ? <Spinner /> : <Zap className="size-4" />}
                 Start live run
               </Button>
             </DialogFooter>

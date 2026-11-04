@@ -45,7 +45,10 @@ export function companyMatches(
 export function emailDomainOf(email: string | null | undefined): string | null {
   const at = (email ?? "").trim().toLowerCase().lastIndexOf("@");
   if (at < 0) return null;
-  const domain = (email ?? "").trim().toLowerCase().slice(at + 1);
+  const domain = (email ?? "")
+    .trim()
+    .toLowerCase()
+    .slice(at + 1);
   return domain || null;
 }
 
@@ -71,6 +74,7 @@ export function emailScreen(
     pickedAccounts: ReadonlySet<string>;
     optedOut: ReadonlySet<string>;
     enrolled: ReadonlySet<string>;
+    competitors?: readonly string[];
   },
 ): EmailSkipReason | null {
   const domain = emailDomainOf(c.email);
@@ -92,7 +96,9 @@ export function emailScreen(
     return "own_domain";
   }
   if (c.notes && NO_EMAIL_NOTE.test(c.notes)) return "notes_no_email";
-  if (companyMatches(c.account_name, SDR_COMPETITOR_COMPANIES)) {
+  if (
+    companyMatches(c.account_name, ctx.competitors ?? SDR_COMPETITOR_COMPANIES)
+  ) {
     return "competitor";
   }
   if (c.account_id && ctx.pickedAccounts.has(c.account_id)) {
@@ -115,7 +121,12 @@ const NOTE_DATE = /^SDR (skipped|enrolled) (\d{4}-\d{2}-\d{2})/;
 
 export function cardPassOver(
   card: LinearCard,
-  ctx: { now: Date; reservedCompanies: readonly string[]; enrolledIssueIds: ReadonlySet<string>; skipCooldownDays: number },
+  ctx: {
+    now: Date;
+    reservedCompanies: readonly string[];
+    enrolledIssueIds: ReadonlySet<string>;
+    skipCooldownDays: number;
+  },
 ): CardPassReason | null {
   if (card.labelIds.includes(SDR_LINEAR_LABELS.warmIntros)) return "warm_intro";
   if (TIER_1.test(card.description)) return "tier_1";
@@ -175,7 +186,9 @@ export function accountBlockReason(
 
 // Any opportunity that is not closed lost or disqualified blocks the account,
 // closed-won and plg_customer included (they are customers).
-export function hasOpenOpportunity(opps: readonly MonacoOpportunity[]): boolean {
+export function hasOpenOpportunity(
+  opps: readonly MonacoOpportunity[],
+): boolean {
   return opps.some((o) => !CLOSED_OPPORTUNITY.test(o.stage ?? ""));
 }
 
@@ -199,6 +212,10 @@ function titleHas(title: string, wanted: string): boolean {
 export function pickLinkedinContact(
   contacts: readonly MonacoContact[],
   optedOut: ReadonlySet<string>,
+  titles: { exact: readonly string[]; equivalent: readonly string[] } = {
+    exact: SDR_LINKEDIN_TITLES_EXACT,
+    equivalent: SDR_LINKEDIN_TITLES_EQUIVALENT,
+  },
 ): MonacoContact | null {
   const eligible = contacts.filter(
     (c) =>
@@ -207,10 +224,7 @@ export function pickLinkedinContact(
       !optedOut.has(c.id) &&
       !!c.title,
   );
-  for (const wanted of [
-    ...SDR_LINKEDIN_TITLES_EXACT,
-    ...SDR_LINKEDIN_TITLES_EQUIVALENT,
-  ]) {
+  for (const wanted of [...titles.exact, ...titles.equivalent]) {
     const hit = eligible.find((c) => titleHas(c.title ?? "", wanted));
     if (hit) return hit;
   }
@@ -218,7 +232,9 @@ export function pickLinkedinContact(
 }
 
 export function contactName(c: MonacoContact): string {
-  return [c.first_name, c.last_name].filter(Boolean).join(" ").trim() || "Unknown";
+  return (
+    [c.first_name, c.last_name].filter(Boolean).join(" ").trim() || "Unknown"
+  );
 }
 
 // Monaco's exclusion reason as a short code (no free text into the ledger).

@@ -14,26 +14,26 @@ import {
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { ListChecks } from "lucide-react";
-import { SDR_LANES, sdrLaneSchema, type SdrLaneId } from "~/server/sdr/types";
+import { sdrLaneSchema, type SdrLaneId } from "~/server/sdr/types";
 import { RunRow } from "./run-row";
 import { RunsListSkeleton } from "./runs-list.skeleton";
-import { SDR_RUNS_INPUT } from "./sdr-format";
-
-const LANE_LABEL: Record<SdrLaneId, string> = {
-  email_outbound: "SDR 1 email",
-  linkedin_outbound: "SDR 3 LinkedIn",
-  reply_watch: "SDR 5 watch",
-  daily_report: "SDR 4 report",
-};
+import { LANE_ORDER, LANE_SHORT, SDR_RUNS_INPUT } from "./sdr-format";
 
 export function RunsView() {
   const [lane, setLane] = useState<SdrLaneId | null>(null);
   const input = lane ? { ...SDR_RUNS_INPUT, lane } : SDR_RUNS_INPUT;
-  const { data, isLoading, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } =
-    trpc.sdr.getRuns.useInfiniteQuery(input, {
-      getNextPageParam: (last) => last.nextCursor,
-      refetchInterval: 30_000,
-    });
+  const {
+    data,
+    isLoading,
+    error,
+    refetch,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = trpc.sdr.getRuns.useInfiniteQuery(input, {
+    getNextPageParam: (last) => last.nextCursor,
+    refetchInterval: 30_000,
+  });
 
   const runs = data?.pages.flatMap((p) => p.items) ?? [];
 
@@ -51,9 +51,9 @@ export function RunsView() {
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All lanes</SelectItem>
-          {SDR_LANES.map((l) => (
+          {LANE_ORDER.map((l) => (
             <SelectItem key={l} value={l}>
-              {LANE_LABEL[l]}
+              {LANE_SHORT[l]}
             </SelectItem>
           ))}
         </SelectContent>
@@ -62,7 +62,11 @@ export function RunsView() {
       {isLoading ? (
         <RunsListSkeleton />
       ) : error ? (
-        <ErrorDisplay message={error.message} retryText="Try again" onRetry={() => void refetch()} />
+        <ErrorDisplay
+          message={error.message}
+          retryText="Try again"
+          onRetry={() => void refetch()}
+        />
       ) : runs.length === 0 ? (
         <EmptyState
           icon={ListChecks}
@@ -72,7 +76,15 @@ export function RunsView() {
       ) : (
         <div className="space-y-2">
           {runs.map((run) => (
-            <RunRow key={run.id} run={run} laneLabel={LANE_LABEL[sdrLaneSchema.catch("email_outbound").parse(run.lane)]} />
+            <RunRow
+              key={run.id}
+              run={run}
+              laneLabel={
+                LANE_SHORT[
+                  sdrLaneSchema.catch("email_outbound").parse(run.lane)
+                ]
+              }
+            />
           ))}
           {hasNextPage ? (
             <Button

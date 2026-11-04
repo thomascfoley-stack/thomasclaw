@@ -12,7 +12,11 @@ import {
   type MonacoFilterRule,
   type MonacoSequence,
 } from "../monaco";
-import { classifyReply, TokenBudgetExceeded, type ReplyVerdict } from "../reply";
+import {
+  classifyReply,
+  TokenBudgetExceeded,
+  type ReplyVerdict,
+} from "../reply";
 import { contactName, sdrText } from "../screening";
 import { ledgerKey } from "../store";
 import type { SdrStage } from "../types";
@@ -156,7 +160,10 @@ async function optOut(
   try {
     await ctx.monaco.setDoNotContact(w.contactId);
     if (!STOPPED.has(sequenceStatusKey(w.sequence.status))) {
-      await ctx.monaco.updateSequence({ sequenceId: w.sequence.id, action: "stop" });
+      await ctx.monaco.updateSequence({
+        sequenceId: w.sequence.id,
+        action: "stop",
+      });
     }
     if (card) await ctx.linear.addNote(card.id, `SDR opted out ${ctx.ptDate}`);
     await ctx.store.update(key, { status: "done" });
@@ -182,7 +189,9 @@ async function readNewestReply(
   });
   const since = Date.parse(w.sequence.created_at);
   const inbound = messages
-    .filter((m) => m.direction === "inbound" && Date.parse(m.timestamp) >= since)
+    .filter(
+      (m) => m.direction === "inbound" && Date.parse(m.timestamp) >= since,
+    )
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
   const newest = inbound[0];
   if (!newest) return null;
@@ -198,7 +207,7 @@ async function readNewestReply(
 
 export async function runReplyWatch(ctx: LaneContext): Promise<void> {
   const sinceDate = new Date(
-    ctx.now.getTime() - SDR_SCREENING.watchLookbackDays * 86_400_000,
+    ctx.now.getTime() - ctx.limits.lookbackDays * 86_400_000,
   );
   const since = sinceDate.toISOString();
   const li: MonacoFilterRule = {
@@ -219,15 +228,24 @@ export async function runReplyWatch(ctx: LaneContext): Promise<void> {
       listSince(ctx, li, "meeting_booked_at", since),
       listSince(ctx, em, "responded_at", since),
       ctx.monaco.listMeetings({
-        filters: [{ field: "created_at", condition: "greater_than", value: since }],
+        filters: [
+          { field: "created_at", condition: "greater_than", value: since },
+        ],
         pageSize: 100,
         sort: "-created_at",
       }),
-      ctx.store.enrolmentsSince(ctx.settings.linkedinCampaignId, new Date(ctx.now.getTime() - 120 * 86_400_000)),
+      ctx.store.enrolmentsSince(
+        ctx.settings.linkedinCampaignId,
+        new Date(ctx.now.getTime() - 120 * 86_400_000),
+      ),
     ]);
 
   const watched = new Map<string, Watched>();
-  const add = (seq: MonacoSequence, channel: Channel, flag: keyof Pick<Watched, "contacted" | "responded" | "booked">) => {
+  const add = (
+    seq: MonacoSequence,
+    channel: Channel,
+    flag: keyof Pick<Watched, "contacted" | "responded" | "booked">,
+  ) => {
     if (!seq.contact_id) return;
     const key = `${channel}:${seq.contact_id}`;
     const w = watched.get(key) ?? {
@@ -252,11 +270,14 @@ export async function runReplyWatch(ctx: LaneContext): Promise<void> {
   );
   const bookedContacts = new Set(
     sdrEnrolments
-      .filter((r) => r.accountId && meetingAccounts.has(r.accountId) && r.contactId)
+      .filter(
+        (r) => r.accountId && meetingAccounts.has(r.accountId) && r.contactId,
+      )
       .map((r) => r.contactId ?? ""),
   );
   for (const w of watched.values()) {
-    if (w.channel === "linkedin" && bookedContacts.has(w.contactId)) w.booked = true;
+    if (w.channel === "linkedin" && bookedContacts.has(w.contactId))
+      w.booked = true;
   }
   ctx.report.count("watched", watched.size);
 
@@ -331,7 +352,9 @@ async function act(
   }
 
   const company = contact.account_name ?? "";
-  const found = company ? await ctx.linear.findCard(company) : { card: null, matches: 0 };
+  const found = company
+    ? await ctx.linear.findCard(company)
+    : { card: null, matches: 0 };
   const card = found.card;
   if (!card) {
     ctx.report.count(found.matches > 1 ? "card_ambiguous" : "card_missing");
@@ -349,13 +372,28 @@ async function act(
     interested,
   });
   if (stage === "interested") {
-    const why = w.booked ? "meeting booked" : (verdict?.summary ?? "positive reply");
-    await moveStage(ctx, card, "interested", sdrText(`SDR interested ${ctx.ptDate}: ${why}`, 200));
+    const why = w.booked
+      ? "meeting booked"
+      : (verdict?.summary ?? "positive reply");
+    await moveStage(
+      ctx,
+      card,
+      "interested",
+      sdrText(`SDR interested ${ctx.ptDate}: ${why}`, 200),
+    );
   } else if (stage === "contacted") {
     await moveStage(ctx, card, "contacted", `SDR contacted ${ctx.ptDate}`);
   }
-  if (verdict && (verdict.kind === "reply" || (verdict.kind === "interested" && stage !== "interested"))) {
-    await addNote(ctx, card, sdrText(`SDR replied ${ctx.ptDate}: ${verdict.summary}`, 200));
+  if (
+    verdict &&
+    (verdict.kind === "reply" ||
+      (verdict.kind === "interested" && stage !== "interested"))
+  ) {
+    await addNote(
+      ctx,
+      card,
+      sdrText(`SDR replied ${ctx.ptDate}: ${verdict.summary}`, 200),
+    );
     ctx.report.line(`${card.identifier} ${sdrText(card.title, 60)}: replied`);
   }
 }

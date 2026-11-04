@@ -3,30 +3,46 @@ import "server-only";
 import type { SdrLane, SdrSettings } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { decryptSecret } from "~/server/clients/crypto";
-import { SDR_RESERVED_COMPANIES_SEED } from "./config";
+import {
+  SDR_COMPETITOR_COMPANIES,
+  SDR_RESERVED_COMPANIES_SEED,
+} from "./config";
 import type { SdrRunSettings } from "./context";
-import { SDR_LANES, type SdrLaneId } from "./types";
+import { resolveEmailRamp } from "./lane-settings";
+import { SDR_LANES, type JsonValue, type SdrLaneId } from "./types";
 
 const SINGLETON_ID = "singleton";
 
 // The settings singleton, created with the schema defaults on first use. The
-// reserved-company list is seeded once from config; after that only the
-// command center changes it.
+// reserved-company and competitor lists are seeded once from config; after
+// that only the command center changes them.
 export async function getSdrSettings(): Promise<SdrSettings> {
   const row = await db.sdrSettings.upsert({
     where: { id: SINGLETON_ID },
     create: {
       reservedCompanies: [...SDR_RESERVED_COMPANIES_SEED],
       reservedSeededAt: new Date(),
+      competitorCompanies: [...SDR_COMPETITOR_COMPANIES],
+      competitorSeededAt: new Date(),
     },
     update: {},
   });
-  if (row.reservedSeededAt) return row;
+  if (row.reservedSeededAt && row.competitorSeededAt) return row;
   return db.sdrSettings.update({
     where: { id: SINGLETON_ID },
     data: {
-      reservedCompanies: [...SDR_RESERVED_COMPANIES_SEED],
-      reservedSeededAt: new Date(),
+      ...(row.reservedSeededAt
+        ? {}
+        : {
+            reservedCompanies: [...SDR_RESERVED_COMPANIES_SEED],
+            reservedSeededAt: new Date(),
+          }),
+      ...(row.competitorSeededAt
+        ? {}
+        : {
+            competitorCompanies: [...SDR_COMPETITOR_COMPANIES],
+            competitorSeededAt: new Date(),
+          }),
     },
   });
 }
@@ -37,7 +53,11 @@ export async function getSdrLanes(): Promise<Map<SdrLaneId, SdrLane>> {
   const missing = SDR_LANES.filter((l) => !rows.some((r) => r.lane === l));
   if (missing.length > 0) {
     await db.sdrLane.createMany({
-      data: missing.map((lane) => ({ lane, paused: true, pausedReason: "new" })),
+      data: missing.map((lane) => ({
+        lane,
+        paused: true,
+        pausedReason: "new",
+      })),
       skipDuplicates: true,
     });
     rows = await db.sdrLane.findMany();
@@ -59,6 +79,8 @@ export function runSettingsOf(s: SdrSettings): SdrRunSettings {
     linearProjectId: s.linearProjectId,
     linearAssigneeEmail: s.linearAssigneeEmail,
     reservedCompanies: s.reservedCompanies,
+    competitorCompanies: s.competitorCompanies,
+    emailRamp: resolveEmailRamp(s.emailRamp as JsonValue | null),
   };
 }
 
@@ -77,7 +99,10 @@ export function decryptSdrKeys(s: SdrSettings): SdrKeys {
 // dry runs) ignore the pauses but never the kill switch.
 export async function isLanePaused(lane: SdrLaneId): Promise<boolean> {
   const [settings, row] = await Promise.all([
-    db.sdrSettings.findUnique({ where: { id: SINGLETON_ID }, select: { paused: true } }),
+    db.sdrSettings.findUnique({
+      where: { id: SINGLETON_ID },
+      select: { paused: true },
+    }),
     db.sdrLane.findUnique({ where: { lane }, select: { paused: true } }),
   ]);
   return (settings?.paused ?? false) || (row?.paused ?? true);

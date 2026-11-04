@@ -46,6 +46,23 @@ export type FakeSequence = {
   exclusion_info: JsonValue;
 };
 
+export type FakeCampaign = {
+  id: string;
+  name: string;
+  status: string;
+  template_id: string | null;
+  created_at: string;
+  audience_ids: string[];
+  prioritized: boolean;
+  autopilot: { sender_id: string; daily_rate_target: number }[] | null;
+};
+
+export type FakeTemplate = {
+  id: string;
+  name: string;
+  steps: { index: number; type: string }[];
+};
+
 export type FakeMessage = {
   conversation_id: string;
   channel: "email" | "linkedin";
@@ -62,18 +79,25 @@ type Filter =
 type Obj = Record<string, JsonValue>;
 
 function isObj(v: JsonValue | undefined): v is Obj {
-  return v !== null && v !== undefined && typeof v === "object" && !Array.isArray(v);
+  return (
+    v !== null && v !== undefined && typeof v === "object" && !Array.isArray(v)
+  );
 }
 
 function toFilter(v: JsonValue | undefined): Filter | null {
   if (Array.isArray(v)) {
-    return { operator: "and", filters: v.map((x) => toFilter(x)).filter((x): x is Filter => !!x) };
+    return {
+      operator: "and",
+      filters: v.map((x) => toFilter(x)).filter((x): x is Filter => !!x),
+    };
   }
   if (!isObj(v)) return null;
   if (Array.isArray(v.filters)) {
     return {
       operator: v.operator === "or" ? "or" : "and",
-      filters: v.filters.map((x) => toFilter(x)).filter((x): x is Filter => !!x),
+      filters: v.filters
+        .map((x) => toFilter(x))
+        .filter((x): x is Filter => !!x),
     };
   }
   return {
@@ -98,10 +122,24 @@ export class FakeMonaco {
   accounts: FakeAccount[] = [];
   opportunities: { id: string; account_id: string; stage: string }[] = [];
   sequences: FakeSequence[] = [];
-  meetings: { id: string; account_id: string | null; created_at: string }[] = [];
+  meetings: { id: string; account_id: string | null; created_at: string }[] =
+    [];
   messages: FakeMessage[] = [];
   campaignTemplates: Record<string, string | null> = {};
   audiences = new Set<string>();
+  campaigns: FakeCampaign[] = [];
+  templates: FakeTemplate[] = [];
+  users: { id: string; email: string; name: string; role: string }[] = [
+    {
+      id: "01a07e48-13a5-7b86-96d7-a34da1ff1ff6",
+      email: "thomas@hydradb.com",
+      name: "Thomas",
+      role: "ADMIN",
+    },
+  ];
+  // What create_campaign answers for status ("draft" makes the command
+  // center launch it with update_campaign).
+  createdCampaignStatus = "draft";
   // Contacts Monaco's own rules exclude on enrolment.
   excluded = new Set<string>();
   // Enrolments become visible to list_sequences only after this many reads.
@@ -146,9 +184,42 @@ export class FakeMonaco {
     return a;
   }
 
+  template(p: Partial<FakeTemplate> & { id: string }): FakeTemplate {
+    const t: FakeTemplate = {
+      name: `Template ${p.id}`,
+      steps: [{ index: 1, type: "auto_email" }],
+      ...p,
+    };
+    this.templates.push(t);
+    return t;
+  }
+
+  campaign(p: Partial<FakeCampaign> & { id: string }): FakeCampaign {
+    const c: FakeCampaign = {
+      name: `Campaign ${p.id}`,
+      status: "active",
+      template_id: null,
+      created_at: "2026-11-01T10:00:00-08:00",
+      audience_ids: [],
+      prioritized: false,
+      autopilot: null,
+      ...p,
+    };
+    this.campaigns.push(c);
+    this.campaignTemplates[c.id] = c.template_id;
+    return c;
+  }
+
   writes(): { tool: SdrMonacoTool; args: Obj }[] {
     return this.calls.filter((c) =>
-      ["enroll_contacts_in_campaign", "update_sequence", "upsert_contact"].includes(c.tool),
+      [
+        "enroll_contacts_in_campaign",
+        "update_sequence",
+        "upsert_contact",
+        "create_audience",
+        "create_campaign",
+        "update_campaign",
+      ].includes(c.tool),
     );
   }
 
@@ -156,12 +227,21 @@ export class FakeMonaco {
     return this.accounts.find((a) => a.id === accountId);
   }
 
-  private field(entity: string, row: Obj, field: string): JsonValue | undefined {
+  private field(
+    entity: string,
+    row: Obj,
+    field: string,
+  ): JsonValue | undefined {
     if (field.startsWith("account.")) {
       const contactAccount =
         entity === "sequences"
-          ? this.accountOf(this.contacts.find((c) => c.id === row.contact_id)?.account_id ?? null)
-          : this.accountOf(typeof row.account_id === "string" ? row.account_id : null);
+          ? this.accountOf(
+              this.contacts.find((c) => c.id === row.contact_id)?.account_id ??
+                null,
+            )
+          : this.accountOf(
+              typeof row.account_id === "string" ? row.account_id : null,
+            );
       if (!contactAccount) return null;
       const sub = field.slice("account.".length);
       if (sub === "status") return contactAccount.status.toUpperCase();
@@ -179,7 +259,9 @@ export class FakeMonaco {
   private matches(entity: string, row: Obj, f: Filter): boolean {
     if ("operator" in f) {
       const results = f.filters.map((x) => this.matches(entity, row, x));
-      return f.operator === "or" ? results.some(Boolean) : results.every(Boolean);
+      return f.operator === "or"
+        ? results.some(Boolean)
+        : results.every(Boolean);
     }
     const v = this.field(entity, row, f.field);
     const empty = v === null || v === undefined || v === "";
@@ -210,7 +292,9 @@ export class FakeMonaco {
     const filter = toFilter(args.filters);
     const page = typeof args.page === "number" ? args.page : 1;
     const size = typeof args.page_size === "number" ? args.page_size : 50;
-    let out = filter ? rows.filter((r) => this.matches(entity, r, filter)) : rows;
+    let out = filter
+      ? rows.filter((r) => this.matches(entity, r, filter))
+      : rows;
     const sort = typeof args.sort === "string" ? args.sort : "-created_at";
     const desc = sort.startsWith("-");
     const sortKey = sort.replace(/^-/, "");
@@ -247,7 +331,13 @@ export class FakeMonaco {
     if (fail) throw new Error(fail);
     switch (tool) {
       case "get_me":
-        return { data: { user_id: this.meId, user_email: "thomas@hydradb.com", org_id: "org" } };
+        return {
+          data: {
+            user_id: this.meId,
+            user_email: "thomas@hydradb.com",
+            org_id: "org",
+          },
+        };
       case "list_contacts":
         return this.list("contacts", this.contacts, args);
       case "get_contact": {
@@ -273,10 +363,13 @@ export class FakeMonaco {
       }
       case "enroll_contacts_in_campaign": {
         const name = str(args.audience_name);
-        if (this.audiences.has(name)) throw new Error("audience name already exists");
+        if (this.audiences.has(name))
+          throw new Error("audience name already exists");
         this.audiences.add(name);
         const campaignId = str(args.campaign_id);
-        const ids = Array.isArray(args.contact_ids) ? args.contact_ids.map(str) : [];
+        const ids = Array.isArray(args.contact_ids)
+          ? args.contact_ids.map(str)
+          : [];
         for (const id of ids) {
           this.seq += 1;
           const s: FakeSequence = {
@@ -289,9 +382,12 @@ export class FakeMonaco {
             started_at: null,
             responded_at: null,
             meeting_booked_at: null,
-            exclusion_info: this.excluded.has(id) ? { reason: "Account in NURTURE" } : null,
+            exclusion_info: this.excluded.has(id)
+              ? { reason: "Account in NURTURE" }
+              : null,
           };
-          if (this.enrolLag > 0) this.lagged.push({ seq: s, readsLeft: this.enrolLag });
+          if (this.enrolLag > 0)
+            this.lagged.push({ seq: s, readsLeft: this.enrolLag });
           else this.sequences.push(s);
         }
         if (this.enrolThrowsAfterWrite) throw new Error("timeout after write");
@@ -307,7 +403,78 @@ export class FakeMonaco {
       case "upsert_contact": {
         const c = this.contacts.find((x) => x.id === args.id);
         if (!c) throw new Error("404");
-        if (typeof args.do_not_contact === "boolean") c.do_not_contact = args.do_not_contact;
+        if (typeof args.do_not_contact === "boolean")
+          c.do_not_contact = args.do_not_contact;
+        return { data: c };
+      }
+      case "list_campaigns":
+        return this.list(
+          "campaigns",
+          this.campaigns.filter(
+            (c) => c.status !== "draft" && c.status !== "archived",
+          ),
+          args,
+        );
+      case "get_campaign": {
+        const c = this.campaigns.find((x) => x.id === args.campaign_id);
+        if (!c) throw new Error("404");
+        return { data: c };
+      }
+      case "list_sequence_templates":
+        return { data: this.templates.map(({ id, name }) => ({ id, name })) };
+      case "get_sequence_template": {
+        const t = this.templates.find(
+          (x) => x.id === args.sequence_template_id,
+        );
+        if (!t) throw new Error("404");
+        return { data: t };
+      }
+      case "list_users":
+        return { data: this.users };
+      case "create_audience": {
+        const name = str(args.name);
+        if (this.audiences.has(name))
+          throw new Error("audience name already exists");
+        this.audiences.add(name);
+        return { data: { id: `aud_${this.audiences.size}`, name } };
+      }
+      case "create_campaign": {
+        const name = str(args.name);
+        if (this.campaigns.some((c) => c.name === name)) {
+          throw new Error("campaign name already exists");
+        }
+        const rates =
+          isObj(args.autopilot_settings) &&
+          Array.isArray(args.autopilot_settings.sender_rates)
+            ? args.autopilot_settings.sender_rates.flatMap((r) =>
+                isObj(r)
+                  ? [
+                      {
+                        sender_id: str(r.sender_id),
+                        daily_rate_target: Number(r.daily_rate_target),
+                      },
+                    ]
+                  : [],
+              )
+            : null;
+        const c = this.campaign({
+          id: `camp_${this.campaigns.length + 1}`,
+          name,
+          status: this.createdCampaignStatus,
+          template_id: str(args.template_id) || null,
+          audience_ids: Array.isArray(args.audience_ids)
+            ? args.audience_ids.map(str)
+            : [],
+          prioritized: args.prioritized === true,
+          autopilot: rates,
+          created_at: this.now,
+        });
+        return { data: c };
+      }
+      case "update_campaign": {
+        const c = this.campaigns.find((x) => x.id === args.campaign_id);
+        if (!c) throw new Error("404");
+        if (typeof args.status === "string") c.status = args.status;
         return { data: c };
       }
     }

@@ -8,7 +8,8 @@ import type {
 // The content-free ledger (sdr_ledger): ids, codes and dates only, never a
 // name, a message or a note's text. Its unique key is what stops a retried
 // or overlapping run from enrolling a person twice, moving a card twice or
-// posting the day's report twice.
+// posting the day's report twice. Campaign rows name the campaign the owner
+// launched or paused from the command center; those are not run writes.
 
 export const ledgerKey = {
   enrol: (campaignId: string, contactId: string) =>
@@ -19,6 +20,10 @@ export const ledgerKey = {
     `note:${issueId}:${what}:${ptDate}`,
   reply: (contactId: string, at: string) => `reply:${contactId}:${at}`,
   report: (ptDate: string) => `report:${ptDate}`,
+  // Command-center campaign actions (campaigns.ts): a create is keyed by the
+  // name Monaco must keep unique, a status change by campaign and target.
+  campaign: (action: "create" | "active" | "paused", subject: string) =>
+    `campaign:${action}:${subject}`,
 };
 
 export type LedgerRow = {
@@ -38,7 +43,10 @@ export type LedgerRow = {
   createdAt: Date;
 };
 
-export type NewLedgerRow = Pick<LedgerRow, "key" | "kind" | "lane" | "runId" | "ptDate"> &
+export type NewLedgerRow = Pick<
+  LedgerRow,
+  "key" | "kind" | "lane" | "runId" | "ptDate"
+> &
   Partial<
     Pick<
       LedgerRow,

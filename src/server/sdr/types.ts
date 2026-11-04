@@ -57,6 +57,7 @@ export const SDR_LEDGER_KINDS = [
   "note",
   "reply",
   "report",
+  "campaign",
 ] as const;
 export type SdrLedgerKind = (typeof SDR_LEDGER_KINDS)[number];
 
