@@ -261,7 +261,7 @@ export function LaneSettingsSheet({
                         <Textarea
                           {...field}
                           rows={5}
-                          className="text-sm"
+                          className="max-h-40 overflow-y-auto text-sm"
                           placeholder={d.titlesPrimary.join("\n")}
                         />
                       </FormControl>
@@ -286,7 +286,7 @@ export function LaneSettingsSheet({
                         <Textarea
                           {...field}
                           rows={4}
-                          className="text-sm"
+                          className="max-h-40 overflow-y-auto text-sm"
                           placeholder={d.titlesSecondary.join("\n")}
                         />
                       </FormControl>

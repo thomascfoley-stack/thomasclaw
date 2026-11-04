@@ -31,6 +31,9 @@ import { updateSettingsInput } from "~/server/api/routers/sdr/updateSettings.sch
 
 type Ramp = RouterOutputs["sdr"]["getOverview"]["settings"]["emailRamp"];
 
+// The default ramp's first step: in force from the beginning of time.
+const START = "0000-01-01";
+
 const rampFormSchema = z.object({
   steps: updateSettingsInput.shape.emailRamp.unwrap().unwrap(),
 });
@@ -102,12 +105,21 @@ export function EmailRampCard({
                     render={({ field }) => (
                       <FormItem className="flex-1">
                         <FormControl>
-                          <Input
-                            type="date"
-                            className="min-h-11 sm:min-h-9"
-                            aria-label="From date"
-                            {...field}
-                          />
+                          {field.value === START ? (
+                            <Input
+                              readOnly
+                              className="min-h-11 sm:min-h-9"
+                              aria-label="From date"
+                              value="From the start"
+                            />
+                          ) : (
+                            <Input
+                              type="date"
+                              className="min-h-11 sm:min-h-9"
+                              aria-label="From date"
+                              {...field}
+                            />
+                          )}
                         </FormControl>
                         <FormMessage />
                       </FormItem>

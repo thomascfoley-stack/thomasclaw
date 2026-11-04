@@ -104,7 +104,7 @@ export function CompanyListsCard({
                     <Textarea
                       {...field}
                       rows={6}
-                      className="text-sm"
+                      className="max-h-48 overflow-y-auto text-sm"
                       aria-label="Reserved companies"
                     />
                   </FormControl>
@@ -126,7 +126,7 @@ export function CompanyListsCard({
                     <Textarea
                       {...field}
                       rows={5}
-                      className="text-sm"
+                      className="max-h-48 overflow-y-auto text-sm"
                       aria-label="Competitor companies"
                     />
                   </FormControl>
