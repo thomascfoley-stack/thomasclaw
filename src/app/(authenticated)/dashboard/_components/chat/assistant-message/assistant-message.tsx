@@ -6,6 +6,8 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import dayjs from "~/lib/dayjs";
 import { Copy, Check, RefreshCw } from "lucide-react";
+import { ShareToCompanyButton } from "~/components/core/share-to-company-button";
+import { SHARE_TEXT_MAX } from "~/server/office/spaces/limits";
 import type { UIMessage } from "@ai-sdk/react";
 import type { ChatStatus, DynamicToolUIPart, ToolUIPart } from "ai";
 import { isToolUIPart } from "ai";
@@ -60,6 +62,7 @@ function segmentParts(parts: UIMessage["parts"]): MessageSegment[] {
 
 interface AssistantMessageProps {
   message: UIMessage;
+  conversationId: string;
   status: ChatStatus;
   onOpenTerminal: () => void;
   // Set only on the last assistant message while idle - re-runs the turn.
@@ -72,6 +75,7 @@ interface AssistantMessageProps {
 // use-chat-hook) - so historical replies skip re-rendering per streaming tick.
 export const AssistantMessage = memo(function AssistantMessage({
   message,
+  conversationId,
   status,
   onOpenTerminal,
   onRegenerate,
@@ -158,6 +162,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           <ToolCallSegment
             key={segment.part.toolCallId}
             toolCall={segment.part}
+            conversationId={conversationId}
             onOpenTerminal={onOpenTerminal}
           />
         );
@@ -168,7 +173,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           <button
             onClick={handleCopy}
             aria-label={copied ? "Copied" : "Copy reply"}
-            className="text-muted-foreground/50 hover:text-muted-foreground p-2 transition-colors duration-fast ease-out-quad"
+            className="text-muted-foreground/50 hover:text-muted-foreground duration-fast ease-out-quad p-2 transition-colors"
           >
             {copied ? (
               <Check className="size-3.5" />
@@ -176,11 +181,22 @@ export const AssistantMessage = memo(function AssistantMessage({
               <Copy className="size-3.5" />
             )}
           </button>
+          {status !== "streaming" && status !== "submitted" && (
+            <ShareToCompanyButton
+              input={{
+                from: "message",
+                messageId: message.id,
+                text: getFullTextContent().slice(0, SHARE_TEXT_MAX),
+              }}
+              preview={getFullTextContent()}
+              className="text-muted-foreground/50 hover:text-muted-foreground size-7.5"
+            />
+          )}
           {onRegenerate && (
             <button
               onClick={onRegenerate}
               aria-label="Regenerate reply"
-              className="text-muted-foreground/50 hover:text-muted-foreground p-2 transition-colors duration-fast ease-out-quad"
+              className="text-muted-foreground/50 hover:text-muted-foreground duration-fast ease-out-quad p-2 transition-colors"
             >
               <RefreshCw className="size-3.5" />
             </button>

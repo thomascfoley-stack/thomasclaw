@@ -2,8 +2,9 @@ import { z } from "zod";
 import { createCatalogCache } from "~/server/clients/catalog-cache";
 
 // Model ids an OpenAI-compatible provider currently serves (GET
-// {baseURL}/models), listed with the owner's key. Lets each house slot move to
-// its provider's newest release without a deploy (agent/house-model-line.ts).
+// {baseURL}/models), listed with the owner's key. Lets each house and company
+// slot move to its provider's newest release without a deploy
+// (agent/house-model-line.ts).
 
 const modelListSchema = z.object({
   data: z.array(z.object({ id: z.string() })),
@@ -28,7 +29,11 @@ export async function listProviderModelIds(
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`${baseURL}/models returned ${res.status}`);
-    return modelListSchema.parse(await res.json()).data.map((m) => m.id);
+    // Gemini's OpenAI-compatible list may name models "models/<id>"; the
+    // other providers never use that prefix.
+    return modelListSchema
+      .parse(await res.json())
+      .data.map((m) => m.id.replace(/^models\//, ""));
   }, []);
   return value;
 }

@@ -45,7 +45,10 @@ export function SpaceMembersCard({
   const revoke = trpc.office.spaces.revokeInvite.useMutation();
   const leave = trpc.office.spaces.leave.useMutation();
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<{
+    userId: string;
+    name: string;
+  } | null>(null);
   const [leaving, setLeaving] = useState(false);
 
   const refresh = () =>
@@ -90,15 +93,17 @@ export function SpaceMembersCard({
           <Users className="size-4" />
           Members
         </CardTitle>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8"
-          onClick={() => setInviteOpen(true)}
-        >
-          <UserPlus className="size-4" />
-          Invite
-        </Button>
+        {data && !data.company && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8"
+            onClick={() => setInviteOpen(true)}
+          >
+            <UserPlus className="size-4" />
+            Invite
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-4 text-sm">
         {isLoading && !data ? (
@@ -116,6 +121,12 @@ export function SpaceMembersCard({
           </div>
         ) : (
           <>
+            {data.company && (
+              <p className="text-muted-foreground text-xs">
+                The company brain: everyone with a {data.name} account is in it.
+                Reading it is automatic; what you add is always your choice.
+              </p>
+            )}
             <ul className="flex flex-col gap-1.5">
               {data.members.map((m) => (
                 <li
@@ -136,17 +147,21 @@ export function SpaceMembersCard({
                       {m.email} · joined {relative(m.joinedAt, nowMs)}
                     </div>
                   </div>
-                  {data.role === "owner" && m.role !== "owner" && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="text-muted-foreground hover:text-destructive size-8 shrink-0"
-                      aria-label={`Remove ${m.name}`}
-                      onClick={() => setRemoving({ userId: m.userId, name: m.name })}
-                    >
-                      <X className="size-4" />
-                    </Button>
-                  )}
+                  {data.role === "owner" &&
+                    !data.company &&
+                    m.role !== "owner" && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive size-8 shrink-0"
+                        aria-label={`Remove ${m.name}`}
+                        onClick={() =>
+                          setRemoving({ userId: m.userId, name: m.name })
+                        }
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    )}
                 </li>
               ))}
             </ul>
@@ -182,7 +197,7 @@ export function SpaceMembersCard({
                 </ul>
               </div>
             )}
-            {data.role !== "owner" && (
+            {data.role !== "owner" && !data.company && (
               <Button
                 size="sm"
                 variant="ghost"

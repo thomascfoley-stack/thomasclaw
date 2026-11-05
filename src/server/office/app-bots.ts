@@ -534,7 +534,8 @@ export const MODELS_TEAM = "House models";
 // come out to the 4 AM smoke break. The one the chat runs on is "working".
 export function modelBots(params: {
   selectedModel: string;
-  hasClaude: boolean;
+  // Whose Anthropic key Claude runs on, if any (claudeKeySourceFor).
+  claudeKey: "personal" | "company" | null;
 }): OfficeBot[] {
   const resident = (
     key: string,
@@ -589,8 +590,10 @@ export function modelBots(params: {
       CLAUDE_MODEL_ID_PATTERN.test(params.selectedModel)
         ? params.selectedModel
         : DEFAULT_CLAUDE_VOICE,
-      "Claude, on your own Anthropic key",
-      params.hasClaude,
+      params.claudeKey === "company"
+        ? "Claude, on the company's Anthropic key"
+        : "Claude, on your own Anthropic key",
+      params.claudeKey !== null,
       "Add your Anthropic API key in Settings to wake Claude",
     ),
   ];

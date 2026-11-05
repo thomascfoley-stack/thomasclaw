@@ -26,9 +26,11 @@ dayjs.extend(timezone);
 export function BriefResults({
   data,
   draftsEnabled = false,
+  sendsEnabled = false,
 }: {
   data: AssistantBrief;
   draftsEnabled?: boolean;
+  sendsEnabled?: boolean;
 }) {
   const statuses = {
     ready: "Ready",
@@ -201,6 +203,7 @@ export function BriefResults({
                             key={message.id}
                             message={message}
                             draftsEnabled={draftsEnabled}
+                            sendsEnabled={sendsEnabled}
                           />
                         ))}
                       </ul>
@@ -221,6 +224,7 @@ export function BriefResults({
                           key={message.id}
                           message={message}
                           draftsEnabled={draftsEnabled}
+                          sendsEnabled={sendsEnabled}
                         />
                       ))}
                     </ul>
@@ -250,6 +254,7 @@ export function BriefResults({
                               key={message.id}
                               message={message}
                               draftsEnabled={draftsEnabled}
+                              sendsEnabled={sendsEnabled}
                             />
                           ))}
                         </ul>

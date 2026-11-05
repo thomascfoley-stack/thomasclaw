@@ -41,7 +41,7 @@ import { acceptInvite, createInvite } from "./invites";
 import { hashInviteCode } from "./invite-code";
 
 const membership = {
-  space: { id: "space1", name: "GTM", ownerUserId: "thomas", smokeBreakEnabled: true },
+  space: { id: "space1", name: "GTM", ownerUserId: "thomas", smokeBreakEnabled: true, company: false },
   userId: "thomas",
   role: "owner" as const,
   emailIdeas: true,

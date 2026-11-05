@@ -3,6 +3,7 @@ import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { canUseAssistantBrief } from "~/server/assistant/access";
 import { isRadarUser } from "~/server/radar/access";
+import { claudeKeySourceFor } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { syncSmokeBreakJob } from "./smoke-break/job";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "./spaces/smoke-break-job";
 import {
@@ -206,7 +207,7 @@ export async function loadOffice(
   const residents = instance
     ? modelBots({
         selectedModel: instance.anthropicModel,
-        hasClaude: !!instance.anthropicApiKey,
+        claudeKey: claudeKeySourceFor(user, !!instance.anthropicApiKey),
       })
     : [];
   if (instance && options.ensureJob !== false)

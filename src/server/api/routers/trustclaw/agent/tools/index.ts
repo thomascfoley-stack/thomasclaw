@@ -10,6 +10,7 @@ import { createKnowledgeAddUrlTool } from "./knowledge-add-url";
 import { createOfficeStatusTool } from "./office-status";
 import { createSmokeBreakIdeasTool } from "./smoke-break-ideas";
 import { createSpaceSearchTool } from "./space-search";
+import { createCompanyBrainShareTool } from "./company-brain-share";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
@@ -40,8 +41,15 @@ interface CustomToolOptions {
   spaces?: {
     userId: string;
     userName: string;
-    spaces: { id: string; name: string }[];
+    spaces: { id: string; name: string; company: boolean }[];
     onRead: () => void;
+  } | null;
+  // An employee (src/server/company/access.ts): adds company_brain_share.
+  companyMember?: {
+    id: string;
+    email: string;
+    emailVerified: boolean;
+    name: string;
   } | null;
 }
 
@@ -56,6 +64,7 @@ export function createCustomTools(
     memory = true,
     radar = null,
     spaces = null,
+    companyMember = null,
   } = options;
   const hydra = options.hydra ?? isHydraConfigured();
 
@@ -88,6 +97,9 @@ export function createCustomTools(
       // Knowledge ingestion is a write path - same incognito rule as memory.
       tools.knowledge_ingest = createKnowledgeIngestTool(instanceId);
       tools.knowledge_add_url = createKnowledgeAddUrlTool(instanceId);
+      if (companyMember) {
+        tools.company_brain_share = createCompanyBrainShareTool(companyMember);
+      }
     }
   }
 

@@ -8,6 +8,11 @@ import {
   isHydraConfigured,
 } from "~/server/clients/hydradb";
 import { instanceIdForUser } from "~/server/api/routers/trustclaw/knowledge-service";
+import { recordActivityForUser } from "~/server/api/routers/trustclaw/activity-memory";
+import { spaceCollection } from "~/server/office/spaces/access";
+import { requireCompanyMembership } from "~/server/office/spaces/company";
+import { firstName, logSpaceEvent } from "~/server/office/spaces/log";
+import { purgeCompanyCopies } from "./company-share";
 import { kindInfo, sourceKind } from "./kinds";
 import {
   emptyExclusions,
@@ -62,7 +67,7 @@ export async function listSources(userId: string): Promise<ListSourcesOutput> {
   }
   const sources: SourceView[] = [];
   for (const row of rows) {
-    const [pendingDeletes, indexing] = await Promise.all([
+    const [pendingDeletes, indexing, companyCount] = await Promise.all([
       db.assistantSourceRecord.count({
         where: { sourceId: row.id, deletePending: true, deletedAt: null },
       }),
@@ -72,6 +77,9 @@ export async function listSources(userId: string): Promise<ListSourcesOutput> {
           status: { in: ["queued", "processing"] },
           deletedAt: null,
         },
+      }),
+      db.assistantSourceRecord.count({
+        where: { sourceId: row.id, companyHydraId: { not: null } },
       }),
     ]);
     const kind = sourceKind.safeParse(row.kind);
@@ -107,8 +115,12 @@ export async function listSources(userId: string): Promise<ListSourcesOutput> {
         unchanged: run.unchanged,
         deleted: run.deleted,
         failed: run.failed,
+        shared: run.shared,
         error: run.error,
       })),
+      shareWithCompany: row.shareWithCompany,
+      companyShare: kindInfo(kind.data).companyShare,
+      companyCount,
     });
   }
   return { sources, hydraConfigured: isHydraConfigured() };
@@ -263,6 +275,7 @@ export async function removeSource(
       where: { id: source.id },
       data: {
         status: "disconnected",
+        shareWithCompany: false,
         syncLockedAt: null,
         syncLockedBy: null,
         checkpoint: Prisma.DbNull,
@@ -278,7 +291,15 @@ export async function removeSource(
     collection: hydraCollectionFor(source.instanceId),
     deadlineAt,
   });
-  if (result.remaining === 0) {
+  // Its copies in the company brain go too, before the row (and the ledger
+  // that names them) does.
+  const company = await purgeCompanyCopies({
+    sourceId: source.id,
+    everything: true,
+    deadlineAt,
+  });
+  const remaining = result.remaining + company.remaining;
+  if (remaining === 0) {
     await db.assistantSource.delete({ where: { id: source.id } });
     return { removed: true, remaining: 0 };
   }
@@ -287,9 +308,112 @@ export async function removeSource(
     data: {
       lastError:
         result.error ??
+        company.error ??
         "Some indexed items are still being removed; this finishes automatically.",
       lastErrorAt: new Date(),
     },
   });
-  return { removed: false, remaining: result.remaining };
+  return { removed: false, remaining };
+}
+
+// "Share with the company brain", employees only: requireCompanyMembership
+// answers NOT_FOUND for anyone else, like any space they aren't in. Mail and
+// calendar kinds are never offered.
+//
+// On: the switch, and the checkpoint goes back to the start of the backfill
+// window so the next sync copies what is already indexed (the personal
+// writes are skipped as unchanged). The lock is cleared like a pause, so a
+// sync already running loses its lease instead of writing its later
+// checkpoint over the reset. The caller starts that sync.
+// Off: the switch, then every copy is strictly deleted from the company
+// brain; what HydraDB doesn't release now goes on the next sync or sweep.
+export async function setSourceCompanyShare(
+  user: {
+    id: string;
+    email: string;
+    emailVerified: boolean;
+    name?: string | null;
+  },
+  input: { sourceId: string; share: boolean },
+  deadlineAt: number,
+): Promise<{ shared: boolean; remaining: number; syncNow: boolean }> {
+  const membership = await requireCompanyMembership(user);
+  const source = await ownedSource(user.id, input.sourceId);
+  const kind = sourceKind.parse(source.kind);
+  const info = kindInfo(kind);
+  const who = firstName(user.name);
+  const space = membership.space;
+
+  if (input.share) {
+    if (info.companyShare === null) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: `${info.label} stays private; it can't be shared with the company brain.`,
+      });
+    }
+    if (source.status !== "active" && source.status !== "paused") {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "Enable the source again before sharing it.",
+      });
+    }
+    if (!isHydraConfigured()) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "HydraDB is not configured, so nothing can be shared.",
+      });
+    }
+    if (source.shareWithCompany) {
+      return { shared: true, remaining: 0, syncNow: false };
+    }
+    await db.assistantSource.update({
+      where: { id: source.id },
+      data: {
+        shareWithCompany: true,
+        checkpoint: Prisma.DbNull,
+        backfillCompletedAt: null,
+        syncLockedAt: null,
+        syncLockedBy: null,
+      },
+    });
+    await logSpaceEvent(space.id, {
+      userId: user.id,
+      kind: "sharing_on",
+      label: `${who} started sharing ${info.label} with the company brain`,
+    });
+    recordActivityForUser(user.id, {
+      kind: "space",
+      title: `Shared ${info.label} with the ${space.name} company brain`,
+      text: `Every item of this Assistant source (the last ${source.backfillDays} days, then new ones as they sync) is copied into the company brain with ${who}'s name on it. ${info.companyShare}`,
+      key: `source_share_${source.id}`,
+    });
+    return { shared: true, remaining: 0, syncNow: source.status === "active" };
+  }
+
+  if (source.shareWithCompany) {
+    await db.assistantSource.update({
+      where: { id: source.id },
+      data: { shareWithCompany: false },
+    });
+  }
+  const result = await purgeCompanyCopies({
+    sourceId: source.id,
+    brain: { spaceId: space.id, collection: spaceCollection(membership) },
+    everything: true,
+    deadlineAt,
+  });
+  if (source.shareWithCompany || result.removed > 0) {
+    await logSpaceEvent(space.id, {
+      userId: user.id,
+      kind: "sharing_off",
+      label: `${who} stopped sharing ${info.label}; ${result.removed} ${result.removed === 1 ? "item" : "items"} removed${result.remaining > 0 ? `, ${result.remaining} still going` : ""}`,
+    });
+    recordActivityForUser(user.id, {
+      kind: "space",
+      title: `Stopped sharing ${info.label} with the ${space.name} company brain`,
+      text: `Everything this Assistant source put in the company brain is being deleted from it; ${who}'s own copy stays.`,
+      key: `source_share_${source.id}`,
+    });
+  }
+  return { shared: false, remaining: result.remaining, syncNow: false };
 }

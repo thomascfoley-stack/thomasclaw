@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   messageUpdateMany: vi.fn(),
   messageFindUnique: vi.fn(),
   messageUpdate: vi.fn(),
+  canUserIdUseAssistant: vi.fn<(userId: string) => Promise<boolean>>(),
 }));
 
 vi.mock("~/env", () => ({
@@ -64,8 +65,12 @@ vi.mock("~/server/clients/qstash", () => ({
 vi.mock("~/server/assistant/push/devices", () => ({
   notifyInstanceDevices: mocks.notifyInstanceDevices,
 }));
+vi.mock("~/server/assistant/access", () => ({
+  canUserIdUseAssistant: mocks.canUserIdUseAssistant,
+}));
 
 import {
+  ASSISTANT_GATED_RUN_ERROR,
   AUTO_PAUSE_THRESHOLD,
   CRON_SEGMENT_ERRORS,
   continueCronJob,
@@ -89,7 +94,7 @@ const job = {
   lockedAt,
   lockedBy: "inv_1",
   consecutiveFailures: 0,
-  instance: { telegramChatId: "chat_1" },
+  instance: { telegramChatId: "chat_1", userId: "user_1" },
 };
 
 function segmentOutcome(end: SegmentEnd, errorMessage: string | null = null) {
@@ -147,6 +152,7 @@ beforeEach(() => {
   mocks.scheduleNextFire.mockResolvedValue(undefined);
   mocks.cancelScheduledFire.mockResolvedValue(undefined);
   mocks.notifyInstanceDevices.mockResolvedValue({ sent: 1, revoked: 0 });
+  mocks.canUserIdUseAssistant.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -508,6 +514,146 @@ describe("runSingleCronJob for the Assistant daily brief", () => {
       dedicatedConversationKind: "assistant",
       conversationId: "conv_assistant",
     });
+  });
+});
+
+describe("runSingleCronJob when the Assistant gate is closed", () => {
+  const briefJob = { ...job, kind: ASSISTANT_BRIEF_JOB_KIND };
+  const nextFire = new Date("2026-10-22T09:00:00.000Z");
+
+  type JobRelease = { where: object; data: Record<string, unknown> };
+  function jobRelease(): JobRelease | undefined {
+    return (mocks.jobUpdateMany.mock.calls as Array<[JobRelease]>)[0]?.[0];
+  }
+
+  beforeEach(() => {
+    mocks.jobFindUnique.mockResolvedValue(briefJob);
+    mocks.canUserIdUseAssistant.mockResolvedValue(false);
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+  });
+
+  it("skips the brief quietly and keeps it scheduled", async () => {
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+      queue: [{ jobId: "job_2" }],
+    });
+
+    expect(mocks.canUserIdUseAssistant).toHaveBeenCalledWith("user_1");
+    expect(mocks.runCreate).not.toHaveBeenCalled();
+    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    // Lock freed and moved to the next occurrence; the failure streak, last
+    // run and last error are untouched, and the job stays enabled.
+    expect(jobRelease()).toEqual({
+      where: { id: "job_1", lockedBy: "inv_1" },
+      data: { lockedAt: null, lockedBy: null, nextRunAt: nextFire },
+    });
+    expect(mocks.scheduleNextFire).toHaveBeenCalledWith("job_1", nextFire);
+    expect(mocks.cancelScheduledFire).not.toHaveBeenCalled();
+    // The account's next job still starts.
+    expect(mocks.fetch.mock.calls[0]![0]).toBe(
+      "https://app.test/api/cron/trustclaw/execute",
+    );
+  });
+
+  it("doesn't re-arm a paused brief that was run by hand", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...briefJob, enabled: false });
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "manual",
+    });
+
+    expect(jobRelease()?.data).toEqual({
+      lockedAt: null,
+      lockedBy: null,
+      nextRunAt: null,
+    });
+    expect(mocks.scheduleNextFire).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the access check itself fails", async () => {
+    mocks.canUserIdUseAssistant.mockRejectedValue(new Error("db down"));
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+    });
+
+    expect(mocks.runCreate).not.toHaveBeenCalled();
+    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+  });
+
+  it("never checks the gate for other jobs", async () => {
+    mocks.jobFindUnique.mockResolvedValue(job);
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+    });
+
+    expect(mocks.canUserIdUseAssistant).not.toHaveBeenCalled();
+    expect(finalizedRunStatus()).toBe("succeeded");
+  });
+
+  it("stops a brief between segments without counting a failure", async () => {
+    await continueCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      runId: "run_1",
+      now: new Date("2026-10-21T18:59:00.000Z"),
+      lockedAt,
+      segment: 2,
+      conversationId: "conv_assistant",
+      invocationStartedAt: Date.now(),
+    });
+
+    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+    expect(mocks.runUpdateMany).toHaveBeenCalledWith({
+      where: { id: "run_1", status: "running" },
+      data: expect.objectContaining({
+        status: "failed",
+        error: ASSISTANT_GATED_RUN_ERROR,
+      }) as object,
+    });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(jobRelease()?.data).toEqual({
+      lockedAt: null,
+      lockedBy: null,
+      nextRunAt: nextFire,
+    });
+  });
+
+  it("stops a brief between in-process segments on the worker", async () => {
+    mocks.canUserIdUseAssistant
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+      continueInline: true,
+    });
+
+    expect(mocks.prepareAgentRun).toHaveBeenCalledTimes(1);
+    expect(mocks.runUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          error: ASSISTANT_GATED_RUN_ERROR,
+        }) as object,
+      }),
+    );
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 });
 

@@ -29,6 +29,7 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { Spinner } from "~/components/ui/spinner";
+import { CompanyShareSwitch } from "./company-share-switch";
 
 type Source = RouterOutputs["assistant"]["sources"]["list"]["sources"][number];
 
@@ -52,11 +53,19 @@ function runLabel(run: Source["recentRuns"][number]): string {
     `${run.unchanged} unchanged`,
     ...(run.deleted > 0 ? [`${run.deleted} removed`] : []),
     ...(run.failed > 0 ? [`${run.failed} failed`] : []),
+    ...(run.shared > 0 ? [`${run.shared} shared`] : []),
   ];
   return parts.join(" · ");
 }
 
-export function SourceCard({ source }: { source: Source }) {
+// `companyName` is set for employees, who get the company-brain switch.
+export function SourceCard({
+  source,
+  companyName,
+}: {
+  source: Source;
+  companyName: string | null;
+}) {
   const utils = trpc.useUtils();
   const invalidate = () => {
     void utils.assistant.sources.list.invalidate();
@@ -152,6 +161,9 @@ export function SourceCard({ source }: { source: Source }) {
         </dl>
         {source.lastError ? (
           <p className="text-destructive text-xs">{source.lastError}</p>
+        ) : null}
+        {companyName ? (
+          <CompanyShareSwitch source={source} companyName={companyName} />
         ) : null}
         {source.recentRuns.length > 0 ? (
           <div className="space-y-1">

@@ -5,6 +5,7 @@ import {
   requireSpaceMember,
   requireSpaceOwner,
 } from "~/server/office/spaces/access";
+import { companyOnlyRule } from "~/server/office/spaces/company";
 import { firstName, logSpaceEvent } from "~/server/office/spaces/log";
 import { spaceMemberInput } from "./member.schema";
 
@@ -19,6 +20,12 @@ export const removeMember = protectedProcedure
       input.spaceId,
     );
     requireSpaceOwner(membership);
+    if (membership.space.company) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: companyOnlyRule("remove"),
+      });
+    }
     if (input.userId === membership.space.ownerUserId) {
       throw new TRPCError({
         code: "BAD_REQUEST",

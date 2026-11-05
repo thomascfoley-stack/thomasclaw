@@ -50,6 +50,12 @@ import {
 import { settleOnAbort } from "./settle-on-abort";
 import { createSpaceSendCheck } from "./space-send-check";
 import { listSpacesForUser } from "~/server/office/spaces/access";
+import {
+  ensureCompanyMembership,
+  recallCompanyBrain,
+  type CompanyRecall,
+} from "~/server/office/spaces/company";
+import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import type { ReconstructedMessage } from "./types";
 
@@ -192,10 +198,21 @@ export async function prepareAgentRun(
 
   const userTimezone = user?.timezone ?? "UTC";
   // The spaces the user is in (docs/bot-office.md, Spaces): named in the
-  // system prompt and searchable through space_search.
+  // system prompt and searchable through space_search. An employee is put in
+  // the company brain on the way, which is also recalled into every turn.
+  const employee =
+    user !== null &&
+    isCompanyMember({ email: user.email, emailVerified: user.emailVerified });
+  if (employee && isHydraConfigured()) {
+    await ensureCompanyMembership({ id: instance.userId, ...user }).catch(
+      (error: Error) =>
+        console.error(`[company-brain] join failed: ${error.message}`),
+    );
+  }
   const spaces = isHydraConfigured()
     ? await listSpacesForUser(instance.userId).catch(() => [])
     : [];
+  const companySpace = spaces.find((s) => s.company) ?? null;
   // Radar tools only for users who pass the Radar gate (D12).
   const radarUser =
     user !== null &&
@@ -363,7 +380,7 @@ export async function prepareAgentRun(
   // independent reads that all feed buildSystemPrompt() - fetch them
   // concurrently instead of serially. Incognito chats skip all recall; a
   // request that opted out of memory still gets its skills.
-  const [recall, productKnowledge, skills] = await Promise.all([
+  const [recall, productKnowledge, skills, companyRecall] = await Promise.all([
     memoryOff
       ? Promise.resolve<TurnRecall>({ memories: [], failed: false })
       : searchMemoriesForContext(instanceId, recallQuery, activeBucket),
@@ -381,6 +398,9 @@ export async function prepareAgentRun(
       : getEnabledSkills(instanceId).then((enabled) =>
           selectSkillsForTurn(enabled, instanceId, recallQuery),
         ),
+    memoryOff || !companySpace
+      ? Promise.resolve<CompanyRecall | null>(null)
+      : recallCompanyBrain(instance.userId, recallQuery),
   ]);
 
   const systemPrompt = sanitizeString(
@@ -406,6 +426,8 @@ export async function prepareAgentRun(
       radar: radarUser && !assistantThread,
       assistant: assistantThread,
       spaces: spaces.map((s) => s.name),
+      companyBrain: companySpace ? companySpace.name : null,
+      companyRecall,
     }),
   );
 
@@ -626,8 +648,21 @@ export async function prepareAgentRun(
         ? {
             userId: instance.userId,
             userName: user.name,
-            spaces: spaces.map((s) => ({ id: s.id, name: s.name })),
+            spaces: spaces.map((s) => ({
+              id: s.id,
+              name: s.name,
+              company: s.company,
+            })),
             onRead: sendCheck.arm,
+          }
+        : null,
+    companyMember:
+      companySpace && user
+        ? {
+            id: instance.userId,
+            email: user.email,
+            emailVerified: user.emailVerified,
+            name: user.name,
           }
         : null,
   });

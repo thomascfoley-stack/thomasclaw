@@ -24,6 +24,7 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import type { AssistantBrief } from "~/server/assistant/brief/brief.schema";
+import { SendDraftDialog } from "./send-draft-dialog";
 
 type Candidate = AssistantBrief["mail"]["items"][number];
 
@@ -32,10 +33,17 @@ function replySubject(subject: string): string {
   return /^re:/i.test(trimmed) ? trimmed : `Re: ${trimmed}`.trim();
 }
 
-// The Assistant's only write, with its own confirmation. The recipient is
+// The Assistant's draft write, with its own confirmation. The recipient is
 // derived on the server from the chosen message; the user writes the text;
-// nothing is sent, and the result says whether the draft was read back.
-export function ReplyDraftDialog({ message }: { message: Candidate }) {
+// nothing is sent from here, and the result says whether the draft was read
+// back. With sends on, the result offers the separate Send dialog.
+export function ReplyDraftDialog({
+  message,
+  sendsEnabled = false,
+}: {
+  message: Candidate;
+  sendsEnabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [subject, setSubject] = useState(() => replySubject(message.subject));
   const [body, setBody] = useState("");
@@ -68,7 +76,10 @@ export function ReplyDraftDialog({ message }: { message: Candidate }) {
           <DialogTitle>Draft a reply in Gmail</DialogTitle>
           <DialogDescription>
             Creates a draft in your own Gmail, addressed to the sender of this
-            message. It is never sent from here.
+            message.{" "}
+            {sendsEnabled
+              ? "Creating it sends nothing; you can review it and send it as a separate step."
+              : "It is never sent from here."}
           </DialogDescription>
         </DialogHeader>
         {result ? (
@@ -103,17 +114,22 @@ export function ReplyDraftDialog({ message }: { message: Candidate }) {
                     {result.verification.notice}
                   </p>
                 )}
-                {result.draft.url.startsWith("https://") && (
-                  <a
-                    className="text-primary inline-flex min-h-11 items-center gap-1 underline underline-offset-4"
-                    href={result.draft.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open in Gmail drafts
-                    <ExternalLink aria-hidden="true" className="size-3" />
-                  </a>
-                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  {result.draft.url.startsWith("https://") && (
+                    <a
+                      className="text-primary inline-flex min-h-11 items-center gap-1 underline underline-offset-4"
+                      href={result.draft.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open in Gmail drafts
+                      <ExternalLink aria-hidden="true" className="size-3" />
+                    </a>
+                  )}
+                  {sendsEnabled && (
+                    <SendDraftDialog draftId={result.draft.id} />
+                  )}
+                </div>
               </>
             ) : (
               <>
