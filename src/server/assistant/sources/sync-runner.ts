@@ -4,9 +4,7 @@ import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { getComposioForInstance } from "~/server/clients/composio";
 import {
-  HydraError,
   hydraCollectionFor,
-  hydraDeleteKnowledge,
   hydraIngestAppKnowledgeBatch,
   hydraKnowledgeStatus,
   isHydraConfigured,
@@ -14,9 +12,18 @@ import {
 } from "~/server/clients/hydradb";
 import { adapterFor } from "./adapters";
 import type { SourceItem } from "./adapters/types";
+import {
+  companyWriterFor,
+  logCompanyShareRun,
+  purgeCompanyCopies,
+  shareCompanyPage,
+  type CompanyCandidate,
+  type CompanyWriter,
+} from "./company-share";
 import { createSourceReader, SourceReadError } from "./composio-reader";
 import { contentHash, sourceRecordHydraId } from "./ids";
 import { sourceKind, type SourceKind } from "./kinds";
+import { hasTime, strictDeleteRows } from "./removal";
 import { sourceExclusions } from "./sources.schema";
 
 // A claim older than this is treated as dead (function killed mid-sync) and
@@ -24,7 +31,6 @@ import { sourceExclusions } from "./sources.schema";
 export const SYNC_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 const HYDRA_BATCH = 10;
 const DELETE_BATCH = 50;
-const DEADLINE_RESERVE_MS = 8_000;
 const NEVER_LANDED_AFTER_MS = 15 * 60 * 1000;
 export const REVOKED_MESSAGE =
   "The connected account is no longer active for this user. Monitoring stopped and indexed data is being removed.";
@@ -41,6 +47,7 @@ export type SyncOutcome =
       unchanged: number;
       deleted: number;
       failed: number;
+      shared: number;
       more: boolean;
       error: string | null;
     };
@@ -59,10 +66,6 @@ class SyncFailure extends Error {
   }
 }
 
-function hasTime(deadlineAt: number): boolean {
-  return Date.now() < deadlineAt - DEADLINE_RESERVE_MS;
-}
-
 function errorText(error: unknown): string {
   if (error instanceof SourceReadError) {
     return error.code === "deadline"
@@ -79,12 +82,14 @@ interface Counts {
   unchanged: number;
   deleted: number;
   failed: number;
+  shared: number;
 }
 
-// Strict HydraDB deletes for records flagged deletePending. A 404 means the
-// item was never there (or already removed), which is the same end state; a
-// 409 means HydraDB is still indexing it, so the flag stays and the next
-// sync retries. Any other error stops this batch without clearing flags.
+// Strict HydraDB deletes for records flagged deletePending (removal.ts): a
+// 404 counts as removed, a 409 (still indexing) keeps the flag for the next
+// sync, any other error stops this batch without clearing flags. Copies in
+// the company brain are removed separately (company-share.ts), so a record
+// can be settled here while its copy there still waits.
 export async function processPendingDeletes(params: {
   sourceId: string;
   collection: string;
@@ -104,47 +109,13 @@ export async function processPendingDeletes(params: {
       take: DELETE_BATCH,
     });
     if (pending.length === 0) break;
-    const confirmed: string[] = [];
-    try {
-      await hydraDeleteKnowledge({
-        collection: params.collection,
-        ids: pending.map((row) => row.hydraId),
-      });
-      confirmed.push(...pending.map((row) => row.id));
-    } catch (batchError) {
-      if (batchError instanceof HydraError && batchError.status === 404) {
-        confirmed.push(...pending.map((row) => row.id));
-      } else if (
-        batchError instanceof HydraError &&
-        batchError.status === 409
-      ) {
-        // Mixed batch: settle each id on its own so the ones HydraDB can
-        // release now don't wait for the ones still indexing.
-        for (const row of pending) {
-          if (!hasTime(params.deadlineAt)) break;
-          try {
-            await hydraDeleteKnowledge({
-              collection: params.collection,
-              ids: [row.hydraId],
-            });
-            confirmed.push(row.id);
-          } catch (single) {
-            if (single instanceof HydraError && single.status === 404)
-              confirmed.push(row.id);
-            else if (!(single instanceof HydraError && single.status === 409)) {
-              error = errorText(single);
-              break;
-            }
-          }
-        }
-        if (confirmed.length === 0) {
-          error ??=
-            "HydraDB is still indexing these items; removal retries on the next sync.";
-        }
-      } else {
-        error = errorText(batchError);
-      }
-    }
+    const settled = await strictDeleteRows({
+      collection: params.collection,
+      rows: pending,
+      deadlineAt: params.deadlineAt,
+    });
+    const confirmed = settled.confirmed;
+    error = settled.error;
     if (confirmed.length > 0) {
       const now = new Date();
       await db.assistantSourceRecord.updateMany({
@@ -169,8 +140,20 @@ async function recordPage(params: {
   collection: string;
   items: SourceItem[];
   deadlineAt: number;
-}): Promise<{ ingested: number; unchanged: number; failed: number }> {
-  const counts = { ingested: 0, unchanged: 0, failed: 0 };
+}): Promise<{
+  ingested: number;
+  unchanged: number;
+  failed: number;
+  // Items whose copy in the company brain isn't settled for this content,
+  // for the caller to share when the source is shared.
+  companyCandidates: CompanyCandidate[];
+}> {
+  const counts = {
+    ingested: 0,
+    unchanged: 0,
+    failed: 0,
+    companyCandidates: [] as CompanyCandidate[],
+  };
   const byId = new Map<string, SourceItem>();
   for (const item of params.items) byId.set(item.externalId, item);
   const unique = [...byId.values()];
@@ -186,6 +169,7 @@ async function recordPage(params: {
       contentHash: true,
       status: true,
       deletedAt: true,
+      companyHash: true,
     },
   });
   const previous = new Map(existing.map((row) => [row.externalId, row]));
@@ -199,6 +183,14 @@ async function recordPage(params: {
       item.url ?? "",
     ]);
     const prior = previous.get(item.externalId);
+    const hydraId = sourceRecordHydraId(
+      params.instanceId,
+      params.kind,
+      item.externalId,
+    );
+    if (prior?.companyHash !== hash) {
+      counts.companyCandidates.push({ item, hash, hydraId });
+    }
     if (
       prior?.contentHash === hash &&
       prior.deletedAt === null &&
@@ -207,15 +199,7 @@ async function recordPage(params: {
       counts.unchanged += 1;
       continue;
     }
-    pending.push({
-      item,
-      hash,
-      hydraId: sourceRecordHydraId(
-        params.instanceId,
-        params.kind,
-        item.externalId,
-      ),
-    });
+    pending.push({ item, hash, hydraId });
   }
 
   for (let offset = 0; offset < pending.length; offset += HYDRA_BATCH) {
@@ -391,12 +375,17 @@ export async function syncSource(params: {
     unchanged: 0,
     deleted: 0,
     failed: 0,
+    shared: 0,
   };
   const notices: string[] = [];
   let error: string | null = null;
   let more = false;
   let leaseLost = false;
   let revoked = false;
+  // Copies the company brain didn't confirm: the checkpoint stayed before
+  // their page, which the next sync reads again.
+  let companyHeld = 0;
+  let writer: CompanyWriter | null = null;
 
   try {
     if (!isHydraConfigured())
@@ -414,6 +403,15 @@ export async function syncSource(params: {
       }),
     ]);
     const timezone = user?.timezone ?? "UTC";
+    writer = await companyWriterFor({
+      id: source.id,
+      kind: source.kind,
+      shareWithCompany: source.shareWithCompany,
+      userId: source.instance.userId,
+    });
+    // Copies are removed through the owner's membership while they share;
+    // otherwise the company brain is looked up only if there is one to remove.
+    const companyBrain = writer ?? undefined;
 
     // Ownership check on every sync: the account must still be one of this
     // user's connections and active. Anything else is a revocation.
@@ -434,6 +432,8 @@ export async function syncSource(params: {
         where: { id: source.id, syncLockedBy: token },
         data: {
           status: "revoked",
+          // Re-enabling starts private; sharing is chosen again.
+          shareWithCompany: false,
           lastError: REVOKED_MESSAGE,
           lastErrorAt: new Date(),
           syncLockedAt: null,
@@ -447,6 +447,13 @@ export async function syncSource(params: {
         deadlineAt: params.deadlineAt,
       });
       counts.deleted += purge.deleted;
+      await purgeCompanyCopies({
+        sourceId: source.id,
+        brain: companyBrain,
+        everything: true,
+        deadlineAt: params.deadlineAt,
+      });
+      writer = null;
       throw new SyncFailure(REVOKED_MESSAGE);
     }
 
@@ -465,6 +472,14 @@ export async function syncSource(params: {
     });
     counts.deleted += purge.deleted;
     if (purge.error) notices.push(`Removal pending: ${purge.error}`);
+    const companyPurge = await purgeCompanyCopies({
+      sourceId: source.id,
+      brain: companyBrain,
+      everything: writer === null,
+      deadlineAt: params.deadlineAt,
+    });
+    if (companyPurge.error)
+      notices.push(`Company brain removal pending: ${companyPurge.error}`);
 
     let checkpoint: Prisma.JsonValue | Prisma.InputJsonValue | null =
       source.checkpoint;
@@ -492,6 +507,42 @@ export async function syncSource(params: {
       counts.ingested += written.ingested;
       counts.unchanged += written.unchanged;
       counts.failed += written.failed;
+      if (writer && written.companyCandidates.length > 0) {
+        // Turned off since the sync started: stop copying and take out what
+        // this run already put there.
+        const stillShared = await db.assistantSource.count({
+          where: { id: source.id, shareWithCompany: true },
+        });
+        if (stillShared === 0) {
+          await purgeCompanyCopies({
+            sourceId: source.id,
+            brain: writer,
+            everything: true,
+            deadlineAt: params.deadlineAt,
+          });
+          writer = null;
+        } else {
+          const copied = await shareCompanyPage({
+            sourceId: source.id,
+            writer,
+            candidates: written.companyCandidates,
+            deadlineAt: params.deadlineAt,
+            now: new Date(),
+          });
+          counts.shared += copied.shared;
+          if (copied.rejected > 0)
+            notices.push(
+              `HydraDB refused ${copied.rejected} item(s) for the company brain; they stay in your own memory.`,
+            );
+          if (copied.outOfTime) throw new SyncDeadline();
+          if (copied.unconfirmed > 0) {
+            companyHeld += copied.unconfirmed;
+            notices.push(
+              `The company brain didn't confirm ${copied.unconfirmed} item(s)${copied.error ? ` (${copied.error})` : ""}; they are read again on the next sync.`,
+            );
+          }
+        }
+      }
       if (page.deletedExternalIds.length > 0) {
         await db.assistantSourceRecord.updateMany({
           where: {
@@ -508,7 +559,19 @@ export async function syncSource(params: {
         });
         counts.deleted += removal.deleted;
         if (removal.error) notices.push(`Removal pending: ${removal.error}`);
+        const companyRemoval = await purgeCompanyCopies({
+          sourceId: source.id,
+          brain: companyBrain,
+          everything: writer === null,
+          deadlineAt: params.deadlineAt,
+        });
+        if (companyRemoval.error)
+          notices.push(
+            `Company brain removal pending: ${companyRemoval.error}`,
+          );
       }
+      // Both copies of the page must be durable before its checkpoint is.
+      if (companyHeld > 0) break;
       // The page is durable only now. A lost lease (paused, removed, or taken
       // over after a stall) means this checkpoint must not be written.
       const saved = await db.assistantSource.updateMany({
@@ -528,7 +591,7 @@ export async function syncSource(params: {
       if (page.passCompleted) passCompleted = true;
       if (!page.hasMore) break;
     }
-    more = !passCompleted && !leaseLost;
+    more = !passCompleted && !leaseLost && companyHeld === 0;
   } catch (caught) {
     if (caught instanceof SyncDeadline) {
       more = true;
@@ -545,7 +608,7 @@ export async function syncSource(params: {
   const finishedAt = new Date();
   const status: "succeeded" | "partial" | "failed" = error
     ? "failed"
-    : counts.failed > 0 || more
+    : counts.failed > 0 || more || companyHeld > 0
       ? "partial"
       : "succeeded";
   const runNotes = [
@@ -592,10 +655,16 @@ export async function syncSource(params: {
                   lastError: `${counts.failed} item(s) could not be indexed; they retry on the next sync.`,
                   lastErrorAt: finishedAt,
                 }
-              : {}),
+              : companyHeld > 0
+                ? {
+                    lastError: `${companyHeld} item(s) didn't reach the company brain; they retry on the next sync.`,
+                    lastErrorAt: finishedAt,
+                  }
+                : {}),
       },
     });
   }
+  if (writer) await logCompanyShareRun(writer, counts.shared);
 
   return { status, runId: run.id, ...counts, more, error };
 }

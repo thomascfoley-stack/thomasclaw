@@ -29,6 +29,10 @@ export interface SourceKindInfo {
   // kind; the hourly worker sweep (and any other caller) only takes kinds
   // whose last sync is older than this.
   syncEveryMin: number;
+  // What an employee's "Share with the company brain" copies in, shown in the
+  // confirm verbatim. Null: never offered (personal mail and calendar stay
+  // private to their owner).
+  companyShare: string | null;
 }
 
 export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
@@ -45,6 +49,7 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     triggerSlugs: ["GMAIL_NEW_GMAIL_MESSAGE", "GMAIL_EMAIL_SENT_TRIGGER"],
     syncEveryMin: 60,
+    companyShare: null,
   },
   googlecalendar_events: {
     kind: "googlecalendar_events",
@@ -62,6 +67,7 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
       "GOOGLECALENDAR_EVENT_CANCELED_DELETED_TRIGGER",
     ],
     syncEveryMin: 60,
+    companyShare: null,
   },
   slack_channel_history: {
     kind: "slack_channel_history",
@@ -77,6 +83,8 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     triggerSlugs: ["SLACK_RECEIVE_MESSAGE"],
     syncEveryMin: 60,
+    companyShare:
+      "Each thread from the channels this source reads: every message and reply with its author's name and email, links to Slack, and the names of any files.",
   },
   fireflies_transcripts: {
     kind: "fireflies_transcripts",
@@ -91,6 +99,8 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     triggerSlugs: ["FIREFLIES_TRANSCRIPTION_COMPLETE"],
     syncEveryMin: 60,
+    companyShare:
+      "Each meeting: its title, date, duration, organizer and participants with their emails, the Fireflies link, the summary, action items, keywords and the full transcript.",
   },
   hubspot_contacts: {
     kind: "hubspot_contacts",
@@ -105,6 +115,8 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     triggerSlugs: ["HUBSPOT_CONTACT_CREATED_TRIGGER"],
     syncEveryMin: 1440,
+    companyShare:
+      "Each contact: name, email, phone, location, company, title, lifecycle stage, lead status and HubSpot owner id.",
   },
   hubspot_companies: {
     kind: "hubspot_companies",
@@ -117,6 +129,8 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     triggerSlugs: [],
     syncEveryMin: 1440,
+    companyShare:
+      "Each company: name, domain, industry, location, size, revenue, lifecycle stage, owner and description.",
   },
   hubspot_deals: {
     kind: "hubspot_deals",
@@ -130,6 +144,8 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     triggerSlugs: ["HUBSPOT_DEAL_STAGE_UPDATED_TRIGGER"],
     syncEveryMin: 1440,
+    companyShare:
+      "Each deal: name, stage, pipeline, amount, type, close date, owner and description.",
   },
   hubspot_notes: {
     kind: "hubspot_notes",
@@ -144,6 +160,8 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     ],
     triggerSlugs: [],
     syncEveryMin: 1440,
+    companyShare:
+      "Each note, logged call, meeting and email: its subject and body, date and outcome, and the contacts, companies and deals it names.",
   },
 };
 

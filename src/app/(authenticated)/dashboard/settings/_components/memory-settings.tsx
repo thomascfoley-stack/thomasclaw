@@ -17,6 +17,7 @@ import { Button } from "~/components/ui/button";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { AlertDialog } from "~/components/core/confirm-dialog";
+import { ShareToCompanyButton } from "~/components/core/share-to-company-button";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { Spinner } from "~/components/ui/spinner";
 import { MemoryGraph } from "./memory-graph";
@@ -107,26 +108,36 @@ export function MemorySettings() {
                       )}
                     </div>
                   </div>
-                  <AlertDialog
-                    title="Delete this memory?"
-                    description={`"${memory.content.length > 120 ? `${memory.content.slice(0, 120)}...` : memory.content}" will be permanently forgotten. This can't be undone.`}
-                    confirmLabel="Delete"
-                    onConfirm={async () => {
-                      await deleteMemory.mutateAsync({ id: memory.id });
-                    }}
-                    isPending={deleteMemory.isPending}
-                    trigger={
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-muted-foreground hover:text-destructive h-7 w-7 shrink-0"
-                        disabled={deleteMemory.isPending}
-                        aria-label="Delete memory"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    }
-                  />
+                  <div className="flex shrink-0 items-center gap-1">
+                    <ShareToCompanyButton
+                      input={{
+                        from: "memory",
+                        memoryId: memory.id,
+                        text: memory.content,
+                      }}
+                      preview={memory.content}
+                    />
+                    <AlertDialog
+                      title="Delete this memory?"
+                      description={`"${memory.content.length > 120 ? `${memory.content.slice(0, 120)}...` : memory.content}" will be permanently forgotten. This can't be undone.`}
+                      confirmLabel="Delete"
+                      onConfirm={async () => {
+                        await deleteMemory.mutateAsync({ id: memory.id });
+                      }}
+                      isPending={deleteMemory.isPending}
+                      trigger={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-muted-foreground hover:text-destructive h-7 w-7 shrink-0"
+                          disabled={deleteMemory.isPending}
+                          aria-label="Delete memory"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      }
+                    />
+                  </div>
                 </li>
               ))}
             </ul>

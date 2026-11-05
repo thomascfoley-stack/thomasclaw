@@ -41,6 +41,10 @@ export const env = createEnv({
     // The Assistant's only write (Gmail reply drafts). Off by default so a
     // merge never enables a write; the owner turns it on explicitly.
     ASSISTANT_DRAFTS_ENABLED: z.enum(["true", "false"]).optional(),
+    // The Send button on Assistant drafts (src/server/assistant/send/). Off
+    // by default and needs the drafts gate too; the user previews the draft
+    // and sends it once with a tap. The agent itself can never send.
+    ASSISTANT_SENDS_ENABLED: z.enum(["true", "false"]).optional(),
 
     // WhatsApp Cloud API as an Assistant channel. Off unless "true", and even
     // then only senders in WHATSAPP_ALLOWED_NUMBERS (comma-separated, digits
@@ -80,6 +84,16 @@ export const env = createEnv({
     OPENROUTER_API_KEY: z.string().optional(),
     DEEPSEEK_API_KEY: z.string().optional(),
     MOONSHOT_API_KEY: z.string().optional(),
+
+    // Company-paid model keys, used only for company members
+    // (src/server/company/access.ts), never for anyone else. Claude presets
+    // fall back to ANTHROPIC_API_KEY when the member has no key of their own
+    // (a personal key always wins); the "company/..." slots (GPT, Gemini and
+    // the small models) run on OPENAI_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY,
+    // else on OPENROUTER_API_KEY. All optional; a slot without a key is hidden.
+    ANTHROPIC_API_KEY: z.string().optional(),
+    OPENAI_API_KEY: z.string().optional(),
+    GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
 
     // Owner-funded shared Smallest.ai (voice/TTS) key - every user gets spoken
     // replies without bringing their own. A per-user voice key still overrides it.
@@ -148,6 +162,23 @@ export const env = createEnv({
     RADAR_ALLOWED_EMAILS: z.string().optional(),
     GOOGLE_HOSTED_DOMAIN: z.string().optional(),
 
+    // The HydraDB SDR (docs/sdr.md). SDR_ENABLED is the kill switch: off
+    // unless exactly "true" (page, procedures, routes and runs all check it).
+    // SDR_ALLOWED_EMAILS / SDR_ALLOWED_EMAIL_DOMAINS: who may open the command
+    // center (csv, no default: nobody until one is set).
+    SDR_ENABLED: z.enum(["true", "false"]).optional(),
+    SDR_ALLOWED_EMAILS: z.string().optional(),
+    SDR_ALLOWED_EMAIL_DOMAINS: z.string().optional(),
+
+    // The company (src/server/company/access.ts): who counts as an employee
+    // for the company brain and the company-paid model keys. Same rule as
+    // Radar's gate: a verified email in COMPANY_EMAIL_DOMAINS (csv, defaults
+    // to "hydradb.com") or COMPANY_ALLOWED_EMAILS (csv, e.g. contractors).
+    // COMPANY_NAME names the company brain (default "HydraDB").
+    COMPANY_EMAIL_DOMAINS: z.string().optional(),
+    COMPANY_ALLOWED_EMAILS: z.string().optional(),
+    COMPANY_NAME: z.string().optional(),
+
     // Stricter auth controls (docs/competitor-radar.md section 6), optional:
     // AUTH_DOMAIN_LOCK="true" disables password sign-up, denies unverified
     //   users and checks Google's hd claim (ignored without ALLOWED_EMAIL_DOMAINS).
@@ -184,6 +215,7 @@ export const env = createEnv({
     ASSISTANT_BRIEF_ENABLED: process.env.ASSISTANT_BRIEF_ENABLED,
     ASSISTANT_BRIEF_ALLOWED_EMAILS: process.env.ASSISTANT_BRIEF_ALLOWED_EMAILS,
     ASSISTANT_DRAFTS_ENABLED: process.env.ASSISTANT_DRAFTS_ENABLED,
+    ASSISTANT_SENDS_ENABLED: process.env.ASSISTANT_SENDS_ENABLED,
     WHATSAPP_ENABLED: process.env.WHATSAPP_ENABLED,
     WHATSAPP_ACCESS_TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
     WHATSAPP_PHONE_NUMBER_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
@@ -200,6 +232,9 @@ export const env = createEnv({
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
     DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
     MOONSHOT_API_KEY: process.env.MOONSHOT_API_KEY,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    GOOGLE_GENERATIVE_AI_API_KEY: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
     SMALLEST_API_KEY: process.env.SMALLEST_API_KEY,
     COMPOSIO_API_KEY: process.env.COMPOSIO_API_KEY,
     // `hydradb` is accepted as an alias: Vercel Secrets can't be renamed once
@@ -223,7 +258,13 @@ export const env = createEnv({
     RADAR_APIFY_WEBHOOK_SECRET: process.env.RADAR_APIFY_WEBHOOK_SECRET,
     RADAR_ALLOWED_EMAIL_DOMAINS: process.env.RADAR_ALLOWED_EMAIL_DOMAINS,
     RADAR_ALLOWED_EMAILS: process.env.RADAR_ALLOWED_EMAILS,
+    COMPANY_EMAIL_DOMAINS: process.env.COMPANY_EMAIL_DOMAINS,
+    COMPANY_ALLOWED_EMAILS: process.env.COMPANY_ALLOWED_EMAILS,
+    COMPANY_NAME: process.env.COMPANY_NAME,
     GOOGLE_HOSTED_DOMAIN: process.env.GOOGLE_HOSTED_DOMAIN,
+    SDR_ENABLED: process.env.SDR_ENABLED,
+    SDR_ALLOWED_EMAILS: process.env.SDR_ALLOWED_EMAILS,
+    SDR_ALLOWED_EMAIL_DOMAINS: process.env.SDR_ALLOWED_EMAIL_DOMAINS,
     AUTH_DOMAIN_LOCK: process.env.AUTH_DOMAIN_LOCK,
     AUTH_SSO_ONLY: process.env.AUTH_SSO_ONLY,
     SSO_VERCEL_CLIENT_ID: process.env.SSO_VERCEL_CLIENT_ID,

@@ -3,8 +3,14 @@ import { Prisma } from "~/generated/prisma/client";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { findClaudeModel } from "~/server/clients/anthropic-models";
+import { isCompanyMember } from "~/server/company/access";
 import { createInstanceInput } from "./createInstance.schema";
-import { isHouseModel } from "./agent/resolve-model";
+import {
+  assertCompanyModelSelectable,
+  claudeKeyFor,
+  isHouseModel,
+} from "./agent/resolve-model";
+import { isCompanyModel } from "./agent/company-models";
 
 const WRITING_STYLE_PROMPT_LABELS: Record<string, string> = {
   lowercase: "Casual & lowercase",
@@ -157,11 +163,21 @@ export const createInstance = protectedProcedure
       return existing;
     }
 
-    // No instance means no Anthropic key yet, so a Claude pick is checked
-    // against the keyless catalog - the same list the onboarding step shows.
-    if (
+    // No instance means no Anthropic key of their own yet, so a Claude pick
+    // is checked against the catalog of the company key for a member, else
+    // the keyless one - the same list the onboarding step shows. A company
+    // model needs a member and a configured key.
+    if (isCompanyModel(input.anthropicModel)) {
+      assertCompanyModelSelectable(
+        input.anthropicModel,
+        isCompanyMember(ctx.session.user),
+      );
+    } else if (
       !isHouseModel(input.anthropicModel) &&
-      !(await findClaudeModel(null, input.anthropicModel))
+      !(await findClaudeModel(
+        claudeKeyFor(ctx.session.user, null)?.apiKey ?? null,
+        input.anthropicModel,
+      ))
     ) {
       throw new TRPCError({
         code: "BAD_REQUEST",

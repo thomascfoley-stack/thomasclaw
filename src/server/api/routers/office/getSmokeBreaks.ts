@@ -2,6 +2,7 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { SMOKE_BREAK_JOB_KIND } from "~/server/office/smoke-break/job";
 import { smokeBreakRow } from "~/server/office/smoke-break/rows";
+import { claudeKeySourceFor } from "~/server/api/routers/trustclaw/agent/resolve-model";
 
 const RECENT = 7;
 
@@ -48,7 +49,10 @@ export const getSmokeBreaks = protectedProcedure.query(async ({ ctx }) => {
     emailTo: instance.user.email,
     timezone: instance.user.timezone,
     nextRunAt: job?.enabled ? (job.nextRunAt?.toISOString() ?? null) : null,
-    hasClaude: !!instance.anthropicApiKey,
+    hasClaude: !!claudeKeySourceFor(
+      ctx.session.user,
+      !!instance.anthropicApiKey,
+    ),
     breaks: rows.map((row, index) => smokeBreakRow(row, index === 0)),
   };
 });

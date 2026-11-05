@@ -658,6 +658,7 @@ export function ChatView({
                     ) : (
                       <AssistantMessage
                         message={message}
+                        conversationId={conversationId}
                         status={
                           message.id === lastMessage?.id ? status : "ready"
                         }

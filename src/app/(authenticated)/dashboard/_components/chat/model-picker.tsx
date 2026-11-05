@@ -22,12 +22,12 @@ const DEFAULT_MODEL = "house/kimi-k3";
 function shortLabel(
   modelId: string,
   claudeModels: ListedModel[],
-  houseModels: ListedModel[],
+  ownerFunded: ListedModel[],
 ): string {
   const preset = claudeModels.find((m) => m.value === modelId);
   if (preset) return preset.label.replace(/^Claude /, "");
-  const house = houseModels.find((m) => m.value === modelId);
-  if (house) return house.label;
+  const listed = ownerFunded.find((m) => m.value === modelId);
+  if (listed) return listed.label;
   return modelId.includes("/") ? (modelId.split("/")[1] ?? modelId) : modelId;
 }
 
@@ -56,14 +56,22 @@ export function ModelPicker() {
     error: houseError,
     refetch: refetchHouse,
   } = trpc.trustclaw.getHouseModels.useQuery();
+  // Company models: empty for anyone who isn't a company member.
+  const {
+    data: companyData,
+    error: companyError,
+    refetch: refetchCompany,
+  } = trpc.trustclaw.getCompanyModels.useQuery();
   const current = instanceData?.instance?.anthropicModel ?? DEFAULT_MODEL;
   const customModels = customData?.models ?? [];
   const claudeModels = claudeData?.models ?? [];
   const houseModels = houseData?.models ?? [];
+  const companyModels = companyData?.models ?? [];
   const [open, setOpen] = useState(false);
   // A failed fetch would otherwise show the default model as selected and an
   // empty Custom section - indistinguishable from having none.
-  const loadError = instanceError ?? customError ?? claudeError ?? houseError;
+  const loadError =
+    instanceError ?? customError ?? claudeError ?? houseError ?? companyError;
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Cold-starting the heavy tRPC function can 503 at the Vercel edge even
@@ -112,7 +120,10 @@ export function ModelPicker() {
           size="sm"
           className="text-muted-foreground hover:text-foreground h-7 gap-1 rounded-lg px-2 text-xs font-medium"
         >
-          {shortLabel(current, claudeModels, houseModels)}
+          {shortLabel(current, claudeModels, [
+            ...houseModels,
+            ...companyModels,
+          ])}
           <ChevronDown className="size-3 opacity-60" />
         </Button>
       </PopoverTrigger>
@@ -134,6 +145,7 @@ export function ModelPicker() {
                 if (customError) void refetchCustom();
                 if (claudeError) void refetchClaude();
                 if (houseError) void refetchHouse();
+                if (companyError) void refetchCompany();
               }}
             >
               Try again
@@ -141,7 +153,7 @@ export function ModelPicker() {
           </div>
         )}
         <div className="text-muted-foreground px-2 py-1.5 text-xs font-semibold">
-          Claude
+          {claudeData?.keyLabel ? `Claude · ${claudeData.keyLabel}` : "Claude"}
         </div>
         {claudeLoading && <ModelPickerRowsSkeleton />}
         {claudeModels.map((m) => (
@@ -194,10 +206,42 @@ export function ModelPicker() {
           </button>
         ))}
 
+        {companyData?.company && companyModels.length > 0 && (
+          <>
+            <div className="text-muted-foreground mt-1 px-2 py-1.5 text-xs font-semibold">
+              On the {companyData.company} key
+            </div>
+            {companyModels.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                onClick={() => void selectModel(m.value)}
+                className={rowClass(current === m.value)}
+              >
+                <Check
+                  className={cn(
+                    "size-4 shrink-0",
+                    current === m.value
+                      ? "text-primary opacity-100"
+                      : "opacity-0",
+                  )}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{m.label}</span>
+                  <span className="text-muted-foreground block text-xs">
+                    {m.description}
+                  </span>
+                </span>
+                <span className="text-muted-foreground text-xs">{m.cost}</span>
+              </button>
+            ))}
+          </>
+        )}
+
         {customModels.length > 0 && (
           <>
             <div className="text-muted-foreground mt-1 px-2 py-1.5 text-xs font-semibold">
-              Custom
+              Custom · your keys
             </div>
             {customModels.map((m) => (
               <button

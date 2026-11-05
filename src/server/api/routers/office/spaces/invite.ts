@@ -1,6 +1,8 @@
+import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { selfUrl } from "~/server/clients/self-url";
 import { requireSpaceMember } from "~/server/office/spaces/access";
+import { companyOnlyRule } from "~/server/office/spaces/company";
 import { createInvite } from "~/server/office/spaces/invites";
 import { inviteToSpaceInput } from "./invite.schema";
 
@@ -13,6 +15,12 @@ export const invite = protectedProcedure
       ctx.session.user.id,
       input.spaceId,
     );
+    if (membership.space.company) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: companyOnlyRule("invite"),
+      });
+    }
     const result = await createInvite({ membership, email: input.email });
     return {
       email: result.email,
