@@ -20,6 +20,7 @@ import {
 import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
+import { backfillLabel } from "~/server/assistant/sources/sources.schema";
 
 type Source = RouterOutputs["assistant"]["sources"]["list"]["sources"][number];
 
@@ -65,6 +66,14 @@ export function CompanyShareSwitch({
       <p className="text-muted-foreground text-xs">
         {source.label} stays private to you; it can’t be shared with the company
         brain.
+      </p>
+    );
+  }
+  if (source.exclusions.allConversations && !source.shareWithCompany) {
+    return (
+      <p className="text-muted-foreground text-xs">
+        This source reads direct messages, so it stays private to you; it can’t
+        be shared with the company brain.
       </p>
     );
   }
@@ -146,8 +155,8 @@ export function CompanyShareSwitch({
                     {channels > 0
                       ? `the ${channels} channel${channels === 1 ? "" : "s"} you picked, `
                       : ""}
-                    the last {source.backfillDays} days now, then every new or
-                    changed item as it syncs
+                    {backfillLabel(source.backfillDays).toLowerCase()} now, then
+                    every new or changed item as it syncs
                     {source.status === "paused" ? " once you resume" : ""}.
                   </p>
                   <p>

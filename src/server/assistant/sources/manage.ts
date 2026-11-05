@@ -15,7 +15,9 @@ import { firstName, logSpaceEvent } from "~/server/office/spaces/log";
 import { purgeCompanyCopies } from "./company-share";
 import { kindInfo, sourceKind } from "./kinds";
 import {
+  backfillLabel,
   emptyExclusions,
+  widensBackfill,
   sourceExclusions,
   sourceStatus,
   syncRunStatus,
@@ -203,8 +205,27 @@ export async function updateSource(
     backfillDays?: BackfillDays;
     exclusions?: SourceExclusions;
   },
-): Promise<void> {
+): Promise<{ syncNow: boolean }> {
   const source = await ownedSource(userId, input.sourceId);
+  const before = sourceExclusions
+    .catch(emptyExclusions)
+    .parse(source.exclusions ?? {});
+  const readsEverything =
+    input.exclusions?.allConversations === true && !before.allConversations;
+  if (readsEverything && source.shareWithCompany) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "Stop sharing this source with the company brain before including direct messages.",
+    });
+  }
+  // A wider window or a wider Slack scope needs a new pass from the start;
+  // what is already indexed is skipped as unchanged. The lock is cleared like
+  // a pause so a sync in flight can't write its later checkpoint over this.
+  const restart =
+    readsEverything ||
+    (input.backfillDays !== undefined &&
+      widensBackfill(source.backfillDays, input.backfillDays));
   await db.assistantSource.update({
     where: { id: source.id },
     data: {
@@ -214,8 +235,17 @@ export async function updateSource(
       ...(input.exclusions !== undefined
         ? { exclusions: input.exclusions }
         : {}),
+      ...(restart
+        ? {
+            checkpoint: Prisma.DbNull,
+            backfillCompletedAt: null,
+            syncLockedAt: null,
+            syncLockedBy: null,
+          }
+        : {}),
     },
   });
+  return { syncNow: restart && source.status === "active" };
 }
 
 export async function setSourcePaused(
@@ -357,6 +387,16 @@ export async function setSourceCompanyShare(
         message: "Enable the source again before sharing it.",
       });
     }
+    if (
+      sourceExclusions.catch(emptyExclusions).parse(source.exclusions ?? {})
+        .allConversations
+    ) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message:
+          "This Slack source reads direct messages, so it stays private. Enable a channels-only Slack source to share with the company brain.",
+      });
+    }
     if (!isHydraConfigured()) {
       throw new TRPCError({
         code: "PRECONDITION_FAILED",
@@ -384,7 +424,7 @@ export async function setSourceCompanyShare(
     recordActivityForUser(user.id, {
       kind: "space",
       title: `Shared ${info.label} with the ${space.name} company brain`,
-      text: `Every item of this Assistant source (the last ${source.backfillDays} days, then new ones as they sync) is copied into the company brain with ${who}'s name on it. ${info.companyShare}`,
+      text: `Every item of this Assistant source (${backfillLabel(source.backfillDays).toLowerCase()}, then new ones as they sync) is copied into the company brain with ${who}'s name on it. ${info.companyShare}`,
       key: `source_share_${source.id}`,
     });
     return { shared: true, remaining: 0, syncNow: source.status === "active" };

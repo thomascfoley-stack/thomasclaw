@@ -8,6 +8,7 @@ import {
   type Person,
 } from "~/server/knowledge/people";
 import { boundText } from "../ids";
+import { backfillSinceMs } from "../sources.schema";
 import type { SourceAdapter, SourceItem, SourcePage } from "./types";
 
 // One document per meeting: header, participants email-first, summary and
@@ -323,7 +324,7 @@ export const firefliesAdapter: SourceAdapter = {
     if (!checkpoint.pass) {
       const since =
         checkpoint.since ??
-        input.now.getTime() - input.backfillDays * 24 * 60 * 60 * 1000;
+        backfillSinceMs(input.now.getTime(), input.backfillDays);
       checkpoint = {
         ...checkpoint,
         pass: { since, startedAt: input.now.getTime(), skip: 0 },

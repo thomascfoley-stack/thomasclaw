@@ -192,6 +192,12 @@ model ComposioClawInstance {
   // of starting over.
   hydraMemoryMigrationCursor String?
 
+  // Chat history recorded into HydraDB as conversation_turn documents, for
+  // turns from before live recording existed: the last assistant message
+  // done ("<createdAt ISO>|<id>"), and when the whole history was.
+  hydraTurnBackfillCursor String?
+  hydraTurnBackfillDoneAt DateTime?
+
   // Assistant meeting prep: the user's explicit consent to send today's event
   // details and matching mail excerpts to the provider behind this model id.
   // Prep refuses to run while the selected model differs from the consented

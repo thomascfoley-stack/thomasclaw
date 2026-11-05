@@ -5,10 +5,13 @@ import { sourceKind } from "./kinds";
 // simple: `labels` (Gmail label ids or names) and `senders` (addresses or
 // domains) are exclusions; `channels` is the Slack channel allow-list (ids),
 // which the Slack adapter requires to be non-empty before it reads anything.
+// `allConversations` (Slack only) reads every conversation the connection
+// can see, direct and group messages included, instead of `channels`.
 export const sourceExclusions = z.object({
   labels: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
   senders: z.array(z.string().trim().min(1).max(320)).max(200).default([]),
   channels: z.array(z.string().trim().min(1).max(64)).max(100).default([]),
+  allConversations: z.boolean().optional(),
 });
 export type SourceExclusions = z.infer<typeof sourceExclusions>;
 export const emptyExclusions: SourceExclusions = {
@@ -17,13 +20,33 @@ export const emptyExclusions: SourceExclusions = {
   channels: [],
 };
 
+// 0 = all time: the first pass starts at the Unix epoch, so everything the
+// provider still has is imported.
+export const ALL_TIME_BACKFILL = 0;
 export const backfillDays = z.union([
+  z.literal(ALL_TIME_BACKFILL),
   z.literal(7),
   z.literal(14),
   z.literal(30),
   z.literal(90),
 ]);
 export type BackfillDays = z.infer<typeof backfillDays>;
+
+// Epoch millis a first pass starts from.
+export function backfillSinceMs(nowMs: number, days: number): number {
+  if (days <= ALL_TIME_BACKFILL) return 0;
+  return Math.max(0, nowMs - days * 24 * 60 * 60 * 1000);
+}
+
+export function backfillLabel(days: number): string {
+  return days <= ALL_TIME_BACKFILL ? "All time" : `Last ${days} days`;
+}
+
+// A wider window than the one a source was imported with needs a new pass.
+export function widensBackfill(from: number, to: number): boolean {
+  if (from <= ALL_TIME_BACKFILL) return false;
+  return to <= ALL_TIME_BACKFILL || to > from;
+}
 
 export const sourceStatus = z.enum([
   "active",

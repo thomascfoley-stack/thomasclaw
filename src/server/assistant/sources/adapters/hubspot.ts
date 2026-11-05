@@ -12,6 +12,7 @@ import {
   type Person,
 } from "~/server/knowledge/people";
 import { boundText } from "../ids";
+import { backfillSinceMs } from "../sources.schema";
 import type { SourceKind } from "../kinds";
 import type { SourceAdapter, SourceItem, SourcePage } from "./types";
 
@@ -473,7 +474,7 @@ function objectAdapter(params: {
       if (!checkpoint.pass) {
         const since =
           checkpoint.since ??
-          input.now.getTime() - input.backfillDays * 24 * 60 * 60 * 1000;
+          backfillSinceMs(input.now.getTime(), input.backfillDays);
         checkpoint = {
           ...checkpoint,
           pass: {
@@ -805,7 +806,7 @@ export const hubspotNotesAdapter: SourceAdapter = {
     if (!checkpoint.pass) {
       const since =
         checkpoint.since ??
-        input.now.getTime() - input.backfillDays * 24 * 60 * 60 * 1000;
+        backfillSinceMs(input.now.getTime(), input.backfillDays);
       checkpoint = {
         ...checkpoint,
         pass: { since, startedAt: input.now.getTime(), after: null, offset: 0 },

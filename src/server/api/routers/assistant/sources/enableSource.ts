@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { enableSource as enable } from "~/server/assistant/sources/manage";
-import { syncSource } from "~/server/assistant/sources/sync-runner";
+import { syncSourceChained } from "~/server/assistant/sources/continue";
 import { assistantProcedure } from "../assistant-procedure";
 import { enableSourceInput, enableSourceOutput } from "./enableSource.schema";
 
@@ -14,7 +14,7 @@ export const enableSource = assistantProcedure
   .mutation(async ({ ctx, input }) => {
     const result = await enable(ctx.session.user.id, input);
     after(() =>
-      syncSource({
+      syncSourceChained({
         sourceId: result.sourceId,
         trigger: "manual",
         deadlineAt: Date.now() + FIRST_SYNC_BUDGET_MS,

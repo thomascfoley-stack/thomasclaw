@@ -6,6 +6,7 @@ import {
   type SourceReader,
 } from "../composio-reader";
 import {
+  groupDmLabel,
   normalizeSlackThread,
   renderSlackText,
   slackAdapter,
@@ -235,6 +236,7 @@ describe("slackAdapter.fetchPage", () => {
       startedAt: now.getTime(),
       channels: ["C1"],
       names: { C1: "sales" },
+      dms: {},
       index: 0,
       cursor: "cur2",
     });
@@ -259,6 +261,7 @@ describe("slackAdapter.fetchPage", () => {
       startedAt: now.getTime(),
       channels: ["C1", "C2"],
       names: { C1: "sales", C2: "eng" },
+      dms: {},
       index: 0,
       cursor: null,
     };
@@ -343,5 +346,71 @@ describe("slackAdapter.fetchPage", () => {
         },
       }),
     ).rejects.toMatchObject({ code: "deadline" });
+  });
+});
+
+describe("all conversations", () => {
+  it("names group DMs from Slack's mpdm names", () => {
+    expect(groupDmLabel("mpdm-ada--grace--linus-1")).toBe(
+      "Group DM: ada, grace, linus",
+    );
+  });
+
+  it("lists channels, group DMs and DMs from the epoch and labels a DM by the other person", async () => {
+    const { reader, calls } = fakeReader({
+      SLACK_LIST_ALL_CHANNELS: {
+        channels: [
+          { id: "C1", name: "sales" },
+          { id: "G9", name: "mpdm-ada--sam-1", is_mpim: true },
+          { id: "D7", is_im: true, user: "U1" },
+        ],
+      },
+      SLACK_FETCH_CONVERSATION_HISTORY: (args) =>
+        args.channel === "D7"
+          ? { messages: [{ ts: "1700000000.000100", user: "U1", text: "hi" }] }
+          : { messages: [] },
+      SLACK_FIND_USERS: (args) => users[text(args.search_query)] ?? {},
+    });
+    const input = {
+      ...base,
+      backfillDays: 0,
+      exclusions: {
+        labels: [],
+        senders: [],
+        channels: [],
+        allConversations: true,
+      },
+      reader,
+    };
+    let page = await slackAdapter.fetchPage({ ...input, checkpoint: null });
+    const listing = calls.find((c) => c.slug === "SLACK_LIST_ALL_CHANNELS");
+    expect(text(listing?.args.types)).toBe(
+      "public_channel,private_channel,mpim,im",
+    );
+    const first = calls.find(
+      (c) => c.slug === "SLACK_FETCH_CONVERSATION_HISTORY",
+    );
+    expect(text(first?.args.oldest)).toBe("0.000000");
+    const parsed = slackCheckpoint.parse(page.checkpoint);
+    expect(parsed.pass?.channels).toEqual(["C1", "G9", "D7"]);
+    expect(parsed.pass?.dms).toEqual({ D7: "U1" });
+    expect(parsed.pass?.names.G9).toBe("Group DM: ada, sam");
+
+    page = await slackAdapter.fetchPage({
+      ...input,
+      checkpoint: page.checkpoint,
+    });
+    page = await slackAdapter.fetchPage({
+      ...input,
+      checkpoint: page.checkpoint,
+    });
+    expect(page.passCompleted).toBe(true);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.title).toBe(
+      "DM with Sam Author <sam@acme.example>: hi",
+    );
+    expect(page.items[0]?.metadata.channel).toBe(
+      "DM with Sam Author <sam@acme.example>",
+    );
   });
 });
