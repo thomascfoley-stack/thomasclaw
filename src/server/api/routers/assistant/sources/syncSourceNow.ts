@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { requireSyncable } from "~/server/assistant/sources/manage";
-import { syncSource } from "~/server/assistant/sources/sync-runner";
+import { syncSourceChained } from "~/server/assistant/sources/continue";
 import { assistantProcedure } from "../assistant-procedure";
 import { FIRST_SYNC_BUDGET_MS } from "./enableSource";
 import { sourceIdInput } from "./sourceId.schema";
@@ -15,7 +15,7 @@ export const syncSourceNow = assistantProcedure
       input.sourceId,
     );
     after(() =>
-      syncSource({
+      syncSourceChained({
         sourceId,
         trigger: "manual",
         deadlineAt: Date.now() + FIRST_SYNC_BUDGET_MS,

@@ -4,7 +4,8 @@ import { hydraCollectionFor } from "~/server/clients/hydradb";
 import { canUseAssistantBrief } from "~/server/assistant/access";
 import { purgeCompanyCopies, sweepCompanyCopies } from "./company-share";
 import { kindInfo, sourceKind } from "./kinds";
-import { processPendingDeletes, syncSource } from "./sync-runner";
+import { syncSourceChained } from "./continue";
+import { processPendingDeletes } from "./sync-runner";
 
 const MAX_SOURCES_PER_TICK = 50;
 // Sources of people the Assistant gate leaves out are never synced, so they
@@ -81,7 +82,9 @@ export async function syncDueAssistantSources(
   for (const source of active) {
     if (Date.now() > startBy) break;
     try {
-      const outcome = await syncSource({
+      // A run that stops mid-import hands on to the next one (continue.ts),
+      // so a long backfill doesn't wait a day per slice.
+      const outcome = await syncSourceChained({
         sourceId: source.id,
         trigger: "cron",
         deadlineAt: Math.min(Date.now() + PER_SOURCE_BUDGET_MS, hardDeadline),

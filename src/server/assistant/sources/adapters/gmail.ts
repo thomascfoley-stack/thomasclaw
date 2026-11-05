@@ -7,7 +7,7 @@ import {
   peopleTag,
 } from "~/server/knowledge/people";
 import { boundText } from "../ids";
-import type { SourceExclusions } from "../sources.schema";
+import { backfillSinceMs, type SourceExclusions } from "../sources.schema";
 import type { SourceAdapter, SourceItem, SourcePage } from "./types";
 
 const PAGE_SIZE = 25;
@@ -168,8 +168,12 @@ export function normalizeGmailMessage(
   // the same way here as in a calendar invite or a chat turn.
   const fromPeople = parseAddressList(value.sender);
   const toPeople = parseAddressList(value.to);
-  const from = fromPeople.length > 0 ? formatPeople(fromPeople) : (value.sender ?? "").trim();
-  const to = toPeople.length > 0 ? formatPeople(toPeople) : (value.to ?? "").trim();
+  const from =
+    fromPeople.length > 0
+      ? formatPeople(fromPeople)
+      : (value.sender ?? "").trim();
+  const to =
+    toPeople.length > 0 ? formatPeople(toPeople) : (value.to ?? "").trim();
   const header = [
     from ? `From: ${from}` : null,
     to ? `To: ${to}` : null,
@@ -225,7 +229,6 @@ export const gmailAdapter: SourceAdapter = {
       : initialCheckpoint;
     const notices: string[] = [];
     const deletedExternalIds: string[] = [];
-    const nowSeconds = Math.floor(input.now.getTime() / 1000);
 
     if (!checkpoint.pass) {
       if (checkpoint.historyId) {
@@ -266,7 +269,10 @@ export const gmailAdapter: SourceAdapter = {
         }
       }
       const since =
-        checkpoint.since ?? nowSeconds - input.backfillDays * 24 * 60 * 60;
+        checkpoint.since ??
+        Math.floor(
+          backfillSinceMs(input.now.getTime(), input.backfillDays) / 1000,
+        );
       checkpoint = {
         ...checkpoint,
         pass: { since, startedAt: input.now.getTime(), pageToken: null },

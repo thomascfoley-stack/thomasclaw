@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { setSourceCompanyShare } from "~/server/assistant/sources/manage";
-import { syncSource } from "~/server/assistant/sources/sync-runner";
+import { syncSourceChained } from "~/server/assistant/sources/continue";
 import { assistantProcedure } from "../assistant-procedure";
 import { FIRST_SYNC_BUDGET_MS } from "./enableSource";
 import {
@@ -23,7 +23,7 @@ export const setCompanyShare = assistantProcedure
     );
     if (result.syncNow) {
       after(() =>
-        syncSource({
+        syncSourceChained({
           sourceId: input.sourceId,
           trigger: "manual",
           deadlineAt: Date.now() + FIRST_SYNC_BUDGET_MS,

@@ -36,8 +36,13 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
+import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import type { SourceKind } from "~/server/assistant/sources/kinds";
+import {
+  ALL_TIME_BACKFILL,
+  backfillLabel,
+} from "~/server/assistant/sources/sources.schema";
 import {
   enableSourceFormInput,
   splitEntries,
@@ -45,7 +50,7 @@ import {
 } from "./enable-source-dialog.schema";
 import { SlackChannelPicker } from "./slack-channel-picker";
 
-const BACKFILL_OPTIONS = [7, 14, 30, 90] as const;
+const BACKFILL_OPTIONS = [ALL_TIME_BACKFILL, 7, 14, 30, 90] as const;
 
 export function EnableSourceDialog({
   connectedAccountId,
@@ -67,10 +72,11 @@ export function EnableSourceDialog({
   const form = useForm<EnableSourceFormInput>({
     resolver: zodResolver(enableSourceFormInput),
     defaultValues: {
-      backfillDays: 7,
+      backfillDays: ALL_TIME_BACKFILL,
       labels: isGmail ? "CATEGORY_PROMOTIONS\nCATEGORY_SOCIAL" : "",
       senders: "",
       channels: [],
+      allConversations: isSlack,
     },
   });
   const enable = trpc.assistant.sources.enable.useMutation({
@@ -81,7 +87,8 @@ export function EnableSourceDialog({
   });
 
   const onSubmit = async (values: EnableSourceFormInput) => {
-    if (isSlack && values.channels.length === 0) {
+    const everything = isSlack && values.allConversations;
+    if (isSlack && !everything && values.channels.length === 0) {
       form.setError("channels", { message: "Pick at least one channel." });
       return;
     }
@@ -93,7 +100,8 @@ export function EnableSourceDialog({
         exclusions: {
           labels: splitEntries(values.labels),
           senders: splitEntries(values.senders),
-          channels: isSlack ? values.channels : [],
+          channels: isSlack && !everything ? values.channels : [],
+          ...(everything ? { allConversations: true } : {}),
         },
       });
       showSuccessToast(
@@ -117,8 +125,9 @@ export function EnableSourceDialog({
         <DialogHeader>
           <DialogTitle>Monitor {label}</DialogTitle>
           <DialogDescription>
-            A bounded historical import runs first, then each sync reads only
-            what changed. You can pause or remove it at any time.
+            A historical import runs first, then each sync reads only what
+            changed. A long import keeps going in the background until it is
+            done. You can pause or remove it at any time.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -144,7 +153,7 @@ export function EnableSourceDialog({
                     <SelectContent>
                       {BACKFILL_OPTIONS.map((days) => (
                         <SelectItem key={days} value={String(days)}>
-                          Last {days} days
+                          {backfillLabel(days)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -197,6 +206,30 @@ export function EnableSourceDialog({
             {isSlack ? (
               <FormField
                 control={form.control}
+                name="allConversations"
+                render={({ field }) => (
+                  <FormItem className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <FormLabel>All conversations</FormLabel>
+                      <FormDescription>
+                        Every channel, private channel, group DM and DM this
+                        connection can read. A source with direct messages stays
+                        private.
+                      </FormDescription>
+                    </div>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+            ) : null}
+            {isSlack && !form.watch("allConversations") ? (
+              <FormField
+                control={form.control}
                 name="channels"
                 render={({ field }) => (
                   <FormItem>
@@ -209,7 +242,7 @@ export function EnableSourceDialog({
                       />
                     </FormControl>
                     <FormDescription>
-                      Only these channels are read. Direct messages never are.
+                      Only these channels are read.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

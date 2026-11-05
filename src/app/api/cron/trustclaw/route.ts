@@ -8,6 +8,7 @@ import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/c
 import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
 import { syncDueAssistantSources } from "~/server/assistant/sources/sync-due";
+import { backfillDueTurns } from "~/server/api/routers/trustclaw/turn-backfill";
 import {
   dispatchCronQueue,
   sweepLookaheadMs,
@@ -249,6 +250,15 @@ export async function GET(request: Request) {
   after(() =>
     syncDueAssistantSources(
       now,
+      startedAt + KNOWLEDGE_SYNC_START_BY_MS,
+      startedAt + ASSISTANT_SYNC_HARD_DEADLINE_MS,
+    ),
+  );
+
+  // Chat history from before live turn recording, copied into HydraDB once
+  // per instance; a pass that runs out of time continues through QStash.
+  after(() =>
+    backfillDueTurns(
       startedAt + KNOWLEDGE_SYNC_START_BY_MS,
       startedAt + ASSISTANT_SYNC_HARD_DEADLINE_MS,
     ),

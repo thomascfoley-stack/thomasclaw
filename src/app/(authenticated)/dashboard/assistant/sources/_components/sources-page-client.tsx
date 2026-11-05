@@ -6,6 +6,7 @@ import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
+import { ChatHistoryCard } from "./chat-history-card";
 import { InventoryList } from "./inventory-list";
 import { InventoryListSkeleton } from "./inventory-list.skeleton";
 import { SourceCard } from "./source-card";
@@ -114,6 +115,7 @@ export function SourcesPageClient() {
             ))}
           </div>
         )}
+        <ChatHistoryCard />
       </section>
 
       <section className="space-y-3">

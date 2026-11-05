@@ -3,6 +3,7 @@ import { z } from "zod";
 import { SourceReadError, type ReadArgument } from "../composio-reader";
 import { normalizeEmail, peopleTag } from "~/server/knowledge/people";
 import { boundText } from "../ids";
+import { backfillSinceMs } from "../sources.schema";
 import type { SourceAdapter, SourceItem, SourcePage } from "./types";
 
 const PAGE_SIZE = 100;
@@ -183,10 +184,9 @@ export const googleCalendarAdapter: SourceAdapter = {
         }
       : {
           calendarId: "primary",
-          timeMin: now
-            .clone()
-            .subtract(input.backfillDays, "days")
-            .toISOString(),
+          timeMin: new Date(
+            backfillSinceMs(input.now.getTime(), input.backfillDays),
+          ).toISOString(),
           timeMax: now.clone().add(LOOKAHEAD_DAYS, "days").toISOString(),
           timeZone: input.timezone,
           singleEvents: true,

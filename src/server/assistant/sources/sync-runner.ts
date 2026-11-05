@@ -49,6 +49,9 @@ export type SyncOutcome =
       failed: number;
       shared: number;
       more: boolean;
+      // Pages whose checkpoint was saved: progress even when a page held
+      // nothing new (a skipped channel, an all-unchanged page).
+      pages: number;
       error: string | null;
     };
 
@@ -380,6 +383,7 @@ export async function syncSource(params: {
   const notices: string[] = [];
   let error: string | null = null;
   let more = false;
+  let pages = 0;
   let leaseLost = false;
   let revoked = false;
   // Copies the company brain didn't confirm: the checkpoint stayed before
@@ -406,7 +410,10 @@ export async function syncSource(params: {
     writer = await companyWriterFor({
       id: source.id,
       kind: source.kind,
-      shareWithCompany: source.shareWithCompany,
+      // A Slack source that reads direct messages never copies anything to
+      // the company brain, whatever the switch says.
+      shareWithCompany:
+        source.shareWithCompany && exclusions.allConversations !== true,
       userId: source.instance.userId,
     });
     // Copies are removed through the owner's membership while they share;
@@ -587,6 +594,7 @@ export async function syncSource(params: {
         leaseLost = true;
         break;
       }
+      pages += 1;
       checkpoint = page.checkpoint;
       if (page.passCompleted) passCompleted = true;
       if (!page.hasMore) break;
@@ -666,5 +674,5 @@ export async function syncSource(params: {
   }
   if (writer) await logCompanyShareRun(writer, counts.shared);
 
-  return { status, runId: run.id, ...counts, more, error };
+  return { status, runId: run.id, ...counts, more, pages, error };
 }

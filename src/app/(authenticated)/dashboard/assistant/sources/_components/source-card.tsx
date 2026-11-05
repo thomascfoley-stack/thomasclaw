@@ -1,6 +1,13 @@
 "use client";
 
-import { Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import {
+  History,
+  MessagesSquare,
+  Pause,
+  Play,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import dayjs from "~/lib/dayjs";
 import { trpc, type RouterOutputs } from "~/clients/trpc";
 import {
@@ -29,6 +36,10 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { Spinner } from "~/components/ui/spinner";
+import {
+  ALL_TIME_BACKFILL,
+  backfillLabel,
+} from "~/server/assistant/sources/sources.schema";
 import { CompanyShareSwitch } from "./company-share-switch";
 
 type Source = RouterOutputs["assistant"]["sources"]["list"]["sources"][number];
@@ -83,11 +94,17 @@ export function SourceCard({
   const remove = trpc.assistant.sources.remove.useMutation({
     onSuccess: invalidate,
   });
+  const update = trpc.assistant.sources.update.useMutation({
+    onSuccess: invalidate,
+  });
   const busy =
+    update.isPending ||
     syncNow.isPending ||
     pause.isPending ||
     resume.isPending ||
     remove.isPending;
+
+  const canWiden = source.status === "active" || source.status === "paused";
 
   const act = async <T,>(work: () => Promise<T>, success: string) => {
     try {
@@ -129,7 +146,7 @@ export function SourceCard({
           </dd>
           <dt className="text-muted-foreground">History</dt>
           <dd>
-            Last {source.backfillDays} days
+            {backfillLabel(source.backfillDays)}
             {source.backfillCompletedAt
               ? ""
               : source.status === "active"
@@ -144,7 +161,12 @@ export function SourceCard({
               </dd>
             </>
           ) : null}
-          {source.exclusions.channels.length > 0 ? (
+          {source.exclusions.allConversations ? (
+            <>
+              <dt className="text-muted-foreground">Conversations</dt>
+              <dd>All, including DMs</dd>
+            </>
+          ) : source.exclusions.channels.length > 0 ? (
             <>
               <dt className="text-muted-foreground">Channels</dt>
               <dd>{source.exclusions.channels.length} selected</dd>
@@ -243,6 +265,54 @@ export function SourceCard({
           >
             <Play aria-hidden="true" className="size-4" />
             Resume
+          </Button>
+        ) : null}
+        {canWiden && source.backfillDays !== ALL_TIME_BACKFILL ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-9"
+            disabled={busy}
+            onClick={() =>
+              void act(
+                () =>
+                  update.mutateAsync({
+                    sourceId: source.id,
+                    backfillDays: ALL_TIME_BACKFILL,
+                  }),
+                "Importing all history. It keeps going in the background until it is done.",
+              )
+            }
+          >
+            <History aria-hidden="true" className="size-4" />
+            Import all history
+          </Button>
+        ) : null}
+        {canWiden &&
+        source.kind === "slack_channel_history" &&
+        !source.exclusions.allConversations &&
+        !source.shareWithCompany ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-9"
+            disabled={busy}
+            onClick={() =>
+              void act(
+                () =>
+                  update.mutateAsync({
+                    sourceId: source.id,
+                    exclusions: {
+                      ...source.exclusions,
+                      allConversations: true,
+                    },
+                  }),
+                "Reading every conversation, DMs included.",
+              )
+            }
+          >
+            <MessagesSquare aria-hidden="true" className="size-4" />
+            Include all conversations
           </Button>
         ) : null}
         <AlertDialog>

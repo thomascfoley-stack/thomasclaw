@@ -74,9 +74,10 @@ export const SOURCE_KINDS: Record<SourceKind, SourceKindInfo> = {
     toolkitSlug: "slack",
     label: "Slack channel history",
     description:
-      "Messages in the channels you pick, one document per thread (root plus replies), with authors resolved to name and email where the workspace allows.",
+      "Messages in the channels you pick, or every conversation including direct and group messages, one document per thread (root plus replies), with authors resolved to name and email where the workspace allows.",
     bounds: [
-      "Channels only, chosen when enabling; direct messages are never read.",
+      "Either the channels chosen when enabling, or all conversations: every channel, private channel, group DM and DM the connection can read.",
+      "A source that includes direct messages stays private and can't be shared with the company brain.",
       "Thread replies are read with their root; replies to threads older than a day are only picked up when the root is re-read.",
       "Deleted messages are not detected; edits within the last day are.",
       "Files are named, never downloaded.",

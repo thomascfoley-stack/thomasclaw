@@ -28,6 +28,9 @@ vi.mock("./sync-runner", () => ({
   processPendingDeletes: vi.fn(),
   syncSource: mocks.syncSource,
 }));
+vi.mock("./continue", () => ({
+  syncSourceChained: mocks.syncSource,
+}));
 
 import {
   isSourceDue,

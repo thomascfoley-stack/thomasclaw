@@ -1,4 +1,5 @@
 import { router } from "~/server/api/trpc";
+import { chatHistory, importChatHistory } from "./chatHistory";
 import { enableSource } from "./enableSource";
 import { getInventory } from "./getInventory";
 import { listSlackChannels } from "./listSlackChannels";
@@ -21,4 +22,6 @@ export const sourcesRouter = router({
   syncNow: syncSourceNow,
   remove: removeSource,
   setCompanyShare,
+  chatHistory,
+  importChatHistory,
 });

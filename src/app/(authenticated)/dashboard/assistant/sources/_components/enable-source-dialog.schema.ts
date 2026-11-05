@@ -9,6 +9,8 @@ export const enableSourceFormInput = z.object({
   labels: z.string().max(2000),
   senders: z.string().max(5000),
   channels: z.array(z.string().trim().min(1).max(64)).max(100),
+  // Slack: every conversation, direct and group messages included.
+  allConversations: z.boolean(),
 });
 export type EnableSourceFormInput = z.infer<typeof enableSourceFormInput>;
 

@@ -7,6 +7,7 @@ import {
   peopleTag,
 } from "~/server/knowledge/people";
 import { boundText } from "../ids";
+import { backfillSinceMs } from "../sources.schema";
 import type { SourceAdapter, SourceItem, SourcePage } from "./types";
 
 // One document per thread root (a message without replies is a thread of
@@ -16,6 +17,10 @@ const PAGE_SIZE = 50;
 const THREAD_LIMIT = 200;
 const CHANNEL_LIST_LIMIT = 1000;
 const CHANNEL_LIST_PAGES = 3;
+// "All conversations" lists every channel, DM and group DM the connection
+// can see, up to this many.
+const ALL_CONVERSATIONS_PAGES = 5;
+const MAX_PASS_CHANNELS = 5000;
 const USER_LOOKUPS_PER_PAGE = 40;
 // A pass re-reads this much before its own start so edits and replies on
 // recent threads are picked up.
@@ -88,6 +93,10 @@ export const channelList = z.object({
           is_archived: z.boolean().nullish(),
           is_member: z.boolean().nullish(),
           num_members: z.number().int().nullish(),
+          // Direct messages: the other person's user id.
+          is_im: z.boolean().nullish(),
+          is_mpim: z.boolean().nullish(),
+          user: z.string().max(40).nullish(),
         })
         .nullable()
         .catch(null),
@@ -137,8 +146,11 @@ export const slackCheckpoint = z.object({
     .object({
       since: z.number().int(),
       startedAt: z.number().int(),
-      channels: z.array(z.string().max(64)).max(100),
+      channels: z.array(z.string().max(64)).max(MAX_PASS_CHANNELS),
       names: z.record(z.string().max(64), z.string().max(200)),
+      // Direct-message channel id -> the other person's user id, so the
+      // document can say who the conversation was with.
+      dms: z.record(z.string().max(64), z.string().max(40)).default({}),
       index: z.number().int().nonnegative(),
       cursor: z.string().max(4000).nullable(),
     })
@@ -304,14 +316,16 @@ export function normalizeSlackThread(params: {
   authors: ReadonlyMap<string, SlackAuthor>;
   channelNames: Readonly<Record<string, string>>;
   timezone: string;
+  // Set for direct and group messages ("DM with Ada <ada@x.com>").
+  channelLabel?: string;
 }): SourceItem {
   const { root, channelId } = params;
   const rootAuthor = describeAuthor(root.user, root, params.authors);
   const emails: string[] = [];
   if (rootAuthor.email) emails.push(rootAuthor.email);
-  const channelLabel = params.channelName
-    ? `#${params.channelName}`
-    : `#${channelId}`;
+  const channelLabel =
+    params.channelLabel ??
+    (params.channelName ? `#${params.channelName}` : `#${channelId}`);
   const rootText = renderSlackText(
     root.text ?? "",
     params.authors,
@@ -397,6 +411,69 @@ async function loadChannelNames(
   return names;
 }
 
+const GROUP_DM_PREFIX = "Group DM";
+
+// Slack names a group DM "mpdm-ada--grace--linus-1".
+export function groupDmLabel(name: string): string {
+  const members = name
+    .replace(/^mpdm-/, "")
+    .replace(/-\d+$/, "")
+    .split("--")
+    .filter((member) => member.length > 0);
+  return members.length > 0
+    ? `${GROUP_DM_PREFIX}: ${members.join(", ")}`
+    : `${GROUP_DM_PREFIX} ${name}`;
+}
+
+// Every conversation the connection can see: public and private channels
+// (archived included), group DMs and DMs. Channels the user can't read are
+// skipped per page with a notice, never fatal.
+export async function listAllConversations(
+  reader: SourceReader,
+  notices: string[],
+): Promise<{
+  channels: string[];
+  names: Record<string, string>;
+  dms: Record<string, string>;
+}> {
+  const channels: string[] = [];
+  const names: Record<string, string> = {};
+  const dms: Record<string, string> = {};
+  let cursor: string | null = null;
+  for (let page = 0; page < ALL_CONVERSATIONS_PAGES; page += 1) {
+    const listing = await reader.execute<ChannelList>(
+      "SLACK_LIST_ALL_CHANNELS",
+      {
+        types: "public_channel,private_channel,mpim,im",
+        exclude_archived: false,
+        limit: CHANNEL_LIST_LIMIT,
+        ...(cursor ? { cursor } : {}),
+      },
+      channelList,
+    );
+    for (const channel of listing.channels ?? []) {
+      if (!channel || names[channel.id] !== undefined) continue;
+      if (dms[channel.id] !== undefined) continue;
+      if (channels.length >= MAX_PASS_CHANNELS) break;
+      channels.push(channel.id);
+      if (channel.is_im && channel.user) {
+        dms[channel.id] = channel.user;
+      } else if (channel.name) {
+        names[channel.id] = channel.is_mpim
+          ? groupDmLabel(channel.name)
+          : channel.name;
+      }
+    }
+    cursor = nextCursor(listing.response_metadata?.next_cursor);
+    if (!cursor || channels.length >= MAX_PASS_CHANNELS) break;
+  }
+  if (cursor)
+    notices.push(
+      `The workspace lists more than ${channels.length} conversations; the rest are read on a later pass.`,
+    );
+  return { channels, names, dms };
+}
+
 function completedPage(
   checkpoint: SlackCheckpoint,
   items: SourceItem[],
@@ -427,7 +504,27 @@ export const slackAdapter: SourceAdapter = {
       ? parsed.data
       : initialCheckpoint;
     const notices: string[] = [];
-    const nowSeconds = Math.floor(input.now.getTime() / 1000);
+
+    if (!checkpoint.pass && input.exclusions.allConversations) {
+      const listed = await listAllConversations(input.reader, notices);
+      const since =
+        checkpoint.since ??
+        Math.floor(
+          backfillSinceMs(input.now.getTime(), input.backfillDays) / 1000,
+        );
+      checkpoint = {
+        ...checkpoint,
+        pass: {
+          since,
+          startedAt: input.now.getTime(),
+          channels: listed.channels,
+          names: listed.names,
+          dms: listed.dms,
+          index: 0,
+          cursor: null,
+        },
+      };
+    }
 
     if (!checkpoint.pass) {
       const channels = [...new Set(input.exclusions.channels)];
@@ -445,7 +542,10 @@ export const slackAdapter: SourceAdapter = {
       }
       const names = await loadChannelNames(input.reader, new Set(channels));
       const since =
-        checkpoint.since ?? nowSeconds - input.backfillDays * 24 * 60 * 60;
+        checkpoint.since ??
+        Math.floor(
+          backfillSinceMs(input.now.getTime(), input.backfillDays) / 1000,
+        );
       checkpoint = {
         ...checkpoint,
         pass: {
@@ -453,6 +553,7 @@ export const slackAdapter: SourceAdapter = {
           startedAt: input.now.getTime(),
           channels,
           names,
+          dms: {},
           index: 0,
           cursor: null,
         },
@@ -542,7 +643,8 @@ export const slackAdapter: SourceAdapter = {
       });
     }
 
-    const userIds = new Set<string>();
+    const dmPartner = pass.dms[channelId];
+    const userIds = new Set<string>(dmPartner ? [dmPartner] : []);
     for (const thread of threads) {
       if (thread.root.user) userIds.add(thread.root.user);
       for (const reply of thread.replies)
@@ -555,6 +657,11 @@ export const slackAdapter: SourceAdapter = {
           userIds.add(mention[1]!);
     }
     const authors = await resolveAuthors(input.reader, userIds, notices);
+    const channelLabel = dmPartner
+      ? `DM with ${describeAuthor(dmPartner, { ts: "0" }, authors).label}`
+      : channelName.startsWith(GROUP_DM_PREFIX)
+        ? channelName
+        : undefined;
 
     const items = threads.map((thread) =>
       normalizeSlackThread({
@@ -566,6 +673,7 @@ export const slackAdapter: SourceAdapter = {
         authors,
         channelNames: pass.names,
         timezone: input.timezone,
+        ...(channelLabel ? { channelLabel } : {}),
       }),
     );
 
