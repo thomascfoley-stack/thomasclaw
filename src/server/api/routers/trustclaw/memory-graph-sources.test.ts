@@ -2,20 +2,25 @@ import { describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   assistantSourceRecord: { findMany: vi.fn() },
+  knowledgeSource: { findMany: vi.fn() },
 }));
 vi.mock("~/server/clients/db", () => ({ db }));
 
 import {
   assistantRecordId,
+  knowledgeSourceId,
   lookupAssistantRecordKinds,
+  lookupKnowledgeSourceKinds,
   sourceKindForAssistantKind,
   sourceKindForDocumentType,
   sourceKindForId,
+  sourceKindForKnowledgeSource,
   sourceKindForProvider,
   unknownChunkShapes,
 } from "./memory-graph-sources";
 
 const RECORD = `asrc_${"a1".repeat(16)}`;
+const APP_SOURCE = `ksapp_${"b2".repeat(16)}`;
 
 describe("memory graph sources", () => {
   it("reads the kind from the ids we mint, chunk suffix or not", () => {
@@ -71,5 +76,19 @@ describe("memory graph sources", () => {
     expect(summary).toBe(
       "4 knowledge relations with no known source; chunk ids: <id> (5 parts, 36 chars) x2, policy (4 parts, 19 chars) x1, (no chunk id) x1",
     );
+  });
+
+  it("files knowledge sources under their app, links under files", async () => {
+    expect(knowledgeSourceId(`${APP_SOURCE}_chunk_4`)).toBe(APP_SOURCE);
+    expect(knowledgeSourceId("ksurl_short")).toBeNull();
+    expect(sourceKindForId(`ksurl_${"c3".repeat(16)}_0`)).toBe("file");
+    expect(sourceKindForKnowledgeSource("app", "gmail")).toBe("mail");
+    expect(sourceKindForKnowledgeSource("app", "notion")).toBe("file");
+    expect(sourceKindForKnowledgeSource("url", null)).toBe("file");
+    db.knowledgeSource.findMany.mockResolvedValueOnce([
+      { hydraId: APP_SOURCE, kind: "app", appType: "slack" },
+    ]);
+    const kinds = await lookupKnowledgeSourceKinds("inst", [APP_SOURCE]);
+    expect(kinds.get(APP_SOURCE)).toBe("slack");
   });
 });
