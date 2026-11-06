@@ -14,6 +14,8 @@ import {
   isValidUsernameChars,
 } from "~/lib/username";
 import { getRedis, isRedisConfigured } from "./clients/redis";
+import { mcpOAuthAfterHook, mcpOAuthBeforeHook } from "./mcp/oauth-hooks";
+import { mcpOAuthPlugin } from "./mcp/oauth-plugin";
 import {
   decideAccountLink,
   decideSignIn,
@@ -195,6 +197,24 @@ function inviteCodeValid(supplied: string): boolean {
 
 // The one client allowed to start the device flow: the ThomasClaw app.
 export const MOBILE_CLIENT_ID = "trustclaw-mobile";
+
+// The sign-in gate for paths that hold a user but create no session: the MCP
+// connector's consent screen and every request its tokens make. A user who
+// could no longer sign in can no longer use a token either.
+export function userPassesSignInGate(user: {
+  email: string | null;
+  emailVerified: boolean;
+}): boolean {
+  return decideSignIn({
+    email: user.email,
+    emailVerified: user.emailVerified,
+    path: null,
+    ssoOnly,
+    gateActive,
+    lock,
+    gate,
+  }).allowed;
+}
 
 // OAuth provider tokens (Google access/refresh/id) are secrets - encrypt them
 // at rest with the same AES-256-GCM envelope as the API keys. The app never
@@ -433,8 +453,16 @@ export const auth = betterAuth({
     // ...and sends that token as `Authorization: Bearer`, which this turns
     // into the session cookie for getSession (tRPC, /api/chat).
     bearer(),
+    // The MCP connector's OAuth server (claude.ai custom connectors): client
+    // registration and tokens for /api/mcp. Codes come only from the consent
+    // screen at /oauth/authorize; see src/server/mcp/.
+    mcpOAuthPlugin(),
     nextCookies(),
   ],
+  hooks: {
+    before: mcpOAuthBeforeHook,
+    after: mcpOAuthAfterHook,
+  },
   session: {
     expiresIn: 30 * 24 * 60 * 60,
     updateAge: 24 * 60 * 60,
@@ -457,6 +485,15 @@ export const auth = betterAuth({
       "/request-password-reset": {
         window: 900,
         max: 3,
+      },
+      // Open to anyone on the internet (RFC 7591 registration, token calls).
+      "/mcp/register": {
+        window: 60,
+        max: 10,
+      },
+      "/mcp/token": {
+        window: 60,
+        max: 30,
       },
     },
     ...redisRateLimitStorage,

@@ -36,7 +36,8 @@
     "**/*.tsx",
     "**/*.cjs",
     "**/*.js",
-    ".next/types/**/*.ts"
+    ".next/types/**/*.ts",
+    "src/app/.well-known/**/*.ts"
   ],
   "exclude": ["node_modules", "generated", "eslint-rules", "cli", "mobile"]
 }

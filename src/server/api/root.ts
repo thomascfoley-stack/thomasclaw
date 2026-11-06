@@ -6,6 +6,7 @@ import { radarRouter } from "./routers/radar";
 import { assistantRouter } from "./routers/assistant";
 import { officeRouter } from "./routers/office";
 import { sdrRouter } from "./routers/sdr";
+import { mcpRouter } from "./routers/mcp";
 
 export const appRouter = router({
   health: healthRouter,
@@ -15,6 +16,7 @@ export const appRouter = router({
   assistant: assistantRouter,
   office: officeRouter,
   sdr: sdrRouter,
+  mcp: mcpRouter,
 });
 
 export type AppRouter = typeof appRouter;
