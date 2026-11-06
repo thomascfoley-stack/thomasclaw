@@ -19,6 +19,7 @@ function outcome(over: Partial<Extract<SyncOutcome, { runId: string }>>) {
     shared: 0,
     more: true,
     pages: 1,
+    retryAfterMs: null,
     error: null,
     ...over,
   } as SyncOutcome;
@@ -41,5 +42,11 @@ describe("shouldContinue", () => {
     ).toBe(false);
     expect(shouldContinue(outcome({ pages: 0 }), 0)).toBe(false);
     expect(shouldContinue(outcome({}), MAX_CHAIN_HOPS)).toBe(false);
+  });
+
+  it("goes on after a rate limit even when no page was saved", () => {
+    expect(shouldContinue(outcome({ pages: 0, retryAfterMs: 60_000 }), 2)).toBe(
+      true,
+    );
   });
 });

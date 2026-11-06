@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import {
   SourceReadError,
@@ -8,6 +8,7 @@ import {
 import {
   groupDmLabel,
   normalizeSlackThread,
+  slackPacing,
   renderSlackText,
   slackAdapter,
   slackCheckpoint,
@@ -15,6 +16,11 @@ import {
 } from "./slack";
 
 type Call = { slug: string; args: Record<string, ReadArgument> };
+
+beforeEach(() => {
+  slackPacing.minGapMs = 0;
+  slackPacing.rateLimitWaitsMs = [];
+});
 
 function text(value: ReadArgument | undefined): string {
   return typeof value === "string" ? value : JSON.stringify(value);
@@ -167,7 +173,7 @@ describe("slackAdapter.fetchPage", () => {
     expect(page.notices.join(" ")).toMatch(/No Slack channels/);
   });
 
-  it("starts a pass: names channels, reads history from the backfill window, resolves authors and threads", async () => {
+  it("starts a pass: names channels, reads history from the backfill window, queues threads and reads them on the next page", async () => {
     const { reader, calls } = fakeReader({
       SLACK_LIST_ALL_CHANNELS: channels,
       SLACK_FETCH_CONVERSATION_HISTORY: {
@@ -215,19 +221,10 @@ describe("slackAdapter.fetchPage", () => {
       calls.filter(
         (c) => c.slug === "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION",
       ),
-    ).toHaveLength(1);
-    expect(
-      calls
-        .filter((c) => c.slug === "SLACK_FIND_USERS")
-        .map((c) => c.args.search_query)
-        .sort(),
-    ).toEqual(["U1", "U2"]);
+    ).toHaveLength(0);
     expect(page.items.map((item) => item.externalId)).toEqual([
-      "C1:1792536000.000100",
       "C1:1792536001.000100",
     ]);
-    expect(page.items[0]!.text).toContain("jane <jane@x.io>: On it");
-    expect(page.items[0]!.metadata.people).toBe("sam@acme.example,jane@x.io");
     expect(page.hasMore).toBe(true);
     expect(page.passCompleted).toBe(false);
     const checkpoint = slackCheckpoint.parse(page.checkpoint);
@@ -237,9 +234,73 @@ describe("slackAdapter.fetchPage", () => {
       channels: ["C1"],
       names: { C1: "sales" },
       dms: {},
+      threads: { channel: "C1", ts: ["1792536000.000100"] },
       index: 0,
       cursor: "cur2",
     });
+
+    const next = await slackAdapter.fetchPage({
+      ...base,
+      reader,
+      checkpoint: page.checkpoint,
+    });
+    expect(
+      calls.filter(
+        (c) => c.slug === "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION",
+      ),
+    ).toHaveLength(1);
+    expect(
+      calls
+        .filter((c) => c.slug === "SLACK_FIND_USERS")
+        .map((c) => c.args.search_query)
+        .sort(),
+    ).toEqual(["U1", "U2"]);
+    expect(next.items.map((item) => item.externalId)).toEqual([
+      "C1:1792536000.000100",
+    ]);
+    expect(next.items[0]!.text).toContain("jane <jane@x.io>: On it");
+    expect(next.items[0]!.metadata.people).toBe("sam@acme.example,jane@x.io");
+    const after = slackCheckpoint.parse(next.checkpoint);
+    expect(after.pass?.threads).toBeNull();
+    expect(after.pass?.cursor).toBe("cur2");
+  });
+
+  it("keeps the threads it read when Slack rate-limits the rest", async () => {
+    let threadCalls = 0;
+    const { reader } = fakeReader({
+      SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION: (args) => {
+        threadCalls += 1;
+        if (threadCalls > 1)
+          throw new SourceReadError("ratelimited", "rate_limited");
+        return {
+          messages: [{ ts: text(args.ts), user: "U1", text: "root" }],
+        };
+      },
+      SLACK_FIND_USERS: (args) => users[text(args.search_query)] ?? {},
+    });
+    const page = await slackAdapter.fetchPage({
+      ...base,
+      reader,
+      checkpoint: {
+        v: 1,
+        since: 100,
+        pass: {
+          since: 100,
+          startedAt: now.getTime(),
+          channels: ["C1"],
+          names: { C1: "sales" },
+          threads: { channel: "C1", ts: ["1.000100", "2.000100", "3.000100"] },
+          index: 1,
+          cursor: null,
+        },
+      },
+    });
+    expect(page.items.map((item) => item.externalId)).toEqual(["C1:1.000100"]);
+    expect(slackCheckpoint.parse(page.checkpoint).pass?.threads).toEqual({
+      channel: "C1",
+      ts: ["2.000100", "3.000100"],
+    });
+    expect(page.passCompleted).toBe(false);
   });
 
   it("caches author lookups across pages of one sync and tolerates unknown users", async () => {
@@ -262,6 +323,7 @@ describe("slackAdapter.fetchPage", () => {
       channels: ["C1", "C2"],
       names: { C1: "sales", C2: "eng" },
       dms: {},
+      threads: null,
       index: 0,
       cursor: null,
     };
@@ -412,5 +474,58 @@ describe("all conversations", () => {
     expect(page.items[0]?.metadata.channel).toBe(
       "DM with Sam Author <sam@acme.example>",
     );
+  });
+});
+
+describe("rate limits", () => {
+  const input = (reader: SourceReader) => ({
+    ...base,
+    reader,
+    checkpoint: {
+      v: 1,
+      since: 100,
+      pass: {
+        since: 100,
+        startedAt: now.getTime(),
+        channels: ["C1", "C2"],
+        names: { C1: "sales", C2: "eng" },
+        index: 0,
+        cursor: null,
+      },
+    },
+  });
+
+  it("never skips a rate-limited channel: the error ends the run so the page is read again", async () => {
+    const { reader } = fakeReader({});
+    const limited: SourceReader = {
+      accountId: reader.accountId,
+      execute: () =>
+        Promise.reject(
+          new SourceReadError(
+            '{"ok":false,"error":"ratelimited"}',
+            "rate_limited",
+          ),
+        ),
+    };
+    await expect(slackAdapter.fetchPage(input(limited))).rejects.toMatchObject({
+      code: "rate_limited",
+    });
+  });
+
+  it("waits out a short limit and retries the same call", async () => {
+    slackPacing.rateLimitWaitsMs = [0];
+    let historyCalls = 0;
+    const { reader } = fakeReader({
+      SLACK_FETCH_CONVERSATION_HISTORY: () => {
+        historyCalls += 1;
+        if (historyCalls === 1)
+          throw new SourceReadError("ratelimited", "rate_limited");
+        return { messages: [{ ts: "1700000000.000100", text: "hello" }] };
+      },
+    });
+    const page = await slackAdapter.fetchPage(input(reader));
+    expect(historyCalls).toBe(2);
+    expect(page.items).toHaveLength(1);
+    expect(slackCheckpoint.parse(page.checkpoint).pass?.index).toBe(1);
   });
 });
