@@ -390,7 +390,7 @@ describe("all conversations", () => {
     const first = calls.find(
       (c) => c.slug === "SLACK_FETCH_CONVERSATION_HISTORY",
     );
-    expect(text(first?.args.oldest)).toBe("0.000000");
+    expect(first?.args.oldest).toBeUndefined();
     const parsed = slackCheckpoint.parse(page.checkpoint);
     expect(parsed.pass?.channels).toEqual(["C1", "G9", "D7"]);
     expect(parsed.pass?.dms).toEqual({ D7: "U1" });
