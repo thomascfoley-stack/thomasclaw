@@ -179,6 +179,11 @@ export const env = createEnv({
     COMPANY_ALLOWED_EMAILS: z.string().optional(),
     COMPANY_NAME: z.string().optional(),
 
+    // The MCP connector (src/server/mcp/): OAuth redirect URIs a client may
+    // register besides claude.ai's callback and loopback addresses (csv of
+    // exact https URLs, e.g. another MCP client's callback).
+    MCP_OAUTH_REDIRECT_URIS: z.string().optional(),
+
     // Stricter auth controls (docs/competitor-radar.md section 6), optional:
     // AUTH_DOMAIN_LOCK="true" disables password sign-up, denies unverified
     //   users and checks Google's hd claim (ignored without ALLOWED_EMAIL_DOMAINS).
@@ -261,6 +266,7 @@ export const env = createEnv({
     COMPANY_EMAIL_DOMAINS: process.env.COMPANY_EMAIL_DOMAINS,
     COMPANY_ALLOWED_EMAILS: process.env.COMPANY_ALLOWED_EMAILS,
     COMPANY_NAME: process.env.COMPANY_NAME,
+    MCP_OAUTH_REDIRECT_URIS: process.env.MCP_OAUTH_REDIRECT_URIS,
     GOOGLE_HOSTED_DOMAIN: process.env.GOOGLE_HOSTED_DOMAIN,
     SDR_ENABLED: process.env.SDR_ENABLED,
     SDR_ALLOWED_EMAILS: process.env.SDR_ALLOWED_EMAILS,
