@@ -204,6 +204,7 @@ export async function updateSource(
     sourceId: string;
     backfillDays?: BackfillDays;
     exclusions?: SourceExclusions;
+    restart?: boolean;
   },
 ): Promise<{ syncNow: boolean }> {
   const source = await ownedSource(userId, input.sourceId);
@@ -223,6 +224,7 @@ export async function updateSource(
   // what is already indexed is skipped as unchanged. The lock is cleared like
   // a pause so a sync in flight can't write its later checkpoint over this.
   const restart =
+    input.restart === true ||
     readsEverything ||
     (input.backfillDays !== undefined &&
       widensBackfill(source.backfillDays, input.backfillDays));
