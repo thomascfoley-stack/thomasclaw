@@ -168,6 +168,57 @@ export function nextCursor(value: string | null | undefined): string | null {
 
 const initialCheckpoint: SlackCheckpoint = { v: 1, since: null, pass: null };
 
+// Slack's per-method limits (about 50 calls a minute for history and
+// replies) are shared by everything using the same app in the workspace.
+// Calls are spaced out, and a limit is waited out briefly before the run
+// gives up; the runner then resumes the same page a minute later, so a
+// limited channel is never skipped. Tests turn the waits off.
+export const slackPacing = {
+  minGapMs: 1_200,
+  rateLimitWaitsMs: [5_000, 15_000] as readonly number[],
+};
+
+const pacedReaders = new WeakMap<SourceReader, SourceReader>();
+const lastCallAt = new WeakMap<SourceReader, number>();
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// One paced reader per sync (keyed by the sync's reader), so the author
+// cache and the spacing carry across its pages.
+export function pacedSlackReader(reader: SourceReader): SourceReader {
+  const existing = pacedReaders.get(reader);
+  if (existing) return existing;
+  const paced: SourceReader = {
+    accountId: reader.accountId,
+    async execute(slug, args, schema) {
+      for (let attempt = 0; ; attempt += 1) {
+        const wait =
+          (lastCallAt.get(reader) ?? 0) + slackPacing.minGapMs - Date.now();
+        if (wait > 0) await sleep(wait);
+        lastCallAt.set(reader, Date.now());
+        try {
+          return await reader.execute(slug, args, schema);
+        } catch (error) {
+          const backoff = slackPacing.rateLimitWaitsMs[attempt];
+          if (
+            error instanceof SourceReadError &&
+            error.code === "rate_limited" &&
+            backoff !== undefined
+          ) {
+            await sleep(backoff);
+            continue;
+          }
+          throw error;
+        }
+      }
+    },
+  };
+  pacedReaders.set(reader, paced);
+  return paced;
+}
+
 export interface SlackAuthor {
   name: string | null;
   email: string | null;
@@ -498,7 +549,8 @@ export const slackAdapter: SourceAdapter = {
   kind: "slack_channel_history",
   toolkitSlug: "slack",
   readSlugs: slackReadSlugs,
-  async fetchPage(input): Promise<SourcePage> {
+  async fetchPage(rawInput): Promise<SourcePage> {
+    const input = { ...rawInput, reader: pacedSlackReader(rawInput.reader) };
     const parsed = slackCheckpoint.safeParse(input.checkpoint);
     let checkpoint: SlackCheckpoint = parsed.success
       ? parsed.data

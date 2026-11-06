@@ -32,6 +32,7 @@ export const SYNC_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 const HYDRA_BATCH = 10;
 const DELETE_BATCH = 50;
 const NEVER_LANDED_AFTER_MS = 15 * 60 * 1000;
+export const RATE_LIMIT_BACKOFF_MS = 60_000;
 export const REVOKED_MESSAGE =
   "The connected account is no longer active for this user. Monitoring stopped and indexed data is being removed.";
 
@@ -52,6 +53,9 @@ export type SyncOutcome =
       // Pages whose checkpoint was saved: progress even when a page held
       // nothing new (a skipped channel, an all-unchanged page).
       pages: number;
+      // Set when the provider rate-limited the run: wait this long before
+      // the next one.
+      retryAfterMs: number | null;
       error: string | null;
     };
 
@@ -383,6 +387,7 @@ export async function syncSource(params: {
   const notices: string[] = [];
   let error: string | null = null;
   let more = false;
+  let rateLimited = false;
   let pages = 0;
   let leaseLost = false;
   let revoked = false;
@@ -608,6 +613,13 @@ export async function syncSource(params: {
       caught.code === "deadline"
     ) {
       more = true;
+    } else if (
+      caught instanceof SourceReadError &&
+      caught.code === "rate_limited"
+    ) {
+      // Nothing is skipped: the page is read again once the limit clears.
+      more = true;
+      rateLimited = true;
     } else {
       error = errorText(caught);
     }
@@ -620,11 +632,15 @@ export async function syncSource(params: {
       ? "partial"
       : "succeeded";
   const runNotes = [
-    ...(more
+    ...(rateLimited
       ? [
-          "Stopped at the time budget with more to read; it continues on the next sync.",
+          "The provider rate-limited this sync; it picks up where it stopped in a minute.",
         ]
-      : []),
+      : more
+        ? [
+            "Stopped at the time budget with more to read; it continues on the next sync.",
+          ]
+        : []),
     ...notices,
   ];
   await db.assistantSyncRun.update({
@@ -674,5 +690,13 @@ export async function syncSource(params: {
   }
   if (writer) await logCompanyShareRun(writer, counts.shared);
 
-  return { status, runId: run.id, ...counts, more, pages, error };
+  return {
+    status,
+    runId: run.id,
+    ...counts,
+    more,
+    pages,
+    retryAfterMs: rateLimited ? RATE_LIMIT_BACKOFF_MS : null,
+    error,
+  };
 }

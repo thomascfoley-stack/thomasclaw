@@ -5,8 +5,17 @@ import { providerEnvelope } from "../brief/provider.schema";
 export type SourceReadErrorCode =
   | "deadline"
   | "rejected"
+  | "rate_limited"
   | "unavailable"
   | "invalid";
+
+// Slack answers `{"ok":false,"error":"ratelimited"}`; other providers say
+// 429 or "too many requests".
+const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
+
+export function isRateLimitMessage(message: string): boolean {
+  return RATE_LIMITED.test(message);
+}
 
 export class SourceReadError extends Error {
   constructor(
@@ -81,19 +90,23 @@ export function createSourceReader(params: {
         ]);
       } catch (error) {
         if (error instanceof SourceReadError) throw error;
+        const message =
+          error instanceof Error ? error.message : "Provider call failed";
         throw new SourceReadError(
-          error instanceof Error ? error.message : "Provider call failed",
-          "unavailable",
+          message,
+          isRateLimitMessage(message) ? "rate_limited" : "unavailable",
         );
       } finally {
         if (timer) clearTimeout(timer);
       }
       if (!response.successful) {
-        throw new SourceReadError(
+        const message =
           typeof response.error === "string" && response.error.length > 0
             ? response.error.slice(0, 500)
-            : "Provider rejected the request",
-          "rejected",
+            : "Provider rejected the request";
+        throw new SourceReadError(
+          message,
+          isRateLimitMessage(message) ? "rate_limited" : "rejected",
         );
       }
       const parsed = providerEnvelope(schema).safeParse(response.data);
