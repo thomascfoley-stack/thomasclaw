@@ -27,6 +27,7 @@ import {
   hydraKnowledgeDownloadUrl,
   hydraKnowledgeStatus,
   hydraQuery,
+  hydraRelationDetails,
   hydraRelations,
   isHydraConfigured,
 } from "./hydradb";
@@ -243,6 +244,54 @@ describe("hydraRelations", () => {
         timestamp: undefined,
       },
       { subject: "e3", predicate: "related_to", object: "S3" },
+    ]);
+  });
+});
+
+describe("hydraRelationDetails", () => {
+  it("keeps entity types, chunk ids and the derived flag", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          relations: [
+            {
+              source: { name: "Ada", type: "person", provider: "" },
+              target: { name: "HydraDB", type: null, provider: "gmail" },
+              chunk_id: "turn_abc_0",
+              relations: [
+                {
+                  canonical_predicate: "works_at",
+                  chunk_id: "asrc_x_1",
+                  synthesized: false,
+                },
+                { raw_predicate: "mentions", chunk_id: null },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    const { relations, truncated } = await hydraRelationDetails({
+      collection: "c1",
+      type: "knowledge",
+      limit: 50,
+      timeoutMs: 30_000,
+    });
+
+    expect(truncated).toBe(false);
+    expect(relations).toMatchObject([
+      {
+        subject: "Ada",
+        object: "HydraDB",
+        predicate: "works_at",
+        subjectType: "person",
+        objectType: undefined,
+        provider: "gmail",
+        chunkId: "asrc_x_1",
+        synthesized: false,
+      },
+      { predicate: "mentions", chunkId: "turn_abc_0" },
     ]);
   });
 });

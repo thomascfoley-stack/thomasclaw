@@ -1,30 +1,70 @@
 import { z } from "zod";
 
 export const getHydraGraphInput = z.object({
-  // How many relation triplets to pull from HydraDB before reducing to the
-  // displayed subgraph. Higher = a truer degree ranking, more latency.
-  limit: z.number().min(1).max(1000).default(200),
+  // Relation groups to pull from each HydraDB corpus (memory, knowledge)
+  // before reducing to the explorer's graph. HydraDB returns newest first.
+  limit: z.number().int().min(100).max(10000).default(4000),
 });
 
 export type GetHydraGraphInput = z.infer<typeof getHydraGraphInput>;
 
-export const hydraGraphNode = z.object({
+// Where evidence came from. "knowledge" is ingested content whose origin the
+// id doesn't tell.
+export const memorySourceKind = z.enum([
+  "memory",
+  "chat",
+  "mail",
+  "calendar",
+  "slack",
+  "meeting",
+  "crm",
+  "file",
+  "activity",
+  "office",
+  "knowledge",
+]);
+
+export type MemorySourceKind = z.infer<typeof memorySourceKind>;
+
+const sourceCount = z.object({ kind: memorySourceKind, count: z.number() });
+
+export const memoryGraphNode = z.object({
   id: z.string(),
   label: z.string(),
-  // Number of relations touching this entity - drives node size and ranking.
+  // HydraDB's entity kind, lowercased ("person", "organization", ...), or
+  // "other" when it gave none.
+  type: z.string(),
+  // Distinct entities this one is related to.
   degree: z.number(),
+  // Pieces of evidence touching it - drives ranking and node size.
+  weight: z.number(),
+  sources: z.array(sourceCount),
+  lastSeen: z.string().nullable(),
 });
 
-export type HydraGraphNode = z.infer<typeof hydraGraphNode>;
+export type MemoryGraphNode = z.infer<typeof memoryGraphNode>;
 
-export const hydraGraphEdge = z.object({
+export const memoryGraphPredicate = z.object({
+  label: z.string(),
+  // The node the relation reads from ("<from> <label> <other>").
+  from: z.string(),
+  count: z.number(),
+});
+
+export const memoryGraphEdge = z.object({
+  id: z.string(),
   source: z.string(),
   target: z.string(),
-  predicate: z.string(),
-  confidence: z.number().optional(),
+  weight: z.number(),
+  predicates: z.array(memoryGraphPredicate),
+  sources: z.array(memorySourceKind),
+  // The best verbatim passage HydraDB kept as evidence, shortened.
+  snippet: z.string().nullable(),
+  confidence: z.number().nullable(),
+  lastSeen: z.string().nullable(),
 });
 
-export type HydraGraphEdge = z.infer<typeof hydraGraphEdge>;
+export type MemoryGraphEdge = z.infer<typeof memoryGraphEdge>;
 
 export const getHydraGraphOutput = z.object({
   // "disabled": the deploy has no HydraDB configured at all.
@@ -32,11 +72,16 @@ export const getHydraGraphOutput = z.object({
   // "ok": HydraDB answered (possibly with an empty graph).
   status: z.enum(["ok", "disabled", "error"]),
   message: z.string().optional(),
-  nodes: z.array(hydraGraphNode),
-  edges: z.array(hydraGraphEdge),
-  // Entities/relations HydraDB holds beyond what's rendered here.
-  totalEntities: z.number(),
-  totalRelations: z.number(),
+  nodes: z.array(memoryGraphNode),
+  edges: z.array(memoryGraphEdge),
+  // Everything HydraDB returned, before the explorer's caps.
+  totals: z.object({
+    entities: z.number(),
+    relations: z.number(),
+    evidence: z.number(),
+  }),
+  types: z.array(z.object({ type: z.string(), count: z.number() })),
+  sources: z.array(sourceCount),
   // HydraDB itself capped the relation list.
   truncated: z.boolean(),
 });

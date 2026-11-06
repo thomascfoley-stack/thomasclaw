@@ -16,6 +16,7 @@ import { getStreamingMessage } from "./getStreamingMessage";
 import { getMemories } from "./getMemories";
 import { deleteMemory } from "./deleteMemory";
 import { getHydraGraph } from "./getHydraGraph";
+import { getMemoryEntity } from "./getMemoryEntity";
 import { getKnowledgeSources } from "./getKnowledgeSources";
 import { uploadKnowledgeFile } from "./uploadKnowledgeFile";
 import { addKnowledgeUrl } from "./addKnowledgeUrl";
@@ -86,6 +87,7 @@ export const trustclawRouter = router({
   getMemories,
   deleteMemory,
   getHydraGraph,
+  getMemoryEntity,
   getKnowledgeSources,
   uploadKnowledgeFile,
   addKnowledgeUrl,

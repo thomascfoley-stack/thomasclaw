@@ -103,7 +103,9 @@ const queryEnvelope = z.object({
 const hydraEntity = z.object({
   entity_id: z.string().optional(),
   name: z.string().default(""),
-  type: z.string().optional(),
+  type: z.string().nullable().optional(),
+  // The connector the evidence came from; "" when it didn't come from one.
+  provider: z.string().nullable().optional(),
 });
 
 const hydraRelationEvidence = z.object({
@@ -113,12 +115,15 @@ const hydraRelationEvidence = z.object({
   confidence: z.number().optional(),
   timestamp: z.string().optional(),
   synthesized: z.boolean().optional(),
+  // The chunk the relation was extracted from.
+  chunk_id: z.string().nullable().optional(),
 });
 
 const hydraTriplet = z.object({
   source: hydraEntity,
   target: hydraEntity,
   relations: z.array(hydraRelationEvidence).default([]),
+  chunk_id: z.string().nullable().optional(),
 });
 
 const relationsEnvelope = z.object({
@@ -174,6 +179,21 @@ export interface HydraRelation {
   context?: string;
   confidence?: number;
   timestamp?: string;
+}
+
+// A relation with what the memory explorer needs on top: the entity kinds,
+// the chunk it was read from and whether HydraDB derived it. Kept apart from
+// HydraRelation, which the hydra_relations tool hands to the model as is.
+export interface HydraRelationDetail extends HydraRelation {
+  // Entity kinds as HydraDB extracted them (e.g. "person", "organization").
+  subjectType?: string;
+  objectType?: string;
+  // The chunk the evidence came from (falls back to the triplet's chunk).
+  chunkId?: string;
+  // Derived by HydraDB (present_in, same_thread, ...), not read from text.
+  synthesized?: boolean;
+  // Connector provider of either entity, when HydraDB names one.
+  provider?: string;
 }
 
 // --- Transport ------------------------------------------------------------
@@ -343,12 +363,15 @@ function entityLabel(e: { name: string; entity_id?: string }): string {
   return "?";
 }
 
-export async function hydraRelations(params: {
+interface RelationsParams {
   sourceId?: string;
   type?: Exclude<HydraCorpus, "all">;
   limit?: number;
   collection?: string;
-}): Promise<{ relations: HydraRelation[]; truncated: boolean }> {
+  timeoutMs?: number;
+}
+
+async function fetchRelationTriplets(params: RelationsParams) {
   const { database } = requireConfig();
   const limit = Math.min(Math.max(1, params.limit ?? 50), HYDRA_MAX_RELATIONS);
 
@@ -361,9 +384,63 @@ export async function hydraRelations(params: {
       type: params.type,
       limit: String(limit),
     },
+    timeoutMs: params.timeoutMs,
   });
 
-  const data = parsed.data ?? { relations: [] };
+  return parsed.data ?? { relations: [], is_truncated: false };
+}
+
+function nonEmpty(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  return trimmed;
+}
+
+export async function hydraRelationDetails(
+  params: RelationsParams,
+): Promise<{ relations: HydraRelationDetail[]; truncated: boolean }> {
+  const data = await fetchRelationTriplets(params);
+
+  const relations: HydraRelationDetail[] = [];
+  for (const t of data.relations) {
+    const base = {
+      subject: entityLabel(t.source),
+      object: entityLabel(t.target),
+      subjectType: nonEmpty(t.source.type),
+      objectType: nonEmpty(t.target.type),
+      provider: nonEmpty(t.source.provider) ?? nonEmpty(t.target.provider),
+    };
+    if (t.relations.length === 0) {
+      relations.push({
+        ...base,
+        predicate: "related_to",
+        chunkId: nonEmpty(t.chunk_id),
+      });
+      continue;
+    }
+    for (const r of t.relations) {
+      relations.push({
+        ...base,
+        predicate: r.canonical_predicate ?? r.raw_predicate ?? "related_to",
+        context: r.context,
+        confidence:
+          r.confidence === undefined
+            ? undefined
+            : Math.round(r.confidence * 100) / 100,
+        timestamp: r.timestamp,
+        chunkId: nonEmpty(r.chunk_id) ?? nonEmpty(t.chunk_id),
+        synthesized: r.synthesized,
+      });
+    }
+  }
+
+  return { relations, truncated: Boolean(data.is_truncated) };
+}
+
+export async function hydraRelations(
+  params: RelationsParams,
+): Promise<{ relations: HydraRelation[]; truncated: boolean }> {
+  const data = await fetchRelationTriplets(params);
 
   const relations: HydraRelation[] = [];
   for (const t of data.relations) {
