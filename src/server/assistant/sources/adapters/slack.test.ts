@@ -528,4 +528,20 @@ describe("rate limits", () => {
     expect(page.items).toHaveLength(1);
     expect(slackCheckpoint.parse(page.checkpoint).pass?.index).toBe(1);
   });
+
+  it("reports a deadline hit while waiting out a limit as the limit", async () => {
+    slackPacing.rateLimitWaitsMs = [0];
+    let calls = 0;
+    const { reader } = fakeReader({
+      SLACK_FETCH_CONVERSATION_HISTORY: () => {
+        calls += 1;
+        if (calls === 1)
+          throw new SourceReadError("ratelimited", "rate_limited");
+        throw new SourceReadError("Out of time", "deadline");
+      },
+    });
+    await expect(slackAdapter.fetchPage(input(reader))).rejects.toMatchObject({
+      code: "rate_limited",
+    });
+  });
 });
