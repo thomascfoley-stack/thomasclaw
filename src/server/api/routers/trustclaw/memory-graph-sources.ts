@@ -1,0 +1,104 @@
+import { db } from "~/server/clients/db";
+import type { MemorySourceKind } from "./getHydraGraph.schema";
+
+// Where a piece of HydraDB evidence came from, worked out from the ids we
+// mint ourselves (`turn_`, `act_`, `ks_`, `asrc_`, ...). Connected-app records
+// (`asrc_<hash>`) don't say their kind in the id, so those are looked up in
+// the Neon ledger, which holds the id and kind but never the content.
+
+const ASSISTANT_RECORD_ID = /^asrc_[0-9a-f]{32}/;
+
+const PREFIX_KINDS: Array<[string, MemorySourceKind]> = [
+  ["mem_", "memory"],
+  ["turn_", "chat"],
+  ["act_", "activity"],
+  ["ks_", "file"],
+  ["office_", "office"],
+  ["gb_", "office"],
+  ["smoke_", "office"],
+];
+
+// HydraDB document types we write (`HydraAppSource.type`): the toolkit slug
+// for connected-app records, our own names for the rest.
+const DOCUMENT_TYPE_KINDS: Record<string, MemorySourceKind> = {
+  gmail: "mail",
+  googlecalendar: "calendar",
+  slack: "slack",
+  fireflies: "meeting",
+  hubspot: "crm",
+  conversation_turn: "chat",
+  app_activity: "activity",
+  webpage: "file",
+  office_bot: "office",
+  office_smoke_break: "office",
+};
+
+export function assistantRecordId(id: string | undefined): string | null {
+  return id?.match(ASSISTANT_RECORD_ID)?.[0] ?? null;
+}
+
+// The kind an id names on its own; null for connected-app records (look them
+// up) and for ids we didn't mint.
+export function sourceKindForId(
+  id: string | undefined,
+): MemorySourceKind | null {
+  if (!id) return null;
+  for (const [prefix, kind] of PREFIX_KINDS) {
+    if (id.startsWith(prefix)) return kind;
+  }
+  return null;
+}
+
+export function sourceKindForDocumentType(
+  type: string | undefined,
+): MemorySourceKind | null {
+  if (!type) return null;
+  return DOCUMENT_TYPE_KINDS[type.trim().toLowerCase()] ?? null;
+}
+
+// The ingestion pipeline's source kinds (`assistant_source.kind`).
+export function sourceKindForAssistantKind(kind: string): MemorySourceKind {
+  if (kind.startsWith("gmail")) return "mail";
+  if (kind.startsWith("googlecalendar")) return "calendar";
+  if (kind.startsWith("slack")) return "slack";
+  if (kind.startsWith("fireflies")) return "meeting";
+  if (kind.startsWith("hubspot")) return "crm";
+  return "knowledge";
+}
+
+// HydraDB names a connector provider on entities it read through one.
+export function sourceKindForProvider(
+  provider: string | undefined,
+): MemorySourceKind | null {
+  if (!provider) return null;
+  const p = provider.trim().toLowerCase();
+  if (p.includes("gmail") || p.includes("mail")) return "mail";
+  if (p.includes("calendar")) return "calendar";
+  if (p.includes("slack")) return "slack";
+  if (p.includes("fireflies") || p.includes("meet")) return "meeting";
+  if (p.includes("hubspot")) return "crm";
+  return null;
+}
+
+const LOOKUP_BATCH = 1000;
+
+// asrc_ id -> kind, for the ids the instance's ledger knows. Unknown ids are
+// simply absent; a failed lookup degrades to "knowledge" upstream rather than
+// failing the whole graph.
+export async function lookupAssistantRecordKinds(
+  instanceId: string,
+  hydraIds: string[],
+): Promise<Map<string, MemorySourceKind>> {
+  const out = new Map<string, MemorySourceKind>();
+  const unique = [...new Set(hydraIds)];
+  for (let i = 0; i < unique.length; i += LOOKUP_BATCH) {
+    const rows = await db.assistantSourceRecord.findMany({
+      where: { instanceId, hydraId: { in: unique.slice(i, i + LOOKUP_BATCH) } },
+      select: { hydraId: true, source: { select: { kind: true } } },
+    });
+    for (const row of rows) {
+      out.set(row.hydraId, sourceKindForAssistantKind(row.source.kind));
+    }
+  }
+  return out;
+}

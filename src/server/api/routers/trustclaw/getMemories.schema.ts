@@ -4,6 +4,10 @@ export const getMemoriesInput = z.object({
   // HydraDB lists by page, so the cursor is the next page number.
   cursor: z.string().regex(/^\d+$/).optional(),
   limit: z.number().min(1).max(100).default(20),
+  // Search the memories by meaning instead of listing them newest first.
+  query: z.string().trim().max(200).optional(),
+  // Only this bucket's memories (General also holds untagged ones).
+  bucket: z.string().trim().min(1).max(64).optional(),
 });
 
 export type GetMemoriesInput = z.infer<typeof getMemoriesInput>;
