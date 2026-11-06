@@ -572,7 +572,9 @@ export const slackAdapter: SourceAdapter = {
         "SLACK_FETCH_CONVERSATION_HISTORY",
         {
           channel: channelId,
-          oldest: `${pass.since}.000000`,
+          // All time has no lower bound: Slack rejects `oldest=0`
+          // (invalid_ts_oldest).
+          ...(pass.since > 0 ? { oldest: `${pass.since}.000000` } : {}),
           latest: `${Math.floor(pass.startedAt / 1000)}.999999`,
           inclusive: true,
           limit: PAGE_SIZE,

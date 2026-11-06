@@ -114,8 +114,10 @@ export function buildGmailQuery(
   sinceEpochSeconds: number,
   exclusions: SourceExclusions,
 ): string {
+  // All time has no date bound: Gmail matches nothing for `after:0`.
+  const since = Math.floor(sinceEpochSeconds);
   const terms = [
-    `after:${Math.max(0, Math.floor(sinceEpochSeconds))}`,
+    ...(since > 0 ? [`after:${since}`] : []),
     "-in:spam",
     "-in:trash",
     "-in:drafts",

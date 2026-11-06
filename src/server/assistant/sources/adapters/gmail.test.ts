@@ -64,6 +64,12 @@ describe("buildGmailQuery", () => {
       }),
     ).toBe("after:10 -in:spam -in:trash -in:drafts");
   });
+
+  it("leaves out the date bound for all time", () => {
+    expect(buildGmailQuery(0, { labels: [], senders: [], channels: [] })).toBe(
+      "-in:spam -in:trash -in:drafts",
+    );
+  });
 });
 
 describe("normalizeGmailMessage", () => {
