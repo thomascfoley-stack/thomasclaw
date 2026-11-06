@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import {
   SourceReadError,
@@ -8,6 +8,7 @@ import {
 import {
   groupDmLabel,
   normalizeSlackThread,
+  slackPacing,
   renderSlackText,
   slackAdapter,
   slackCheckpoint,
@@ -15,6 +16,11 @@ import {
 } from "./slack";
 
 type Call = { slug: string; args: Record<string, ReadArgument> };
+
+beforeEach(() => {
+  slackPacing.minGapMs = 0;
+  slackPacing.rateLimitWaitsMs = [];
+});
 
 function text(value: ReadArgument | undefined): string {
   return typeof value === "string" ? value : JSON.stringify(value);
@@ -412,5 +418,58 @@ describe("all conversations", () => {
     expect(page.items[0]?.metadata.channel).toBe(
       "DM with Sam Author <sam@acme.example>",
     );
+  });
+});
+
+describe("rate limits", () => {
+  const input = (reader: SourceReader) => ({
+    ...base,
+    reader,
+    checkpoint: {
+      v: 1,
+      since: 100,
+      pass: {
+        since: 100,
+        startedAt: now.getTime(),
+        channels: ["C1", "C2"],
+        names: { C1: "sales", C2: "eng" },
+        index: 0,
+        cursor: null,
+      },
+    },
+  });
+
+  it("never skips a rate-limited channel: the error ends the run so the page is read again", async () => {
+    const { reader } = fakeReader({});
+    const limited: SourceReader = {
+      accountId: reader.accountId,
+      execute: () =>
+        Promise.reject(
+          new SourceReadError(
+            '{"ok":false,"error":"ratelimited"}',
+            "rate_limited",
+          ),
+        ),
+    };
+    await expect(slackAdapter.fetchPage(input(limited))).rejects.toMatchObject({
+      code: "rate_limited",
+    });
+  });
+
+  it("waits out a short limit and retries the same call", async () => {
+    slackPacing.rateLimitWaitsMs = [0];
+    let historyCalls = 0;
+    const { reader } = fakeReader({
+      SLACK_FETCH_CONVERSATION_HISTORY: () => {
+        historyCalls += 1;
+        if (historyCalls === 1)
+          throw new SourceReadError("ratelimited", "rate_limited");
+        return { messages: [{ ts: "1700000000.000100", text: "hello" }] };
+      },
+    });
+    const page = await slackAdapter.fetchPage(input(reader));
+    expect(historyCalls).toBe(2);
+    expect(page.items).toHaveLength(1);
+    expect(slackCheckpoint.parse(page.checkpoint).pass?.index).toBe(1);
   });
 });
