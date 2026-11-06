@@ -6,6 +6,7 @@ import {
   hydraCollectionFor,
   hydraListMemories,
   hydraQuery,
+  HYDRA_MAX_LIST_PAGE_SIZE,
   isHydraConfigured,
   type HydraMemoryItem,
 } from "~/server/clients/hydradb";
@@ -19,6 +20,9 @@ import { DEFAULT_MEMORY_BUCKET } from "./memory-buckets";
 import { getMemoriesInput, memoryRow } from "./getMemories.schema";
 
 const SEARCH_RESULTS = 40;
+// HydraDB pages a filtered list may read in one request before handing the
+// rest to "Load more".
+const BUCKET_SCAN_PAGES = 5;
 
 function hydraFailure(action: string, err: unknown): TRPCError {
   return new TRPCError({
@@ -120,37 +124,53 @@ export const getMemories = protectedProcedure
     }
 
     // General has no tag of its own to filter on (it also holds untagged and
-    // orphaned items), and HydraDB's filter is re-checked here either way.
-    let result: { items: HydraMemoryItem[]; hasNext: boolean; total?: number };
+    // orphaned items), and HydraDB's filter is re-checked here either way. A
+    // filtered page can come back sparse, so keep reading pages (a bounded
+    // number) until it fills; the cursor is the next HydraDB page to read.
+    const toRow = (item: HydraMemoryItem) => ({
+      id: item.id,
+      content: item.text.length > 0 ? item.text : "(untitled memory)",
+      category: effectiveBucket(item.bucket, known),
+      createdAt: item.timestamp ?? null,
+    });
+    const rows: Array<ReturnType<typeof toRow>> = [];
+    let nextPage = page;
+    let hasNext = true;
+    let total: number | undefined;
     try {
-      result = await hydraListMemories({
-        collection,
-        page,
-        pageSize: input.limit,
-        ...(wanted && wanted !== DEFAULT_MEMORY_BUCKET
-          ? { bucket: wanted }
-          : {}),
-      });
+      for (
+        let read = 0;
+        hasNext &&
+        rows.length < input.limit &&
+        read < (wanted ? BUCKET_SCAN_PAGES : 1);
+        read++
+      ) {
+        const result = await hydraListMemories({
+          collection,
+          page: nextPage,
+          pageSize: wanted ? HYDRA_MAX_LIST_PAGE_SIZE : input.limit,
+          ...(wanted && wanted !== DEFAULT_MEMORY_BUCKET
+            ? { bucket: wanted }
+            : {}),
+        });
+        rows.push(
+          ...result.items
+            .map(toRow)
+            .filter((row) => !wanted || row.category === wanted),
+        );
+        hasNext = result.hasNext;
+        total = result.total;
+        nextPage += 1;
+      }
     } catch (err) {
       throw hydraFailure("list memories", err);
     }
 
-    const items = z.array(memoryRow).parse(
-      result.items
-        .map((item) => ({
-          id: item.id,
-          content: item.text.length > 0 ? item.text : "(untitled memory)",
-          category: effectiveBucket(item.bucket, known),
-          createdAt: item.timestamp ?? null,
-        }))
-        .filter((item) => !wanted || item.category === wanted),
-    );
-
     return {
       configured: true,
-      items,
-      nextCursor: result.hasNext ? String(page + 1) : undefined,
+      items: z.array(memoryRow).parse(rows),
+      nextCursor: hasNext ? String(nextPage) : undefined,
       // Only meaningful for the whole list; a filtered page can't know it.
-      total: wanted ? null : (result.total ?? null),
+      total: wanted ? null : (total ?? null),
     };
   });

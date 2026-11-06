@@ -17,6 +17,7 @@ import {
   lookupAssistantRecordKinds,
   sourceKindForId,
   sourceKindForProvider,
+  unknownChunkShapes,
 } from "./memory-graph-sources";
 
 // A few thousand relation groups is a large response; give HydraDB longer
@@ -114,6 +115,15 @@ export const getHydraGraph = protectedProcedure
         kind: knowledgeKind(relation),
       })),
     ];
+
+    const unplaced = unknownChunkShapes(
+      evidence.flatMap((e) =>
+        e.kind === "knowledge" ? [e.relation.chunkId] : [],
+      ),
+    );
+    if (unplaced) {
+      console.warn(`[memory-graph] ${instance.id}: ${unplaced}`);
+    }
 
     return { status: "ok", ...buildMemoryGraph(evidence), truncated };
   });

@@ -102,3 +102,30 @@ export async function lookupAssistantRecordKinds(
   }
   return out;
 }
+
+// The chunk ids the mapping above didn't place, as shapes only: the first
+// segment when it reads like one of our prefixes, else <id>, plus how many
+// segments and characters it has. Enough to extend the mapping, with no
+// content in the log.
+export function unknownChunkShapes(
+  chunkIds: Array<string | undefined>,
+): string | null {
+  if (chunkIds.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const id of chunkIds) {
+    let shape = "(no chunk id)";
+    if (id) {
+      const parts = id.split(/[_:.-]/);
+      const first = parts[0] ?? "";
+      const head = /^[a-z]{1,12}$/.test(first) ? first : "<id>";
+      shape = `${head} (${parts.length} parts, ${id.length} chars)`;
+    }
+    counts.set(shape, (counts.get(shape) ?? 0) + 1);
+  }
+  const top = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([shape, n]) => `${shape} x${n}`)
+    .join(", ");
+  return `${chunkIds.length} knowledge relations with no known source; chunk ids: ${top}`;
+}

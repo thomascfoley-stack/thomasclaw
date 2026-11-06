@@ -12,6 +12,7 @@ import {
   sourceKindForDocumentType,
   sourceKindForId,
   sourceKindForProvider,
+  unknownChunkShapes,
 } from "./memory-graph-sources";
 
 const RECORD = `asrc_${"a1".repeat(16)}`;
@@ -57,5 +58,18 @@ describe("memory graph sources", () => {
       where: { instanceId: "inst", hydraId: { in: [RECORD] } },
       select: { hydraId: true, source: { select: { kind: true } } },
     });
+  });
+
+  it("summarises unplaced chunk ids by shape, never by content", () => {
+    expect(unknownChunkShapes([])).toBeNull();
+    const summary = unknownChunkShapes([
+      "3f2a9c1b-77aa-4c1e-9b1d-0a1b2c3d4e5f",
+      "3f2a9c1b-77aa-4c1e-9b1d-0a1b2c3d4e60",
+      "policy_main_chunk_3",
+      undefined,
+    ]);
+    expect(summary).toBe(
+      "4 knowledge relations with no known source; chunk ids: <id> (5 parts, 36 chars) x2, policy (4 parts, 19 chars) x1, (no chunk id) x1",
+    );
   });
 });
