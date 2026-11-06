@@ -8,7 +8,12 @@ import {
 } from "~/server/knowledge/people";
 import { boundText } from "../ids";
 import { backfillSinceMs } from "../sources.schema";
-import type { SourceAdapter, SourceItem, SourcePage } from "./types";
+import type {
+  FetchPageInput,
+  SourceAdapter,
+  SourceItem,
+  SourcePage,
+} from "./types";
 
 // One document per thread root (a message without replies is a thread of
 // one): the root, then every reply in order. A reply arriving later changes
@@ -22,6 +27,10 @@ const CHANNEL_LIST_PAGES = 3;
 const ALL_CONVERSATIONS_PAGES = 5;
 const MAX_PASS_CHANNELS = 5000;
 const USER_LOOKUPS_PER_PAGE = 40;
+// Threads read per page from the queue, so progress is saved often when
+// Slack allows only a call or two a minute.
+const THREADS_PER_PAGE = 10;
+const MAX_QUEUED_THREADS = 1000;
 // A pass re-reads this much before its own start so edits and replies on
 // recent threads are picked up.
 const OVERLAP_SECONDS = 24 * 60 * 60;
@@ -151,6 +160,16 @@ export const slackCheckpoint = z.object({
       // Direct-message channel id -> the other person's user id, so the
       // document can say who the conversation was with.
       dms: z.record(z.string().max(64), z.string().max(40)).default({}),
+      // Thread roots (ids only) whose replies are still to be read, in the
+      // channel they came from. Read before the next history page, one call
+      // each, so a rate limit loses at most one thread's call, never a page.
+      threads: z
+        .object({
+          channel: z.string().max(64),
+          ts: z.array(slackTs).max(MAX_QUEUED_THREADS),
+        })
+        .nullable()
+        .default(null),
       index: z.number().int().nonnegative(),
       cursor: z.string().max(4000).nullable(),
     })
@@ -167,6 +186,57 @@ export function nextCursor(value: string | null | undefined): string | null {
 }
 
 const initialCheckpoint: SlackCheckpoint = { v: 1, since: null, pass: null };
+
+// Slack's per-method limits (about 50 calls a minute for history and
+// replies) are shared by everything using the same app in the workspace.
+// Calls are spaced out, and a limit is waited out briefly before the run
+// gives up; the runner then resumes the same page a minute later, so a
+// limited channel is never skipped. Tests turn the waits off.
+export const slackPacing = {
+  minGapMs: 1_200,
+  rateLimitWaitsMs: [20_000, 45_000] as readonly number[],
+};
+
+const pacedReaders = new WeakMap<SourceReader, SourceReader>();
+const lastCallAt = new WeakMap<SourceReader, number>();
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// One paced reader per sync (keyed by the sync's reader), so the author
+// cache and the spacing carry across its pages.
+export function pacedSlackReader(reader: SourceReader): SourceReader {
+  const existing = pacedReaders.get(reader);
+  if (existing) return existing;
+  const paced: SourceReader = {
+    accountId: reader.accountId,
+    async execute(slug, args, schema) {
+      for (let attempt = 0; ; attempt += 1) {
+        const wait =
+          (lastCallAt.get(reader) ?? 0) + slackPacing.minGapMs - Date.now();
+        if (wait > 0) await sleep(wait);
+        lastCallAt.set(reader, Date.now());
+        try {
+          return await reader.execute(slug, args, schema);
+        } catch (error) {
+          const backoff = slackPacing.rateLimitWaitsMs[attempt];
+          if (
+            error instanceof SourceReadError &&
+            error.code === "rate_limited" &&
+            backoff !== undefined
+          ) {
+            await sleep(backoff);
+            continue;
+          }
+          throw error;
+        }
+      }
+    },
+  };
+  pacedReaders.set(reader, paced);
+  return paced;
+}
 
 export interface SlackAuthor {
   name: string | null;
@@ -232,6 +302,13 @@ async function resolveAuthors(
       if (error instanceof SourceReadError && error.code === "rejected") {
         cache.set(id, { name: null, email: null });
         continue;
+      }
+      // A rate limit leaves the rest as ids rather than losing the page.
+      if (error instanceof SourceReadError && error.code === "rate_limited") {
+        notices.push(
+          "Slack rate-limited author lookups; some authors were left as user ids.",
+        );
+        break;
       }
       throw error;
     }
@@ -494,11 +571,137 @@ function completedPage(
   };
 }
 
+type SlackPass = NonNullable<SlackCheckpoint["pass"]>;
+type ThreadRead = {
+  root: SlackMessage;
+  replies: SlackMessage[];
+  truncated: boolean;
+};
+
+// Authors resolved, then one document per thread, labelled by channel or,
+// for a DM, by the other person.
+async function threadItems(
+  input: FetchPageInput,
+  pass: SlackPass,
+  channelId: string,
+  threads: readonly ThreadRead[],
+  notices: string[],
+): Promise<SourceItem[]> {
+  if (threads.length === 0) return [];
+  const channelName = pass.names[channelId] ?? "";
+  const dmPartner = pass.dms[channelId];
+  const userIds = new Set<string>(dmPartner ? [dmPartner] : []);
+  for (const thread of threads) {
+    if (thread.root.user) userIds.add(thread.root.user);
+    for (const reply of thread.replies) if (reply.user) userIds.add(reply.user);
+    for (const text of [
+      thread.root.text ?? "",
+      ...thread.replies.map((r) => r.text ?? ""),
+    ])
+      for (const mention of text.matchAll(/<@([UW][A-Z0-9]+)/g))
+        userIds.add(mention[1]!);
+  }
+  const authors = await resolveAuthors(input.reader, userIds, notices);
+  const channelLabel = dmPartner
+    ? `DM with ${describeAuthor(dmPartner, { ts: "0" }, authors).label}`
+    : channelName.startsWith(GROUP_DM_PREFIX)
+      ? channelName
+      : undefined;
+  return threads.map((thread) =>
+    normalizeSlackThread({
+      channelId,
+      channelName,
+      root: thread.root,
+      replies: thread.replies,
+      repliesTruncated: thread.truncated,
+      authors,
+      channelNames: pass.names,
+      timezone: input.timezone,
+      ...(channelLabel ? { channelLabel } : {}),
+    }),
+  );
+}
+
+// Replies for queued thread roots, one call each. conversations.replies
+// returns the root first, so nothing but its id was kept. A rate limit or
+// the deadline after at least one thread returns what was read; before the
+// first, it ends the run and the runner resumes later.
+async function readQueuedThreads(
+  input: FetchPageInput,
+  checkpoint: SlackCheckpoint,
+  pass: SlackPass,
+  notices: string[],
+): Promise<SourcePage> {
+  const queue = pass.threads!;
+  const remaining = [...queue.ts];
+  const done: ThreadRead[] = [];
+  while (remaining.length > 0 && done.length < THREADS_PER_PAGE) {
+    const rootTs = remaining[0]!;
+    let thread: z.infer<typeof history>;
+    try {
+      thread = await input.reader.execute(
+        "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION",
+        { channel: queue.channel, ts: rootTs, limit: THREAD_LIMIT },
+        history,
+      );
+    } catch (error) {
+      if (
+        error instanceof SourceReadError &&
+        (error.code === "rate_limited" || error.code === "deadline") &&
+        done.length > 0
+      )
+        break;
+      if (error instanceof SourceReadError && error.code === "rejected") {
+        const name = pass.names[queue.channel];
+        notices.push(
+          `A thread in ${name ? `#${name}` : queue.channel} could not be read (${error.message}); skipped.`,
+        );
+        remaining.shift();
+        continue;
+      }
+      throw error;
+    }
+    remaining.shift();
+    const messages = (thread.messages ?? []).filter(
+      (message): message is SlackMessage => message !== null,
+    );
+    const root = messages.find((m) => m.ts === rootTs) ?? messages[0];
+    if (!root) continue;
+    done.push({
+      root,
+      replies: messages,
+      truncated: Boolean(thread.response_metadata?.next_cursor),
+    });
+  }
+
+  const items = await threadItems(input, pass, queue.channel, done, notices);
+  const nextPass: SlackPass = {
+    ...pass,
+    threads:
+      remaining.length > 0 ? { channel: queue.channel, ts: remaining } : null,
+  };
+  if (
+    nextPass.threads === null &&
+    nextPass.cursor === null &&
+    nextPass.index >= pass.channels.length
+  )
+    return completedPage(checkpoint, items, notices);
+  return {
+    items,
+    deletedExternalIds: [],
+    checkpoint: { ...checkpoint, pass: nextPass },
+    hasMore: true,
+    passCompleted: false,
+    notices,
+  };
+}
+
 export const slackAdapter: SourceAdapter = {
   kind: "slack_channel_history",
   toolkitSlug: "slack",
   readSlugs: slackReadSlugs,
-  async fetchPage(input): Promise<SourcePage> {
+  async fetchPage(rawInput): Promise<SourcePage> {
+    const input = { ...rawInput, reader: pacedSlackReader(rawInput.reader) };
     const parsed = slackCheckpoint.safeParse(input.checkpoint);
     let checkpoint: SlackCheckpoint = parsed.success
       ? parsed.data
@@ -520,6 +723,7 @@ export const slackAdapter: SourceAdapter = {
           channels: listed.channels,
           names: listed.names,
           dms: listed.dms,
+          threads: null,
           index: 0,
           cursor: null,
         },
@@ -554,6 +758,7 @@ export const slackAdapter: SourceAdapter = {
           channels,
           names,
           dms: {},
+          threads: null,
           index: 0,
           cursor: null,
         },
@@ -561,6 +766,8 @@ export const slackAdapter: SourceAdapter = {
     }
 
     const pass = checkpoint.pass!;
+    if (pass.threads && pass.threads.ts.length > 0)
+      return readQueuedThreads(input, checkpoint, pass, notices);
     if (pass.index >= pass.channels.length)
       return completedPage(checkpoint, [], notices);
     const channelId = pass.channels[pass.index]!;
@@ -603,7 +810,8 @@ export const slackAdapter: SourceAdapter = {
       throw error;
     }
 
-    const roots: SlackMessage[] = [];
+    const singles: SlackMessage[] = [];
+    const threaded: string[] = [];
     let skipped = 0;
     for (const raw of page.messages ?? []) {
       if (!raw) {
@@ -613,77 +821,37 @@ export const slackAdapter: SourceAdapter = {
       if (isSystemMessage(raw)) continue;
       // Replies broadcast to the channel belong to their thread's document.
       if (raw.thread_ts && raw.thread_ts !== raw.ts) continue;
-      roots.push(raw);
+      if (raw.reply_count && raw.reply_count > 0) threaded.push(raw.ts);
+      else singles.push(raw);
     }
     if (skipped > 0)
       notices.push(
         `${skipped} Slack message(s) had an unsupported shape and were skipped.`,
       );
 
-    const threads: {
-      root: SlackMessage;
-      replies: SlackMessage[];
-      truncated: boolean;
-    }[] = [];
-    for (const root of roots) {
-      if (!root.reply_count || root.reply_count <= 0) {
-        threads.push({ root, replies: [], truncated: false });
-        continue;
-      }
-      const thread = await input.reader.execute(
-        "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION",
-        { channel: channelId, ts: root.ts, limit: THREAD_LIMIT },
-        history,
-      );
-      const replies = (thread.messages ?? []).filter(
-        (reply): reply is SlackMessage => reply !== null,
-      );
-      threads.push({
-        root,
-        replies,
-        truncated: Boolean(thread.response_metadata?.next_cursor),
-      });
-    }
-
-    const dmPartner = pass.dms[channelId];
-    const userIds = new Set<string>(dmPartner ? [dmPartner] : []);
-    for (const thread of threads) {
-      if (thread.root.user) userIds.add(thread.root.user);
-      for (const reply of thread.replies)
-        if (reply.user) userIds.add(reply.user);
-      for (const text of [
-        thread.root.text ?? "",
-        ...thread.replies.map((r) => r.text ?? ""),
-      ])
-        for (const mention of text.matchAll(/<@([UW][A-Z0-9]+)/g))
-          userIds.add(mention[1]!);
-    }
-    const authors = await resolveAuthors(input.reader, userIds, notices);
-    const channelLabel = dmPartner
-      ? `DM with ${describeAuthor(dmPartner, { ts: "0" }, authors).label}`
-      : channelName.startsWith(GROUP_DM_PREFIX)
-        ? channelName
-        : undefined;
-
-    const items = threads.map((thread) =>
-      normalizeSlackThread({
-        channelId,
-        channelName,
-        root: thread.root,
-        replies: thread.replies,
-        repliesTruncated: thread.truncated,
-        authors,
-        channelNames: pass.names,
-        timezone: input.timezone,
-        ...(channelLabel ? { channelLabel } : {}),
-      }),
+    const items = await threadItems(
+      input,
+      pass,
+      channelId,
+      singles.map((root) => ({ root, replies: [], truncated: false })),
+      notices,
     );
 
     const cursor = nextCursor(page.response_metadata?.next_cursor);
-    const nextPass = cursor
-      ? { ...pass, cursor }
-      : { ...pass, index: pass.index + 1, cursor: null };
-    if (!cursor && nextPass.index >= pass.channels.length)
+    const nextPass: SlackPass = {
+      ...(cursor
+        ? { ...pass, cursor }
+        : { ...pass, index: pass.index + 1, cursor: null }),
+      threads:
+        threaded.length > 0
+          ? { channel: channelId, ts: threaded.slice(0, MAX_QUEUED_THREADS) }
+          : null,
+    };
+    if (
+      !cursor &&
+      nextPass.index >= pass.channels.length &&
+      nextPass.threads === null
+    )
       return completedPage(checkpoint, items, notices);
     return {
       items,

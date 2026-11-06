@@ -6,6 +6,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import dayjs from "~/lib/dayjs";
@@ -286,6 +287,24 @@ export function SourceCard({
           >
             <History aria-hidden="true" className="size-4" />
             Import all history
+          </Button>
+        ) : null}
+        {canWiden && source.backfillDays === ALL_TIME_BACKFILL ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-9"
+            disabled={busy}
+            onClick={() =>
+              void act(
+                () =>
+                  update.mutateAsync({ sourceId: source.id, restart: true }),
+                "Re-importing from the start. Items already indexed are skipped.",
+              )
+            }
+          >
+            <RotateCcw aria-hidden="true" className="size-4" />
+            Re-import
           </Button>
         ) : null}
         {canWiden &&

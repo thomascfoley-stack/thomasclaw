@@ -20,9 +20,10 @@ export const MAX_CHAIN_HOPS = 500;
 export function shouldContinue(outcome: SyncOutcome, hop: number): boolean {
   if (outcome.status === "skipped" || outcome.status === "failed") return false;
   if (!outcome.more || hop >= MAX_CHAIN_HOPS) return false;
-  // A run that saved no page (the provider timing out before the first one)
-  // waits for the next sweep instead of spinning.
-  return outcome.pages > 0;
+  // A rate-limited run waits out the limit and goes on (continueSourceSync
+  // delays it). Otherwise a run that saved no page (the provider timing out
+  // before the first one) waits for the next sweep instead of spinning.
+  return outcome.retryAfterMs !== null || outcome.pages > 0;
 }
 
 export async function continueSourceSync(
@@ -37,6 +38,9 @@ export async function continueSourceSync(
     body: { sourceId, hop: hop + 1 },
     // One continuation per run, however often the publish is retried.
     deduplicationId: `asrc-${outcome.runId}`,
+    ...(outcome.retryAfterMs !== null
+      ? { notBefore: new Date(Date.now() + outcome.retryAfterMs) }
+      : {}),
   });
 }
 

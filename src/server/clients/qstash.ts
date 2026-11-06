@@ -173,12 +173,15 @@ export async function publishSelfPost(a: {
   path: string;
   body: unknown;
   deduplicationId: string;
+  // Deliver no earlier than this (e.g. after a provider's rate limit).
+  notBefore?: Date;
 }): Promise<boolean> {
   if (!isQstashEnabled() || !env.CRON_SECRET) return false;
   const published = await publishQstashMessage({
     destination: selfUrl(a.path),
     body: JSON.stringify(a.body),
     deduplicationId: a.deduplicationId,
+    ...(a.notBefore ? { notBefore: a.notBefore } : {}),
     retries: 2,
     forwardHeaders: { Authorization: `Bearer ${env.CRON_SECRET}` },
   });
