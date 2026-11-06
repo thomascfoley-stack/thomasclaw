@@ -47,6 +47,9 @@ model User {
   agentPasses     OfficeAgentPass[]
   spacesOwned     OfficeSpace[]
   spaceSeats      OfficeSpaceMember[]
+  oauthApps       OauthApplication[]
+  oauthTokens     OauthAccessToken[]
+  oauthConsents   OauthConsent[]
 
   @@unique([email])
   @@map("user")
@@ -118,6 +121,67 @@ model DeviceCode {
 
   @@index([userCode])
   @@map("device_code")
+}
+
+// Better Auth's MCP OAuth provider (the `mcp` plugin): the clients that
+// registered themselves (RFC 7591, e.g. claude.ai's connector), the access and
+// refresh tokens they hold for the /api/mcp endpoint, and each consent a user
+// gave on /oauth/authorize. Tokens reach only the user's own HydraDB memory.
+model OauthApplication {
+  id                   String             @id
+  name                 String?
+  icon                 String?
+  metadata             String?
+  clientId             String             @unique
+  clientSecret         String?
+  redirectUrls         String
+  type                 String
+  authenticationScheme String?
+  disabled             Boolean?           @default(false)
+  userId               String?
+  user                 User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  accessTokens         OauthAccessToken[]
+  consents             OauthConsent[]
+
+  @@index([userId])
+  @@map("oauth_application")
+}
+
+model OauthAccessToken {
+  id                    String           @id
+  accessToken           String           @unique
+  refreshToken          String           @unique
+  accessTokenExpiresAt  DateTime
+  refreshTokenExpiresAt DateTime
+  clientId              String
+  client                OauthApplication @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId                String?
+  user                  User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scopes                String
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauth_access_token")
+}
+
+model OauthConsent {
+  id           String           @id
+  clientId     String
+  client       OauthApplication @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scopes       String
+  consentGiven Boolean
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauth_consent")
 }
 
 model ComposioClawInstance {
