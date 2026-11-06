@@ -212,6 +212,7 @@ export function pacedSlackReader(reader: SourceReader): SourceReader {
   const paced: SourceReader = {
     accountId: reader.accountId,
     async execute(slug, args, schema) {
+      let limited = false;
       for (let attempt = 0; ; attempt += 1) {
         const wait =
           (lastCallAt.get(reader) ?? 0) + slackPacing.minGapMs - Date.now();
@@ -223,12 +224,26 @@ export function pacedSlackReader(reader: SourceReader): SourceReader {
           const backoff = slackPacing.rateLimitWaitsMs[attempt];
           if (
             error instanceof SourceReadError &&
-            error.code === "rate_limited" &&
-            backoff !== undefined
+            error.code === "rate_limited"
           ) {
-            await sleep(backoff);
-            continue;
+            limited = true;
+            if (backoff !== undefined) {
+              await sleep(backoff);
+              continue;
+            }
           }
+          // Running out of time while waiting out a limit is still the
+          // limit: the runner then resumes after a delay instead of
+          // leaving the import to the next daily sweep.
+          if (
+            limited &&
+            error instanceof SourceReadError &&
+            error.code === "deadline"
+          )
+            throw new SourceReadError(
+              "Slack kept rate-limiting until the run's time ran out",
+              "rate_limited",
+            );
           throw error;
         }
       }

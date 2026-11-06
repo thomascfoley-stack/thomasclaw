@@ -32,7 +32,7 @@ export const SYNC_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 const HYDRA_BATCH = 10;
 const DELETE_BATCH = 50;
 const NEVER_LANDED_AFTER_MS = 15 * 60 * 1000;
-export const RATE_LIMIT_BACKOFF_MS = 60_000;
+export const RATE_LIMIT_BACKOFF_MS = 90_000;
 export const REVOKED_MESSAGE =
   "The connected account is no longer active for this user. Monitoring stopped and indexed data is being removed.";
 
