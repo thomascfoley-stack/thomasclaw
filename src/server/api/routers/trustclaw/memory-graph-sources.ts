@@ -2,17 +2,21 @@ import { db } from "~/server/clients/db";
 import type { MemorySourceKind } from "./getHydraGraph.schema";
 
 // Where a piece of HydraDB evidence came from, worked out from the ids we
-// mint ourselves (`turn_`, `act_`, `ks_`, `asrc_`, ...). Connected-app records
-// (`asrc_<hash>`) don't say their kind in the id, so those are looked up in
-// the Neon ledger, which holds the id and kind but never the content.
+// mint ourselves (`turn_`, `act_`, `ksurl_`, `asrc_`, ...). Connected-app
+// records (`asrc_<hash>`) and app content the agent ingested (`ksapp_<hash>`)
+// don't say their app in the id, so those are looked up in Neon (the Sources
+// ledger and the KnowledgeSource rows), which hold ids and kinds, never content.
 
 const ASSISTANT_RECORD_ID = /^asrc_[0-9a-f]{32}/;
+const KNOWLEDGE_SOURCE_ID = /^ks(?:app|url)_[0-9a-f]{32}/;
 
 const PREFIX_KINDS: Array<[string, MemorySourceKind]> = [
   ["mem_", "memory"],
   ["turn_", "chat"],
   ["act_", "activity"],
   ["ks_", "file"],
+  ["ksurl_", "file"],
+  ["ksapp_", "file"],
   ["office_", "office"],
   ["gb_", "office"],
   ["smoke_", "office"],
@@ -35,6 +39,10 @@ const DOCUMENT_TYPE_KINDS: Record<string, MemorySourceKind> = {
 
 export function assistantRecordId(id: string | undefined): string | null {
   return id?.match(ASSISTANT_RECORD_ID)?.[0] ?? null;
+}
+
+export function knowledgeSourceId(id: string | undefined): string | null {
+  return id?.match(KNOWLEDGE_SOURCE_ID)?.[0] ?? null;
 }
 
 // The kind an id names on its own; null for connected-app records (look them
@@ -64,6 +72,18 @@ export function sourceKindForAssistantKind(kind: string): MemorySourceKind {
   if (kind.startsWith("fireflies")) return "meeting";
   if (kind.startsWith("hubspot")) return "crm";
   return "knowledge";
+}
+
+// Knowledge sources (Settings → Knowledge sources): app content the agent
+// ingested is filed under its app (Gmail is mail, Slack is Slack, ...);
+// files, links and other apps are "Files & links".
+export function sourceKindForKnowledgeSource(
+  kind: string,
+  appType: string | null,
+): MemorySourceKind {
+  if (kind === "app")
+    return sourceKindForDocumentType(appType ?? undefined) ?? "file";
+  return "file";
 }
 
 // HydraDB names a connector provider on entities it read through one.
@@ -128,4 +148,23 @@ export function unknownChunkShapes(
     .map(([shape, n]) => `${shape} x${n}`)
     .join(", ");
   return `${chunkIds.length} knowledge relations with no known source; chunk ids: ${top}`;
+}
+
+// ksapp_/ksurl_ id -> kind, for the instance's knowledge sources.
+export async function lookupKnowledgeSourceKinds(
+  instanceId: string,
+  hydraIds: string[],
+): Promise<Map<string, MemorySourceKind>> {
+  const out = new Map<string, MemorySourceKind>();
+  const unique = [...new Set(hydraIds)];
+  for (let i = 0; i < unique.length; i += LOOKUP_BATCH) {
+    const rows = await db.knowledgeSource.findMany({
+      where: { instanceId, hydraId: { in: unique.slice(i, i + LOOKUP_BATCH) } },
+      select: { hydraId: true, kind: true, appType: true },
+    });
+    for (const row of rows) {
+      out.set(row.hydraId, sourceKindForKnowledgeSource(row.kind, row.appType));
+    }
+  }
+  return out;
 }

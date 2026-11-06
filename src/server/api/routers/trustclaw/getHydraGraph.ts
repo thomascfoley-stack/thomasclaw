@@ -14,7 +14,9 @@ import {
 import { buildMemoryGraph, type GraphEvidence } from "./memory-graph-build";
 import {
   assistantRecordId,
+  knowledgeSourceId,
   lookupAssistantRecordKinds,
+  lookupKnowledgeSourceKinds,
   sourceKindForId,
   sourceKindForProvider,
   unknownChunkShapes,
@@ -87,20 +89,41 @@ export const getHydraGraph = protectedProcedure
       };
     }
 
-    const appKinds = await lookupAssistantRecordKinds(
-      instance.id,
-      knowledge.flatMap((r) => assistantRecordId(r.chunkId) ?? []),
-    ).catch((err: Error) => {
-      console.error(
-        `[memory-graph] source lookup failed for ${instance.id}:`,
-        err.message,
-      );
-      return new Map<string, MemorySourceKind>();
-    });
+    // A failed lookup only costs the finer source split; the graph still
+    // draws, with those relations under "Other knowledge" / "Files & links".
+    const lookup = (
+      what: string,
+      run: Promise<Map<string, MemorySourceKind>>,
+    ): Promise<Map<string, MemorySourceKind>> =>
+      run.catch((err: Error) => {
+        console.error(
+          `[memory-graph] ${what} lookup failed for ${instance.id}:`,
+          err.message,
+        );
+        return new Map<string, MemorySourceKind>();
+      });
+    const [appKinds, knowledgeKinds] = await Promise.all([
+      lookup(
+        "source record",
+        lookupAssistantRecordKinds(
+          instance.id,
+          knowledge.flatMap((r) => assistantRecordId(r.chunkId) ?? []),
+        ),
+      ),
+      lookup(
+        "knowledge source",
+        lookupKnowledgeSourceKinds(
+          instance.id,
+          knowledge.flatMap((r) => knowledgeSourceId(r.chunkId) ?? []),
+        ),
+      ),
+    ]);
 
     const knowledgeKind = (r: HydraRelationDetail): MemorySourceKind => {
       const recordId = assistantRecordId(r.chunkId);
       if (recordId) return appKinds.get(recordId) ?? "knowledge";
+      const sourceId = knowledgeSourceId(r.chunkId);
+      if (sourceId) return knowledgeKinds.get(sourceId) ?? "file";
       return (
         sourceKindForId(r.chunkId) ??
         sourceKindForProvider(r.provider) ??
