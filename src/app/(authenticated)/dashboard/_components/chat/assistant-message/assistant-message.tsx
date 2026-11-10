@@ -11,6 +11,7 @@ import { SHARE_TEXT_MAX } from "~/server/office/spaces/limits";
 import type { UIMessage } from "@ai-sdk/react";
 import type { ChatStatus, DynamicToolUIPart, ToolUIPart } from "ai";
 import { isToolUIPart } from "ai";
+import { cn } from "~/lib/utils";
 import { showErrorToast } from "~/components/core/toast-notifications";
 import { SaveToMemoryButton } from "./save-to-memory-button";
 import { MemoryCard } from "./memory-card";
@@ -219,7 +220,15 @@ export const AssistantMessage = memo(function AssistantMessage({
       })}
 
       {hasTextContent && (
-        <div className="-m-2 flex items-center gap-1">
+        <div
+          className={cn(
+            "-m-2 flex items-center gap-1 transition-opacity duration-base",
+            // Quiet until you reach for them; the latest reply keeps its
+            // actions in view.
+            !onRegenerate &&
+              "md:opacity-0 md:group-focus-within/msg:opacity-100 md:group-hover/msg:opacity-100",
+          )}
+        >
           <button
             onClick={() => void handleCopy()}
             aria-label={copied ? "Copied" : "Copy reply"}

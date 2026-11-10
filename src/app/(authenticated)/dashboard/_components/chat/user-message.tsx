@@ -107,14 +107,14 @@ export const UserMessage = memo(function UserMessage({
 
       {textContent && (
         <div className="relative max-w-[80%]">
-          <div className="border-primary/20 bg-primary/12 text-foreground rounded-2xl rounded-br-md border px-3.5 py-2 text-sm">
+          <div className="border-primary/20 bg-primary/12 text-foreground rounded-3xl rounded-br-lg border px-4 py-2.5 text-sm md:text-base">
             <p className="break-words whitespace-pre-wrap">{textContent}</p>
           </div>
         </div>
       )}
 
       {textContent && (
-        <div className="-m-2 mt-1 mr-1 flex items-center gap-1">
+        <div className="-m-2 mt-1 mr-1 flex items-center gap-1 transition-opacity duration-base md:opacity-0 md:group-focus-within/msg:opacity-100 md:group-hover/msg:opacity-100">
           {createdAt && (
             <span className="text-muted-foreground/50 pr-1 text-xs">
               {dayjs(createdAt).format("h:mm A")}

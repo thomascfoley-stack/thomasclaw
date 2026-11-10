@@ -37,14 +37,13 @@ import { ThinkingIndicator } from "./assistant-message/thinking-indicator";
 import { ChatInput } from "./chat-input";
 import { useVoicePlayback } from "./use-voice-playback";
 import { useVoiceConversation } from "./use-voice-conversation";
-import type {
-  VoiceCockpitEvent,
-  VoiceTranscriptEntry,
-} from "./voice-call";
+import type { VoiceCockpitEvent, VoiceTranscriptEntry } from "./voice-call";
 import type { AgentState } from "@livekit/components-react";
 import { env } from "~/env";
 import { TerminalPane } from "../terminal/terminal-pane";
-import { OpenClawLogo } from "~/app/_components/openclaw-logo";
+import { cn } from "~/lib/utils";
+import { ChatGreeting } from "./chat-greeting";
+import { StarterCards } from "./starter-cards";
 import { Spinner } from "~/components/ui/spinner";
 
 // Code-split the LiveKit stack (livekit-client + @livekit/components-react is
@@ -125,10 +124,10 @@ export function ChatView({
     setMessages,
     isStopping,
   } = useChatHook({
-      initialMessages,
-      streamId,
-      conversationId,
-    });
+    initialMessages,
+    streamId,
+    conversationId,
+  });
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
 
@@ -223,6 +222,12 @@ export function ChatView({
   } = useVoicePlayback();
 
   const [prefill, setPrefill] = useState<{ text: string; nonce: number }>();
+  // Only messages that arrive after the chat opened animate in; history
+  // appears in place.
+  const [initialIds] = useState(
+    () => new Set(initialMessages.map((message) => message.id)),
+  );
+
   const handleReuse = useCallback((text: string) => {
     setPrefill((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
@@ -401,8 +406,7 @@ export function ChatView({
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const distanceFromBottom =
-      el.scrollHeight - el.scrollTop - el.clientHeight;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom < NEAR_BOTTOM_PX;
     atBottomRef.current = nearBottom;
     setAtBottom(nearBottom);
@@ -417,7 +421,12 @@ export function ChatView({
     ) {
       fetchOlderMessages();
     }
-  }, [hiddenCount, hasOlderMessages, isFetchingOlderMessages, fetchOlderMessages]);
+  }, [
+    hiddenCount,
+    hasOlderMessages,
+    isFetchingOlderMessages,
+    fetchOlderMessages,
+  ]);
 
   // Reveal another window of already-loaded messages, keeping the viewport
   // anchored so the list doesn't jump (same mechanism as the prepend restore).
@@ -623,176 +632,166 @@ export function ChatView({
     >
       <ResizablePanel id="conversation" className="min-w-0">
         <div className="flex h-full min-h-0 min-w-0 flex-col">
-        <div aria-live="polite" role="status" className="sr-only">
-          {liveAnnouncement}
-        </div>
-        <div className="relative min-h-0 flex-1">
-          {isEmpty ? (
-            <div className="flex h-full flex-col items-center justify-center gap-6 px-4 text-center">
-              <OpenClawLogo size={64} className="opacity-95" />
-              <div className="space-y-1.5">
-                <h2 className="font-heading text-2xl font-bold tracking-tight">
-                  What can I do for you?
-                </h2>
-                <p className="text-muted-foreground text-sm">
-                  Ask anything, or pick a starter and make it yours.
-                </p>
-              </div>
-              <div className="flex max-w-md flex-wrap justify-center gap-2">
-                {samplePrompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    onClick={() =>
-                      setPrefill((prev) => ({
-                        text: prompt,
-                        nonce: (prev?.nonce ?? 0) + 1,
-                      }))
-                    }
-                    className="border-border bg-card/50 text-muted-foreground hover:border-primary/40 hover:text-foreground focus-visible:ring-ring/50 focus-visible:border-ring rounded-full border px-4 py-2 text-sm transition-all duration-base ease-out-quad outline-none hover:-translate-y-px hover:shadow-sm focus-visible:ring-[3px]"
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div
-              ref={scrollRef}
-              onScroll={handleScroll}
-              role="log"
-              aria-label="Conversation"
-              className="h-full overflow-y-auto"
-            >
-              {hiddenCount > 0 && (
-                <div className="flex justify-center pt-4">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleShowEarlier}
-                  >
-                    <ChevronUp className="size-3.5" />
-                    Show earlier messages ({hiddenCount})
-                  </Button>
-                </div>
-              )}
-              {hiddenCount === 0 &&
-                hasOlderMessages &&
-                !isFetchingOlderMessages && (
+          <div aria-live="polite" role="status" className="sr-only">
+            {liveAnnouncement}
+          </div>
+          <div
+            className={cn(
+              "relative min-h-0",
+              // A new chat centres the composer: greeting above it, starters
+              // below. With messages, the list takes the room.
+              isEmpty ? "flex flex-[1.15] items-end justify-center" : "flex-1",
+            )}
+          >
+            {isEmpty ? (
+              <ChatGreeting />
+            ) : (
+              <div
+                ref={scrollRef}
+                onScroll={handleScroll}
+                role="log"
+                aria-label="Conversation"
+                className="h-full overflow-y-auto"
+              >
+                {hiddenCount > 0 && (
                   <div className="flex justify-center pt-4">
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={fetchOlderMessages}
+                      onClick={handleShowEarlier}
                     >
                       <ChevronUp className="size-3.5" />
-                      Load earlier messages
+                      Show earlier messages ({hiddenCount})
                     </Button>
                   </div>
                 )}
-              {isFetchingOlderMessages && (
-                <div className="flex justify-center py-3">
-                  <Spinner className="text-muted-foreground" />
-                </div>
-              )}
-              {visibleMessages.map((message) => (
-                <div
-                  key={message.id}
-                  className="mx-auto w-full max-w-3xl px-4 pt-6 md:px-8"
-                >
-                  <ErrorBoundary
-                    fallback={
-                      <p className="text-muted-foreground text-sm italic">
-                        Failed to render message
-                      </p>
-                    }
-                  >
-                    {message.role === "user" ? (
-                      <UserMessage message={message} onReuse={handleReuse} />
-                    ) : (
-                      <AssistantMessage
-                        message={message}
-                        conversationId={conversationId}
-                        status={
-                          message.id === lastMessage?.id ? status : "ready"
-                        }
-                        onOpenTerminal={handleOpenTerminal}
-                        onRegenerate={
-                          message.id === lastMessage?.id && !isStreaming
-                            ? regenerate
-                            : undefined
-                        }
-                      />
-                    )}
-                  </ErrorBoundary>
-                </div>
-              ))}
-              <div className="pb-4 md:pb-6">
-                {isWaitingForAssistant && (
-                  <div className="mx-auto w-full max-w-3xl px-4 pt-6 md:px-8">
-                    <ThinkingIndicator label={waitingLabel} />
+                {hiddenCount === 0 &&
+                  hasOlderMessages &&
+                  !isFetchingOlderMessages && (
+                    <div className="flex justify-center pt-4">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={fetchOlderMessages}
+                      >
+                        <ChevronUp className="size-3.5" />
+                        Load earlier messages
+                      </Button>
+                    </div>
+                  )}
+                {isFetchingOlderMessages && (
+                  <div className="flex justify-center py-3">
+                    <Spinner className="text-muted-foreground" />
                   </div>
                 )}
+                {visibleMessages.map((message) => (
+                  <div
+                    key={message.id}
+                    className={cn(
+                      "group/msg mx-auto w-full max-w-3xl px-4 pt-6 md:px-8",
+                      !initialIds.has(message.id) &&
+                        "animate-in fade-in slide-in-from-bottom-2 duration-300",
+                    )}
+                  >
+                    <ErrorBoundary
+                      fallback={
+                        <p className="text-muted-foreground text-sm italic">
+                          Failed to render message
+                        </p>
+                      }
+                    >
+                      {message.role === "user" ? (
+                        <UserMessage message={message} onReuse={handleReuse} />
+                      ) : (
+                        <AssistantMessage
+                          message={message}
+                          conversationId={conversationId}
+                          status={
+                            message.id === lastMessage?.id ? status : "ready"
+                          }
+                          onOpenTerminal={handleOpenTerminal}
+                          onRegenerate={
+                            message.id === lastMessage?.id && !isStreaming
+                              ? regenerate
+                              : undefined
+                          }
+                        />
+                      )}
+                    </ErrorBoundary>
+                  </div>
+                ))}
+                <div className="pb-4 md:pb-6">
+                  {isWaitingForAssistant && (
+                    <div className="mx-auto w-full max-w-3xl px-4 pt-6 md:px-8">
+                      <ThinkingIndicator label={waitingLabel} />
+                    </div>
+                  )}
+                </div>
               </div>
+            )}
+
+            {!atBottom && !isEmpty && (
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => scrollToBottom("smooth")}
+                aria-label="Scroll to latest"
+                className="absolute bottom-4 left-1/2 size-10 -translate-x-1/2 rounded-full shadow-md"
+              >
+                <ArrowDown className="size-4" />
+              </Button>
+            )}
+          </div>
+
+          {error && !isStreaming && (
+            <div className="border-destructive/30 bg-destructive/10 mx-3 mb-2 flex max-w-2xl items-center justify-between gap-3 rounded-xl border px-4 py-2.5 md:mx-auto md:w-full">
+              <p className="text-destructive min-w-0 truncate text-sm">
+                The response failed. Your message is still here - retry it.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={regenerate}
+              >
+                <RefreshCw className="size-3.5" />
+                Retry
+              </Button>
             </div>
           )}
-
-          {!atBottom && !isEmpty && (
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => scrollToBottom("smooth")}
-              aria-label="Scroll to latest"
-              className="absolute bottom-4 left-1/2 size-10 -translate-x-1/2 rounded-full shadow-md"
-            >
-              <ArrowDown className="size-4" />
-            </Button>
-          )}
-        </div>
-
-        {error && !isStreaming && (
-          <div className="border-destructive/30 bg-destructive/10 mx-3 mb-2 flex max-w-2xl items-center justify-between gap-3 rounded-xl border px-4 py-2.5 md:mx-auto md:w-full">
-            <p className="text-destructive min-w-0 truncate text-sm">
-              The response failed. Your message is still here - retry it.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={regenerate}
-            >
-              <RefreshCw className="size-3.5" />
-              Retry
-            </Button>
-          </div>
-        )}
-        <ChatInput
-          onSend={handleSend}
-          onStop={stop}
-          status={status}
-          conversationId={conversationId}
-          backgroundBusy={backgroundBusy}
-          prefill={prefill}
-          voiceEnabled={voiceEnabled}
-          voiceSpeaking={voiceSpeaking}
-          onToggleVoice={toggleVoice}
-          conversationSupported={conversationSupported || liveKitConfigured}
-          conversationActive={callActive}
-          conversationPhase={callPhase}
-          conversationMuted={isMuted}
-          onStartConversation={handleStartConversation}
-          onStopConversation={handleStopConversation}
-          onToggleMute={handleToggleMute}
-        />
-        {hasEverCalled && (
-          <VoiceCall
-            active={liveCallActive}
-            muted={liveCallMuted}
-            onEnded={handleVoiceEnded}
-            onCockpitEvent={handleCockpitEvent}
-            onTranscript={handleTranscript}
-            onAgentStateChange={setAgentState}
+          <ChatInput
+            onSend={handleSend}
+            onStop={stop}
+            status={status}
+            conversationId={conversationId}
+            backgroundBusy={backgroundBusy}
+            prefill={prefill}
+            voiceEnabled={voiceEnabled}
+            voiceSpeaking={voiceSpeaking}
+            onToggleVoice={toggleVoice}
+            conversationSupported={conversationSupported || liveKitConfigured}
+            conversationActive={callActive}
+            conversationPhase={callPhase}
+            conversationMuted={isMuted}
+            onStartConversation={handleStartConversation}
+            onStopConversation={handleStopConversation}
+            onToggleMute={handleToggleMute}
           />
-        )}
+          {isEmpty && (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <StarterCards prompts={samplePrompts} onPick={handleReuse} />
+            </div>
+          )}
+          {hasEverCalled && (
+            <VoiceCall
+              active={liveCallActive}
+              muted={liveCallMuted}
+              onEnded={handleVoiceEnded}
+              onCockpitEvent={handleCockpitEvent}
+              onTranscript={handleTranscript}
+              onAgentStateChange={setAgentState}
+            />
+          )}
         </div>
       </ResizablePanel>
 
