@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
+import { trpc } from "~/clients/trpc";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { BotActions } from "./bot-actions";
@@ -23,6 +24,11 @@ import {
 // App bots that can sit in a space get the seat controls; the ones that
 // can't (chats, the Assistant, sources, the models) get the reason.
 function SeatSection({ bot, spaceId }: { bot: OfficeBot; spaceId?: string }) {
+  const spaces = trpc.office.spaces.list.useQuery(undefined, {
+    staleTime: 30_000,
+  });
+  const any = (spaces.data ?? []).some((s) => !spaceId || s.id === spaceId);
+  if (!any) return null;
   return (
     <Section title="Spaces">
       <SeatControls bot={bot} spaceId={spaceId} />
@@ -201,8 +207,10 @@ export function BotDetail({
           {bot.currentTask ?? "Nothing reported."}
         </p>
         <p className="text-muted-foreground mt-1.5 text-xs">
-          {WHERE[place]} · last active {stamp(bot.lastActiveAt)}
-          {lastActive ? ` (${lastActive})` : ""}
+          {WHERE[place]}
+          {bot.lastActiveAt
+            ? ` · last active ${stamp(bot.lastActiveAt)}${lastActive ? ` (${lastActive})` : ""}`
+            : ""}
         </p>
       </Section>
 
