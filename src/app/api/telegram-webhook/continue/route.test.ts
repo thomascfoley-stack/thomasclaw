@@ -145,5 +145,4 @@ describe("POST /api/telegram-webhook/continue", () => {
     expect(segment).toMatchObject(validBody);
     expect(typeof segment.invocationStartedAt).toBe("number");
   });
-
 });

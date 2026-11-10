@@ -2,10 +2,7 @@ import { TriangleAlert } from "lucide-react";
 import type { RouterOutputs } from "~/clients/trpc";
 import { GmailLink } from "./gmail-link";
 
-type ReadyView = Extract<
-  RouterOutputs["send"]["getView"],
-  { state: "ready" }
->;
+type ReadyView = Extract<RouterOutputs["send"]["getView"], { state: "ready" }>;
 
 // Exactly what Gmail will send: the fields the preview hash covers, shown as
 // escaped text. Draft content is untrusted; nothing here is rendered as HTML.

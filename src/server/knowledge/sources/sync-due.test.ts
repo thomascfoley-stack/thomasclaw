@@ -63,9 +63,9 @@ describe("isSourceDue", () => {
         now,
       ),
     ).toBe(false);
-    expect(isSourceDue({ kind: "slack_whatever", lastSyncedAt: null }, now)).toBe(
-      false,
-    );
+    expect(
+      isSourceDue({ kind: "slack_whatever", lastSyncedAt: null }, now),
+    ).toBe(false);
   });
 });
 
@@ -82,9 +82,7 @@ describe("pickSweepSources", () => {
 
   beforeEach(() => {
     canUseSources.mockReset();
-    canUseSources.mockImplementation(
-      (user) => user?.email === member.email,
-    );
+    canUseSources.mockImplementation((user) => user?.email === member.email);
   });
 
   it("syncs only due sources of people the company gate lets in", () => {

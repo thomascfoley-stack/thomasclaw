@@ -17,8 +17,9 @@ export function SlackChannelPicker({
   onChange: (next: string[]) => void;
 }) {
   const [filter, setFilter] = useState("");
-  const { data, isLoading, error } =
-    trpc.sources.slackChannels.useQuery({ connectedAccountId });
+  const { data, isLoading, error } = trpc.sources.slackChannels.useQuery({
+    connectedAccountId,
+  });
 
   if (isLoading) {
     return (

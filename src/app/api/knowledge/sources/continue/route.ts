@@ -59,10 +59,7 @@ export async function POST(request: Request) {
   });
   // 200, not an error: QStash would retry a 4xx/5xx, and there is nothing to
   // do for a source that was paused, removed or gated off since.
-  if (
-    source?.status !== "active" ||
-    !canUseSources(source.instance.user)
-  ) {
+  if (source?.status !== "active" || !canUseSources(source.instance.user)) {
     return Response.json({ continued: false });
   }
 

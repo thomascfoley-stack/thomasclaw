@@ -32,9 +32,7 @@ const verdictOrder = { not_sorted: 0, can_wait: 1 };
 // Today's calendar and a bounded inbox sample, read live with a fixed list
 // of read slugs. The triage rules settle the obvious mail; the rest comes
 // back unsorted with its snippet for the reader to judge.
-export async function getDailyBrief(
-  userId: string,
-): Promise<DailyBrief> {
+export async function getDailyBrief(userId: string): Promise<DailyBrief> {
   const { now, timezone, start, end } = await localDayWindow(userId);
   const result: DailyBrief = {
     generatedAt: now.toISOString(),
