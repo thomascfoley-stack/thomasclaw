@@ -214,7 +214,7 @@ export function ConversationSidebarContent({
             </Button>
             <NewGroupDialog
               agents={conversations
-                .filter((c) => c.memberIds.length === 0)
+                .filter((c) => c.memberIds.length === 0 && c.kind === "chat")
                 .map((c) => ({ id: c.id, title: c.title }))}
               onCreated={onNavigate}
             />

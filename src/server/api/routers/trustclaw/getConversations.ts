@@ -23,6 +23,7 @@ export const getConversations = protectedProcedure.query(async ({ ctx }) => {
       personalityId: true,
       memoryBucket: true,
       memberIds: true,
+      kind: true,
     },
     orderBy: { lastMessageAt: "desc" },
   });

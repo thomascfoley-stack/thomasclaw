@@ -44,6 +44,11 @@ interface NewGroupDialogProps {
 export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
   const utils = trpc.useUtils();
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const needle = filter.trim().toLowerCase();
+  const shown = needle
+    ? agents.filter((agent) => agent.title.toLowerCase().includes(needle))
+    : agents;
   const form = useForm<CreateGroupConversationInput>({
     resolver: zodResolver(createGroupConversationInput),
     defaultValues: { title: "", memberIds: [] },
@@ -60,6 +65,7 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
     await create.mutateAsync(values);
     showSuccessToast("Group chat started");
     setOpen(false);
+    setFilter("");
     form.reset();
     onCreated?.();
   });
@@ -106,9 +112,31 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
               name="memberIds"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Agents</FormLabel>
+                  <FormLabel>
+                    Agents
+                    {field.value.length > 0 && (
+                      <span className="text-muted-foreground font-normal">
+                        {field.value.length} picked
+                      </span>
+                    )}
+                  </FormLabel>
+                  {agents.length > 8 && (
+                    <Input
+                      type="search"
+                      value={filter}
+                      onChange={(event) => setFilter(event.target.value)}
+                      placeholder="Search your chats"
+                      aria-label="Search your chats"
+                      className="h-9"
+                    />
+                  )}
                   <div className="border-border max-h-60 space-y-0.5 overflow-y-auto rounded-lg border p-1">
-                    {agents.map((agent) => {
+                    {shown.length === 0 && (
+                      <p className="text-muted-foreground px-2 py-3 text-sm">
+                        No chats match.
+                      </p>
+                    )}
+                    {shown.map((agent) => {
                       const checked = field.value.includes(agent.id);
                       return (
                         <label
