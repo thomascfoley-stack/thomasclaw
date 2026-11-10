@@ -17,6 +17,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
 import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
+import { PersonalityAvatar } from "~/app/_components/personality-avatar";
 import { conversationGroup } from "./conversation-groups";
 import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
 import {
@@ -150,6 +151,10 @@ export function ConversationSidebarContent({
     }
   };
 
+  const { data: personalityData } = trpc.trustclaw.getPersonalities.useQuery();
+  const avatarKeys = new Map(
+    (personalityData?.personalities ?? []).map((p) => [p.id, p.avatarKey]),
+  );
   const conversations = data?.conversations ?? [];
   const activeId = data?.activeConversationId;
   const busy = createConversation.isPending || deleteConversation.isPending;
@@ -258,6 +263,10 @@ export function ConversationSidebarContent({
                   const startsGroup =
                     !previous ||
                     conversationGroup(previous.lastMessageAt) !== group;
+                  // A chat with its own personality wears that face.
+                  const avatarKey = c.personalityId
+                    ? avatarKeys.get(c.personalityId)
+                    : undefined;
                   const isActive = c.id === activeId;
                   const isRunning = runningNow(c.activeRunStartedAt);
                   const isRenaming = renamingId === c.id;
@@ -335,6 +344,13 @@ export function ConversationSidebarContent({
                         >
                           {isRunning ? (
                             <Spinner className="text-primary shrink-0" />
+                          ) : avatarKey !== undefined ? (
+                            <span className="flex size-4 shrink-0 items-center justify-center">
+                              <PersonalityAvatar
+                                avatarKey={avatarKey}
+                                size={18}
+                              />
+                            </span>
                           ) : (
                             <MessageSquare
                               className={cn(

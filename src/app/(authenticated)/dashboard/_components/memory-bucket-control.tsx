@@ -16,15 +16,20 @@ import {
   TooltipTrigger,
 } from "~/components/ui/tooltip";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
+import { useChatAgent } from "./use-chat-agent";
 
 interface MemoryBucketControlProps {
   // Borderless, small: for the row under the composer.
   compact?: boolean;
+  // Set: this chat's own bucket. Unset: the default for new chats.
+  conversationId?: string;
 }
 
 export function MemoryBucketControl({
   compact = false,
+  conversationId,
 }: MemoryBucketControlProps) {
+  const chat = useChatAgent(conversationId);
   const utils = trpc.useUtils();
   const { data } = trpc.trustclaw.getInstance.useQuery();
   const { data: bucketData } = trpc.trustclaw.getBuckets.useQuery();
@@ -41,7 +46,8 @@ export function MemoryBucketControl({
   }
 
   const incognito = instance.incognitoMode;
-  const bucket = instance.activeMemoryBucket;
+  const bucket =
+    (conversationId ? chat.memoryBucket : null) ?? instance.activeMemoryBucket;
 
   return (
     <div className="flex items-center gap-1">
@@ -49,14 +55,16 @@ export function MemoryBucketControl({
         value={bucket}
         disabled={incognito || updateSettings.isPending}
         onValueChange={(value) =>
-          void updateSettings.mutateAsync({ activeMemoryBucket: value })
+          void (conversationId
+            ? chat.setBucket(value)
+            : updateSettings.mutateAsync({ activeMemoryBucket: value }))
         }
       >
         <SelectTrigger
           size={compact ? "sm" : "default"}
           className={
             compact
-              ? "text-muted-foreground hover:text-foreground hover:bg-accent w-auto data-[size=sm]:h-7 max-w-[9rem] gap-1 rounded-lg border-0 bg-transparent px-2 text-xs font-medium shadow-none dark:bg-transparent"
+              ? "text-muted-foreground hover:text-foreground hover:bg-accent w-auto max-w-[9rem] gap-1 rounded-lg border-0 bg-transparent px-2 text-xs font-medium shadow-none data-[size=sm]:h-7 dark:bg-transparent"
               : "h-9 w-[120px] sm:w-[150px]"
           }
           aria-label="Active memory bucket"
@@ -84,8 +92,8 @@ export function MemoryBucketControl({
             className={
               incognito
                 ? compact
-                  ? "h-7 gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2 text-destructive hover:bg-destructive/20 hover:text-destructive"
-                  : "h-9 gap-1.5 border border-destructive/40 bg-destructive/10 px-2.5 text-destructive hover:bg-destructive/20 hover:text-destructive"
+                  ? "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive h-7 gap-1.5 rounded-lg border px-2"
+                  : "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive h-9 gap-1.5 border px-2.5"
                 : compact
                   ? "text-muted-foreground hover:text-foreground size-7 rounded-lg"
                   : "h-9 w-9"
