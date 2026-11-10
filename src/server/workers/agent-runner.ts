@@ -11,6 +11,8 @@ export interface RunAgentInput {
   dedicatedConversationTitle?: string;
   attachments?: Array<{ name: string; mediaType: string; data: string }>;
   userMessageType?: "hidden";
+  // Another agent is asking this one (ask_agent): answer only, no writes.
+  consult?: { from: string };
   // Lets a caller (e.g. a hung-up voice session) cancel an in-flight run.
   abortSignal?: AbortSignal;
   // Saved as the reply when abortSignal ends the run before it answered.

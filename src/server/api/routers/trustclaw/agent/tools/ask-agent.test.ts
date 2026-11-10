@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  tryClaimRun: vi.fn(),
+  markRunEnded: vi.fn(),
+  runAgent: vi.fn(),
+}));
+
+vi.mock("~/server/clients/db", () => ({
+  db: { conversation: { findMany: mocks.findMany } },
+}));
+vi.mock("../run-registry", () => ({
+  tryClaimRun: mocks.tryClaimRun,
+  markRunEnded: mocks.markRunEnded,
+}));
+vi.mock("~/server/workers/agent-runner", () => ({ runAgent: mocks.runAgent }));
+
+import { createAskAgentTool } from "./ask-agent";
+
+const self = { conversationId: "self", name: "Chief of staff" };
+const sdr = {
+  id: "c1",
+  title: "SDR",
+  personalityId: "p1",
+  memoryBucket: "sales",
+  lastMessageAt: new Date(),
+  activeRunStartedAt: null,
+};
+const claimedAt = new Date("2026-11-10T00:00:00Z");
+
+function ask(agent: string, message = "Who owns Acme?") {
+  const tool = createAskAgentTool("inst_1", self);
+  if (!tool.execute) throw new Error("ask_agent has no execute");
+  return tool.execute({ agent, message }, { toolCallId: "t", messages: [] });
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  mocks.findMany.mockResolvedValue([sdr]);
+  mocks.tryClaimRun.mockResolvedValue({
+    controller: new AbortController(),
+    claimedAt,
+  });
+  mocks.runAgent.mockResolvedValue({ conversationId: "c1", text: " Dana. " });
+});
+
+describe("ask_agent", () => {
+  it("never offers this chat, a group or another account's chats as targets", async () => {
+    await ask("SDR");
+    expect(mocks.findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        instanceId: "inst_1",
+        kind: "chat",
+        id: { not: "self" },
+        memberIds: { isEmpty: true },
+      },
+    });
+  });
+
+  it("runs the other agent as a consult in its own thread and returns its answer", async () => {
+    const result = await ask("sdr");
+
+    expect(mocks.runAgent.mock.calls[0]?.[0]).toMatchObject({
+      instanceId: "inst_1",
+      conversationId: "c1",
+      consult: { from: "Chief of staff" },
+    });
+    const sent = mocks.runAgent.mock.calls[0]?.[0] as { userMessage: string };
+    expect(sent.userMessage).toContain('<agent-message from="Chief of staff">');
+    expect(result).toEqual({
+      asked: true,
+      agent: "SDR",
+      agentId: "c1",
+      personalityId: "p1",
+      reply: "Dana.",
+    });
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("c1", claimedAt);
+  });
+
+  it("does not start a run for an unknown agent", async () => {
+    const result = await ask("Legal");
+    expect(result).toMatchObject({ asked: false });
+    expect(mocks.tryClaimRun).not.toHaveBeenCalled();
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+  });
+
+  it("reports a busy agent instead of running over it", async () => {
+    mocks.tryClaimRun.mockResolvedValue(null);
+    const result = await ask("SDR");
+    expect(result).toMatchObject({ asked: false });
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+  });
+
+  it("releases the other agent's claim when its run fails", async () => {
+    mocks.runAgent.mockRejectedValue(new Error("model down"));
+    const result = await ask("SDR");
+    expect(result).toMatchObject({ asked: false });
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("c1", claimedAt);
+  });
+});

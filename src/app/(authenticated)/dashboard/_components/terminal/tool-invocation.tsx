@@ -53,6 +53,9 @@ function getToolDescription(toolCall: AnyToolUIPart): string | undefined {
   ) {
     return args.query;
   }
+  if (name === "ask_agent" && typeof args.agent === "string") {
+    return args.agent;
+  }
   if (name === "memory_save" && typeof args.content === "string") {
     return args.content;
   }
@@ -62,6 +65,8 @@ function getToolDescription(toolCall: AnyToolUIPart): string | undefined {
 
 const OWN_TOOL_LABELS: Record<string, string> = {
   schedule: "Scheduled tasks",
+  ask_agent: "Ask an agent",
+  list_agents: "Look up agents",
   memory_save: "Save to memory",
   memory_search: "Search memory",
   memory_delete: "Forget a memory",

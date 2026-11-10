@@ -37,6 +37,11 @@ export const deletePersonality = protectedProcedure
           data: { activePersonalityId: null },
         });
       }
+      // Chats using it go back to following the default.
+      await tx.conversation.updateMany({
+        where: { instanceId: instance.id, personalityId: personality.id },
+        data: { personalityId: null },
+      });
       await tx.personality.delete({ where: { id: personality.id } });
     });
 
