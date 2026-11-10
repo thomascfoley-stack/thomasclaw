@@ -11,6 +11,8 @@ import { SHARE_TEXT_MAX } from "~/server/office/spaces/limits";
 import type { UIMessage } from "@ai-sdk/react";
 import type { ChatStatus, DynamicToolUIPart, ToolUIPart } from "ai";
 import { isToolUIPart } from "ai";
+import { showErrorToast } from "~/components/core/toast-notifications";
+import { SaveToMemoryButton } from "./save-to-memory-button";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolCallSegment } from "./tool-call-segment";
 import { CodeBlock } from "./code-block";
@@ -108,8 +110,13 @@ export const AssistantMessage = memo(function AssistantMessage({
 
   const hasTextContent = segments.some((s) => s.kind === "text");
 
-  const handleCopy = () => {
-    void navigator.clipboard.writeText(getFullTextContent());
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(getFullTextContent());
+    } catch {
+      showErrorToast("Couldn't copy. Select the text and copy it by hand.");
+      return;
+    }
     setCopied(true);
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
     copyTimeoutRef.current = setTimeout(() => setCopied(false), 2000);
@@ -171,9 +178,10 @@ export const AssistantMessage = memo(function AssistantMessage({
       {hasTextContent && (
         <div className="-m-2 flex items-center gap-1">
           <button
-            onClick={handleCopy}
+            onClick={() => void handleCopy()}
             aria-label={copied ? "Copied" : "Copy reply"}
-            className="text-muted-foreground/50 hover:text-muted-foreground duration-fast ease-out-quad p-2 transition-colors"
+            title="Copy"
+            className="text-muted-foreground/70 hover:text-foreground duration-fast ease-out-quad p-2 transition-colors"
           >
             {copied ? (
               <Check className="size-3.5" />
@@ -181,6 +189,9 @@ export const AssistantMessage = memo(function AssistantMessage({
               <Copy className="size-3.5" />
             )}
           </button>
+          {status !== "streaming" && status !== "submitted" && (
+            <SaveToMemoryButton getText={getFullTextContent} />
+          )}
           {status !== "streaming" && status !== "submitted" && (
             <ShareToCompanyButton
               input={{
@@ -196,7 +207,8 @@ export const AssistantMessage = memo(function AssistantMessage({
             <button
               onClick={onRegenerate}
               aria-label="Regenerate reply"
-              className="text-muted-foreground/50 hover:text-muted-foreground duration-fast ease-out-quad p-2 transition-colors"
+              title="Try again"
+              className="text-muted-foreground/70 hover:text-foreground duration-fast ease-out-quad p-2 transition-colors"
             >
               <RefreshCw className="size-3.5" />
             </button>

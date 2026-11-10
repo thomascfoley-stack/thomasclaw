@@ -28,6 +28,7 @@ import {
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { usePersistedPanelLayout } from "~/lib/use-persisted-panel-layout";
 import { useTerminalStore } from "../terminal-store";
+import { isToolUIPart } from "ai";
 import { useChatHook, type ChatFilePart } from "../use-chat-hook";
 import { useVoiceCallStore } from "./voice-call-store";
 import { UserMessage } from "./user-message";
@@ -66,9 +67,10 @@ const TOOLKIT_PROMPTS: Record<string, string> = {
 };
 
 const FALLBACK_PROMPTS = [
-  "What can you do?",
-  "Remember that I prefer short, direct answers",
   "Set up a daily 8am summary of my day",
+  "Remember that I prefer short, direct answers",
+  "Show my scheduled tasks",
+  "What do you remember about me?",
 ];
 
 const NEAR_BOTTOM_PX = 80;
@@ -113,8 +115,16 @@ export function ChatView({
   hasOlderMessages,
   isFetchingOlderMessages,
 }: ChatViewProps) {
-  const { sendMessage, stop, regenerate, messages, status, error, setMessages } =
-    useChatHook({
+  const {
+    sendMessage,
+    stop,
+    regenerate,
+    messages,
+    status,
+    error,
+    setMessages,
+    isStopping,
+  } = useChatHook({
       initialMessages,
       streamId,
       conversationId,
@@ -199,7 +209,7 @@ export function ChatView({
     const derived = connected
       .map((t) => TOOLKIT_PROMPTS[t.slug])
       .filter((p): p is string => !!p);
-    return [...derived, ...FALLBACK_PROMPTS].slice(0, 3);
+    return [...derived.slice(0, 2), ...FALLBACK_PROMPTS].slice(0, 4);
   }, [toolkitsQuery.data]);
 
   const {
@@ -211,6 +221,11 @@ export function ChatView({
     stop: stopSpeaking,
     unlock: voiceUnlock,
   } = useVoicePlayback();
+
+  const [prefill, setPrefill] = useState<{ text: string; nonce: number }>();
+  const handleReuse = useCallback((text: string) => {
+    setPrefill((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
+  }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
@@ -246,8 +261,27 @@ export function ChatView({
   // Show the thinking indicator both for a live local stream and for a
   // background run still executing server-side (e.g. after switching back).
   const backgroundBusy = backgroundRunActive && !isStreaming;
+  // Between steps (a tool finished, the next token hasn't arrived) nothing
+  // on screen is moving, so the run looks hung without an indicator.
+  const lastPart = lastMessage?.parts[lastMessage.parts.length - 1];
+  const betweenSteps =
+    isStreaming &&
+    lastMessage?.role === "assistant" &&
+    lastPart !== undefined &&
+    isToolUIPart(lastPart) &&
+    (lastPart.state === "output-available" ||
+      lastPart.state === "output-error");
   const isWaitingForAssistant =
-    (isStreaming && lastMessage?.role === "user") || backgroundBusy;
+    (isStreaming && lastMessage?.role === "user") ||
+    backgroundBusy ||
+    betweenSteps;
+  const waitingLabel = isStopping
+    ? "Stopping..."
+    : betweenSteps
+      ? "Working on the next step..."
+      : backgroundBusy
+        ? "Still working in the background..."
+        : undefined;
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const el = scrollRef.current;
@@ -601,16 +635,19 @@ export function ChatView({
                   What can I do for you?
                 </h2>
                 <p className="text-muted-foreground text-sm">
-                  Ask anything, or start with one of these.
+                  Ask anything, or pick a starter and make it yours.
                 </p>
               </div>
               <div className="flex max-w-md flex-wrap justify-center gap-2">
                 {samplePrompts.map((prompt) => (
                   <button
                     key={prompt}
-                    onClick={() => {
-                      void handleSend(prompt);
-                    }}
+                    onClick={() =>
+                      setPrefill((prev) => ({
+                        text: prompt,
+                        nonce: (prev?.nonce ?? 0) + 1,
+                      }))
+                    }
                     className="border-border bg-card/50 text-muted-foreground hover:border-primary/40 hover:text-foreground focus-visible:ring-ring/50 focus-visible:border-ring rounded-full border px-4 py-2 text-sm transition-all duration-base ease-out-quad outline-none hover:-translate-y-px hover:shadow-sm focus-visible:ring-[3px]"
                   >
                     {prompt}
@@ -622,6 +659,8 @@ export function ChatView({
             <div
               ref={scrollRef}
               onScroll={handleScroll}
+              role="log"
+              aria-label="Conversation"
               className="h-full overflow-y-auto"
             >
               {hiddenCount > 0 && (
@@ -636,6 +675,20 @@ export function ChatView({
                   </Button>
                 </div>
               )}
+              {hiddenCount === 0 &&
+                hasOlderMessages &&
+                !isFetchingOlderMessages && (
+                  <div className="flex justify-center pt-4">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={fetchOlderMessages}
+                    >
+                      <ChevronUp className="size-3.5" />
+                      Load earlier messages
+                    </Button>
+                  </div>
+                )}
               {isFetchingOlderMessages && (
                 <div className="flex justify-center py-3">
                   <Spinner className="text-muted-foreground" />
@@ -654,7 +707,7 @@ export function ChatView({
                     }
                   >
                     {message.role === "user" ? (
-                      <UserMessage message={message} />
+                      <UserMessage message={message} onReuse={handleReuse} />
                     ) : (
                       <AssistantMessage
                         message={message}
@@ -676,7 +729,7 @@ export function ChatView({
               <div className="pb-4 md:pb-6">
                 {isWaitingForAssistant && (
                   <div className="mx-auto w-full max-w-3xl px-4 pt-6 md:px-8">
-                    <ThinkingIndicator />
+                    <ThinkingIndicator label={waitingLabel} />
                   </div>
                 )}
               </div>
@@ -697,7 +750,7 @@ export function ChatView({
         </div>
 
         {error && !isStreaming && (
-          <div className="border-destructive/30 bg-destructive/10 mx-auto mb-2 flex w-full max-w-2xl items-center justify-between gap-3 rounded-xl border px-4 py-2.5">
+          <div className="border-destructive/30 bg-destructive/10 mx-3 mb-2 flex max-w-2xl items-center justify-between gap-3 rounded-xl border px-4 py-2.5 md:mx-auto md:w-full">
             <p className="text-destructive min-w-0 truncate text-sm">
               The response failed. Your message is still here - retry it.
             </p>
@@ -718,6 +771,7 @@ export function ChatView({
           status={status}
           conversationId={conversationId}
           backgroundBusy={backgroundBusy}
+          prefill={prefill}
           voiceEnabled={voiceEnabled}
           voiceSpeaking={voiceSpeaking}
           onToggleVoice={toggleVoice}

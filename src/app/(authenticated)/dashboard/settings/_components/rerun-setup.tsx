@@ -33,22 +33,22 @@ export function RerunSetup() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <RotateCcw className="h-4 w-4" />
-          Setup wizard
+          Re-run setup
         </CardTitle>
         <CardDescription>
-          Walk through the setup wizard again to rename your agent or change
-          its style, personality, or model.
+          Go through setup again to rename your agent or change its style,
+          personality or model.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-muted-foreground text-sm">
-            Nothing is deleted - your chats, memories, keys, and connections
-            all stay put.
+            Nothing is deleted. Your chats, memories, keys and connections all
+            stay.
           </p>
           <AlertDialog
             title="Re-run setup?"
-            description="You'll go back through the setup wizard with your previous answers filled in. Nothing will be deleted - all chats, memories, keys, and connections are kept."
+            description="You'll go back through the setup wizard with your previous answers filled in. Nothing is deleted. All chats, memories, keys and connections are kept."
             confirmLabel="Re-run setup"
             confirmVariant="default"
             onConfirm={async () => {

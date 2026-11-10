@@ -17,6 +17,26 @@ export const createConversation = protectedProcedure.mutation(
     // Atomic: the conversation and the active-pointer update commit together,
     // so a failed update can't orphan the conversation.
     return db.$transaction(async (tx) => {
+      // An untouched chat is reused, so repeated clicks don't pile up
+      // empty "New chat" rows.
+      const empty = await tx.conversation.findFirst({
+        where: {
+          instanceId: instance.id,
+          kind: "chat",
+          title: "New chat",
+          activeRunStartedAt: null,
+          messages: { none: {} },
+        },
+        select: { id: true, title: true, lastMessageAt: true },
+        orderBy: { createdAt: "desc" },
+      });
+      if (empty) {
+        await tx.composioClawInstance.update({
+          where: { id: instance.id },
+          data: { activeConversationId: empty.id },
+        });
+        return empty;
+      }
       const conversation = await tx.conversation.create({
         data: { instanceId: instance.id, title: "New chat" },
         select: { id: true, title: true, lastMessageAt: true },

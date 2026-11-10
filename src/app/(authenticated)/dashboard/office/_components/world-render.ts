@@ -1,4 +1,4 @@
-import type { OfficeBot } from "./office-model";
+import { STATUS_LED, type OfficeBot } from "./office-model";
 import {
   avatarSpec,
   drawAvatar,
@@ -7,12 +7,26 @@ import {
   type Pose,
 } from "./sprites";
 import { drawCabinet, drawRack } from "./fixtures";
-import { drawSigns, penFor, type Pen, type RoomCounts } from "./world-tiles";
-import type { World } from "./world-layout";
-import { PLAYER_ID, ROOMBA_ID, type Actor, type WorldSim } from "./world-sim";
+import {
+  drawSigns,
+  labelPx,
+  penFor,
+  type Pen,
+  type RoomCounts,
+} from "./world-tiles";
+import type { Dir, World } from "./world-layout";
+import {
+  EFFECT_MS,
+  PLAYER_ID,
+  ROOMBA_ID,
+  type Actor,
+  type Effect,
+  type WorldSim,
+} from "./world-sim";
 
 // One frame of the office: the cached static layer, desk screens, then
 // every avatar sorted by depth, then speech bubbles and name tags on top.
+// With `motion` off nothing animates, but everything is still shown.
 
 export type FrameInput = {
   world: World;
@@ -21,6 +35,14 @@ export type FrameInput = {
   s: number;
   dpr: number;
   t: number;
+  // Wall-clock ms, the clock the sim stamps status effects with.
+  now: number;
+  motion: boolean;
+  night: boolean;
+  // A touch device: the prompt over the nearest bot says Tap, not Enter.
+  touch: boolean;
+  // Bots with an ask the viewer hasn't seen yet: they pulse.
+  fresh: Set<string>;
   bots: Map<string, OfficeBot>;
   selectedId: string | null;
   hoverId: string | null;
@@ -29,14 +51,15 @@ export type FrameInput = {
   font: string;
   // Bots close enough to the player to speak, nearest first.
   speaking: string[];
-  // Last night's conversation playing back at the dumpster, if on.
-  replay: { lines: ReplayLine[]; live: boolean; startedAt: number } | null;
+  // Last night's conversation playing back, and the line it has reached.
+  replay: { lines: ReplayLine[]; index: number } | null;
   // Bots the viewer seated in a space: a small plaque hangs by the tag.
   plaques: Set<string>;
 };
 
 export type ReplayLine = { speakerId: string; speaker: string; text: string };
-const REPLAY_STEP_MS = 4_800;
+const GREET_RANGE = 46;
+const CONFETTI = ["#ffd166", "#5ee0a0", "#8ebfff", "#ff8f6b", "#d9a3ff"];
 
 // Smoke break participant ids map onto office bots: the house models are
 // "app:model:*" residents, everyone else is their own id.
@@ -179,7 +202,8 @@ function bubble(
 type Box = [number, number, number, number];
 
 // Draws a name tag unless it would cover one already drawn; `force` tags
-// (you, the selected bot, the one next to you) always draw.
+// (you, the selected bot, the one next to you) always draw. A `dot` puts a
+// status light before the label. Returns whether it drew.
 function nameTag(
   ctx: CanvasRenderingContext2D,
   drawn: Box[],
@@ -189,10 +213,12 @@ function nameTag(
   f: Pick<FrameInput, "s" | "dpr" | "font">,
   tone: "plain" | "selected" | "player",
   force: boolean,
-) {
-  const size = Math.round(Math.max(5.2 * f.s, 9.5 * f.dpr));
+  dot?: string,
+): boolean {
+  const size = labelPx(f.s, f.dpr);
   ctx.font = `600 ${size}px ${f.font}`;
-  const w = ctx.measureText(label).width;
+  const dotW = dot ? size * 0.55 + 2 * f.dpr : 0;
+  const w = ctx.measureText(label).width + dotW;
   const padX = 3 * f.dpr;
   const h = size + 3 * f.dpr;
   const cx = Math.round(x * f.s);
@@ -203,7 +229,7 @@ function nameTag(
     b[0] < box[0] + box[2] &&
     box[1] < b[1] + b[3] &&
     b[1] < box[1] + box[3];
-  if (!force && drawn.some(hits)) return;
+  if (!force && drawn.some(hits)) return false;
   drawn.push(box);
   ctx.fillStyle =
     tone === "selected"
@@ -214,11 +240,40 @@ function nameTag(
   ctx.beginPath();
   ctx.roundRect(box[0], box[1], box[2], box[3], 3 * f.dpr);
   ctx.fill();
+  if (dot) {
+    ctx.fillStyle = dot;
+    ctx.beginPath();
+    ctx.arc(box[0] + padX + size * 0.275, top + h / 2, size * 0.275, 0, 7);
+    ctx.fill();
+  }
   ctx.fillStyle = tone === "selected" ? "#1d1626" : "#ffffff";
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  ctx.fillText(label, cx, top + h / 2 + 0.5 * f.dpr);
+  ctx.fillText(label, cx + dotW / 2, top + h / 2 + 0.5 * f.dpr);
   ctx.textAlign = "start";
+  return true;
+}
+
+// The last resort for a crowded spot: just the status light, so no bot is
+// ever left without a mark.
+function statusPip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  f: Pick<FrameInput, "s" | "dpr">,
+  color: string,
+) {
+  const r = 2.6 * f.dpr;
+  const cx = Math.round(x * f.s);
+  const cy = Math.round(y * f.s) + r + f.dpr;
+  ctx.fillStyle = "rgba(29,22,38,.85)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + 1.2 * f.dpr, 0, 7);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 7);
+  ctx.fill();
 }
 
 // A small brass plaque on the tag's left edge: this bot sits in a space.
@@ -245,7 +300,143 @@ function shortName(name: string): string {
       .split(/\s+[·(|-]\s*/)
       .map((part) => part.trim())
       .find(Boolean) ?? name.trim();
-  return first.length > 12 ? `${first.slice(0, 11)}…` : first;
+  return first.length > 16 ? `${first.slice(0, 15)}…` : first;
+}
+
+function initialOf(name: string): string {
+  const letter = [...name.trim()].find((ch) => /[\p{L}\p{N}]/u.test(ch));
+  return (letter ?? "?").toUpperCase();
+}
+
+function dirToward(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): Dir {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "right" : "left";
+  return dy > 0 ? "down" : "up";
+}
+
+// Where a bot is drawn: its avatar when it is in, else its desk, cabinet
+// or rack. `top` is the clear space above it for marks.
+function anchorOf(f: FrameInput, id: string) {
+  const a = f.sim.actors.get(id);
+  if (a && !a.hidden) {
+    return {
+      x: a.x,
+      y: a.y,
+      top: a.y - (a.place === "desk" ? 38 : 25),
+      actor: a,
+    };
+  }
+  const st = f.world.stations.get(id);
+  if (!st) return null;
+  return {
+    x: (st.x + st.w / 2) * 16,
+    y: st.y * 16 + 12,
+    top: st.y * 16 - 20,
+    actor: null,
+  };
+}
+
+function ring(
+  ctx: CanvasRenderingContext2D,
+  s: number,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  alpha: number,
+) {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1, 1.2 * s);
+  ctx.beginPath();
+  ctx.ellipse(x * s, (y - 1) * s, r * s, r * 0.55 * s, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function badge(
+  p: Pen,
+  x: number,
+  y: number,
+  bg: string,
+  mark: "check" | "bang",
+) {
+  p(x - 5, y - 5, 10, 10, "#1d1626");
+  p(x - 4, y - 4, 8, 8, bg);
+  if (mark === "check") {
+    p(x - 3, y, 1, 1, "#ffffff");
+    p(x - 2, y + 1, 1, 1, "#ffffff");
+    p(x - 1, y + 2, 1, 1, "#ffffff");
+    p(x, y + 1, 1, 1, "#ffffff");
+    p(x + 1, y, 1, 1, "#ffffff");
+    p(x + 2, y - 1, 1, 1, "#ffffff");
+    p(x + 3, y - 2, 1, 1, "#ffffff");
+  } else {
+    p(x - 1, y - 3, 2, 4, "#ffffff");
+    p(x - 1, y + 2, 2, 1, "#ffffff");
+  }
+}
+
+// A status change in the last few seconds: a check and confetti for work
+// that finished, a ping for a new ask, a red ring for a new error. Without
+// motion the mark is still there, it just doesn't move.
+function drawEffect(
+  ctx: CanvasRenderingContext2D,
+  p: Pen,
+  f: FrameInput,
+  id: string,
+  effect: Effect,
+) {
+  const age = f.now - effect.at;
+  if (age < 0 || age >= EFFECT_MS) return;
+  const at = anchorOf(f, id);
+  if (!at) return;
+  const fade = Math.min(1, (EFFECT_MS - age) / 600);
+  const s = f.s;
+  if (effect.kind === "done") {
+    const rise = f.motion ? Math.min(1, age / 260) : 1;
+    ctx.globalAlpha = fade;
+    badge(p, at.x, at.top - 4 - rise * 4, "#2fae74", "check");
+    ctx.globalAlpha = 1;
+    const u = age / 1300;
+    if (f.motion && u < 1) {
+      for (let i = 0; i < 12; i++) {
+        const angle = (i / 12) * Math.PI * 2 + (id.length % 7);
+        const reach = 10 + ((i * 7) % 9);
+        ctx.globalAlpha = 1 - u;
+        p(
+          at.x + Math.cos(angle) * reach * u,
+          at.top - 6 - Math.sin(angle) * reach * u + 18 * u * u,
+          i % 3 === 0 ? 2 : 1,
+          2,
+          CONFETTI[i % CONFETTI.length] ?? "#ffd166",
+        );
+      }
+      ctx.globalAlpha = 1;
+    }
+    return;
+  }
+  const color = effect.kind === "ping" ? "#8ebfff" : "#ff6d6d";
+  if (f.motion) {
+    for (let i = 0; i < 2; i++) {
+      const u = (age / 1000 + i / 2) % 1;
+      ring(ctx, s, at.x, at.y, 7 + u * 15, color, (1 - u) * fade);
+    }
+  } else {
+    ring(ctx, s, at.x, at.y, 15, color, fade);
+  }
+  // Seated avatars already hold up a bubble; a cabinet, a rack or a bot on
+  // its way to the desk gets the mark here.
+  if (effect.kind === "alert" && (!at.actor || at.actor.path.length)) {
+    ctx.globalAlpha = fade;
+    badge(p, at.x, at.top - 6, "#ff5a5a", "bang");
+    ctx.globalAlpha = 1;
+  }
 }
 
 function roomCounts(f: FrameInput): Map<number, RoomCounts> {
@@ -305,15 +496,17 @@ function speech(
   ctx: CanvasRenderingContext2D,
   p: Pen,
   s: number,
+  dpr: number,
   font: string,
   x: number,
   y: number,
   text: string,
   taken: Box[],
 ) {
-  const size = Math.round(Math.max(5.2 * s, 9.5));
+  const size = labelPx(s, dpr);
   ctx.font = `500 ${size}px ${font}`;
-  const maxW = SPEECH_W * s;
+  // Zoomed far out the bubble keeps a readable width on screen.
+  const maxW = Math.max(SPEECH_W * s, 150 * dpr);
   const lines = wrapLines(ctx, text, maxW - 10 * s);
   const w =
     Math.min(
@@ -355,7 +548,8 @@ function speech(
 }
 
 export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
-  const { world, sim, s, t } = f;
+  const { world, sim, s } = f;
+  const t = f.motion ? f.t : 0;
   const p = penFor(ctx, s);
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -366,6 +560,22 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     if (st.kind === "desk") {
       const actor = sim.actors.get(st.botId);
       const present = !!actor && !actor.hidden && actor.place === "desk";
+      if (f.night && bot && present) {
+        ctx.fillStyle = "rgba(255,214,140,.17)";
+        ctx.beginPath();
+        ctx.ellipse(
+          (st.x + 1) * 16 * s,
+          (st.y * 16 + 6) * s,
+          24 * s,
+          16 * s,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+        p(st.x * 16 + 3, st.y * 16 - 2, 3, 2, "#fff3c2");
+        p(st.x * 16 + 4, st.y * 16, 1, 3, "#6e4a2c");
+      }
       screen(p, st.x, st.y, bot, present, t);
     } else if (st.kind === "cabinet") {
       drawCabinet(p, st.x * 16, st.y * 16 - 14, bot, t);
@@ -406,6 +616,18 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     ctx.restore();
   }
 
+  for (const id of f.fresh) {
+    const bot = f.bots.get(id);
+    const at = anchorOf(f, id);
+    if (!bot || !at || f.dim(bot)) continue;
+    if (f.motion) {
+      const u = (t / 1500 + (id.length % 5) / 5) % 1;
+      ring(ctx, s, at.x, at.y, 9 + u * 12, "#8ebfff", 1 - u);
+    }
+    ring(ctx, s, at.x, at.y, 11, "#8ebfff", 0.9);
+  }
+
+  const you = sim.player;
   for (const a of visible) {
     if (a.id === ROOMBA_ID) {
       drawRoomba(ctx, s, a.x, a.y - 2, t);
@@ -415,6 +637,19 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     const bot = f.bots.get(a.id);
     if (!isPlayer && !bot) continue;
     const faded = !!bot && f.dim(bot);
+    const pose = poseOf(a);
+    // Anyone on their feet turns to "You" when you walk up, and waves.
+    const greets =
+      !isPlayer &&
+      !faded &&
+      (pose === "idle" || pose === "stand" || pose === "smoke") &&
+      Math.hypot(a.x - you.x, a.y - you.y) < GREET_RANGE;
+    const effect = f.sim.effects.get(a.id);
+    const shakeAge = effect?.kind === "alert" ? f.now - effect.at : -1;
+    const ax =
+      f.motion && shakeAge >= 0 && shakeAge < 700
+        ? a.x + Math.round(Math.sin(shakeAge / 28) * 1.5)
+        : a.x;
     const ring =
       a.id === f.selectedId
         ? "#ffd166"
@@ -434,17 +669,25 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       ctx,
       s,
       isPlayer ? PLAYER_SPEC : avatarSpec(bot?.name ?? a.id),
-      a.x,
+      ax,
       a.y,
       {
-        dir: a.dir,
+        dir: greets ? dirToward(a, you) : a.dir,
         frame: a.path.length ? (Math.floor(a.stride / 5) % 2) + 1 : 0,
-        pose: poseOf(a),
+        pose,
         status: bot?.status ?? "player",
         t: t + ((a.id.length * 97) % 400),
-        back: a.spot?.back,
+        back: greets ? undefined : a.spot?.back,
       },
     );
+    if (greets && bot && pose !== "smoke" && !you.path.length) {
+      const spec = avatarSpec(bot.name);
+      const lift = Math.floor((t + a.id.length * 90) / 220) % 2;
+      p(ax + 6, a.y - 13, 1, 4, "#1d1626");
+      p(ax + 5, a.y - 12, 1, 3, spec.shirt);
+      p(ax + 5 + lift, a.y - 16, 3, 3, "#1d1626");
+      p(ax + 6 + lift, a.y - 15, 1, 1, spec.skin);
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -507,15 +750,45 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   }
   const drawn: Box[] = [];
   for (const tag of tags.sort((x, y) => x.rank - y.rank || x.a.y - y.a.y)) {
-    const before = drawn.length;
-    nameTag(ctx, drawn, tag.label, tag.a.x, tag.y, f, tag.tone, tag.rank <= 2);
-    if (drawn.length > before && tag.id && f.plaques.has(tag.id)) {
+    const full = nameTag(
+      ctx,
+      drawn,
+      tag.label,
+      tag.a.x,
+      tag.y,
+      f,
+      tag.tone,
+      tag.rank <= 2,
+    );
+    if (full && tag.id && f.plaques.has(tag.id)) {
       plaque(ctx, drawn[drawn.length - 1]!, f);
     }
+    // No room for the name: an initial and a status light, or at least
+    // the light.
+    const bot = tag.id ? f.bots.get(tag.id) : undefined;
+    if (full || !bot) continue;
+    const led = STATUS_LED[bot.status];
+    const small = nameTag(
+      ctx,
+      drawn,
+      initialOf(bot.name),
+      tag.a.x,
+      tag.y,
+      f,
+      "plain",
+      false,
+      led,
+    );
+    if (!small) statusPip(ctx, tag.a.x, tag.y, f, led);
+  }
+
+  for (const [id, effect] of sim.effects) {
+    const bot = f.bots.get(id);
+    if (bot && !f.dim(bot)) drawEffect(ctx, p, f, id, effect);
   }
 
   // Signs hang on the wall above fixtures and bubbles, so they stay legible.
-  drawSigns(ctx, p, world, s, f.font, roomCounts(f));
+  drawSigns(ctx, p, world, s, f.font, f.dpr, roomCounts(f));
 
   // What the player can hear: nearby bots say what they're on, nearest
   // last so it lands on top, each bubble pushed up clear of the others.
@@ -532,6 +805,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       ctx,
       p,
       s,
+      f.dpr,
       f.font,
       a.x,
       a.y - (a.place === "desk" ? 40 : 27),
@@ -564,11 +838,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   // Replay: last night's lines, one at a time, over whoever said them.
   if (f.replay?.lines.length) {
     const lines = f.replay.lines;
-    // Live: the newest line and the one before it. Replay: cycle through.
-    const index = f.replay.live
-      ? lines.length - 1
-      : Math.floor(Math.max(0, t - f.replay.startedAt) / REPLAY_STEP_MS) %
-        lines.length;
+    const index = Math.min(f.replay.index, lines.length - 1);
     const replayed: Box[] = [];
     const show = (line: ReplayLine | undefined, alpha: number) => {
       if (!line) return;
@@ -579,6 +849,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
         ctx,
         p,
         s,
+        f.dpr,
         f.font,
         a.x,
         a.y - (a.place === "desk" ? 40 : 27),
@@ -593,11 +864,15 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
 
   const near = f.nearId ? sim.actors.get(f.nearId) : undefined;
   if (near && f.nearId !== f.selectedId) {
+    const label = f.touch ? "Tap" : "Enter";
+    const size = labelPx(s, f.dpr, 5);
+    ctx.font = `700 ${size}px ${f.font}`;
+    const w = ctx.measureText(label).width / s + 6;
+    const h = size / s + 4;
     const x = near.x;
-    const y = near.y - 34;
-    p(x - 9, y - 5, 18, 10, "#1d1626");
-    p(x - 8, y - 4, 16, 8, "#ffffff");
-    ctx.font = `700 ${Math.round(5 * s)}px ${f.font}`;
+    const y = near.y - 30 - h / 2;
+    p(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2, "#1d1626");
+    p(x - w / 2, y - h / 2, w, h, "#ffffff");
     ctx.fillStyle = "#1d1626";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";

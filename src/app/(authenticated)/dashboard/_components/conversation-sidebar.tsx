@@ -6,6 +6,7 @@ import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
+import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
 import {
@@ -95,7 +96,16 @@ export function ConversationSidebarContent({
     onSuccess: refresh,
   });
   const setActive = trpc.trustclaw.setActiveConversation.useMutation({
-    onError: trpcToastOnError,
+    // Switch at once; the server pointer catches up behind it.
+    onMutate: ({ id }) => {
+      utils.trustclaw.getConversations.setData(undefined, (prev) =>
+        prev ? { ...prev, activeConversationId: id } : prev,
+      );
+    },
+    onError: (error) => {
+      trpcToastOnError(error);
+      refresh();
+    },
     onSuccess: refresh,
   });
   const deleteConversation = trpc.trustclaw.deleteConversation.useMutation({
@@ -132,10 +142,12 @@ export function ConversationSidebarContent({
 
   const conversations = data?.conversations ?? [];
   const activeId = data?.activeConversationId;
-  const busy =
-    createConversation.isPending ||
-    setActive.isPending ||
-    deleteConversation.isPending;
+  const busy = createConversation.isPending || deleteConversation.isPending;
+  const [filter, setFilter] = useState("");
+  const needle = filter.trim().toLowerCase();
+  const shown = needle
+    ? conversations.filter((c) => c.title.toLowerCase().includes(needle))
+    : conversations;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -175,7 +187,8 @@ export function ConversationSidebarContent({
               className="w-full justify-start gap-2 shadow-md"
               onClick={() => {
                 warnIfCallEnds();
-                void createConversation.mutateAsync();
+                setFilter("");
+                void createConversation.mutateAsync().catch(() => undefined);
                 onNavigate?.();
               }}
               disabled={createConversation.isPending}
@@ -183,6 +196,19 @@ export function ConversationSidebarContent({
               <Plus className="h-4 w-4" /> New chat
             </Button>
           </div>
+
+          {conversations.length > 6 && (
+            <div className="px-2 pb-2">
+              <Input
+                type="search"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Search chats"
+                aria-label="Search chats"
+                className="h-9 text-sm"
+              />
+            </div>
+          )}
 
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
             {error ? (
@@ -210,9 +236,13 @@ export function ConversationSidebarContent({
               <p className="text-muted-foreground px-2 py-4 text-xs">
                 No chats yet.
               </p>
+            ) : shown.length === 0 ? (
+              <p className="text-muted-foreground px-2 py-4 text-xs">
+                No chats match &quot;{filter.trim()}&quot;.
+              </p>
             ) : (
               <ul className="space-y-0.5">
-                {conversations.map((c) => {
+                {shown.map((c) => {
                   const isActive = c.id === activeId;
                   const isRunning = runningNow(c.activeRunStartedAt);
                   const isRenaming = renamingId === c.id;
@@ -228,6 +258,7 @@ export function ConversationSidebarContent({
                           aria-label="Chat title"
                           value={renameValue}
                           onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={() => void commitRename(c.id, c.title)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter")
                               void commitRename(c.id, c.title);
@@ -246,6 +277,7 @@ export function ConversationSidebarContent({
                         </button>
                         <button
                           type="button"
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={cancelRename}
                           className="text-muted-foreground hover:text-foreground shrink-0 p-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
                           aria-label="Cancel rename"

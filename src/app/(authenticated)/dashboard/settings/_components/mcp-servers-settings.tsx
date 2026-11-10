@@ -36,6 +36,7 @@ import {
   type AddMcpServerInput,
 } from "~/server/api/routers/trustclaw/addMcpServer.schema";
 import { Spinner } from "~/components/ui/spinner";
+import { UnsavedHint } from "./unsaved-hint";
 
 export function McpServersSettings() {
   const utils = trpc.useUtils();
@@ -58,7 +59,10 @@ export function McpServersSettings() {
   });
 
   const remove = trpc.trustclaw.removeMcpServer.useMutation({
-    onSuccess: () => void utils.trustclaw.getMcpServers.invalidate(),
+    onSuccess: () => {
+      showSuccessToast("Server removed");
+      void utils.trustclaw.getMcpServers.invalidate();
+    },
     onError: trpcToastOnError,
   });
 
@@ -78,10 +82,9 @@ export function McpServersSettings() {
           MCP servers
         </CardTitle>
         <CardDescription>
-          Paste a Composio (or any) MCP server URL and your agent gains its
-          tools. Servers that want a bearer token or API-key header take it
-          below. We connect to validate before saving, and the URL and
-          credentials are encrypted at rest.
+          Paste an MCP server URL and your agent gains its tools. If the server
+          needs a token or API key header, add it below. We connect once to
+          check it works before saving. Stored encrypted.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -106,7 +109,7 @@ export function McpServersSettings() {
                     {s.hasAuth ? (
                       <Badge variant="secondary" className="shrink-0 gap-1">
                         <KeyRound className="h-3 w-3" />
-                        auth
+                        Signed in
                       </Badge>
                     ) : null}
                   </div>
@@ -126,7 +129,7 @@ export function McpServersSettings() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8 shrink-0"
+                      className="h-11 w-11 shrink-0 sm:h-8 sm:w-8"
                       disabled={remove.isPending}
                       aria-label={`Remove ${s.label}`}
                     >
@@ -176,8 +179,10 @@ export function McpServersSettings() {
                     <FormLabel>MCP server URL</FormLabel>
                     <FormControl>
                       <Input
-                        type="password"
+                        type="url"
+                        inputMode="url"
                         autoComplete="off"
+                        spellCheck={false}
                         placeholder="https://mcp.composio.dev/…"
                         disabled={add.isPending}
                         {...field}
@@ -229,19 +234,25 @@ export function McpServersSettings() {
                 )}
               />
             </div>
-            <Button type="submit" variant="outline" disabled={add.isPending}>
-              {add.isPending ? (
-                <>
-                  <Spinner className="mr-2" />
-                  Connecting…
-                </>
-              ) : (
-                <>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add server
-                </>
-              )}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="submit"
+                disabled={add.isPending || !form.formState.isDirty}
+              >
+                {add.isPending ? (
+                  <>
+                    <Spinner className="mr-2" />
+                    Connecting…
+                  </>
+                ) : (
+                  <>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add server
+                  </>
+                )}
+              </Button>
+              <UnsavedHint show={form.formState.isDirty && !add.isPending} />
+            </div>
           </form>
         </Form>
       </CardContent>

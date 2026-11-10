@@ -197,3 +197,30 @@ function hslHex(h: number, s: number, l: number): string {
     )
     .join("")}`;
 }
+
+// What a click on a bot leads to, for the hover card.
+export function clickHint(action: OfficeBot["action"], touch: boolean): string {
+  const verb = touch ? "Tap" : "Click";
+  if (!action) return `${verb} for details`;
+  if (action.kind === "chat") return `${verb} for details and Open chat`;
+  if (action.kind === "schedule") {
+    return `${verb} for details, Run now or ${action.enabled ? "Pause" : "Resume"}`;
+  }
+  if (action.kind === "model") return `${verb} for details and to chat with it`;
+  return `${verb} for details and ${action.label}`;
+}
+
+// Bots with an ask that arrived since the inbox was last looked at.
+export function freshWaitingIds(
+  bots: Pick<OfficeBot, "id" | "waitingOn">[],
+  seenAt: number | null,
+): Set<string> {
+  const out = new Set<string>();
+  if (seenAt === null) return out;
+  for (const bot of bots) {
+    if (bot.waitingOn.some((w) => (msOf(w.since) ?? 0) > seenAt)) {
+      out.add(bot.id);
+    }
+  }
+  return out;
+}

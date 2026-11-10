@@ -42,7 +42,7 @@ function makeProps(overrides: Partial<Parameters<typeof ChatInput>[0]> = {}) {
 }
 
 function getComposer(): HTMLTextAreaElement {
-  return screen.getByPlaceholderText("Ask me anything...");
+  return screen.getByRole<HTMLTextAreaElement>("textbox");
 }
 
 beforeEach(() => {
@@ -137,19 +137,31 @@ describe("ChatInput", () => {
       expect(props.onStop).toHaveBeenCalledTimes(1);
     });
 
-    it("allows type-ahead but blocks Enter from sending", async () => {
+    it("queues a message typed during a run and sends it when the run ends", async () => {
+      const user = userEvent.setup();
+      const props = makeProps({ status: "streaming" as ChatStatus });
+      const { rerender } = render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "queued question");
+      await user.type(composer, "{Enter}");
+
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(composer).toHaveValue("");
+      expect(screen.getByText("queued question")).toBeInTheDocument();
+
+      rerender(<ChatInput {...props} status={"ready" as ChatStatus} />);
+      expect(props.onSend).toHaveBeenCalledTimes(1);
+      expect(props.onSend).toHaveBeenCalledWith("queued question", []);
+    });
+
+    it("stops the run on Escape", async () => {
       const user = userEvent.setup();
       const props = makeProps({ status: "streaming" as ChatStatus });
       render(<ChatInput {...props} />);
 
-      const composer = getComposer();
-      await user.type(composer, "queued question");
-      expect(composer).toHaveValue("queued question");
-
-      await user.type(composer, "{Enter}");
-      expect(props.onSend).not.toHaveBeenCalled();
-      // The draft survives so nothing typed ahead is lost.
-      expect(composer).toHaveValue("queued question");
+      await user.type(getComposer(), "{Escape}");
+      expect(props.onStop).toHaveBeenCalledTimes(1);
     });
 
     it("treats submitted status and background runs as streaming too", () => {
@@ -165,9 +177,22 @@ describe("ChatInput", () => {
       expect(
         screen.getByRole("button", { name: "Stop response" }),
       ).toBeInTheDocument();
-      expect(
-        screen.getByPlaceholderText("Answering in the background..."),
-      ).toBeInTheDocument();
+    });
+  });
+
+  describe("shortcuts", () => {
+    it("fills the composer from a slash shortcut instead of sending", async () => {
+      const user = userEvent.setup();
+      const props = makeProps();
+      render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "/rem");
+      expect(screen.getByRole("option", { name: /remember/ })).toBeInTheDocument();
+      await user.type(composer, "{Enter}");
+
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(composer).toHaveValue("Remember this: ");
     });
   });
 

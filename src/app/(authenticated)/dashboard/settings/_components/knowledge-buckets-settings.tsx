@@ -28,17 +28,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "~/components/ui/alert-dialog";
+import { AlertDialog } from "~/components/core/confirm-dialog";
+import { usePendingIds } from "./use-pending-ids";
 import {
   Form,
   FormControl,
@@ -98,9 +89,15 @@ export function KnowledgeBucketsSettings() {
   const updateMutation = trpc.trustclaw.updateBucket.useMutation({
     onSuccess: invalidate,
   });
+  const deleting = usePendingIds();
   const deleteMutation = trpc.trustclaw.deleteBucket.useMutation({
+    onMutate: ({ id }) => deleting.start(id),
     onError: trpcToastOnError,
-    onSuccess: invalidate,
+    onSuccess: () => {
+      showSuccessToast("Bucket deleted");
+      invalidate();
+    },
+    onSettled: (_data, _error, vars) => deleting.stop(vars.id),
   });
 
   const openCreate = () => {
@@ -152,14 +149,20 @@ export function KnowledgeBucketsSettings() {
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <div>
           <CardTitle className="flex items-center gap-2">
-            <FolderTree className="h-4 w-4" /> Knowledge buckets
+            <FolderTree className="h-4 w-4" /> Buckets
           </CardTitle>
           <CardDescription>
-            Namespaces for memory. &quot;Always on&quot; buckets are injected
-            into every reply like a skill; others are recalled by relevance.
+            Folders for what your agent knows. Your agent reads an &quot;Always
+            on&quot; bucket before every reply. It looks in the others only when
+            they are relevant.
           </CardDescription>
         </div>
-        <Button size="sm" variant="outline" onClick={openCreate}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-11 shrink-0 sm:h-8"
+          onClick={openCreate}
+        >
           <Plus className="h-4 w-4" /> New
         </Button>
       </CardHeader>
@@ -176,7 +179,7 @@ export function KnowledgeBucketsSettings() {
           <EmptyState
             icon={FolderTree}
             title="No buckets yet"
-            description="Buckets are namespaces for memory. Create one to start organizing what your agent knows."
+            description="Buckets are folders for memories and knowledge. Create one to organize what your agent knows."
             action={
               <Button size="sm" variant="outline" onClick={openCreate}>
                 <Plus className="h-4 w-4" /> New bucket
@@ -190,8 +193,8 @@ export function KnowledgeBucketsSettings() {
                 key={bucket.id}
                 className="border-border bg-card flex items-center justify-between gap-3 rounded-md border p-3"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
                     <span className="text-foreground truncate text-sm font-medium">
                       {bucket.label}
                     </span>
@@ -210,47 +213,37 @@ export function KnowledgeBucketsSettings() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-8 w-8"
+                    className="h-11 w-11 sm:h-8 sm:w-8"
                     aria-label={`Edit ${bucket.label}`}
                     onClick={() => openEdit(bucket)}
                   >
                     <Pencil className="h-4 w-4" />
                   </Button>
                   {bucket.slug !== DEFAULT_SLUG && (
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
+                    <AlertDialog
+                      title={`Delete "${bucket.label}"?`}
+                      description="Memories and knowledge sources in this bucket move to General. Nothing is forgotten. The bucket itself can't be restored."
+                      confirmLabel="Delete bucket"
+                      onConfirm={async () => {
+                        await deleteMutation.mutateAsync({ id: bucket.id });
+                      }}
+                      isPending={deleting.ids.has(bucket.id)}
+                      trigger={
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="text-destructive h-8 w-8"
+                          className="text-destructive h-11 w-11 sm:h-8 sm:w-8"
                           aria-label={`Delete ${bucket.label}`}
+                          disabled={deleting.ids.has(bucket.id)}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          {deleting.ids.has(bucket.id) ? (
+                            <Spinner />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
                         </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>
-                            Delete {bucket.label}?
-                          </AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Memories in this bucket are moved to General, not
-                            deleted. This can&apos;t be undone.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            variant="destructive"
-                            onClick={() =>
-                              void deleteMutation.mutateAsync({ id: bucket.id })
-                            }
-                          >
-                            Delete
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                      }
+                    />
                   )}
                 </div>
               </li>
@@ -262,12 +255,11 @@ export function KnowledgeBucketsSettings() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              {editing ? "Edit bucket" : "New bucket"}
-            </DialogTitle>
+            <DialogTitle>{editing ? "Edit bucket" : "New bucket"}</DialogTitle>
             <DialogDescription>
-              Buckets keep memory organized. Turn on &quot;Always inject&quot;
-              for curated knowledge the agent should use in every reply.
+              Buckets keep memories and knowledge organized. Turn on
+              &quot;Always on&quot; for things your agent should keep in mind in
+              every reply.
             </DialogDescription>
           </DialogHeader>
           <Form {...form}>
@@ -315,10 +307,9 @@ export function KnowledgeBucketsSettings() {
                 render={({ field }) => (
                   <FormItem className="flex flex-row items-center justify-between gap-3 space-y-0">
                     <div className="space-y-0.5">
-                      <FormLabel className="text-sm">Always inject</FormLabel>
+                      <FormLabel className="text-sm">Always on</FormLabel>
                       <FormDescription className="text-xs">
-                        Add this bucket&apos;s memories to every reply, like a
-                        skill.
+                        Your agent reads this bucket before every reply.
                       </FormDescription>
                     </div>
                     <FormControl>

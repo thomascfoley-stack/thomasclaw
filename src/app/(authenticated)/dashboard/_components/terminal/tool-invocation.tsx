@@ -47,10 +47,38 @@ function getToolDescription(toolCall: AnyToolUIPart): string | undefined {
       : args.command;
   }
 
+  if (
+    (name === "memory_search" || name === "hydra_search") &&
+    typeof args.query === "string"
+  ) {
+    return args.query;
+  }
+  if (name === "memory_save" && typeof args.content === "string") {
+    return args.content;
+  }
+
   return undefined;
 }
 
+const OWN_TOOL_LABELS: Record<string, string> = {
+  schedule: "Scheduled tasks",
+  memory_save: "Save to memory",
+  memory_search: "Search memory",
+  memory_delete: "Forget a memory",
+  hydra_search: "Search knowledge",
+  hydra_relations: "Look up connections",
+  knowledge_ingest: "Add to knowledge",
+  knowledge_add_url: "Add a page to knowledge",
+  generate_image: "Generate an image",
+  office_status: "Check the Bot Office",
+  smoke_break_ideas: "Read smoke break ideas",
+  space_search: "Search a shared space",
+  company_brain_share: "Share to the company brain",
+};
+
 function getToolDisplayName(name: string): string {
+  const own = OWN_TOOL_LABELS[name];
+  if (own) return own;
   const prefixes = ["COMPOSIO_", "RUBE_"];
   for (const prefix of prefixes) {
     if (name.startsWith(prefix)) {
@@ -111,6 +139,7 @@ export function ToolInvocation({ toolCall, onClick }: ToolInvocationProps) {
         "border-border bg-card hover:bg-accent",
         hasError && "border-destructive/30",
       )}
+      aria-label={`${displayName}: show details`}
       data-tool-call-id={toolCall.toolCallId}
     >
       {isRunning ? (
