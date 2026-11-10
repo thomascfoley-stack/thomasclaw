@@ -10,9 +10,7 @@ import { getCreatedDraftIds } from "../../tool-results/gmail-draft/schema";
 import { trpc } from "~/clients/trpc";
 import { DraftSendActions } from "./draft-send-actions";
 import { parseScheduleResult } from "../../tool-results/schedule/schema";
-import { parseMemoryResult } from "../../tool-results/memory/schema";
 import { ScheduleCard } from "./schedule-card";
-import { MemoryCard } from "./memory-card";
 
 interface InlineConnectionAction {
   toolkit: string;
@@ -63,7 +61,6 @@ export function ToolCallSegment({
   const connectionActions = getInlineConnectionActions(toolCall);
   const createdDraftIds = getCreatedDraftIds(toolCall);
   const schedule = parseScheduleResult(toolCall);
-  const memory = parseMemoryResult(toolCall);
 
   const allToolkits = connectionActions.map((a) => a.toolkit);
 
@@ -99,8 +96,6 @@ export function ToolCallSegment({
     <div className="my-2 space-y-2">
       {schedule ? (
         <ScheduleCard data={schedule} onOpenDetails={handleClick} />
-      ) : memory ? (
-        <MemoryCard data={memory} onOpenDetails={handleClick} />
       ) : (
         <ToolInvocation toolCall={toolCall} onClick={handleClick} />
       )}

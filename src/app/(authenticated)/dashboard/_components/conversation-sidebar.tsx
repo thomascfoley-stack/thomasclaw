@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Plus, Trash2, MessageSquare, Pencil, Check, X, Clock, BookmarkPlus } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  MessageSquare,
+  Pencil,
+  Check,
+  X,
+  Clock,
+  BookmarkPlus,
+} from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -157,7 +166,7 @@ export function ConversationSidebarContent({
           type="button"
           onClick={() => setView("chats")}
           className={cn(
-            "focus-visible:ring-ring/50 flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors duration-fast ease-out-quad outline-none focus-visible:ring-2",
+            "focus-visible:ring-ring/50 duration-fast ease-out-quad flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2",
             view === "chats"
               ? "bg-accent text-foreground"
               : "text-muted-foreground hover:bg-accent/50",
@@ -169,7 +178,7 @@ export function ConversationSidebarContent({
           type="button"
           onClick={() => setView("cron")}
           className={cn(
-            "focus-visible:ring-ring/50 flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors duration-fast ease-out-quad outline-none focus-visible:ring-2",
+            "focus-visible:ring-ring/50 duration-fast ease-out-quad flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2",
             view === "cron"
               ? "bg-accent text-foreground"
               : "text-muted-foreground hover:bg-accent/50",
@@ -292,7 +301,7 @@ export function ConversationSidebarContent({
                     <li
                       key={c.id}
                       className={cn(
-                        "group relative flex items-center rounded-lg transition-colors duration-fast ease-out-quad",
+                        "group duration-fast ease-out-quad relative flex items-center rounded-lg transition-colors",
                         isActive
                           ? "bg-primary/15 before:bg-primary before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full"
                           : "hover:bg-accent/60",
@@ -316,7 +325,9 @@ export function ConversationSidebarContent({
                           <MessageSquare
                             className={cn(
                               "h-4 w-4 shrink-0",
-                              isActive ? "text-primary" : "text-muted-foreground",
+                              isActive
+                                ? "text-primary"
+                                : "text-muted-foreground",
                             )}
                           />
                         )}
@@ -326,43 +337,45 @@ export function ConversationSidebarContent({
                           {c.title}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setSavingConvId(c.id)}
-                        className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 opacity-100 transition-opacity duration-fast ease-out-quad focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                        aria-label="Save chat to knowledge"
-                      >
-                        <BookmarkPlus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => beginRename(c.id, c.title)}
-                        className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 opacity-100 transition-opacity duration-fast ease-out-quad focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                        aria-label="Rename chat"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <AlertDialog
-                        title="Delete this chat?"
-                        description="This permanently removes the conversation and its messages. This can't be undone."
-                        confirmLabel="Delete"
-                        onConfirm={async () => {
-                          await deleteConversation.mutateAsync({ id: c.id });
-                        }}
-                        isPending={deleteConversation.isPending}
-                        trigger={
-                          <button
-                            type="button"
-                            disabled={busy}
-                            className="text-muted-foreground hover:text-destructive shrink-0 px-1.5 py-2 opacity-100 transition-opacity duration-fast ease-out-quad focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                            aria-label="Delete chat"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        }
-                      />
+                      <div className="md:bg-popover duration-fast ease-out-quad flex shrink-0 items-center transition-opacity md:absolute md:inset-y-1 md:right-1 md:rounded-md md:opacity-0 md:shadow-sm md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setSavingConvId(c.id)}
+                          className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                          aria-label="Save chat to knowledge"
+                        >
+                          <BookmarkPlus className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => beginRename(c.id, c.title)}
+                          className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                          aria-label="Rename chat"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <AlertDialog
+                          title="Delete this chat?"
+                          description="This permanently removes the conversation and its messages. This can't be undone."
+                          confirmLabel="Delete"
+                          onConfirm={async () => {
+                            await deleteConversation.mutateAsync({ id: c.id });
+                          }}
+                          isPending={deleteConversation.isPending}
+                          trigger={
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="text-muted-foreground hover:text-destructive shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                              aria-label="Delete chat"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          }
+                        />
+                      </div>
                     </li>
                   );
                 })}

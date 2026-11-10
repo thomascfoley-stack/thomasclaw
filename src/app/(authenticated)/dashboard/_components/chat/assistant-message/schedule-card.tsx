@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { CalendarClock } from "lucide-react";
+import { Button } from "~/components/ui/button";
 import type {
   ScheduleCardAction,
   ScheduleCardData,
@@ -21,7 +23,14 @@ interface ScheduleCardProps {
   onOpenDetails: () => void;
 }
 
+const COLLAPSED_ROWS = 4;
+
 export function ScheduleCard({ data, onOpenDetails }: ScheduleCardProps) {
+  const [showAll, setShowAll] = useState(false);
+  const isList = data.action === "list";
+  const jobs =
+    isList && !showAll ? data.jobs.slice(0, COLLAPSED_ROWS) : data.jobs;
+  const hidden = data.jobs.length - jobs.length;
   return (
     <div className="border-border bg-card w-full max-w-xl overflow-hidden rounded-xl border">
       <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-2">
@@ -41,10 +50,22 @@ export function ScheduleCard({ data, onOpenDetails }: ScheduleCardProps) {
         </button>
       </div>
       <div className="divide-border divide-y">
-        {data.jobs.map((job) => (
-          <ScheduleJobRow key={job.jobId} job={job} />
+        {jobs.map((job) => (
+          <ScheduleJobRow key={job.jobId} job={job} compact={isList} />
         ))}
       </div>
+      {isList && data.jobs.length > COLLAPSED_ROWS && (
+        <div className="border-border border-t p-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground w-full"
+            onClick={() => setShowAll((open) => !open)}
+          >
+            {showAll ? "Show fewer" : `Show ${hidden} more`}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

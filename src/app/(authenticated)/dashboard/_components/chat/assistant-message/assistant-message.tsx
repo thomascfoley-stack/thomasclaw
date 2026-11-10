@@ -13,6 +13,11 @@ import type { ChatStatus, DynamicToolUIPart, ToolUIPart } from "ai";
 import { isToolUIPart } from "ai";
 import { showErrorToast } from "~/components/core/toast-notifications";
 import { SaveToMemoryButton } from "./save-to-memory-button";
+import { MemoryCard } from "./memory-card";
+import {
+  parseMemoryResult,
+  type MemoryCardData,
+} from "../../tool-results/memory/schema";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolCallSegment } from "./tool-call-segment";
 import { CodeBlock } from "./code-block";
@@ -39,7 +44,8 @@ type TextUIPart = { type: "text"; text: string };
 
 type MessageSegment =
   | { kind: "text"; parts: TextUIPart[] }
-  | { kind: "tool-call"; part: DynamicToolUIPart | ToolUIPart };
+  | { kind: "tool-call"; part: DynamicToolUIPart | ToolUIPart }
+  | { kind: "memory"; toolCallId: string; items: MemoryCardData[] };
 
 function segmentParts(parts: UIMessage["parts"]): MessageSegment[] {
   const segments: MessageSegment[] = [];
@@ -53,7 +59,26 @@ function segmentParts(parts: UIMessage["parts"]): MessageSegment[] {
         segments.push({ kind: "text", parts: textAccum });
         textAccum = [];
       }
-      segments.push({ kind: "tool-call", part });
+      const memory = parseMemoryResult(part);
+      const last = segments[segments.length - 1];
+      const lastItem = last?.kind === "memory" ? last.items[0] : undefined;
+      if (
+        memory &&
+        last?.kind === "memory" &&
+        lastItem?.action === memory.action &&
+        lastItem.content === memory.content
+      ) {
+        // The same text saved to several buckets reads as one card.
+        last.items.push(memory);
+      } else if (memory) {
+        segments.push({
+          kind: "memory",
+          toolCallId: part.toolCallId,
+          items: [memory],
+        });
+      } else {
+        segments.push({ kind: "tool-call", part });
+      }
     }
   }
   if (textAccum.length > 0) {
@@ -161,6 +186,24 @@ export const AssistantMessage = memo(function AssistantMessage({
                   {textContent}
                 </Markdown>
               </div>
+            </div>
+          );
+        }
+
+        if (segment.kind === "memory") {
+          return (
+            <div key={segment.toolCallId} className="my-2">
+              <MemoryCard
+                items={segment.items}
+                onOpenDetails={() => {
+                  onOpenTerminal();
+                  window.dispatchEvent(
+                    new CustomEvent("tool-focus", {
+                      detail: { toolCallId: segment.toolCallId },
+                    }),
+                  );
+                }}
+              />
             </div>
           );
         }
