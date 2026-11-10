@@ -1,6 +1,6 @@
 "use client";
 
-import { Ghost } from "lucide-react";
+import { Brain, Ghost } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import {
@@ -17,7 +17,14 @@ import {
 } from "~/components/ui/tooltip";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
 
-export function MemoryBucketControl() {
+interface MemoryBucketControlProps {
+  // Borderless, small: for the row under the composer.
+  compact?: boolean;
+}
+
+export function MemoryBucketControl({
+  compact = false,
+}: MemoryBucketControlProps) {
   const utils = trpc.useUtils();
   const { data } = trpc.trustclaw.getInstance.useQuery();
   const { data: bucketData } = trpc.trustclaw.getBuckets.useQuery();
@@ -46,9 +53,15 @@ export function MemoryBucketControl() {
         }
       >
         <SelectTrigger
-          className="h-9 w-[120px] sm:w-[150px]"
+          size={compact ? "sm" : "default"}
+          className={
+            compact
+              ? "text-muted-foreground hover:text-foreground hover:bg-accent w-auto data-[size=sm]:h-7 max-w-[9rem] gap-1 rounded-lg border-0 bg-transparent px-2 text-xs font-medium shadow-none dark:bg-transparent"
+              : "h-9 w-[120px] sm:w-[150px]"
+          }
           aria-label="Active memory bucket"
         >
+          {compact && <Brain className="size-3.5 shrink-0" />}
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -70,8 +83,12 @@ export function MemoryBucketControl() {
             size={incognito ? "sm" : "icon"}
             className={
               incognito
-                ? "h-9 gap-1.5 border border-destructive/40 bg-destructive/10 px-2.5 text-destructive hover:bg-destructive/20 hover:text-destructive"
-                : "h-9 w-9"
+                ? compact
+                  ? "h-7 gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2 text-destructive hover:bg-destructive/20 hover:text-destructive"
+                  : "h-9 gap-1.5 border border-destructive/40 bg-destructive/10 px-2.5 text-destructive hover:bg-destructive/20 hover:text-destructive"
+                : compact
+                  ? "text-muted-foreground hover:text-foreground size-7 rounded-lg"
+                  : "h-9 w-9"
             }
             onClick={() =>
               void updateSettings.mutateAsync({ incognitoMode: !incognito })
@@ -79,7 +96,7 @@ export function MemoryBucketControl() {
             disabled={updateSettings.isPending}
             aria-pressed={incognito}
           >
-            <Ghost className="h-4 w-4" />
+            <Ghost className={compact ? "size-3.5" : "h-4 w-4"} />
             {incognito && (
               <span className="text-xs font-medium">Incognito</span>
             )}

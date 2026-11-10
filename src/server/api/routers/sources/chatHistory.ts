@@ -52,21 +52,19 @@ export const chatHistory = sourcesProcedure
   });
 
 // Starts (or resumes) the copy now instead of at the daily sweep.
-export const importChatHistory = sourcesProcedure.mutation(
-  async ({ ctx }) => {
-    const instanceId = await instanceIdForUser(ctx.session.user.id);
-    const startedAt = Date.now();
-    after(() =>
-      backfillTurnsChained({
-        instanceId,
-        deadlineAt: startedAt + Math.min(CHAINED_TURN_BUDGET_MS, 100_000),
-      }).catch((error: unknown) => {
-        console.error(
-          `[turn-backfill] manual pass failed for ${instanceId}`,
-          error instanceof Error ? error.message : error,
-        );
-      }),
-    );
-    return { ok: true as const };
-  },
-);
+export const importChatHistory = sourcesProcedure.mutation(async ({ ctx }) => {
+  const instanceId = await instanceIdForUser(ctx.session.user.id);
+  const startedAt = Date.now();
+  after(() =>
+    backfillTurnsChained({
+      instanceId,
+      deadlineAt: startedAt + Math.min(CHAINED_TURN_BUDGET_MS, 100_000),
+    }).catch((error: unknown) => {
+      console.error(
+        `[turn-backfill] manual pass failed for ${instanceId}`,
+        error instanceof Error ? error.message : error,
+      );
+    }),
+  );
+  return { ok: true as const };
+});

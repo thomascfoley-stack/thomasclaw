@@ -35,10 +35,7 @@ export default async function DashboardLayout({
           Skip to content
         </a>
         <ErrorBoundary>
-          <DashboardNavbar
-            canSeeRadar={canSeeRadar}
-            canSeeSdr={canSeeSdr}
-          />
+          <DashboardNavbar canSeeRadar={canSeeRadar} canSeeSdr={canSeeSdr} />
         </ErrorBoundary>
         <ErrorBoundary>
           <AnthropicKeyBanner />

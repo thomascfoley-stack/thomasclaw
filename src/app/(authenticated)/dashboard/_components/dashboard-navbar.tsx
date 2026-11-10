@@ -22,13 +22,12 @@ import {
 } from "~/components/ui/tooltip";
 import { ThemeToggle } from "~/components/core/theme-toggle";
 import { TrustClawBrand } from "~/app/_components/trustclaw-brand";
+import { cn } from "~/lib/utils";
 import { trpc } from "~/clients/trpc";
 import { authClient } from "~/clients/auth/react";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { useTerminalStore } from "./terminal-store";
 import { useChatDrawerStore } from "./chat-drawer-store";
-import { MemoryBucketControl } from "./memory-bucket-control";
-import { PersonalityControl } from "./personality-control";
 
 export function DashboardNavbar({
   canSeeRadar,
@@ -79,6 +78,48 @@ export function DashboardNavbar({
     router.push("/login");
   };
 
+  const navItems = [
+    { href: "/dashboard", label: "Chat", icon: MessageCircle, active: isChat },
+    {
+      href: "/dashboard/toolkits",
+      label: "Toolkits",
+      icon: Puzzle,
+      active: isToolkits,
+    },
+    {
+      href: "/dashboard/office",
+      label: "Office",
+      icon: Building2,
+      active: isOffice,
+    },
+    ...(canSeeRadar
+      ? [
+          {
+            href: "/dashboard/radar",
+            label: "Radar",
+            icon: Radar,
+            active: isRadar,
+          },
+        ]
+      : []),
+    ...(canSeeSdr
+      ? [
+          {
+            href: "/dashboard/sdr",
+            label: "SDR",
+            icon: Megaphone,
+            active: isSdr,
+          },
+        ]
+      : []),
+    {
+      href: "/dashboard/settings",
+      label: "Settings",
+      icon: Settings,
+      active: isSettings,
+    },
+  ];
+
   return (
     <header className="border-sidebar-border bg-background/70 supports-[backdrop-filter]:bg-background/60 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-xl">
       <div className="flex min-w-0 items-center gap-1">
@@ -102,121 +143,31 @@ export function DashboardNavbar({
       </div>
 
       <nav aria-label="Primary" className="flex items-center gap-0.5 sm:gap-1">
-        {isChat && (
-          <div className="hidden items-center gap-1 md:flex">
-            <PersonalityControl />
-            <MemoryBucketControl />
-          </div>
-        )}
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              aria-label="Chat"
-              className={`h-10 w-10 ${isChat ? "bg-primary/15 text-primary" : ""}`}
-            >
-              <Link href="/dashboard">
-                <MessageCircle className="h-4 w-4" />
-              </Link>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Chat</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              aria-label="Toolkits"
-              className={`h-10 w-10 ${isToolkits ? "bg-primary/15 text-primary" : ""}`}
-            >
-              <Link href="/dashboard/toolkits">
-                <Puzzle className="h-4 w-4" />
-              </Link>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Toolkits</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              aria-label="Bot Office"
-              className={`h-10 w-10 ${isOffice ? "bg-primary/15 text-primary" : ""}`}
-            >
-              <Link
-                href="/dashboard/office"
-                aria-current={isOffice ? "page" : undefined}
-              >
-                <Building2 className="h-4 w-4" />
-              </Link>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Bot Office</TooltipContent>
-        </Tooltip>
-
-        {canSeeRadar && (
-          <Tooltip>
+        {navItems.map(({ href, label, icon: Icon, active }) => (
+          <Tooltip key={href}>
             <TooltipTrigger asChild>
               <Button
                 asChild
                 variant="ghost"
-                size="icon"
-                aria-label="Radar"
-                className={`h-10 w-10 ${isRadar ? "bg-primary/15 text-primary" : ""}`}
+                aria-label={label}
+                className={cn(
+                  "h-10 w-10 gap-2 px-0 xl:w-auto xl:px-3",
+                  active && "bg-primary/15 text-primary",
+                )}
               >
-                <Link href="/dashboard/radar">
-                  <Radar className="h-4 w-4" />
+                <Link href={href} aria-current={active ? "page" : undefined}>
+                  <Icon className="h-4 w-4" />
+                  <span className="hidden text-sm font-medium xl:inline">
+                    {label}
+                  </span>
                 </Link>
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Radar</TooltipContent>
+            <TooltipContent className="xl:hidden">{label}</TooltipContent>
           </Tooltip>
-        )}
+        ))}
 
-        {canSeeSdr && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                asChild
-                variant="ghost"
-                size="icon"
-                aria-label="SDR"
-                className={`h-10 w-10 ${isSdr ? "bg-primary/15 text-primary" : ""}`}
-              >
-                <Link href="/dashboard/sdr">
-                  <Megaphone className="h-4 w-4" />
-                </Link>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>SDR</TooltipContent>
-          </Tooltip>
-        )}
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              aria-label="Settings"
-              className={`h-10 w-10 ${isSettings ? "bg-primary/15 text-primary" : ""}`}
-            >
-              <Link href="/dashboard/settings">
-                <Settings className="h-4 w-4" />
-              </Link>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Settings</TooltipContent>
-        </Tooltip>
+        <div className="bg-border mx-1 hidden h-5 w-px sm:block" />
 
         {isChat && (
           <Tooltip>
@@ -234,7 +185,7 @@ export function DashboardNavbar({
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {activityOpen ? "Hide" : "Show"} Terminal
+              {activityOpen ? "Hide" : "Show"} activity
             </TooltipContent>
           </Tooltip>
         )}

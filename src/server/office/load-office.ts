@@ -64,45 +64,44 @@ async function loadAppBots(params: {
   const { instanceId, now } = params;
   const since = new Date(now.getTime() - CHAT_WINDOW_MS);
 
-  const [conversations, cronJobs, sources, radar] =
-    await Promise.all([
-      db.conversation.findMany({
-        where: { instanceId, kind: "chat", lastMessageAt: { gte: since } },
-        orderBy: { lastMessageAt: "desc" },
-        take: CHAT_DESKS * 3,
-        select: officeConversationSelect,
-      }),
-      db.cronJob.findMany({
-        // A space's smoke break job lives on its owner's instance but
-        // belongs to the space's floor, not this one.
-        where: { instanceId, kind: { not: SPACE_SMOKE_BREAK_JOB_KIND } },
-        orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }, { id: "asc" }],
-        take: CRON_DESKS,
-        select: officeCronJobSelect,
-      }),
-      params.sources
-        ? db.assistantSource.findMany({
-            where: { instanceId },
-            orderBy: { createdAt: "asc" },
-            select: officeSourceSelect,
-          })
-        : [],
-      params.radar
-        ? Promise.all([
-            db.radarScan.findMany({
-              orderBy: { startedAt: "desc" },
-              take: 5,
-              select: officeScanSelect,
-            }),
-            db.radarAction.findMany({
-              where: { actorUserId: params.userId },
-              orderBy: { updatedAt: "desc" },
-              take: RADAR_ACTIONS,
-              select: officeRadarActionSelect,
-            }),
-          ])
-        : null,
-    ]);
+  const [conversations, cronJobs, sources, radar] = await Promise.all([
+    db.conversation.findMany({
+      where: { instanceId, kind: "chat", lastMessageAt: { gte: since } },
+      orderBy: { lastMessageAt: "desc" },
+      take: CHAT_DESKS * 3,
+      select: officeConversationSelect,
+    }),
+    db.cronJob.findMany({
+      // A space's smoke break job lives on its owner's instance but
+      // belongs to the space's floor, not this one.
+      where: { instanceId, kind: { not: SPACE_SMOKE_BREAK_JOB_KIND } },
+      orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }, { id: "asc" }],
+      take: CRON_DESKS,
+      select: officeCronJobSelect,
+    }),
+    params.sources
+      ? db.assistantSource.findMany({
+          where: { instanceId },
+          orderBy: { createdAt: "asc" },
+          select: officeSourceSelect,
+        })
+      : [],
+    params.radar
+      ? Promise.all([
+          db.radarScan.findMany({
+            orderBy: { startedAt: "desc" },
+            take: 5,
+            select: officeScanSelect,
+          }),
+          db.radarAction.findMany({
+            where: { actorUserId: params.userId },
+            orderBy: { updatedAt: "desc" },
+            take: RADAR_ACTIONS,
+            select: officeRadarActionSelect,
+          }),
+        ])
+      : null,
+  ]);
 
   const chatDesks = conversations.filter(isChatDesk).slice(0, CHAT_DESKS);
   const radarConversations = conversations.filter((c) =>
