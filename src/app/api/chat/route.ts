@@ -7,6 +7,7 @@ import {
 import { z } from "zod";
 import { auth } from "~/server/auth";
 import { db } from "~/server/clients/db";
+import { TRPCError } from "@trpc/server";
 import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
 import {
   ASSISTANT_NOT_ENABLED_MESSAGE,
@@ -329,7 +330,19 @@ export async function POST(request: Request) {
     await markRunEnded(conversationId, claimedAt).catch((err) =>
       console.error("[chat] markRunEnded after setup failure failed:", err),
     );
-    throw error;
+    // Say why in the response. A bare throw answered 500 with an empty body,
+    // and when the failure came before the assistant row existed (a model
+    // with no key) nothing was shown at all beyond "the response failed".
+    console.error(
+      "[chat] run failed before streaming:",
+      error instanceof Error ? error.message : error,
+    );
+    return new Response(parseAgentError(error), {
+      status:
+        error instanceof TRPCError && error.code === "PRECONDITION_FAILED"
+          ? 412
+          : 500,
+    });
   }
 
   // A promise, not a callback: after(() => ...) only starts once the response
