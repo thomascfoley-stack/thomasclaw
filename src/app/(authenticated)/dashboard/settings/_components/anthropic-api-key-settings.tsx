@@ -21,6 +21,7 @@ import {
 import { ErrorDisplay } from "~/components/core/error-display";
 import { AlertDialog } from "~/components/core/confirm-dialog";
 import { Spinner } from "~/components/ui/spinner";
+import { UnsavedHint } from "./unsaved-hint";
 
 export function AnthropicApiKeySettings() {
   const utils = trpc.useUtils();
@@ -54,7 +55,9 @@ export function AnthropicApiKeySettings() {
   const isBusy = setKey.isPending || clearKey.isPending || isLoading;
   const canSave = apiKey.trim().length >= 20 && !isBusy;
 
-  const showInput = !hasKey || editing;
+  const coveredByShared = !hasKey && !!data?.companyKey;
+  const showInput = editing || (!hasKey && !coveredByShared);
+  const dirty = apiKey.trim().length > 0;
 
   return (
     <Card>
@@ -64,9 +67,9 @@ export function AnthropicApiKeySettings() {
           Anthropic API key
         </CardTitle>
         <CardDescription>
-          Bring your own key - your Claude usage is billed to your own Anthropic
-          account. Only needed for the Claude models; the free house models run
-          without it. Grab one from the{" "}
+          Only needed for the Claude models. The free house models run without
+          it. With your own key, Claude usage is billed to your Anthropic
+          account. Get a key from the{" "}
           <a
             href="https://console.anthropic.com/settings/keys"
             target="_blank"
@@ -90,7 +93,7 @@ export function AnthropicApiKeySettings() {
         )}
         {!error && isLoading && <AnthropicApiKeySettingsSkeleton />}
         {!error && !isLoading && hasKey && !editing && (
-          <div className="flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="bg-muted/30 flex flex-col gap-2 rounded-md border px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-2 text-sm">
               <CheckCircle2 className="text-chart-2 h-4 w-4 shrink-0" />
               <span className="shrink-0 font-medium">Connected</span>
@@ -117,11 +120,7 @@ export function AnthropicApiKeySettings() {
                 isPending={clearKey.isPending}
                 trigger={
                   <Button variant="ghost" size="sm" disabled={isBusy}>
-                    {clearKey.isPending ? (
-                      <Spinner />
-                    ) : (
-                      "Remove"
-                    )}
+                    {clearKey.isPending ? <Spinner /> : "Remove"}
                   </Button>
                 }
               />
@@ -133,9 +132,9 @@ export function AnthropicApiKeySettings() {
           <div className="bg-muted/30 flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
             <CheckCircle2 className="text-chart-2 mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Claude runs on the {data.companyKey} company key for you. Add your
-              own key only if you want Claude billed to your own account; it
-              takes over once saved.
+              Claude runs on the {data.companyKey} company key for you. No key
+              needed. Add your own only if you want Claude billed to your own
+              account.
             </span>
           </div>
         )}
@@ -161,12 +160,11 @@ export function AnthropicApiKeySettings() {
               />
               <p className="text-muted-foreground text-xs">
                 We validate the key with Anthropic before saving it. Stored
-                encrypted (AES-256-GCM); only this instance can read it.
+                encrypted.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="outline"
                 disabled={!canSave}
                 onClick={() =>
                   void setKey.mutateAsync({ apiKey: apiKey.trim() })
@@ -181,7 +179,7 @@ export function AnthropicApiKeySettings() {
                   "Save"
                 )}
               </Button>
-              {hasKey && (
+              {(hasKey || coveredByShared) && (
                 <Button
                   variant="ghost"
                   onClick={() => {
@@ -193,8 +191,20 @@ export function AnthropicApiKeySettings() {
                   Cancel
                 </Button>
               )}
+              <UnsavedHint show={dirty && !setKey.isPending} />
             </div>
           </div>
+        )}
+
+        {!error && !isLoading && coveredByShared && !editing && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-11 sm:h-9"
+            onClick={() => setEditing(true)}
+          >
+            Use my own key
+          </Button>
         )}
       </CardContent>
     </Card>

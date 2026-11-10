@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -13,14 +14,18 @@ import { Button } from "~/components/ui/button";
 import dayjs from "~/lib/dayjs";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { prefersReducedMotion, subscribeFrame } from "./animation-loop";
+import { FindBot } from "./find-bot";
+import { groupBots } from "./group-bots";
 import { OfficeLegend } from "./office-legend";
 import {
-  STATUS_LED,
+  clickHint,
   STATUS_LONG,
   WHERE,
   type OfficeBot,
   type Place,
 } from "./office-model";
+import { ReplayBar, type ReplayView } from "./replay-bar";
+import { StatusDot } from "./status-dot";
 import { renderWorld, type ReplayLine } from "./world-render";
 import { drawStaticWorld } from "./world-tiles";
 import {
@@ -29,9 +34,9 @@ import {
   layoutKeyOf,
   TILE,
   type Dir,
-  type TeamGroup,
 } from "./world-layout";
 import { WorldSim } from "./world-sim";
+import { canvasDpr, pinchZoom, replayProgress, wheelZoom } from "./world-view";
 
 const KEYS: Record<string, Dir> = {
   ArrowUp: "up",
@@ -55,29 +60,10 @@ const DRAG_THRESHOLD = 5;
 const TIP_W = 224;
 const HEAR_RANGE = 46;
 const HINT_KEY = "office:hint-seen";
-const TIP_H = 96;
-
-function groupBots(bots: OfficeBot[]): TeamGroup[] {
-  const groups = new Map<string, TeamGroup>();
-  for (const bot of bots) {
-    const group = groups.get(bot.team) ?? {
-      team: bot.team,
-      source: bot.source,
-      members: [],
-    };
-    group.members.push({
-      id: bot.id,
-      kind:
-        bot.kind === "schedule"
-          ? "cabinet"
-          : bot.kind === "source"
-            ? "rack"
-            : "desk",
-    });
-    groups.set(bot.team, group);
-  }
-  return [...groups.values()];
-}
+const TIP_H = 116;
+const ZOOM_GAP_MS = 160;
+const IDLE_FRAME_MS = 66;
+const STILL_FRAME_MS = 500;
 
 function uiFont(): string {
   const value = getComputedStyle(document.documentElement)
@@ -91,7 +77,16 @@ function isNight(): boolean {
   return hour < 7 || hour >= 19;
 }
 
-type Tip = { id: string; x: number; y: number };
+function touchSpan(touches: TouchList) {
+  const a = touches.item(0);
+  const b = touches.item(1);
+  if (!a || !b) return null;
+  return {
+    distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    x: (a.clientX + b.clientX) / 2,
+    y: (a.clientY + b.clientY) / 2,
+  };
+}
 
 // The office as a walkable 16-bit map, Gather style: every agent is an
 // avatar in its team's room or out on a break, scheduled tasks are file
@@ -102,32 +97,43 @@ export function OfficeWorld({
   places,
   selectedId,
   onSelect,
+  onDeselect,
   isHidden,
   onPlaces,
   toolbarStart,
   toolbarEnd,
   freeTime,
   replay,
+  onStopReplay,
   plaques,
+  freshIds,
+  focusTeam,
 }: {
   bots: OfficeBot[];
   places: Map<string, Place>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onDeselect?: () => void;
   isHidden: (bot: OfficeBot) => boolean;
   onPlaces: (places: Map<string, Place>) => void;
   toolbarStart?: ReactNode;
   toolbarEnd?: ReactNode;
-  // 4 to 6 AM, a night running now, or a replay: everyone is out back.
+  // 4 to 6 AM, a night running now, or a replay: idle bots are out back.
   freeTime: boolean;
   // Lines to play over the speakers; live plays the newest as they land.
   replay: { lines: ReplayLine[]; live: boolean } | null;
+  onStopReplay?: () => void;
   // Bot ids the viewer seated in a space (a plaque by their name tag).
   plaques?: Set<string>;
+  // Bots with an ask newer than the last visit: they pulse on the map.
+  freshIds?: Set<string>;
+  // The room chip that is on: the map pans to that room.
+  focusTeam?: string;
 }) {
   const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const view = useRef<{
     s: number;
     dpr: number;
@@ -136,24 +142,46 @@ export function OfficeWorld({
   } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const openedOnPlayer = useRef(false);
+  const zoomRef = useRef(0);
+  const zoomAnchor = useRef<{
+    wx: number;
+    wy: number;
+    vx: number;
+    vy: number;
+  } | null>(null);
+  const gesture = useRef({ carried: 0, zoomedAt: 0, pinch: 0, pinchedAt: 0 });
+  const prevSim = useRef<WorldSim | null>(null);
+  const lastTeam = useRef(focusTeam);
   const [frame, setFrame] = useState({ w: 0, h: 0, max: 0 });
   const [zoomIndex, setZoomIndex] = useState(0);
   const [font, setFont] = useState("system-ui, sans-serif");
   const [night, setNight] = useState(false);
-  const [tip, setTip] = useState<Tip | null>(null);
+  const [touch, setTouch] = useState(false);
+  const [tipId, setTipId] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
+  const [replayView, setReplayView] = useState<ReplayView | null>(null);
   const latest = useRef({
     bots: new Map<string, OfficeBot>(),
     selectedId,
     isHidden,
     onPlaces,
     hoverId: null as string | null,
+    tipId: null as string | null,
     plaques: new Set<string>(),
+    fresh: new Set<string>(),
+    night: false,
+    touch: false,
   });
 
   const layoutKey = layoutKeyOf(groupBots(bots));
   const world = useMemo(() => buildWorld(groupsOfKey(layoutKey)), [layoutKey]);
-  const sim = useMemo(() => new WorldSim(world), [world]);
+  // A rebuilt map keeps "You" and every bot where they were standing.
+  const sim = useMemo(() => {
+    const next = new WorldSim(world);
+    if (prevSim.current) next.adopt(prevSim.current);
+    prevSim.current = next;
+    return next;
+  }, [world]);
   const mapW = world.cols * TILE;
   const mapH = world.rows * TILE;
   const fitScale = frame.w
@@ -171,6 +199,10 @@ export function OfficeWorld({
     latest.current.isHidden = isHidden;
     latest.current.onPlaces = onPlaces;
     latest.current.plaques = plaques ?? new Set();
+    latest.current.fresh = freshIds ?? new Set();
+    latest.current.tipId = tipId;
+    latest.current.night = night;
+    latest.current.touch = touch;
   });
 
   useEffect(() => {
@@ -191,6 +223,17 @@ export function OfficeWorld({
     sim.sync(bots, performance.timeOrigin + performance.now());
   }, [sim, bots, freeTime]);
 
+  const centerOn = useCallback((x: number, y: number, smooth: boolean) => {
+    const scroller = scrollRef.current;
+    const v = view.current;
+    if (!scroller || !v) return;
+    scroller.scrollTo({
+      left: x * v.css - scroller.clientWidth / 2,
+      top: y * v.css - scroller.clientHeight / 2,
+      behavior: smooth && !prefersReducedMotion() ? "smooth" : "auto",
+    });
+  }, []);
+
   const replayRef = useRef<{
     lines: ReplayLine[];
     live: boolean;
@@ -202,14 +245,19 @@ export function OfficeWorld({
   useEffect(() => {
     if (!replay) {
       replayRef.current = null;
+      setReplayView(null);
       return;
     }
+    const before = replayRef.current;
     // A live night keeps its clock; only a fresh replay restarts it.
     const keep =
-      replay.live && replayRef.current?.live
-        ? replayRef.current.startedAt
-        : performance.now();
+      replay.live && before?.live ? before.startedAt : performance.now();
     replayRef.current = { ...replay, startedAt: keep };
+    // A replay that just started is worth watching: go to the dumpster.
+    const smoke = world.spots.smoke[0];
+    if (smoke && before?.live !== replay.live) {
+      centerOn(smoke.px.x, smoke.px.y, true);
+    }
     // replayKey covers what changes; replay itself is a new object each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayKey]);
@@ -222,6 +270,7 @@ export function OfficeWorld({
     }
     setFont(uiFont());
     setNight(isNight());
+    setTouch(window.matchMedia("(pointer: coarse)").matches);
     const id = window.setInterval(() => setNight(isNight()), 10 * 60 * 1000);
     return () => window.clearInterval(id);
   }, []);
@@ -247,21 +296,12 @@ export function OfficeWorld({
     };
   }, [mapW, mapH]);
 
-  const centerOn = (x: number, y: number, smooth: boolean) => {
-    const scroller = scrollRef.current;
-    const v = view.current;
-    if (!scroller || !v) return;
-    scroller.scrollTo({
-      left: x * v.css - scroller.clientWidth / 2,
-      top: y * v.css - scroller.clientHeight / 2,
-      behavior: smooth ? "smooth" : "auto",
-    });
-  };
-
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !cssScale) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Zoomed right in on a big office the canvas would run to tens of
+    // megapixels (twice, with the cached layer): trade sharpness for it.
+    const dpr = canvasDpr(mapW, mapH, cssScale, window.devicePixelRatio || 1);
     const s = cssScale * dpr;
     const width = Math.round(mapW * s);
     const height = Math.round(mapH * s);
@@ -277,10 +317,19 @@ export function OfficeWorld({
     ctx.imageSmoothingEnabled = false;
     drawStaticWorld(ctx, world, s, night);
     view.current = { s, dpr, css: cssScale, layer };
-    // A frame the map overflows opens on "You" in the lobby.
     const scroller = scrollRef.current;
+    if (!scroller) return;
+    // A zoom keeps the point under the cursor (or the middle of the frame)
+    // where it was.
+    const anchor = zoomAnchor.current;
+    zoomAnchor.current = null;
+    if (anchor) {
+      scroller.scrollLeft = anchor.wx * cssScale - anchor.vx;
+      scroller.scrollTop = anchor.wy * cssScale - anchor.vy;
+      return;
+    }
+    // A frame the map overflows opens on "You" in the lobby.
     if (
-      scroller &&
       !openedOnPlayer.current &&
       (scroller.scrollWidth > scroller.clientWidth ||
         scroller.scrollHeight > scroller.clientHeight)
@@ -288,39 +337,123 @@ export function OfficeWorld({
       openedOnPlayer.current = true;
       centerOn(sim.player.x, sim.player.y, false);
     }
-  }, [world, sim, cssScale, night, mapW, mapH]);
+  }, [world, sim, cssScale, night, mapW, mapH, centerOn]);
+
+  // Where a bot is on the map right now: its avatar, else its station.
+  const spotOf = useCallback(
+    (id: string) => {
+      const actor = sim.actors.get(id);
+      if (actor && !actor.hidden) return { x: actor.x, y: actor.y, tip: 22 };
+      const station = world.stations.get(id);
+      return station
+        ? { x: (station.x + 1) * TILE, y: station.y * TILE, tip: 16 }
+        : null;
+    },
+    [sim, world],
+  );
+
+  // The hover card sits over its bot, and follows one that is walking.
+  // Positioned straight on the element so a walk doesn't re-render React.
+  const placeTip = useCallback(
+    (id: string) => {
+      const el = tipRef.current;
+      const scroller = scrollRef.current;
+      const canvas = canvasRef.current;
+      const v = view.current;
+      const at = spotOf(id);
+      if (!el || !scroller || !canvas || !v || !at) return;
+      const cr = canvas.getBoundingClientRect();
+      const sr = scroller.getBoundingClientRect();
+      // Keep the card inside the frame: clamp sideways, and flip below the
+      // avatar when there is no room above it.
+      const half = TIP_W / 2 + 6;
+      const vx = Math.min(
+        Math.max(cr.left - sr.left + at.x * v.css, half),
+        Math.max(half, scroller.clientWidth - half),
+      );
+      const vy = cr.top - sr.top + (at.y - at.tip) * v.css;
+      const below = vy < TIP_H + 8;
+      el.style.left = `${Math.round(vx + scroller.scrollLeft)}px`;
+      el.style.top = `${Math.round(
+        (below ? vy + 44 * v.css + TIP_H : vy) + scroller.scrollTop,
+      )}px`;
+      el.style.visibility = "visible";
+    },
+    [spotOf],
+  );
+
+  useLayoutEffect(() => {
+    if (tipId) placeTip(tipId);
+  }, [tipId, placeTip]);
 
   useEffect(() => {
-    const reduce = prefersReducedMotion();
     let lastDraw = -Infinity;
+    let shown = "";
     return subscribeFrame({
       current: (t, dt) => {
         const v = view.current;
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext("2d");
         if (!v || !canvas || !ctx) return;
-        sim.step(dt, performance.timeOrigin + t);
-        if (reduce && t - lastDraw < 500) return;
+        const now = performance.timeOrigin + t;
+        sim.step(dt, now);
+        const player = sim.player;
+        const r = replayRef.current;
+        const progress = r?.lines.length
+          ? replayProgress(r.lines.length, r.live, t - r.startedAt)
+          : null;
+        // Full rate while something moves; a few frames a second is plenty
+        // for blinking screens. Reduced motion draws only what changed.
+        const walking = player.path.length > 0 || sim.held !== null;
+        const gap = !sim.motion
+          ? walking
+            ? 0
+            : STILL_FRAME_MS
+          : sim.busy(now) || drag.current
+            ? 0
+            : IDLE_FRAME_MS;
+        if (t - lastDraw < gap) return;
         lastDraw = t;
         const l = latest.current;
+        if (r && progress) {
+          const key = `${progress.index}:${r.lines.length}:${progress.done}:${r.live}`;
+          if (key !== shown) {
+            shown = key;
+            setReplayView({
+              index: progress.index,
+              total: r.lines.length,
+              speaker: r.lines[progress.index]?.speaker ?? "",
+              done: progress.done,
+              live: r.live,
+            });
+          }
+        } else {
+          shown = "";
+        }
         renderWorld(ctx, {
           world,
           sim,
           staticLayer: v.layer,
           s: v.s,
           dpr: v.dpr,
-          t: reduce ? 0 : t,
+          t,
+          now,
+          motion: sim.motion,
+          night: l.night,
+          touch: l.touch,
+          fresh: l.fresh,
           bots: l.bots,
           selectedId: l.selectedId,
           hoverId: l.hoverId,
           nearId: sim.nearestBot(),
           dim: l.isHidden,
           font,
-          speaking: sim.motion ? sim.nearby(HEAR_RANGE, 3) : [],
-          replay: replayRef.current,
-          plaques: latest.current.plaques,
+          speaking: sim.nearby(HEAR_RANGE, 3),
+          replay:
+            r && progress ? { lines: r.lines, index: progress.index } : null,
+          plaques: l.plaques,
         });
-        const player = sim.player;
+        if (l.tipId && sim.actors.get(l.tipId)?.path.length) placeTip(l.tipId);
         if (!player.path.length || drag.current) return;
         const scroller = scrollRef.current;
         if (!scroller) return;
@@ -340,19 +473,12 @@ export function OfficeWorld({
         }
       },
     });
-  }, [world, sim, font]);
+  }, [world, sim, font, placeTip]);
 
   useEffect(() => {
     if (!selectedId) return;
     sim.approach(selectedId);
-    const actor = sim.actors.get(selectedId);
-    const station = world.stations.get(selectedId);
-    const target =
-      actor && !actor.hidden
-        ? actor
-        : station
-          ? { x: (station.x + 1) * TILE, y: station.y * TILE }
-          : null;
+    const target = spotOf(selectedId);
     const scroller = scrollRef.current;
     const v = view.current;
     if (!target || !scroller || !v) return;
@@ -367,7 +493,23 @@ export function OfficeWorld({
       (py < scroller.scrollTop ||
         py > scroller.scrollTop + scroller.clientHeight);
     if (offX || offY) centerOn(target.x, target.y, true);
-  }, [selectedId, sim, world]);
+  }, [selectedId, sim, spotOf, centerOn]);
+
+  // Picking a room chip brings that room into view.
+  useEffect(() => {
+    if (focusTeam === lastTeam.current) return;
+    lastTeam.current = focusTeam;
+    const room = world.rooms.find(
+      (r) => r.kind === "team" && r.name === focusTeam,
+    );
+    if (room) {
+      centerOn(
+        (room.x + room.w / 2) * TILE,
+        (room.y + room.h / 2) * TILE,
+        true,
+      );
+    }
+  }, [focusTeam, world, centerOn]);
 
   const toWorld = (clientX: number, clientY: number) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -378,79 +520,126 @@ export function OfficeWorld({
     };
   };
 
-  const setZoom = (index: number) => {
-    const next = Math.max(0, Math.min(ZOOMS.length - 1, index));
-    if (next === zoomIndex) return;
-    setZoomIndex(next);
-    setTip(null);
-    const player = sim.player;
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => centerOn(player.x, player.y, false)),
-    );
+  // One zoom level in or out, holding still the map point under `at` (a
+  // client position), or the middle of the frame for the buttons.
+  const zoomTo = useCallback(
+    (index: number, at?: { x: number; y: number }) => {
+      const next = Math.max(0, Math.min(ZOOMS.length - 1, index));
+      if (next === zoomRef.current) return;
+      const scroller = scrollRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (scroller && rect?.width) {
+        const sr = scroller.getBoundingClientRect();
+        const cx = at?.x ?? sr.left + scroller.clientWidth / 2;
+        const cy = at?.y ?? sr.top + scroller.clientHeight / 2;
+        zoomAnchor.current = {
+          wx: ((cx - rect.left) / rect.width) * mapW,
+          wy: ((cy - rect.top) / rect.height) * mapH,
+          vx: cx - sr.left,
+          vy: cy - sr.top,
+        };
+      }
+      zoomRef.current = next;
+      setZoomIndex(next);
+      setTipId(null);
+    },
+    [mapW, mapH],
+  );
+
+  // Native listeners: React's wheel and touch handlers are passive, so
+  // they can't stop the browser zooming the whole page along with the map.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const g = gesture.current;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const result = wheelZoom(g.carried, e.deltaY);
+      g.carried = result.carried;
+      if (!result.steps || e.timeStamp - g.zoomedAt < ZOOM_GAP_MS) return;
+      g.zoomedAt = e.timeStamp;
+      zoomTo(zoomRef.current + result.steps, { x: e.clientX, y: e.clientY });
+    };
+    const onTouchStart = (e: TouchEvent) => {
+      g.pinch =
+        e.touches.length === 2 ? (touchSpan(e.touches)?.distance ?? 0) : 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !g.pinch) return;
+      if (e.cancelable) e.preventDefault();
+      const span = touchSpan(e.touches);
+      if (!span) return;
+      g.pinchedAt = e.timeStamp;
+      const step = pinchZoom(g.pinch, span.distance);
+      if (!step) return;
+      g.pinch = span.distance;
+      zoomTo(zoomRef.current + step, { x: span.x, y: span.y });
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) g.pinch = 0;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [zoomTo]);
+
+  const findBot = (id: string) => {
+    onSelect(id);
+    const at = spotOf(id);
+    if (at) centerOn(at.x, at.y, true);
   };
 
-  const showTip = (id: string | null) => {
-    if (!id) {
-      setTip(null);
-      return;
+  const dismissHint = () => {
+    setHint(false);
+    try {
+      localStorage.setItem(HINT_KEY, "1");
+    } catch {
+      // Private mode: the hint just shows again next time.
     }
-    const scroller = scrollRef.current;
-    const canvas = canvasRef.current;
-    const v = view.current;
-    if (!scroller || !canvas || !v) return;
-    const actor = sim.actors.get(id);
-    const station = world.stations.get(id);
-    const at =
-      actor && !actor.hidden
-        ? { x: actor.x, y: actor.y - 22 }
-        : station
-          ? { x: (station.x + 1) * TILE, y: station.y * TILE - 16 }
-          : null;
-    if (!at) return;
-    const cr = canvas.getBoundingClientRect();
-    const sr = scroller.getBoundingClientRect();
-    // Keep the card inside the frame: clamp sideways, and flip below the
-    // avatar when there is no room above it.
-    const half = TIP_W / 2 + 6;
-    const vx = Math.min(
-      Math.max(cr.left - sr.left + at.x * v.css, half),
-      scroller.clientWidth - half,
-    );
-    const vy = cr.top - sr.top + at.y * v.css;
-    const below = vy < TIP_H + 8;
-    setTip({
-      id,
-      x: vx + scroller.scrollLeft,
-      y: (below ? vy + 44 * v.css + TIP_H : vy) + scroller.scrollTop,
-    });
   };
 
-  const tipBot = tip ? latest.current.bots.get(tip.id) : undefined;
+  const tipBot = tipId ? latest.current.bots.get(tipId) : undefined;
 
   return (
     <div className="bg-card flex flex-col overflow-hidden rounded-2xl border">
-      <div className="flex items-center gap-2 border-b py-2 pr-2 pl-3">
-        <div className="min-w-0 flex-1">{toolbarStart}</div>
-        <div className="flex shrink-0 items-center gap-1">
-          {toolbarEnd}
-          <OfficeLegend />
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1.5 px-2"
-            onClick={() => centerOn(sim.player.x, sim.player.y, true)}
-          >
-            <Crosshair className="size-4" />
-            <span className="hidden sm:inline">Find me</span>
-          </Button>
+      <div className="flex flex-wrap items-center gap-2 border-b py-2 pr-2 pl-3">
+        <div className="min-w-0 basis-full md:flex-1 md:basis-0">
+          {toolbarStart}
+        </div>
+        <div className="flex w-full shrink-0 items-center justify-between gap-1 md:w-auto md:justify-end">
+          <div className="flex items-center gap-1">
+            {toolbarEnd}
+            <FindBot bots={bots} onPick={findBot} />
+            <OfficeLegend onShowTips={() => setHint(true)} />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-10 gap-1.5 px-2.5 md:h-8 md:px-2"
+              aria-label="Find me on the map"
+              onClick={() => centerOn(sim.player.x, sim.player.y, true)}
+            >
+              <Crosshair className="size-4" />
+              <span className="hidden sm:inline">Find me</span>
+            </Button>
+          </div>
           <div className="bg-muted flex items-center rounded-lg p-0.5">
             <Button
               variant="ghost"
               size="icon"
-              className="size-7"
+              className="size-10 md:size-7"
               aria-label="Zoom out"
               disabled={zoomIndex === 0}
-              onClick={() => setZoom(zoomIndex - 1)}
+              onClick={() => zoomTo(zoomIndex - 1)}
             >
               <Minus className="size-4" />
             </Button>
@@ -460,10 +649,10 @@ export function OfficeWorld({
             <Button
               variant="ghost"
               size="icon"
-              className="size-7"
+              className="size-10 md:size-7"
               aria-label="Zoom in"
               disabled={zoomIndex === ZOOMS.length - 1}
-              onClick={() => setZoom(zoomIndex + 1)}
+              onClick={() => zoomTo(zoomIndex + 1)}
             >
               <Plus className="size-4" />
             </Button>
@@ -472,49 +661,59 @@ export function OfficeWorld({
       </div>
 
       {hint && (
-        <div className="bg-primary/10 flex items-center gap-3 border-b px-3 py-2 text-xs">
-          <span className="min-w-0 flex-1">
-            <span className="font-medium">
-              Walk up to anyone and they tell you what they&apos;re on.
-            </span>{" "}
-            <span className="text-muted-foreground">
+        <div className="bg-primary/10 flex items-start gap-3 border-b px-3 py-2 text-xs">
+          <ul className="text-muted-foreground min-w-0 flex-1 list-disc space-y-0.5 pl-4">
+            <li>
+              <span className="text-foreground font-medium">
+                Walk up to anyone and they tell you what they&apos;re on.
+              </span>{" "}
               {isMobile
-                ? "Tap the floor to walk, tap a bot to open it."
-                : "Click the map, then arrow keys or WASD to walk; Enter opens whoever is next to you."}
-            </span>
-          </span>
+                ? "Tap the floor to walk, tap a bot to open it, pinch to zoom."
+                : "Click the map, then arrow keys or WASD to walk. Enter opens whoever is next to you, Esc closes them."}
+            </li>
+            <li>
+              Find jumps straight to a bot, and a room chip pans to that room.
+            </li>
+            <li>
+              The status tiles above filter the floor. Anything a bot needs from
+              you lands in Waiting on you, and that bot pulses blue here.
+            </li>
+          </ul>
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 shrink-0 px-2"
-            onClick={() => {
-              setHint(false);
-              try {
-                localStorage.setItem(HINT_KEY, "1");
-              } catch {
-                // Private mode: the hint just shows again next time.
-              }
-            }}
+            className="h-10 shrink-0 px-2.5 md:h-7 md:px-2"
+            onClick={dismissHint}
           >
             Got it
           </Button>
         </div>
       )}
+      {replayView && (
+        <ReplayBar
+          view={replayView}
+          onStop={onStopReplay}
+          onAgain={() => {
+            const r = replayRef.current;
+            if (!r) return;
+            r.startedAt = performance.now();
+            const smoke = world.spots.smoke[0];
+            if (smoke) centerOn(smoke.px.x, smoke.px.y, true);
+          }}
+        />
+      )}
       <div
         ref={scrollRef}
-        className="relative overflow-auto overscroll-contain"
+        className="relative overflow-auto md:overscroll-contain"
         style={{
           background: night ? "#2a2444" : "#4d4570",
           height: isMobile
-            ? "62dvh"
+            ? zoomed || !cssScale
+              ? "62dvh"
+              : `min(62dvh, ${Math.ceil(mapH * cssScale)}px)`
             : zoomed
               ? frame.max || undefined
               : frame.h || undefined,
-        }}
-        onWheel={(e) => {
-          if (!e.ctrlKey && !e.metaKey) return;
-          e.preventDefault();
-          setZoom(zoomIndex + (e.deltaY < 0 ? 1 : -1));
         }}
       >
         <div
@@ -525,7 +724,7 @@ export function OfficeWorld({
             ref={canvasRef}
             tabIndex={0}
             role="application"
-            aria-label="Office map. Use the arrow keys or W A S D to walk, Enter to open the bot next to you."
+            aria-label="Office map. Use the arrow keys or W A S D to walk, Enter to open the bot next to you, Escape to close it."
             className="focus-visible:ring-ring block touch-pan-x touch-pan-y outline-none [image-rendering:pixelated] focus-visible:ring-2 focus-visible:ring-inset"
             onPointerDown={(e) => {
               if (e.pointerType !== "mouse" || e.button !== 0) return;
@@ -545,14 +744,14 @@ export function OfficeWorld({
                 d.x = e.clientX;
                 d.y = e.clientY;
                 e.currentTarget.style.cursor = "grabbing";
-                if (tip) setTip(null);
+                if (tipId) setTipId(null);
                 return;
               }
               const point = toWorld(e.clientX, e.clientY);
               const hit = point ? sim.hitTest(point.x, point.y) : null;
               if (hit !== latest.current.hoverId) {
                 latest.current.hoverId = hit;
-                showTip(hit);
+                setTipId(hit);
               }
               e.currentTarget.style.cursor = hit ? "pointer" : "default";
             }}
@@ -561,6 +760,8 @@ export function OfficeWorld({
               drag.current = null;
               e.currentTarget.style.cursor = "default";
               if (d?.moved) return;
+              // The fingers lifting after a pinch are not a tap.
+              if (e.timeStamp - gesture.current.pinchedAt < 400) return;
               canvasRef.current?.focus({ preventScroll: true });
               const point = toWorld(e.clientX, e.clientY);
               if (!point) return;
@@ -576,7 +777,7 @@ export function OfficeWorld({
             onPointerLeave={() => {
               latest.current.hoverId = null;
               drag.current = null;
-              setTip(null);
+              setTipId(null);
             }}
             onKeyDown={(e) => {
               const dir = KEYS[e.key];
@@ -584,6 +785,11 @@ export function OfficeWorld({
                 e.preventDefault();
                 if (e.repeat) sim.held = dir;
                 else sim.press(dir);
+                return;
+              }
+              if (e.key === "Escape" && selectedId && onDeselect) {
+                e.preventDefault();
+                onDeselect();
                 return;
               }
               if (TALK_KEYS.has(e.key)) {
@@ -603,37 +809,40 @@ export function OfficeWorld({
             }}
           />
         </div>
-        {tip && tipBot && (
+        {tipId && tipBot && (
           <div
+            ref={tipRef}
             role="tooltip"
-            className="bg-popover text-popover-foreground pointer-events-none absolute z-10 w-56 -translate-x-1/2 -translate-y-full rounded-lg border p-2.5 text-xs shadow-lg"
-            style={{ left: tip.x, top: tip.y }}
+            className="bg-popover text-popover-foreground pointer-events-none invisible absolute z-10 w-56 -translate-x-1/2 -translate-y-full rounded-lg border p-2.5 text-xs shadow-lg"
           >
             <div className="font-semibold break-words">{tipBot.name}</div>
             <div className="text-muted-foreground mt-0.5 flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className="size-2 shrink-0 rounded-full"
-                style={{ background: STATUS_LED[tipBot.status] }}
-              />
+              <StatusDot status={tipBot.status} />
               {STATUS_LONG[tipBot.status]}
             </div>
             <div className="text-muted-foreground mt-1 line-clamp-3 leading-snug">
               {tipBot.currentTask ?? WHERE[places.get(tipBot.id) ?? "desk"]}
             </div>
             {tipBot.waitingOn.length > 0 && (
-              <div className="mt-1 font-medium" style={{ color: "#8ebfff" }}>
+              <div className="text-primary mt-1 font-medium">
                 {tipBot.waitingOn.length} waiting on you
               </div>
             )}
+            <div className="text-foreground/80 mt-1.5 border-t pt-1.5">
+              {clickHint(tipBot.action, false)}
+            </div>
           </div>
         )}
       </div>
 
-      <ul className="sr-only">
+      <ul className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-1.5 focus-within:border-t focus-within:p-2">
         {bots.map((bot) => (
           <li key={bot.id}>
-            <button type="button" onClick={() => onSelect(bot.id)}>
+            <button
+              type="button"
+              className="focus-visible:ring-ring rounded-md border px-2 py-1 text-xs outline-none focus-visible:ring-2"
+              onClick={() => onSelect(bot.id)}
+            >
               {bot.name}, {bot.team}, {STATUS_LONG[bot.status]}
             </button>
           </li>

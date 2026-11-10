@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 import { createMemorySaveTool } from "./memory-save";
+import { createMemoryDeleteTool } from "./memory-delete";
 import { createMemorySearchTool } from "./memory-search";
 import { createScheduleTool } from "./schedule";
 import { createGenerateImageTool } from "./generate-image";
@@ -82,6 +83,7 @@ export function createCustomTools(
   if (hydra && !incognito && memory) {
     tools.memory_save = createMemorySaveTool(instanceId, activeBucket);
     tools.memory_search = createMemorySearchTool(instanceId, activeBucket);
+    tools.memory_delete = createMemoryDeleteTool(instanceId);
   }
 
   // HydraDB tools exist only when the deploy is configured for it. Search and

@@ -2,6 +2,7 @@
 
 import { ComposioApiKeySettingsSkeleton } from "./composio-api-key-settings.skeleton";
 import { useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
@@ -21,6 +22,7 @@ import {
 import { ErrorDisplay } from "~/components/core/error-display";
 import { AlertDialog } from "~/components/core/confirm-dialog";
 import { Spinner } from "~/components/ui/spinner";
+import { UnsavedHint } from "./unsaved-hint";
 
 export function ComposioApiKeySettings() {
   const utils = trpc.useUtils();
@@ -54,20 +56,28 @@ export function ComposioApiKeySettings() {
   const isBusy = setKey.isPending || clearKey.isPending || isLoading;
   const canSave = apiKey.trim().length >= 8 && !isBusy;
 
-  const showInput = !hasKey || editing;
+  const coveredByShared = !hasKey && onSharedKey;
+  const showInput = editing || (!hasKey && !coveredByShared);
+  const dirty = apiKey.trim().length > 0;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <KeyRound className="h-4 w-4" />
-          Composio API key
+          Tools (Composio)
         </CardTitle>
         <CardDescription>
           {onSharedKey
-            ? "Tools run on the house Composio key - no key needed. Your Gmail, Calendar, and other connections are private to your account. Add your own key below to use your own Composio workspace instead."
-            : "Bring your own key - every user authenticates against Composio with their own."}{" "}
-          Grab one from your{" "}
+            ? "Your agent's tools already work, no key needed. Your Gmail, Calendar and other connections are private to your account."
+            : "Composio connects your agent to Gmail, Calendar and other apps. Add your Composio API key to turn tools on."}{" "}
+          <Link
+            href="/dashboard/toolkits"
+            className="text-primary underline-offset-4 hover:underline"
+          >
+            Connect and manage apps
+          </Link>
+          . Keys come from your{" "}
           <a
             href="https://app.composio.dev/developers"
             target="_blank"
@@ -91,16 +101,16 @@ export function ComposioApiKeySettings() {
         )}
         {!error && isLoading && <ComposioApiKeySettingsSkeleton />}
         {!error && !isLoading && onSharedKey && !editing && (
-          <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+          <div className="bg-muted/30 flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
             <CheckCircle2 className="text-chart-2 h-4 w-4 shrink-0" />
             <span className="font-medium">Tools active</span>
             <span className="text-muted-foreground">
-              on the house key, connections scoped to you
+              on the shared key, connections private to you
             </span>
           </div>
         )}
         {!error && !isLoading && hasKey && !editing && (
-          <div className="flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="bg-muted/30 flex flex-col gap-2 rounded-md border px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-2 text-sm">
               <CheckCircle2 className="text-chart-2 h-4 w-4 shrink-0" />
               <span className="shrink-0 font-medium">Connected</span>
@@ -127,11 +137,7 @@ export function ComposioApiKeySettings() {
                 isPending={clearKey.isPending}
                 trigger={
                   <Button variant="ghost" size="sm" disabled={isBusy}>
-                    {clearKey.isPending ? (
-                      <Spinner />
-                    ) : (
-                      "Remove"
-                    )}
+                    {clearKey.isPending ? <Spinner /> : "Remove"}
                   </Button>
                 }
               />
@@ -160,12 +166,11 @@ export function ComposioApiKeySettings() {
               />
               <p className="text-muted-foreground text-xs">
                 We validate the key with Composio before saving it. Stored
-                encrypted (AES-256-GCM); only this instance can read it.
+                encrypted.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="outline"
                 disabled={!canSave}
                 onClick={() =>
                   void setKey.mutateAsync({ apiKey: apiKey.trim() })
@@ -180,7 +185,7 @@ export function ComposioApiKeySettings() {
                   "Save"
                 )}
               </Button>
-              {hasKey && (
+              {(hasKey || coveredByShared) && (
                 <Button
                   variant="ghost"
                   onClick={() => {
@@ -192,8 +197,20 @@ export function ComposioApiKeySettings() {
                   Cancel
                 </Button>
               )}
+              <UnsavedHint show={dirty && !setKey.isPending} />
             </div>
           </div>
+        )}
+
+        {!error && !isLoading && coveredByShared && !editing && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-11 sm:h-9"
+            onClick={() => setEditing(true)}
+          >
+            Use my own key
+          </Button>
         )}
       </CardContent>
     </Card>

@@ -159,21 +159,18 @@ export function BotDetail({
               <Badge
                 key={s.spaceId}
                 variant="outline"
-                className="gap-1 border-[#e2b15a]/60 text-[#a67c2e]"
+                className="border-chart-4/60 gap-1"
               >
                 <span
                   aria-hidden
-                  className="inline-block h-2.5 w-1.5 rounded-[1px] bg-[#e2b15a]"
+                  className="bg-chart-4 inline-block h-2.5 w-1.5 rounded-[1px]"
                 />
                 {s.spaceName}
                 {s.shareWork ? " · sharing" : ""}
               </Badge>
             ))}
             {space && (
-              <Badge
-                variant="outline"
-                className="gap-1 border-[#e2b15a]/60 text-[#a67c2e]"
-              >
+              <Badge variant="outline" className="border-chart-4/60 gap-1">
                 {space.owner.mine ? "Yours" : `${space.owner.name}'s`} · via{" "}
                 {space.via}
                 {space.shared ? " · sharing work" : ""}
@@ -220,9 +217,8 @@ export function BotDetail({
           <ul className="flex flex-col gap-1.5">
             {waits.map((w, i) => (
               <li
-                key={`${w.item}-${i}`}
-                className="rounded-lg border-l-2 bg-[#8ebfff]/10 py-1.5 pr-2 pl-3"
-                style={{ borderColor: "#8ebfff" }}
+                key={`${w.since ?? ""}:${w.item}:${i}`}
+                className="border-primary bg-primary/10 rounded-lg border-l-2 py-1.5 pr-2 pl-3"
               >
                 <div className="text-sm leading-snug">{w.item}</div>
                 <div className="text-muted-foreground mt-0.5 text-[11px]">

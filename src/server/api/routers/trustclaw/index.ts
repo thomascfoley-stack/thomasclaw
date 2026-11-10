@@ -9,12 +9,14 @@ import { unlinkTelegram } from "./unlinkTelegram";
 import { getCronJobs } from "./getCronJobs";
 import { getCronRuns } from "./getCronRuns";
 import { toggleCronJob } from "./toggleCronJob";
+import { createCronJob } from "./createCronJob";
 import { deleteCronJob } from "./deleteCronJob";
 import { runCronJobNow } from "./runCronJobNow";
 import { getHistory } from "./getHistory";
 import { getStreamingMessage } from "./getStreamingMessage";
 import { getMemories } from "./getMemories";
 import { deleteMemory } from "./deleteMemory";
+import { saveMemory } from "./saveMemory";
 import { getHydraGraph } from "./getHydraGraph";
 import { getMemoryEntity } from "./getMemoryEntity";
 import { getKnowledgeSources } from "./getKnowledgeSources";
@@ -80,12 +82,14 @@ export const trustclawRouter = router({
   getCronJobs,
   getCronRuns,
   toggleCronJob,
+  createCronJob,
   deleteCronJob,
   runCronJobNow,
   getHistory,
   getStreamingMessage,
   getMemories,
   deleteMemory,
+  saveMemory,
   getHydraGraph,
   getMemoryEntity,
   getKnowledgeSources,

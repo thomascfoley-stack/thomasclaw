@@ -91,7 +91,7 @@ export function MemoryCard({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-destructive size-9 sm:size-8"
+                className="text-muted-foreground hover:text-destructive size-11 sm:size-8"
                 disabled={isDeleting}
                 aria-label="Delete memory"
               >

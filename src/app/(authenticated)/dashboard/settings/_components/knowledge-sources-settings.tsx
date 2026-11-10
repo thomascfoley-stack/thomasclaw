@@ -56,10 +56,13 @@ export function KnowledgeSourcesSettings() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Knowledge sources</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <Library className="h-4 w-4" />
+          Knowledge sources
+        </CardTitle>
         <CardDescription>
-          Files and links your agent can search, stored in HydraDB and filed
-          into buckets.
+          Files and links your agent can search. Pick a bucket, then upload a
+          file or paste a link.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -75,9 +78,9 @@ export function KnowledgeSourcesSettings() {
           <>
             {!data.configured && (
               <p className="border-border bg-muted/30 text-muted-foreground rounded-md border p-3 text-sm">
-                Knowledge ingestion needs HydraDB. Set{" "}
-                <code>HYDRADB_API_KEY</code> and <code>HYDRADB_DATABASE</code>{" "}
-                on the deployment to turn it on.
+                Knowledge isn&apos;t set up on this server yet, so files and
+                links can&apos;t be added. Ask whoever runs it to connect
+                HydraDB.
               </p>
             )}
 
@@ -121,9 +124,9 @@ export function KnowledgeSourcesSettings() {
                 <span className="text-foreground font-medium">
                   Connected apps:
                 </span>{" "}
-                ask your agent, e.g. &ldquo;Ingest my Notion Q4 roadmap page
-                into Product knowledge.&rdquo; Add &ldquo;every morning&rdquo;
-                to keep it in sync.
+                ask your agent in chat, for example &ldquo;Add my Notion Q4
+                roadmap page to Product knowledge.&rdquo; Say &ldquo;every
+                morning&rdquo; to keep it in sync.
               </p>
             </div>
 
@@ -131,7 +134,7 @@ export function KnowledgeSourcesSettings() {
               <EmptyState
                 icon={Library}
                 title="No knowledge yet"
-                description="Upload a file, add a link, or ask your agent to ingest something from a connected app."
+                description="Upload a file, add a link, or ask your agent to add something from a connected app."
               />
             ) : (
               <ul className="space-y-2">

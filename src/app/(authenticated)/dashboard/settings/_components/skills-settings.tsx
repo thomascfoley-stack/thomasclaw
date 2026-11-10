@@ -26,17 +26,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "~/components/ui/alert-dialog";
+import { AlertDialog } from "~/components/core/confirm-dialog";
+import { usePendingIds } from "./use-pending-ids";
 import {
   Form,
   FormControl,
@@ -96,13 +87,45 @@ export function SkillsSettings() {
   const updateMutation = trpc.trustclaw.updateSkill.useMutation({
     onSuccess: invalidate,
   });
+  const toggling = usePendingIds();
+  const deleting = usePendingIds();
   const deleteMutation = trpc.trustclaw.deleteSkill.useMutation({
+    onMutate: ({ id }) => deleting.start(id),
     onError: trpcToastOnError,
-    onSuccess: invalidate,
+    onSuccess: () => {
+      showSuccessToast("Skill deleted");
+      invalidate();
+    },
+    onSettled: (_data, _error, vars) => deleting.stop(vars.id),
   });
   const toggleMutation = trpc.trustclaw.toggleSkill.useMutation({
-    onError: trpcToastOnError,
-    onSuccess: invalidate,
+    onMutate: async ({ id, enabled }) => {
+      toggling.start(id);
+      await utils.trustclaw.getSkills.cancel();
+      const prev = utils.trustclaw.getSkills.getData();
+      utils.trustclaw.getSkills.setData(undefined, (old) =>
+        old
+          ? {
+              ...old,
+              skills: old.skills.map((skill) =>
+                skill.id === id ? { ...skill, enabled } : skill,
+              ),
+            }
+          : old,
+      );
+      return { prev };
+    },
+    onError: (error, _vars, ctx) => {
+      if (ctx?.prev) utils.trustclaw.getSkills.setData(undefined, ctx.prev);
+      trpcToastOnError(error);
+    },
+    onSuccess: (_data, vars) => {
+      showSuccessToast(vars.enabled ? "Skill turned on" : "Skill turned off");
+    },
+    onSettled: (_data, _error, vars) => {
+      toggling.stop(vars.id);
+      invalidate();
+    },
   });
 
   const openCreate = () => {
@@ -172,22 +195,31 @@ export function SkillsSettings() {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-2">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
             <Wrench className="h-4 w-4" /> Skills
           </CardTitle>
           <CardDescription>
-            Named things the agent can do. It gathers any missing inputs from
-            you before performing a skill.
+            Repeatable jobs you teach your agent, like &quot;draft a weekly
+            update&quot;. It asks for anything it needs before it starts.
           </CardDescription>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button size="sm" variant="outline" onClick={() => setCreatorOpen(true)}>
-            <Sparkles className="h-4 w-4" /> From description
+          <Button
+            size="sm"
+            className="h-11 sm:h-8"
+            onClick={() => setCreatorOpen(true)}
+          >
+            <Sparkles className="h-4 w-4" /> Describe a skill
           </Button>
-          <Button size="sm" variant="outline" onClick={openCreate}>
-            <Plus className="h-4 w-4" /> New
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-11 sm:h-8"
+            onClick={openCreate}
+          >
+            <Plus className="h-4 w-4" /> Write one
           </Button>
         </div>
       </CardHeader>
@@ -211,7 +243,7 @@ export function SkillsSettings() {
                 variant="outline"
                 onClick={() => setCreatorOpen(true)}
               >
-                <Sparkles className="h-4 w-4" /> From description
+                <Sparkles className="h-4 w-4" /> Describe a skill
               </Button>
             }
           />
@@ -222,8 +254,8 @@ export function SkillsSettings() {
                 key={s.id}
                 className="border-border bg-card flex items-center justify-between gap-3 rounded-md border p-3"
               >
-                <div className="min-w-0">
-                  <span className="text-foreground truncate text-sm font-medium">
+                <div className="min-w-0 flex-1">
+                  <span className="text-foreground block truncate text-sm font-medium">
                     {s.name}
                   </span>
                   <p className="text-muted-foreground mt-1 line-clamp-2 text-xs">
@@ -233,7 +265,8 @@ export function SkillsSettings() {
                 <div className="flex shrink-0 items-center gap-1">
                   <Switch
                     checked={s.enabled}
-                    disabled={toggleMutation.isPending}
+                    disabled={toggling.ids.has(s.id)}
+                    className="mx-2 sm:mx-1"
                     onCheckedChange={(enabled) =>
                       void toggleMutation.mutateAsync({ id: s.id, enabled })
                     }
@@ -242,43 +275,36 @@ export function SkillsSettings() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-8 w-8"
+                    className="h-11 w-11 sm:h-8 sm:w-8"
                     aria-label={`Edit ${s.name}`}
                     onClick={() => openEdit(s)}
                   >
                     <Pencil className="h-4 w-4" />
                   </Button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
+                  <AlertDialog
+                    title={`Delete "${s.name}"?`}
+                    description="Your agent stops using this skill. This can't be undone."
+                    confirmLabel="Delete skill"
+                    onConfirm={async () => {
+                      await deleteMutation.mutateAsync({ id: s.id });
+                    }}
+                    isPending={deleting.ids.has(s.id)}
+                    trigger={
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="text-destructive h-8 w-8"
+                        className="text-destructive h-11 w-11 sm:h-8 sm:w-8"
                         aria-label={`Delete ${s.name}`}
+                        disabled={deleting.ids.has(s.id)}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {deleting.ids.has(s.id) ? (
+                          <Spinner />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
                       </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Delete {s.name}?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This can&apos;t be undone.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction
-                          variant="destructive"
-                          onClick={() =>
-                            void deleteMutation.mutateAsync({ id: s.id })
-                          }
-                        >
-                          Delete
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                    }
+                  />
                 </div>
               </li>
             ))}

@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import { trpcServer, HydrateClient } from "~/clients/trpc/server";
 import { SettingsPageClient } from "./_components/settings-page-client";
 
-export default async function Page() {
+export const metadata: Metadata = { title: "Settings" };
 
+export default async function Page() {
   // Awaited (not fire-and-forget): in-flight streamed prefetches can settle
   // between server render and client hydration, mismatching the two renders
   // (React #418). Settled-before-render is deterministic on both sides.
@@ -19,6 +21,9 @@ export default async function Page() {
     trpcServer.api.trustclaw.getSkills.prefetch(),
     trpcServer.api.trustclaw.getCronJobs.prefetchInfinite({ limit: 20 }),
     trpcServer.api.trustclaw.getMemories.prefetchInfinite({ limit: 50 }),
+    trpcServer.api.trustclaw.getVoiceKeyStatus.prefetch(),
+    trpcServer.api.trustclaw.getPersonalities.prefetch(),
+    trpcServer.api.trustclaw.getKnowledgeSources.prefetch(),
   ]);
 
   return (
