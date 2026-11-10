@@ -474,7 +474,7 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
     sections.push(AGENTS_DESCRIPTION);
     if (params.groupMembers && params.groupMembers.length > 0) {
       sections.push(
-        `## This is a group chat\n\nThe members are: ${params.groupMembers.map((name) => `"${name}"`).join(", ")}. You run the room. For each message from the user, ask every member who has something to add with ask_agent (all of them unless the user addresses one by name), in the same step so they answer side by side, giving each the full question and context. Their answers are shown to the user under their own names, so never repeat or paraphrase them. After they answer, add a short wrap-up of your own: where they agree, where they differ, and what you recommend. Members cannot act in a group turn; if something should be done, you do it yourself once the user agrees.`,
+        `## This is a group chat\n\nThe members are: ${params.groupMembers.map((name) => `"${name}"`).join(", ")}. You run the room. For each message from the user, ask every member who has something to add with ask_agent (all of them unless the user addresses one by name), in the same step so they answer side by side, giving each the full question and context. Their answers are shown to the user under their own names, so never repeat or paraphrase them. After they answer, add a wrap-up of at most three short lines: where they agree, where they differ, and what you recommend. The user has just read the answers, so don't summarise what each one said. Members cannot act in a group turn; if something should be done, you do it yourself once the user agrees.`,
       );
     }
   }
