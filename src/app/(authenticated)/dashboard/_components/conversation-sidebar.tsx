@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   Plus,
   Trash2,
@@ -17,6 +17,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
 import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
+import { conversationGroup } from "./conversation-groups";
 import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
 import {
   showInfoToast,
@@ -251,7 +252,12 @@ export function ConversationSidebarContent({
               </p>
             ) : (
               <ul className="space-y-0.5">
-                {shown.map((c) => {
+                {shown.map((c, index) => {
+                  const group = conversationGroup(c.lastMessageAt);
+                  const previous = shown[index - 1];
+                  const startsGroup =
+                    !previous ||
+                    conversationGroup(previous.lastMessageAt) !== group;
                   const isActive = c.id === activeId;
                   const isRunning = runningNow(c.activeRunStartedAt);
                   const isRenaming = renamingId === c.id;
@@ -298,85 +304,99 @@ export function ConversationSidebarContent({
                   }
 
                   return (
-                    <li
-                      key={c.id}
-                      className={cn(
-                        "group duration-fast ease-out-quad relative flex items-center rounded-lg transition-colors",
-                        isActive
-                          ? "bg-primary/15 before:bg-primary before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full"
-                          : "hover:bg-accent/60",
+                    <Fragment key={c.id}>
+                      {startsGroup && (
+                        <li
+                          role="presentation"
+                          className="text-muted-foreground/70 px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide uppercase first:pt-1"
+                        >
+                          {group}
+                        </li>
                       )}
-                    >
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (!isActive) {
-                            warnIfCallEnds();
-                            void setActive.mutateAsync({ id: c.id });
-                          }
-                          onNavigate?.();
-                        }}
-                        className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-sm"
-                      >
-                        {isRunning ? (
-                          <Spinner className="text-primary shrink-0" />
-                        ) : (
-                          <MessageSquare
-                            className={cn(
-                              "h-4 w-4 shrink-0",
-                              isActive
-                                ? "text-primary"
-                                : "text-muted-foreground",
-                            )}
-                          />
+                      <li
+                        className={cn(
+                          "group duration-fast ease-out-quad relative flex items-center rounded-lg transition-colors",
+                          isActive
+                            ? "bg-primary/15 before:bg-primary before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full"
+                            : "hover:bg-accent/60",
                         )}
-                        <span
-                          className={cn("truncate", isActive && "font-medium")}
-                        >
-                          {c.title}
-                        </span>
-                      </button>
-                      <div className="md:bg-popover duration-fast ease-out-quad flex shrink-0 items-center transition-opacity md:absolute md:inset-y-1 md:right-1 md:rounded-md md:opacity-0 md:shadow-sm md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+                      >
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => setSavingConvId(c.id)}
-                          className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                          aria-label="Save chat to knowledge"
-                        >
-                          <BookmarkPlus className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => beginRename(c.id, c.title)}
-                          className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                          aria-label="Rename chat"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <AlertDialog
-                          title="Delete this chat?"
-                          description="This permanently removes the conversation and its messages. This can't be undone."
-                          confirmLabel="Delete"
-                          onConfirm={async () => {
-                            await deleteConversation.mutateAsync({ id: c.id });
+                          onClick={() => {
+                            if (!isActive) {
+                              warnIfCallEnds();
+                              void setActive.mutateAsync({ id: c.id });
+                            }
+                            onNavigate?.();
                           }}
-                          isPending={deleteConversation.isPending}
-                          trigger={
-                            <button
-                              type="button"
-                              disabled={busy}
-                              className="text-muted-foreground hover:text-destructive shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                              aria-label="Delete chat"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          }
-                        />
-                      </div>
-                    </li>
+                          className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-sm"
+                        >
+                          {isRunning ? (
+                            <Spinner className="text-primary shrink-0" />
+                          ) : (
+                            <MessageSquare
+                              className={cn(
+                                "h-4 w-4 shrink-0",
+                                isActive
+                                  ? "text-primary"
+                                  : "text-muted-foreground",
+                              )}
+                            />
+                          )}
+                          <span
+                            className={cn(
+                              "truncate",
+                              isActive && "font-medium",
+                            )}
+                          >
+                            {c.title}
+                          </span>
+                        </button>
+                        <div className="md:bg-popover duration-fast ease-out-quad flex shrink-0 items-center transition-opacity md:absolute md:inset-y-1 md:right-1 md:rounded-md md:opacity-0 md:shadow-sm md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setSavingConvId(c.id)}
+                            className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                            aria-label="Save chat to knowledge"
+                          >
+                            <BookmarkPlus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => beginRename(c.id, c.title)}
+                            className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                            aria-label="Rename chat"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <AlertDialog
+                            title="Delete this chat?"
+                            description="This permanently removes the conversation and its messages. This can't be undone."
+                            confirmLabel="Delete"
+                            onConfirm={async () => {
+                              await deleteConversation.mutateAsync({
+                                id: c.id,
+                              });
+                            }}
+                            isPending={deleteConversation.isPending}
+                            trigger={
+                              <button
+                                type="button"
+                                disabled={busy}
+                                className="text-muted-foreground hover:text-destructive shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                                aria-label="Delete chat"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            }
+                          />
+                        </div>
+                      </li>
+                    </Fragment>
                   );
                 })}
               </ul>
