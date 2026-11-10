@@ -13,23 +13,36 @@ describe("formatCronExpression", () => {
     });
 
     it("renders a daily time", () => {
-      expect(formatCronExpression("5 9 * * *")).toBe("Daily at 9:05");
-      expect(formatCronExpression("0 0 * * *")).toBe("Daily at 0:00");
+      expect(formatCronExpression("5 9 * * *")).toBe("Daily at 9:05 AM");
+      expect(formatCronExpression("0 0 * * *")).toBe("Daily at 12:00 AM");
     });
 
     it("renders a weekly day + time", () => {
-      expect(formatCronExpression("0 9 * * 1")).toBe("Every Monday at 9:00");
-      expect(formatCronExpression("30 17 * * 5")).toBe("Every Friday at 17:30");
-      expect(formatCronExpression("0 8 * * 0")).toBe("Every Sunday at 8:00");
+      expect(formatCronExpression("0 9 * * 1")).toBe("Every Monday at 9:00 AM");
+      expect(formatCronExpression("30 17 * * 5")).toBe("Every Friday at 5:30 PM");
+      expect(formatCronExpression("0 8 * * 0")).toBe("Every Sunday at 8:00 AM");
+    });
+  });
+
+  describe("steps and day sets", () => {
+    it("renders minute and hour steps", () => {
+      expect(formatCronExpression("*/15 * * * *")).toBe("Every 15 minutes");
+      expect(formatCronExpression("0 */2 * * *")).toBe("Every 2 hours");
+    });
+
+    it("renders weekdays, weekends and day lists", () => {
+      expect(formatCronExpression("0 17 * * 1-5")).toBe("Weekdays at 5:00 PM");
+      expect(formatCronExpression("0 10 * * 0,6")).toBe("Weekends at 10:00 AM");
+      expect(formatCronExpression("30 8 * * 1,3,5")).toBe(
+        "Mon, Wed, Fri at 8:30 AM",
+      );
     });
   });
 
   describe("isPlain guard - step/range/list syntax falls back to the raw expression", () => {
     it.each([
-      "*/15 * * * *", // step minute would render "Every hour at :*/15"
       "1-5 9 * * *", // range minute
       "0,30 * * * *", // list minute
-      "0 */2 * * *", // step hour
       "0 9-17 * * *", // range hour
       "15,45 9 * * 1", // list minute on a weekly job
     ])("returns %s unchanged", (expression) => {
@@ -54,8 +67,9 @@ describe("formatCronExpression", () => {
     });
   });
 
-  it("uses an unknown day-of-week token verbatim", () => {
-    expect(formatCronExpression("0 9 * * 7")).toBe("Every 7 at 9:00");
+  it("reads day 7 as Sunday and leaves other day tokens raw", () => {
+    expect(formatCronExpression("0 9 * * 7")).toBe("Every Sunday at 9:00 AM");
+    expect(formatCronExpression("0 9 * * MON")).toBe("0 9 * * MON");
   });
 });
 

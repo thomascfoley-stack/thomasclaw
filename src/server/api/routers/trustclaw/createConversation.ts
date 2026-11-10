@@ -31,6 +31,11 @@ export const createConversation = protectedProcedure.mutation(
         orderBy: { createdAt: "desc" },
       });
       if (empty) {
+        // Bump it to the top of the list, where a new chat is expected.
+        await tx.conversation.update({
+          where: { id: empty.id },
+          data: { lastMessageAt: new Date() },
+        });
         await tx.composioClawInstance.update({
           where: { id: instance.id },
           data: { activeConversationId: empty.id },
