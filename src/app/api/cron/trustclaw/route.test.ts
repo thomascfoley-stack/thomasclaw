@@ -47,7 +47,7 @@ vi.mock("~/server/api/routers/trustclaw/knowledge-service", () => ({
 vi.mock("~/server/clients/job-queue", () => ({
   isWorkerQueueEnabled: () => false,
 }));
-vi.mock("~/server/assistant/sources/sync-due", () => ({
+vi.mock("~/server/knowledge/sources/sync-due", () => ({
   syncDueAssistantSources: vi.fn(),
 }));
 vi.mock("~/server/api/routers/trustclaw/turn-backfill", () => ({

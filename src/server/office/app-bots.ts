@@ -1,7 +1,7 @@
 import moment from "moment-timezone";
 import { z } from "zod";
 import type { Prisma } from "~/generated/prisma/client";
-import { SOURCE_KINDS, sourceKind } from "~/server/assistant/sources/kinds";
+import { SOURCE_KINDS, sourceKind } from "~/server/knowledge/sources/kinds";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
 import { DEFAULT_CLAUDE_VOICE } from "./smoke-break/roster";
 import type {
@@ -12,14 +12,14 @@ import type {
 
 // This app's own agents as Bot Office desks, mapped from the rows that
 // already describe them: chat threads (Conversation.activeRunStartedAt is
-// the live run claim), scheduled tasks (CronJob + CronRun), Assistant
-// Sources (AssistantSource + AssistantSyncRun) and Radar (RadarScan,
+// the live run claim), scheduled tasks (CronJob + CronRun), connected
+// sources (AssistantSource + AssistantSyncRun) and Radar (RadarScan,
 // RadarAction). Pure functions over selected rows; load-office.ts queries.
 
 export const OFFICE_TEAMS = {
   chats: "Chats",
   schedules: "Scheduled tasks",
-  assistant: "Assistant",
+  sources: "Sources",
   radar: "Radar",
 } as const;
 
@@ -121,7 +121,6 @@ export function chatBot(
   conversation: OfficeConversationRow,
   messages: OfficeMessageRow[],
   now: Date,
-  options: { assistantThread?: boolean } = {},
 ): OfficeBot {
   const live = fresh(conversation.activeRunStartedAt, now, RUN_STALE_MS);
   const mine = messages
@@ -134,13 +133,8 @@ export function chatBot(
   const lastUser = mine.find((m) => m.role === "user");
   const lastReply = mine.find((m) => m.role === "assistant");
   const channel = mine[0]?.source;
-  const role = options.assistantThread
-    ? "Your Assistant: brief, drafts and connected sources"
-    : channel === "telegram"
-      ? "Chat thread on Telegram"
-      : channel === "whatsapp"
-        ? "Chat thread on WhatsApp"
-        : "Chat thread";
+  const role =
+    channel === "telegram" ? "Chat thread on Telegram" : "Chat thread";
   const currentTask = live
     ? clamp(lastUser ? `Working on: ${lastUser.text}` : "Working on a reply")
     : clamp(lastReply?.text ?? lastUser?.text ?? null);
@@ -148,8 +142,8 @@ export function chatBot(
     id: `app:chat:${conversation.id}`,
     source: "app",
     kind: "agent",
-    name: options.assistantThread ? "Assistant" : conversation.title,
-    team: options.assistantThread ? OFFICE_TEAMS.assistant : OFFICE_TEAMS.chats,
+    name: conversation.title,
+    team: OFFICE_TEAMS.chats,
     role,
     status: live ? "working" : "idle",
     currentTask,
@@ -161,9 +155,7 @@ export function chatBot(
       at: m.createdAt.toISOString(),
       text: clamp(m.role === "user" ? `You: ${m.text}` : m.text) ?? "",
     })),
-    action: options.assistantThread
-      ? { kind: "link", href: "/dashboard/assistant", label: "Open Assistant" }
-      : { kind: "chat", conversationId: conversation.id },
+    action: { kind: "chat", conversationId: conversation.id },
   };
 }
 
@@ -198,7 +190,6 @@ export type OfficeCronJobRow = Prisma.CronJobGetPayload<{
 }>;
 
 function scheduleName(job: OfficeCronJobRow): string {
-  if (job.kind === "assistant_brief") return "Daily brief";
   const firstLine = job.prompt.split("\n")[0] ?? job.prompt;
   return clamp(firstLine, 48) ?? "Scheduled task";
 }
@@ -253,10 +244,7 @@ export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
     source: "app",
     kind: "schedule",
     name: scheduleName(job),
-    team:
-      job.kind === "assistant_brief"
-        ? OFFICE_TEAMS.assistant
-        : OFFICE_TEAMS.schedules,
+    team: OFFICE_TEAMS.schedules,
     role: `${next} · runs on ${job.expression}`,
     status,
     currentTask: clamp(running ? `Running now: ${job.prompt}` : job.prompt),
@@ -269,7 +257,7 @@ export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
   };
 }
 
-// ---------- Assistant sources ----------
+// ---------- connected sources ----------
 
 export const officeSourceSelect = {
   id: true,
@@ -338,15 +326,15 @@ export function sourceBot(source: OfficeSourceRow, now: Date): OfficeBot {
     source: "app",
     kind: "source",
     name: label,
-    team: OFFICE_TEAMS.assistant,
-    role: `Assistant source (${source.toolkitSlug}), ${source.recordCount} records`,
+    team: OFFICE_TEAMS.sources,
+    role: `Connected source (${source.toolkitSlug}), ${source.recordCount} records`,
     status,
     currentTask: clamp(currentTask),
     lastActiveAt: isoOf(source.lastSyncStartedAt ?? source.lastSyncedAt),
     waitingOn: disconnected
       ? [
           {
-            item: `Reconnect ${label} in Assistant > Sources`,
+            item: `Reconnect ${label} in Settings > Memory and knowledge`,
             since: isoOf(source.lastErrorAt),
           },
         ]
@@ -364,7 +352,7 @@ export function sourceBot(source: OfficeSourceRow, now: Date): OfficeBot {
     })),
     action: {
       kind: "link",
-      href: "/dashboard/assistant/sources",
+      href: "/dashboard/settings?tab=memory#connected-sources",
       label: "Open Sources",
     },
   };

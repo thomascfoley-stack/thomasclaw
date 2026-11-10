@@ -7,7 +7,7 @@ import { db } from "~/server/clients/db";
 import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
 import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
-import { syncDueAssistantSources } from "~/server/assistant/sources/sync-due";
+import { syncDueAssistantSources } from "~/server/knowledge/sources/sync-due";
 import { backfillDueTurns } from "~/server/api/routers/trustclaw/turn-backfill";
 import {
   dispatchCronQueue,

@@ -5,15 +5,6 @@ import { isHydraConfigured } from "~/server/clients/hydradb";
 import { getComposioForInstance } from "~/server/clients/composio";
 import { loadMcpTools } from "~/server/clients/mcp";
 import {
-  ASSISTANT_CONVERSATION_KIND,
-  ASSISTANT_CONVERSATION_TITLE,
-} from "~/server/assistant/thread/conversation";
-import {
-  assistantSessionConfig,
-  guardAssistantTools,
-} from "~/server/assistant/thread/policy";
-import { createAssistantTools } from "~/server/assistant/thread/tools";
-import {
   resolveAgentModel,
   isHouseModel,
   acceptsToolResultImages,
@@ -23,7 +14,6 @@ import { isRadarUser } from "~/server/radar/access";
 import { recordTurn, type TurnPart } from "../activity-memory";
 import {
   createCustomTools,
-  createRadarReadTools,
   searchMemoriesForContext,
   getBucketMemories,
 } from "./tools";
@@ -112,9 +102,6 @@ interface PrepareAgentRunParams {
   // the user's active one - used by cron ("Scheduled tasks") and Telegram so
   // automated runs never pollute the chat the user currently has open.
   dedicatedConversationTitle?: string;
-  // Routes the run into the instance's one Assistant thread (find-or-create
-  // by kind). Telegram uses this when the user routed it to the Assistant.
-  dedicatedConversationKind?: "assistant";
   // Files attached to this turn. Images/PDFs become native model parts;
   // text-like files (csv/txt/json/md) are inlined as text.
   attachments?: Array<{ name: string; mediaType: string; data: string }>;
@@ -162,7 +149,6 @@ export async function prepareAgentRun(
     userMessageType,
     conversationId: pinnedConversationId,
     dedicatedConversationTitle,
-    dedicatedConversationKind,
     attachments = [],
     regenerate = false,
     stopWhen = [stepCountIs(100)],
@@ -250,23 +236,6 @@ export async function prepareAgentRun(
       })
     : null;
 
-  if (!conversation && dedicatedConversationKind === "assistant") {
-    conversation =
-      (await db.conversation.findFirst({
-        where: { instanceId, kind: ASSISTANT_CONVERSATION_KIND },
-        select: conversationSelect,
-        orderBy: { createdAt: "asc" },
-      })) ??
-      (await db.conversation.create({
-        data: {
-          instanceId,
-          title: ASSISTANT_CONVERSATION_TITLE,
-          kind: ASSISTANT_CONVERSATION_KIND,
-        },
-        select: conversationSelect,
-      }));
-  }
-
   if (!conversation && dedicatedConversationTitle) {
     conversation =
       (await db.conversation.findFirst({
@@ -329,10 +298,6 @@ export async function prepareAgentRun(
     }
   }
   const conversationId = conversation.id;
-  // The Assistant thread keeps its restricted tool set whatever surface the
-  // turn came from and whether or not the pilot flag is still on: a thread
-  // that once had the boundary never silently loses it.
-  const assistantThread = conversation.kind === ASSISTANT_CONVERSATION_KIND;
 
   // Active personality overrides the instance soul prompt when set.
   const activePersonality = instance.activePersonalityId
@@ -423,8 +388,8 @@ export async function prepareAgentRun(
       incognito,
       memoryOptOut: memoryOptedOut,
       hydra: isHydraConfigured(),
-      radar: radarUser && !assistantThread,
-      assistant: assistantThread,
+      radar: radarUser,
+      sources: employee,
       spaces: spaces.map((s) => s.name),
       companyBrain: companySpace ? companySpace.name : null,
       companyRecall,
@@ -595,27 +560,6 @@ export async function prepareAgentRun(
     (async () => {
       const { client: composio, composioUserId } =
         await getComposioForInstance(instanceId);
-      if (assistantThread) {
-        // Provider-side restriction first; if the Tool Router rejects the
-        // config the plain session is still wrapped by the policy guard, which
-        // is the enforced boundary either way.
-        let session;
-        try {
-          session = await composio.create(
-            composioUserId,
-            assistantSessionConfig(),
-          );
-        } catch (err) {
-          console.error(
-            "[setup] assistant session config rejected, falling back to guard only",
-            err instanceof Error ? err.message : err,
-          );
-          session = await composio.create(composioUserId, {
-            manageConnections: false,
-          });
-        }
-        return guardAssistantTools(await session.tools());
-      }
       const session = await composio.create(composioUserId, {
         manageConnections: {
           waitForConnections: true,
@@ -623,13 +567,9 @@ export async function prepareAgentRun(
       });
       return session.tools();
     })(),
-    // User-configured MCP servers are open-ended tool paths; the Assistant
-    // thread never loads them.
-    assistantThread
-      ? Promise.resolve({ tools: {} as ToolSet, close: async () => undefined })
-      : loadMcpTools(instanceId, {
-          toolResultImages: acceptsToolResultImages(instance.anthropicModel),
-        }),
+    loadMcpTools(instanceId, {
+      toolResultImages: acceptsToolResultImages(instance.anthropicModel),
+    }),
   ]);
 
   // Spaces the user is in give the run space_search; the first read arms
@@ -639,8 +579,10 @@ export async function prepareAgentRun(
     activeBucket,
     incognito,
     memory: !memoryOptedOut,
+    userId: instance.userId,
+    sources: employee,
     radar:
-      radarUser && user && !assistantThread
+      radarUser && user
         ? { userId: instance.userId, email: user.email, conversationId }
         : null,
     spaces:
@@ -666,19 +608,6 @@ export async function prepareAgentRun(
           }
         : null,
   });
-  if (assistantThread) {
-    // No schedules or images from the Assistant thread: automations are
-    // suggested in text and created by the user elsewhere.
-    delete customTools.schedule;
-    delete customTools.generate_image;
-    Object.assign(
-      customTools,
-      createAssistantTools({ instanceId, userId: instance.userId }),
-      // Radar users read the team's Radar here too; its write tools stay out.
-      radarUser ? createRadarReadTools(isHydraConfigured()) : {},
-    );
-  }
-
   const allTools: ToolSet = sanitizeToolResults(
     sendCheck.guard({
       ...composioTools,
