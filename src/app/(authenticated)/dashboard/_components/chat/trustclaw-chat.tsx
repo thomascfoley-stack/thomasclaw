@@ -11,7 +11,7 @@ export function TrustClawChat() {
   const activeConversationId = conversationsQuery.data?.activeConversationId;
 
   const historyQuery = trpc.trustclaw.getHistory.useInfiniteQuery(
-    { limit: 10, conversationId: activeConversationId ?? undefined },
+    { limit: 30, conversationId: activeConversationId ?? undefined },
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       enabled: !!activeConversationId,

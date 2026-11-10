@@ -1,10 +1,11 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
 import { trpc } from "~/clients/trpc";
 import Link from "next/link";
 import { ErrorDisplay } from "~/components/core/error-display";
-import { ErrorBoundary } from "~/components/core/error-boundary";
 import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
@@ -14,6 +15,15 @@ import { TimezoneSettings } from "./timezone-settings";
 import { RerunSetup } from "./rerun-setup";
 import { DangerZone } from "./danger-zone";
 import { SettingsPageSkeleton } from "./settings-page.skeleton";
+import { SettingsNav } from "./settings-nav";
+import { SettingsOverview } from "./settings-overview";
+import { SettingsSection } from "./settings-section";
+import {
+  SETTINGS_TABS,
+  parseSettingsTab,
+  settingsHref,
+  type SettingsTabId,
+} from "./settings-tabs";
 import { CustomModelsSettingsSkeleton } from "./custom-models-settings.skeleton";
 import { McpServersSettingsSkeleton } from "./mcp-servers-settings.skeleton";
 import { PersonalitySettingsSkeleton } from "./personality-settings.skeleton";
@@ -23,9 +33,6 @@ import { KnowledgeBucketsSettingsSkeleton } from "./knowledge-buckets-settings.s
 import { MemorySettingsSkeleton } from "./memory-settings.skeleton";
 import { KnowledgeSourcesSettingsSkeleton } from "./knowledge-sources-settings.skeleton";
 
-// The heavy below-the-fold cards are code-split so the settings route's
-// initial bundle carries only the top-of-page sections; each split card
-// streams in behind its existing skeleton.
 const CustomModelsSettings = dynamic(
   () => import("./custom-models-settings").then((m) => m.CustomModelsSettings),
   { loading: () => <CustomModelsSettingsSkeleton /> },
@@ -66,8 +73,28 @@ const MemorySettings = dynamic(
 );
 
 export function SettingsPageClient() {
-  const { data, isLoading, error } = trpc.trustclaw.getInstance.useQuery();
+  const { data, isLoading, error, refetch } =
+    trpc.trustclaw.getInstance.useQuery();
   const instance = data?.instance ?? null;
+
+  const tab = parseSettingsTab(useSearchParams().get("tab"));
+  const [target, setTarget] = useState<{
+    tab: SettingsTabId;
+    anchor: string;
+  } | null>(null);
+
+  const go = useCallback((next: SettingsTabId, anchor?: string) => {
+    window.history.replaceState(null, "", settingsHref(next, anchor));
+    setTarget(anchor ? { tab: next, anchor } : null);
+  }, []);
+
+  useEffect(() => {
+    if (target?.tab !== tab) return;
+    document
+      .getElementById(target.anchor)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTarget(null);
+  }, [target, tab]);
 
   if (isLoading) {
     return <SettingsPageSkeleton />;
@@ -78,7 +105,7 @@ export function SettingsPageClient() {
       <ErrorDisplay
         message={error.message}
         retryText="Try again"
-        onRetry={() => window.location.reload()}
+        onRetry={() => void refetch()}
       />
     );
   }
@@ -87,97 +114,131 @@ export function SettingsPageClient() {
     return (
       <div className="mx-auto w-full max-w-2xl p-4 md:p-6">
         <div className="text-center">
-          <p className="text-muted-foreground">No Claw instance found.</p>
+          <p className="text-muted-foreground">
+            You don&apos;t have an agent yet.
+          </p>
           <Link
             href="/dashboard"
-            className="text-primary mt-2 inline-block hover:underline"
+            className="text-primary mt-2 inline-flex min-h-11 items-center hover:underline"
           >
-            Go to Claw
+            Set one up
           </Link>
         </div>
       </div>
     );
   }
 
+  const activeTab = SETTINGS_TABS.find((t) => t.id === tab) ?? SETTINGS_TABS[0];
+
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-6 p-4 md:p-8">
+    <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-8">
       <div className="space-y-1">
         <h1 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">
           Settings
         </h1>
         <p className="text-muted-foreground text-sm">
-          Shape your agent - its brain, voice, models, and what it can do.
+          Everything about your agent in one place. Tap a status below to jump
+          straight to it.
         </p>
       </div>
 
-      <ErrorBoundary>
-        <AnthropicApiKeySettings />
-      </ErrorBoundary>
+      <SettingsOverview
+        currentModel={instance.anthropicModel}
+        telegramConfigured={!!data?.telegramConfigured}
+        telegramLinked={!!instance.telegramChatId}
+        onNavigate={go}
+      />
 
-      <ErrorBoundary>
-        <ComposioApiKeySettings />
-      </ErrorBoundary>
+      <div className="flex flex-col gap-4 md:flex-row md:gap-8">
+        <SettingsNav active={tab} onSelect={go} />
 
-      <ErrorBoundary>
-        <VoiceSettings />
-      </ErrorBoundary>
+        <div className="min-w-0 flex-1 space-y-6 md:max-w-2xl">
+          <div className="space-y-1">
+            <h2 className="font-heading text-lg font-semibold tracking-tight">
+              {activeTab.label}
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              {activeTab.description}
+            </p>
+          </div>
 
-      <ErrorBoundary>
-        <ModelSettings
-          currentModel={instance.anthropicModel}
-          currentAgentAModel={instance.agentAModel}
-        />
-      </ErrorBoundary>
+          {tab === "models" && (
+            <>
+              <SettingsSection id="model">
+                <ModelSettings
+                  currentModel={instance.anthropicModel}
+                  currentAgentAModel={instance.agentAModel}
+                />
+              </SettingsSection>
+              <SettingsSection id="anthropic-key">
+                <AnthropicApiKeySettings />
+              </SettingsSection>
+              <SettingsSection id="custom-models">
+                <CustomModelsSettings />
+              </SettingsSection>
+              <SettingsSection id="tools">
+                <ComposioApiKeySettings />
+              </SettingsSection>
+              <SettingsSection id="voice">
+                <VoiceSettings />
+              </SettingsSection>
+            </>
+          )}
 
-      <ErrorBoundary>
-        <CustomModelsSettings />
-      </ErrorBoundary>
+          {tab === "agent" && (
+            <>
+              <SettingsSection id="personalities">
+                <PersonalitySettings />
+              </SettingsSection>
+              <SettingsSection id="skills">
+                <SkillsSettings />
+              </SettingsSection>
+              <SettingsSection id="mcp-servers">
+                <McpServersSettings />
+              </SettingsSection>
+              <SettingsSection id="timezone">
+                <TimezoneSettings currentTimezone={data?.timezone ?? "UTC"} />
+              </SettingsSection>
+            </>
+          )}
 
-      <ErrorBoundary>
-        <McpServersSettings />
-      </ErrorBoundary>
+          {tab === "schedules" && (
+            <>
+              <SettingsSection id="scheduled-tasks">
+                <CronJobsSettings />
+              </SettingsSection>
+              <SettingsSection id="telegram">
+                <TelegramSettings configured={!!data?.telegramConfigured} />
+              </SettingsSection>
+            </>
+          )}
 
-      <ErrorBoundary>
-        <PersonalitySettings />
-      </ErrorBoundary>
+          {tab === "memory" && (
+            <>
+              <SettingsSection id="memory">
+                <MemorySettings />
+              </SettingsSection>
+              <SettingsSection id="buckets">
+                <KnowledgeBucketsSettings />
+              </SettingsSection>
+              <SettingsSection id="knowledge-sources">
+                <KnowledgeSourcesSettings />
+              </SettingsSection>
+            </>
+          )}
 
-      <ErrorBoundary>
-        <SkillsSettings />
-      </ErrorBoundary>
-
-      {data?.telegramConfigured && (
-        <ErrorBoundary>
-          <TelegramSettings />
-        </ErrorBoundary>
-      )}
-
-      <ErrorBoundary>
-        <TimezoneSettings currentTimezone={data?.timezone ?? "UTC"} />
-      </ErrorBoundary>
-
-      <ErrorBoundary>
-        <CronJobsSettings />
-      </ErrorBoundary>
-
-      <ErrorBoundary>
-        <KnowledgeBucketsSettings />
-      </ErrorBoundary>
-
-      <ErrorBoundary>
-        <KnowledgeSourcesSettings />
-      </ErrorBoundary>
-
-      <ErrorBoundary>
-        <MemorySettings />
-      </ErrorBoundary>
-
-      <ErrorBoundary>
-        <RerunSetup />
-      </ErrorBoundary>
-
-      <ErrorBoundary>
-        <DangerZone />
-      </ErrorBoundary>
+          {tab === "account" && (
+            <>
+              <SettingsSection id="setup">
+                <RerunSetup />
+              </SettingsSection>
+              <SettingsSection id="danger-zone">
+                <DangerZone />
+              </SettingsSection>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

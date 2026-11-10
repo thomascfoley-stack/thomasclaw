@@ -469,6 +469,12 @@ const COUNT_DOTS: [keyof RoomCounts, string][] = [
   ["blocked", "#ff6d6d"],
 ];
 
+// The smallest canvas text anyone has to read: the name-tag size, which
+// never drops under 9.5 CSS pixels however far the map is zoomed out.
+export function labelPx(s: number, dpr: number, base = 5.2): number {
+  return Math.round(Math.max(base * s, 9.5 * dpr));
+}
+
 // Room plaques, with live counts beside the name: colored dots for the
 // bots working, waiting and blocked in a team room, or how many are in a
 // shared room right now.
@@ -478,16 +484,22 @@ export function drawSigns(
   world: World,
   s: number,
   font: string,
+  dpr: number,
   live?: Map<number, RoomCounts>,
 ) {
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
+  const namePx = labelPx(s, dpr, 7);
+  const chipPx = labelPx(s, dpr, 6);
+  const nameFont = `700 ${namePx}px ${font}`;
+  const chipFont = `700 ${chipPx}px ${font}`;
+  // The plaque grows with the text when the map is zoomed far out.
+  const half = Math.max(6, Math.ceil(namePx / s / 2) + 2);
   world.rooms.forEach((room, index) => {
     if (room.kind === "hall") return;
     const yard = room.kind === "yard";
     const cx = (room.x + Math.min(room.w, yard ? 8 : room.w) / 2) * TILE;
     const cy = yard ? room.y * TILE + 9 : (room.y - 1) * TILE + 8;
-    ctx.font = `700 ${Math.round(7 * s)}px ${font}`;
     const counts = live?.get(index);
     const chips: [string, string][] = [];
     if (counts) {
@@ -501,7 +513,12 @@ export function drawSigns(
     }
     const maxW = (room.w - 1) * TILE * s;
     let label = room.name;
-    const chipsW = chips.length ? chips.length * 9 + 2 : 0;
+    ctx.font = chipFont;
+    const chipWidths = chips.map(([n]) => 4 + ctx.measureText(n).width / s + 2);
+    const chipsW = chips.length
+      ? chipWidths.reduce((sum, w) => sum + w, 0) + 2
+      : 0;
+    ctx.font = nameFont;
     while (
       label.length > 3 &&
       ctx.measureText(label).width + chipsW * s > maxW - 10 * s
@@ -512,22 +529,22 @@ export function drawSigns(
     const tw = textW + 10 + chipsW;
     const bg = yard ? "#8a5a2c" : "#221a33";
     const left = cx - tw / 2;
-    p(left - 1, cy - 7, tw + 2, 14, "rgba(0,0,0,.25)");
-    p(left, cy - 6, tw, 12, bg);
-    p(left, cy - 6, tw, 1, "rgba(255,255,255,.18)");
-    p(left, cy + 5, tw, 1, room.accent);
-    if (yard) p(cx - 1, cy + 6, 2, 8, "#6b4422");
+    p(left - 1, cy - half - 1, tw + 2, half * 2 + 2, "rgba(0,0,0,.25)");
+    p(left, cy - half, tw, half * 2, bg);
+    p(left, cy - half, tw, 1, "rgba(255,255,255,.18)");
+    p(left, cy + half - 1, tw, 1, room.accent);
+    if (yard) p(cx - 1, cy + half, 2, 8, "#6b4422");
     ctx.fillStyle = yard ? "#fff3d6" : "#ffffff";
     ctx.textAlign = "left";
     ctx.fillText(label, Math.round((left + 5) * s), Math.round((cy - 0.3) * s));
     let chipX = left + 5 + textW + 4;
-    ctx.font = `700 ${Math.round(6 * s)}px ${font}`;
-    for (const [n, color] of chips) {
+    ctx.font = chipFont;
+    chips.forEach(([n, color], i) => {
       p(chipX, cy - 1.5, 3, 3, color);
       ctx.fillStyle = color;
       ctx.fillText(n, Math.round((chipX + 4) * s), Math.round((cy - 0.3) * s));
-      chipX += 9;
-    }
+      chipX += chipWidths[i] ?? 9;
+    });
     ctx.textAlign = "center";
   });
   ctx.textAlign = "start";
@@ -564,18 +581,6 @@ export function drawStaticWorld(
     }
   }
   courtLines(p, world);
-  if (night) {
-    const yard = world.rooms.find((r) => r.kind === "yard");
-    if (yard) {
-      p(
-        0,
-        yard.y * TILE,
-        world.cols * TILE,
-        (world.rows - yard.y) * TILE,
-        "rgba(20,24,70,.28)",
-      );
-    }
-  }
   const ordered = [...world.furniture].sort(
     (a, b) =>
       (a.kind === "rug" ? -1 : 0) - (b.kind === "rug" ? -1 : 0) ||
@@ -589,5 +594,20 @@ export function drawStaticWorld(
       roomIndex >= 0 ? world.rooms[roomIndex] : undefined,
       night,
     );
+  }
+  // Night falls on the whole office, deeper out in the yard; the frame
+  // draws lit screens and desk lamps over it.
+  if (night) {
+    p(0, 0, world.cols * TILE, world.rows * TILE, "rgba(18,16,62,.3)");
+    const yard = world.rooms.find((r) => r.kind === "yard");
+    if (yard) {
+      p(
+        0,
+        yard.y * TILE,
+        world.cols * TILE,
+        (world.rows - yard.y) * TILE,
+        "rgba(12,14,52,.22)",
+      );
+    }
   }
 }

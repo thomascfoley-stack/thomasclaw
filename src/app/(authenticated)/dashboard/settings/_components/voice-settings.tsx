@@ -35,6 +35,7 @@ import {
 import { ErrorDisplay } from "~/components/core/error-display";
 import { AlertDialog } from "~/components/core/confirm-dialog";
 import { Spinner } from "~/components/ui/spinner";
+import { UnsavedHint } from "./unsaved-hint";
 
 export function VoiceSettings() {
   const utils = trpc.useUtils();
@@ -95,7 +96,8 @@ export function VoiceSettings() {
   const hasKey = !!data?.hasKey;
   const isBusy = setKey.isPending || clearKey.isPending || isLoading;
   const canSave = apiKey.trim().length >= 8 && !isBusy;
-  const showInput = !hasKey || editing;
+  const showInput = editing;
+  const dirty = apiKey.trim().length > 0;
 
   async function testVoice() {
     setTesting(true);
@@ -108,7 +110,9 @@ export function VoiceSettings() {
         }),
       });
       if (!res.ok) {
-        showErrorToast("Couldn't play the voice - check your key and try again.");
+        showErrorToast(
+          "Couldn't play the voice - check your key and try again.",
+        );
         return;
       }
       const blob = await res.blob();
@@ -141,10 +145,8 @@ export function VoiceSettings() {
           Voice
         </CardTitle>
         <CardDescription>
-          Choose a voice for the assistant. Live voice calls use it directly;
-          read-aloud replies are spoken by the closest matching Smallest.ai
-          voice, using your own key or the shared voice if you don&apos;t add
-          one.
+          Choose how your assistant sounds on live calls and when it reads
+          replies aloud.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -159,7 +161,7 @@ export function VoiceSettings() {
         )}
         {!error && isLoading && <VoiceSettingsSkeleton />}
         {!error && !isLoading && hasKey && !editing && (
-          <div className="flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="bg-muted/30 flex flex-col gap-2 rounded-md border px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-2 text-sm">
               <CheckCircle2 className="text-chart-2 h-4 w-4 shrink-0" />
               <span className="shrink-0 font-medium">Connected</span>
@@ -186,11 +188,7 @@ export function VoiceSettings() {
                 isPending={clearKey.isPending}
                 trigger={
                   <Button variant="ghost" size="sm" disabled={isBusy}>
-                    {clearKey.isPending ? (
-                      <Spinner />
-                    ) : (
-                      "Remove"
-                    )}
+                    {clearKey.isPending ? <Spinner /> : "Remove"}
                   </Button>
                 }
               />
@@ -219,14 +217,15 @@ export function VoiceSettings() {
               />
               <p className="text-muted-foreground text-xs">
                 We validate the key with Smallest.ai before saving it. Stored
-                encrypted (AES-256-GCM); only this instance can read it.
+                encrypted.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="outline"
                 disabled={!canSave}
-                onClick={() => void setKey.mutateAsync({ apiKey: apiKey.trim() })}
+                onClick={() =>
+                  void setKey.mutateAsync({ apiKey: apiKey.trim() })
+                }
               >
                 {setKey.isPending ? (
                   <>
@@ -237,84 +236,103 @@ export function VoiceSettings() {
                   "Save"
                 )}
               </Button>
-              {hasKey && (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setEditing(false);
-                    setApiKey("");
-                  }}
-                  disabled={isBusy}
-                >
-                  Cancel
-                </Button>
-              )}
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setEditing(false);
+                  setApiKey("");
+                }}
+                disabled={isBusy}
+              >
+                Cancel
+              </Button>
+              <UnsavedHint show={dirty && !setKey.isPending} />
             </div>
           </div>
         )}
 
-        {!error && !isLoading && (
-        <div className="space-y-4 border-t pt-4">
-          <div className="space-y-2">
-            <Label htmlFor="voice-select">Voice</Label>
-            <div className="flex gap-2">
-              <Select
-                value={data?.voiceId}
-                onValueChange={(v) => void setVoice.mutateAsync({ voiceId: v })}
-              >
-                <SelectTrigger id="voice-select" className="flex-1">
-                  <SelectValue placeholder="Pick a voice" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(data?.voices ?? []).map((v) => (
-                    <SelectItem key={v.id} value={v.id}>
-                      {v.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                onClick={() => void testVoice()}
-                disabled={testing}
-              >
-                {testing ? (
-                  <Spinner />
-                ) : (
-                  <>
-                    <Volume2 className="mr-2 h-4 w-4" />
-                    Test
-                  </>
-                )}
-              </Button>
-            </div>
-            <p className="text-muted-foreground text-xs">
-              Live calls use this voice as-is. Test and read-aloud play its
-              closest Smallest.ai match, with your key or the shared voice.
+        {!error && !isLoading && !hasKey && !editing && (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-muted-foreground text-sm">
+              Read-aloud uses the shared voice. A Smallest.ai key of your own is
+              optional.
             </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-11 shrink-0 sm:h-9"
+              onClick={() => setEditing(true)}
+            >
+              Use my own key
+            </Button>
           </div>
+        )}
 
-          <div className="space-y-2">
-            <Label>Speaking speed</Label>
-            <div className="flex flex-wrap gap-2">
-              {VOICE_SPEEDS.map((s) => (
-                <Button
-                  key={s.value}
-                  type="button"
-                  size="sm"
-                  variant={speed === s.value ? "default" : "outline"}
-                  onClick={() => changeSpeed(s.value)}
+        {!error && !isLoading && (
+          <div className="space-y-4 border-t pt-4">
+            <div className="space-y-2">
+              <Label htmlFor="voice-select">Voice</Label>
+              <div className="flex gap-2">
+                <Select
+                  value={data?.voiceId}
+                  onValueChange={(v) =>
+                    void setVoice.mutateAsync({ voiceId: v })
+                  }
+                  disabled={setVoice.isPending}
                 >
-                  {s.label}
+                  <SelectTrigger id="voice-select" className="flex-1">
+                    <SelectValue placeholder="Pick a voice" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(data?.voices ?? []).map((v) => (
+                      <SelectItem key={v.id} value={v.id}>
+                        {v.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  variant="outline"
+                  onClick={() => void testVoice()}
+                  disabled={testing}
+                >
+                  {testing ? (
+                    <Spinner />
+                  ) : (
+                    <>
+                      <Volume2 className="mr-2 h-4 w-4" />
+                      Test
+                    </>
+                  )}
                 </Button>
-              ))}
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {setVoice.isPending
+                  ? "Saving…"
+                  : "Saved as soon as you pick one. Live calls use this voice as is. Test and read-aloud play its closest match."}
+              </p>
             </div>
-            <p className="text-muted-foreground text-xs">
-              How fast replies are spoken - pitch stays natural. Tap Test to hear
-              it.
-            </p>
+
+            <div className="space-y-2">
+              <Label>Speaking speed</Label>
+              <div className="flex flex-wrap gap-2">
+                {VOICE_SPEEDS.map((s) => (
+                  <Button
+                    key={s.value}
+                    type="button"
+                    size="sm"
+                    variant={speed === s.value ? "default" : "outline"}
+                    onClick={() => changeSpeed(s.value)}
+                  >
+                    {s.label}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-muted-foreground text-xs">
+                How fast replies are spoken on this device. Tap Test to hear it.
+              </p>
+            </div>
           </div>
-        </div>
         )}
       </CardContent>
     </Card>

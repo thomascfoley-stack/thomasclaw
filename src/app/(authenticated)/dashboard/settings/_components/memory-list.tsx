@@ -7,7 +7,10 @@ import { trpc } from "~/clients/trpc";
 import { EmptyState } from "~/components/core/empty-state";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { SearchInput } from "~/components/core/search-input";
-import { trpcToastOnError } from "~/components/core/toast-notifications";
+import {
+  showSuccessToast,
+  trpcToastOnError,
+} from "~/components/core/toast-notifications";
 import { Button } from "~/components/ui/button";
 import {
   Select,
@@ -59,7 +62,10 @@ export function MemoryList() {
   );
 
   const deleteMemory = trpc.trustclaw.deleteMemory.useMutation({
-    onSuccess: () => void utils.trustclaw.getMemories.invalidate(),
+    onSuccess: () => {
+      showSuccessToast("Memory deleted");
+      void utils.trustclaw.getMemories.invalidate();
+    },
     onError: trpcToastOnError,
   });
 
@@ -92,7 +98,7 @@ export function MemoryList() {
       <EmptyState
         icon={Brain}
         title="Memory is off"
-        description="Memory is stored in HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE to turn it on."
+        description="Memory isn't set up on this server yet. Ask whoever runs it to connect HydraDB."
       />
     );
   }

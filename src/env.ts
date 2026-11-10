@@ -291,7 +291,12 @@ export const env = createEnv({
             ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
             : process.env.VERCEL_URL
               ? `https://${process.env.VERCEL_URL}`
-              : undefined)),
+              : // The Vercel fallbacks above aren't inlined into the browser
+                // bundle, so a deploy without NEXT_PUBLIC_APP_URL (a preview)
+                // failed client validation and the chat page crashed.
+                typeof window !== "undefined"
+                ? window.location.origin
+                : undefined)),
   },
   // SKIP_ENV_VALIDATION is for local lint/typecheck without a full .env.
   // Never honour it in production - security-critical secrets like

@@ -35,6 +35,7 @@ import {
   type AddCustomModelInput,
 } from "~/server/api/routers/trustclaw/addCustomModel.schema";
 import { Spinner } from "~/components/ui/spinner";
+import { UnsavedHint } from "./unsaved-hint";
 
 export function CustomModelsSettings() {
   const utils = trpc.useUtils();
@@ -86,11 +87,12 @@ export function CustomModelsSettings() {
           <Boxes className="h-4 w-4" /> Custom models
         </CardTitle>
         <CardDescription>
-          Bring any <code>provider/model</code> id - e.g.{" "}
+          Add any <code>provider/model</code> id, for example{" "}
           <code>deepseek/deepseek-chat</code> or{" "}
-          <code>openrouter/moonshotai/kimi-k2</code> - plus that provider&apos;s
-          API key. Works with OpenAI, Anthropic, Google, DeepSeek, Moonshot,
-          OpenRouter, Groq, Together, xAI, and Fireworks.
+          <code>openrouter/moonshotai/kimi-k2</code>, with that provider&apos;s
+          API key. It then shows up in the model pickers. Works with OpenAI,
+          Anthropic, Google, DeepSeek, Moonshot, OpenRouter, Groq, Together,
+          xAI, and Fireworks.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -116,7 +118,7 @@ export function CustomModelsSettings() {
                     </span>
                     {m.hasKey ? (
                       <Badge variant="secondary" className="gap-1">
-                        <KeyRound className="h-3 w-3" /> Direct
+                        <KeyRound className="h-3 w-3" /> Own key
                       </Badge>
                     ) : m.modelId.startsWith("anthropic/") ? (
                       <Badge variant="secondary" className="gap-1">
@@ -143,8 +145,8 @@ export function CustomModelsSettings() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="text-destructive h-8 w-8 shrink-0"
-                      disabled={isBusy}
+                      className="text-destructive h-11 w-11 shrink-0 sm:h-8 sm:w-8"
+                      disabled={addModel.isPending}
                       aria-label={`Delete ${m.label}`}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -207,7 +209,7 @@ export function CustomModelsSettings() {
               name="providerApiKey"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Provider API key (optional)</FormLabel>
+                  <FormLabel>Provider API key</FormLabel>
                   <FormControl>
                     <Input
                       type="password"
@@ -222,26 +224,34 @@ export function CustomModelsSettings() {
                     />
                   </FormControl>
                   <FormDescription className="text-xs">
-                    We validate the key with the provider before saving it.
-                    Stored encrypted (AES-256-GCM); only this instance can read
-                    it. Required to run the model (Anthropic custom ids reuse
-                    your Anthropic key).
+                    Needed to run the model. Leave it empty only for{" "}
+                    <code>anthropic/…</code> ids, which use your Anthropic key.
+                    We check the key with the provider before saving. Stored
+                    encrypted.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <Button type="submit" variant="outline" disabled={isBusy}>
-              {addModel.isPending ? (
-                <>
-                  <Spinner className="mr-2" /> Validating…
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="mr-2 h-4 w-4" /> Add model
-                </>
-              )}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="submit"
+                disabled={isBusy || !form.formState.isDirty}
+              >
+                {addModel.isPending ? (
+                  <>
+                    <Spinner className="mr-2" /> Validating…
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="mr-2 h-4 w-4" /> Add model
+                  </>
+                )}
+              </Button>
+              <UnsavedHint
+                show={form.formState.isDirty && !addModel.isPending}
+              />
+            </div>
           </form>
         </Form>
       </CardContent>

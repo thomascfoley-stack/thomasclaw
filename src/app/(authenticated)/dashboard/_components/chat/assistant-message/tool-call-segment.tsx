@@ -9,6 +9,8 @@ import { parseManageConnectionsResult } from "../../tool-results/connections/sch
 import { getCreatedDraftIds } from "../../tool-results/gmail-draft/schema";
 import { trpc } from "~/clients/trpc";
 import { DraftSendActions } from "./draft-send-actions";
+import { parseScheduleResult } from "../../tool-results/schedule/schema";
+import { ScheduleCard } from "./schedule-card";
 
 interface InlineConnectionAction {
   toolkit: string;
@@ -58,6 +60,7 @@ export function ToolCallSegment({
   const generatedImageUrl = getGeneratedImageUrl(toolCall);
   const connectionActions = getInlineConnectionActions(toolCall);
   const createdDraftIds = getCreatedDraftIds(toolCall);
+  const schedule = parseScheduleResult(toolCall);
 
   const allToolkits = connectionActions.map((a) => a.toolkit);
 
@@ -91,7 +94,11 @@ export function ToolCallSegment({
 
   return (
     <div className="my-2 space-y-2">
-      <ToolInvocation toolCall={toolCall} onClick={handleClick} />
+      {schedule ? (
+        <ScheduleCard data={schedule} onOpenDetails={handleClick} />
+      ) : (
+        <ToolInvocation toolCall={toolCall} onClick={handleClick} />
+      )}
       {generatedImageUrl && (
         // eslint-disable-next-line @next/next/no-img-element -- runtime-generated local image with unknown dimensions
         <img
