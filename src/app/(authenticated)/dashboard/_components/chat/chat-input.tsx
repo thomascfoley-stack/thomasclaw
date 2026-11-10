@@ -710,8 +710,8 @@ export function ChatInput({
         <div className="mt-1.5 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
             <ModelPicker />
-            <PersonalityControl compact />
-            <MemoryBucketControl compact />
+            <PersonalityControl compact conversationId={conversationId} />
+            <MemoryBucketControl compact conversationId={conversationId} />
           </div>
           <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
             {isStreaming

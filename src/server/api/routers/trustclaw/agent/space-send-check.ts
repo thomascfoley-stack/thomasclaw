@@ -31,6 +31,7 @@ const WRITE_TOOLS = new Set([
 ]);
 const READ_TOOLS = new Set([
   "memory_search",
+  "list_agents",
   "hydra_search",
   "hydra_relations",
   "office_status",
@@ -60,14 +61,18 @@ export type SpaceSendCheck = {
   guard: (tools: ToolSet) => ToolSet;
 };
 
-export function createSpaceSendCheck(): SpaceSendCheck {
+// `message` is what a held tool tells the model. The same hold serves a
+// consult run (another agent asking this one), which starts armed.
+export function createSpaceSendCheck(
+  message: string = SEND_CHECK_MESSAGE,
+): SpaceSendCheck {
   let armed = false;
   const refusal = (tool: string, slugs?: string[]) => ({
     successful: false,
     held: true,
     tool,
     ...(slugs?.length ? { blocked: slugs } : {}),
-    error: SEND_CHECK_MESSAGE,
+    error: message,
   });
   return {
     arm: () => {

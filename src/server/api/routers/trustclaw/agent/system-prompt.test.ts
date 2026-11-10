@@ -278,4 +278,34 @@ describe("the company brain", () => {
     const outsider = buildSystemPrompt({ ...baseParams, hydra: true });
     expect(outsider).not.toContain("company brain");
   });
+
+  describe("agents working together", () => {
+    it("tells a chat how to reach the other agents", () => {
+      const prompt = buildSystemPrompt({ ...baseParams, canAskAgents: true });
+      expect(prompt).toContain("ask_agent");
+      expect(prompt).not.toContain("This is a group chat");
+    });
+
+    it("names the members of a group chat and has it run the room", () => {
+      const prompt = buildSystemPrompt({
+        ...baseParams,
+        canAskAgents: true,
+        groupMembers: ["SDR", "Research"],
+      });
+      expect(prompt).toContain("This is a group chat");
+      expect(prompt).toContain('"SDR", "Research"');
+    });
+
+    it("tells a consulted agent it is answering another agent and cannot act", () => {
+      const prompt = buildSystemPrompt({
+        ...baseParams,
+        consultFrom: "Chief of staff",
+        canAskAgents: true,
+        groupMembers: ["SDR"],
+      });
+      expect(prompt).toContain('comes from "Chief of staff"');
+      expect(prompt).not.toContain("Working with the user's other agents");
+      expect(prompt).not.toContain("This is a group chat");
+    });
+  });
 });

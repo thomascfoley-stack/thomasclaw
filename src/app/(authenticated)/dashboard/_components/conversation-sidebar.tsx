@@ -10,6 +10,7 @@ import {
   X,
   Clock,
   BookmarkPlus,
+  Users,
 } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
@@ -17,7 +18,9 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
 import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
+import { PersonalityAvatar } from "~/app/_components/personality-avatar";
 import { conversationGroup } from "./conversation-groups";
+import { NewGroupDialog } from "./new-group-dialog";
 import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
 import {
   showInfoToast,
@@ -150,6 +153,10 @@ export function ConversationSidebarContent({
     }
   };
 
+  const { data: personalityData } = trpc.trustclaw.getPersonalities.useQuery();
+  const avatarKeys = new Map(
+    (personalityData?.personalities ?? []).map((p) => [p.id, p.avatarKey]),
+  );
   const conversations = data?.conversations ?? [];
   const activeId = data?.activeConversationId;
   const busy = createConversation.isPending || deleteConversation.isPending;
@@ -191,10 +198,10 @@ export function ConversationSidebarContent({
 
       {view === "chats" ? (
         <>
-          <div className="px-2 pb-2">
+          <div className="flex items-center gap-1.5 px-2 pb-2">
             <Button
               variant="brand"
-              className="w-full justify-start gap-2 shadow-md"
+              className="min-w-0 flex-1 justify-start gap-2 shadow-md"
               onClick={() => {
                 warnIfCallEnds();
                 setFilter("");
@@ -205,6 +212,12 @@ export function ConversationSidebarContent({
             >
               <Plus className="h-4 w-4" /> New chat
             </Button>
+            <NewGroupDialog
+              agents={conversations
+                .filter((c) => c.memberIds.length === 0)
+                .map((c) => ({ id: c.id, title: c.title }))}
+              onCreated={onNavigate}
+            />
           </div>
 
           {conversations.length > 6 && (
@@ -258,6 +271,10 @@ export function ConversationSidebarContent({
                   const startsGroup =
                     !previous ||
                     conversationGroup(previous.lastMessageAt) !== group;
+                  // A chat with its own personality wears that face.
+                  const avatarKey = c.personalityId
+                    ? avatarKeys.get(c.personalityId)
+                    : undefined;
                   const isActive = c.id === activeId;
                   const isRunning = runningNow(c.activeRunStartedAt);
                   const isRenaming = renamingId === c.id;
@@ -335,6 +352,22 @@ export function ConversationSidebarContent({
                         >
                           {isRunning ? (
                             <Spinner className="text-primary shrink-0" />
+                          ) : c.memberIds.length > 0 ? (
+                            <Users
+                              className={cn(
+                                "h-4 w-4 shrink-0",
+                                isActive
+                                  ? "text-primary"
+                                  : "text-muted-foreground",
+                              )}
+                            />
+                          ) : avatarKey !== undefined ? (
+                            <span className="flex size-4 shrink-0 items-center justify-center">
+                              <PersonalityAvatar
+                                avatarKey={avatarKey}
+                                size={18}
+                              />
+                            </span>
                           ) : (
                             <MessageSquare
                               className={cn(

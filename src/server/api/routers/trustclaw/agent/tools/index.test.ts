@@ -107,4 +107,31 @@ describe("createCustomTools", () => {
       expect(tool?.execute, `${name} execute`).toBeTypeOf("function");
     }
   });
+
+  describe("other agents", () => {
+    const agents = { conversationId: "c1", name: "SDR" };
+
+    it("adds ask_agent and list_agents only when the run is in a chat that may ask", () => {
+      const without = createCustomTools("instance-1", "UTC", { hydra: false });
+      expect(without.ask_agent).toBeUndefined();
+      expect(without.list_agents).toBeUndefined();
+
+      const withAgents = createCustomTools("instance-1", "UTC", {
+        hydra: false,
+        agents,
+      });
+      expect(withAgents.ask_agent).toBeDefined();
+      expect(withAgents.list_agents).toBeDefined();
+    });
+
+    it("keeps incognito from writing into another agent's thread", () => {
+      const tools = createCustomTools("instance-1", "UTC", {
+        hydra: false,
+        incognito: true,
+        agents,
+      });
+      expect(tools.ask_agent).toBeUndefined();
+      expect(tools.list_agents).toBeDefined();
+    });
+  });
 });
