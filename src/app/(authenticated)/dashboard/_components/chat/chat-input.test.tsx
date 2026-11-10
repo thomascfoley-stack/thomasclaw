@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // network); the composer behavior under test does not depend on them.
 vi.mock("./model-picker", () => ({ ModelPicker: () => null }));
 vi.mock("./voice-picker", () => ({ VoicePicker: () => null }));
+vi.mock("../personality-control", () => ({ PersonalityControl: () => null }));
+vi.mock("../memory-bucket-control", () => ({
+  MemoryBucketControl: () => null,
+}));
 // toast-notifications pulls in the tRPC error helpers - stub the whole module.
 vi.mock("~/components/core/toast-notifications", () => ({
   showErrorToast: vi.fn(),

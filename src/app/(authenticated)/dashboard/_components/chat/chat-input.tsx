@@ -26,6 +26,8 @@ import { cn } from "~/lib/utils";
 import { showErrorToast } from "~/components/core/toast-notifications";
 import type { ChatFilePart } from "../use-chat-hook";
 import { ModelPicker } from "./model-picker";
+import { PersonalityControl } from "../personality-control";
+import { MemoryBucketControl } from "../memory-bucket-control";
 import { useSpeechDictation } from "./use-speech-dictation";
 import { SlashMenu } from "./slash-menu";
 import { matchSlashCommands, type SlashCommand } from "./slash-commands";
@@ -234,7 +236,10 @@ export function ChatInput({
           showErrorToast(`"${file.name}" is over 3MB`);
           continue;
         }
-        if (totalBytes + Math.ceil((file.size * 4) / 3) > MAX_TOTAL_ATTACHMENT_BYTES) {
+        if (
+          totalBytes + Math.ceil((file.size * 4) / 3) >
+          MAX_TOTAL_ATTACHMENT_BYTES
+        ) {
           showErrorToast(
             `"${file.name}" would push attachments over the 3MB total limit`,
           );
@@ -399,8 +404,7 @@ export function ChatInput({
       className={cn(
         // pb-[max(...)] keeps the composer clear of the home-indicator area
         // on notched phones without adding padding elsewhere.
-        "border-border bg-background border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:p-4 md:pb-[max(1rem,env(safe-area-inset-bottom))]",
-        dragOver && "bg-accent/40",
+        "bg-background px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4 md:pb-[max(1rem,env(safe-area-inset-bottom))]",
       )}
       onDragOver={(e) => {
         e.preventDefault();
@@ -414,7 +418,7 @@ export function ChatInput({
         if (files.length > 0) void addFiles(files);
       }}
     >
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-3xl">
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {attachments.map((a) => (
@@ -490,7 +494,7 @@ export function ChatInput({
               type="button"
               onClick={onToggleMute}
               className={cn(
-                "flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors duration-fast ease-out-quad",
+                "duration-fast ease-out-quad flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors",
                 conversationMuted
                   ? "text-primary hover:bg-primary/10"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -527,92 +531,6 @@ export function ChatInput({
           }}
         />
 
-        {/* Voice & attachment controls - their own strip so the composer gets
-            the full row width. All buttons fit on mobile again. */}
-        <div className="mb-1.5 flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="shrink-0 rounded-xl"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label="Attach files"
-          >
-            <Paperclip className="size-4" />
-          </Button>
-
-          {micSupported && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "shrink-0 rounded-xl",
-                isListening && "bg-primary/15 text-primary",
-              )}
-              onClick={toggleDictation}
-              disabled={isStreaming || conversationActive}
-              aria-label={
-                isListening ? "Stop voice dictation" : "Start voice dictation"
-              }
-              aria-pressed={isListening}
-            >
-              <Mic className={cn("size-4", isListening && "animate-pulse")} />
-            </Button>
-          )}
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={cn(
-              "shrink-0 rounded-xl",
-              voiceEnabled && "bg-primary/15 text-primary",
-            )}
-            onClick={onToggleVoice}
-            aria-label={
-              voiceEnabled ? "Turn off spoken replies" : "Turn on spoken replies"
-            }
-            aria-pressed={voiceEnabled}
-          >
-            {voiceEnabled ? (
-              <Volume2
-                className={cn("size-4", voiceSpeaking && "animate-pulse")}
-              />
-            ) : (
-              <VolumeX className="size-4" />
-            )}
-          </Button>
-
-          {conversationSupported && <VoicePicker disabled={isStreaming} />}
-
-          {conversationSupported && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "shrink-0 rounded-xl",
-                conversationActive && "bg-primary/15 text-primary",
-              )}
-              onClick={
-                conversationActive ? onStopConversation : onStartConversation
-              }
-              aria-label={
-                conversationActive
-                  ? "End hands-free conversation"
-                  : "Start hands-free conversation"
-              }
-              aria-pressed={conversationActive}
-            >
-              {conversationActive ? (
-                <PhoneOff className="size-4" />
-              ) : (
-                <PhoneCall className="size-4" />
-              )}
-            </Button>
-          )}
-        </div>
-
         {queued && (
           <div className="border-border bg-muted/50 mb-2 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm">
             <span className="text-muted-foreground shrink-0 text-xs font-medium">
@@ -637,7 +555,13 @@ export function ChatInput({
           </div>
         )}
 
-        <div className="relative flex items-end gap-2">
+        <div
+          className={cn(
+            "border-border bg-card duration-base ease-out-quad relative rounded-3xl border shadow-sm transition-[border-color,box-shadow]",
+            "focus-within:border-primary/50 focus-within:shadow-[0_0_0_4px_color-mix(in_oklch,var(--primary)_14%,transparent),0_8px_30px_-12px_color-mix(in_oklch,var(--primary)_45%,transparent)]",
+            dragOver && "border-primary/60 bg-accent/40",
+          )}
+        >
           {slashOpen && (
             <SlashMenu
               commands={slashCommands}
@@ -664,42 +588,132 @@ export function ChatInput({
             }
             rows={1}
             className={cn(
-              "border-border bg-card/60 max-h-[200px] min-h-[44px] resize-none rounded-2xl text-base md:text-sm",
-              "placeholder:text-muted-foreground/50",
-              "focus-visible:border-primary/40 focus-visible:ring-primary/25 focus-visible:ring-[3px]",
+              "max-h-[240px] min-h-[52px] resize-none rounded-none border-0 bg-transparent px-4 pt-3.5 pb-1 text-base shadow-none md:text-[15px] dark:bg-transparent",
+              "placeholder:text-muted-foreground/60",
+              "focus-visible:border-0 focus-visible:ring-0",
             )}
           />
 
-          {isStreaming ? (
+          <div className="flex items-center gap-0.5 px-2 pb-2">
             <Button
-              variant="default"
+              variant="ghost"
               size="icon"
-              aria-label="Stop response"
-              className="size-10 shrink-0 rounded-2xl"
-              onClick={handleStop}
+              className="shrink-0 rounded-xl"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Attach files"
             >
-              <Square className="size-4 fill-current" />
+              <Paperclip className="size-4" />
             </Button>
-          ) : (
+
+            {micSupported && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "shrink-0 rounded-xl",
+                  isListening && "bg-primary/15 text-primary",
+                )}
+                onClick={toggleDictation}
+                disabled={isStreaming || conversationActive}
+                aria-label={
+                  isListening ? "Stop voice dictation" : "Start voice dictation"
+                }
+                aria-pressed={isListening}
+              >
+                <Mic className={cn("size-4", isListening && "animate-pulse")} />
+              </Button>
+            )}
+
             <Button
-              variant="brand"
+              type="button"
+              variant="ghost"
               size="icon"
-              aria-label="Send message"
               className={cn(
-                "size-10 shrink-0 rounded-2xl shadow-md",
-                !canSend && "opacity-50",
+                "shrink-0 rounded-xl",
+                voiceEnabled && "bg-primary/15 text-primary",
               )}
-              onClick={handleSubmit}
-              disabled={!canSend}
+              onClick={onToggleVoice}
+              aria-label={
+                voiceEnabled
+                  ? "Turn off spoken replies"
+                  : "Turn on spoken replies"
+              }
+              aria-pressed={voiceEnabled}
             >
-              <ArrowUp className="size-4" />
+              {voiceEnabled ? (
+                <Volume2
+                  className={cn("size-4", voiceSpeaking && "animate-pulse")}
+                />
+              ) : (
+                <VolumeX className="size-4" />
+              )}
             </Button>
-          )}
+
+            {conversationSupported && <VoicePicker disabled={isStreaming} />}
+
+            {conversationSupported && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "shrink-0 rounded-xl",
+                  conversationActive && "bg-primary/15 text-primary",
+                )}
+                onClick={
+                  conversationActive ? onStopConversation : onStartConversation
+                }
+                aria-label={
+                  conversationActive
+                    ? "End hands-free conversation"
+                    : "Start hands-free conversation"
+                }
+                aria-pressed={conversationActive}
+              >
+                {conversationActive ? (
+                  <PhoneOff className="size-4" />
+                ) : (
+                  <PhoneCall className="size-4" />
+                )}
+              </Button>
+            )}
+            <div className="min-w-0 flex-1" />
+            {isStreaming ? (
+              <Button
+                variant="default"
+                size="icon"
+                aria-label="Stop response"
+                className="size-10 shrink-0 rounded-full md:size-9"
+                onClick={handleStop}
+              >
+                <Square className="size-4 fill-current" />
+              </Button>
+            ) : (
+              <Button
+                variant="brand"
+                size="icon"
+                aria-label="Send message"
+                className={cn(
+                  "size-10 shrink-0 rounded-full shadow-md md:size-9",
+                  !canSend && "opacity-50",
+                )}
+                onClick={handleSubmit}
+                disabled={!canSend}
+              >
+                <ArrowUp className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="mt-1.5 flex items-center justify-between gap-3">
-          <ModelPicker />
-          <p className="text-muted-foreground/70 hidden text-xs md:block">
+          <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+            <ModelPicker />
+            <PersonalityControl compact />
+            <MemoryBucketControl compact />
+          </div>
+          <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
             {isStreaming
               ? "Esc to stop"
               : "Enter to send, Shift+Enter for a new line"}
@@ -707,7 +721,7 @@ export function ChatInput({
         </div>
       </div>
       {isTooLong && (
-        <p className="text-destructive mx-auto max-w-2xl text-xs">
+        <p className="text-destructive mx-auto max-w-3xl px-4 text-xs">
           Message is too long ({input.length.toLocaleString()}/
           {MAX_MESSAGE_LENGTH.toLocaleString()})
         </p>
