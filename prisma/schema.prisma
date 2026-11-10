@@ -689,6 +689,12 @@ model Conversation {
   // and Telegram, which runs with the Assistant's restricted tool set.
   kind       String @default("chat")
 
+  // This chat as its own agent: its personality and memory bucket. NULL
+  // follows the instance's defaults; personalityId "none" means no
+  // personality here even when the default has one.
+  personalityId String?
+  memoryBucket  String?
+
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
   lastPersonalityId String?

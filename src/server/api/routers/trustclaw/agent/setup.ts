@@ -57,6 +57,7 @@ import {
 } from "~/server/office/spaces/company";
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
+import { resolveChatAgent } from "./chat-agent";
 import type { ReconstructedMessage } from "./types";
 
 type MessageSource = "web" | "telegram" | "cron" | "whatsapp";
@@ -226,7 +227,6 @@ export async function prepareAgentRun(
   // said otherwise: incognito, or this request telling it not to.
   const memoryOptedOut = !incognito && memoryOptOut(recallQuery);
   const memoryOff = incognito || memoryOptedOut;
-  const activeBucket = instance.activeMemoryBucket;
 
   // Resolve which session this run writes to, in priority order:
   //   1. explicit pin from the caller (web client pins what it's viewing)
@@ -237,6 +237,8 @@ export async function prepareAgentRun(
     title: true,
     kind: true,
     lastPersonalityId: true,
+    personalityId: true,
+    memoryBucket: true,
     compactionCount: true,
     memoryFlushCount: true,
     lastCompactionSummary: true,
@@ -334,10 +336,15 @@ export async function prepareAgentRun(
   // that once had the boundary never silently loses it.
   const assistantThread = conversation.kind === ASSISTANT_CONVERSATION_KIND;
 
+  // The chat is its own agent: its personality and bucket win over the
+  // instance defaults (see chat-agent.ts).
+  const chatAgent = resolveChatAgent(conversation, instance);
+  const activeBucket = chatAgent.memoryBucket;
+
   // Active personality overrides the instance soul prompt when set.
-  const activePersonality = instance.activePersonalityId
+  const activePersonality = chatAgent.personalityId
     ? await db.personality.findUnique({
-        where: { id: instance.activePersonalityId },
+        where: { id: chatAgent.personalityId },
         select: { name: true, prompt: true, instanceId: true },
       })
     : null;
@@ -349,7 +356,7 @@ export async function prepareAgentRun(
   const activePersonalityName =
     personaApplies && activePersonality ? activePersonality.name : null;
   const currentPersonalityId =
-    personaApplies && activePersonality ? instance.activePersonalityId : null;
+    personaApplies && activePersonality ? chatAgent.personalityId : null;
 
   // Detect a mid-conversation personality switch. When it changes, the prior
   // assistant turns in this session anchor the model to the old tone; a

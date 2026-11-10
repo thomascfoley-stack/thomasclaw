@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { stampFromDefaults } from "./agent/chat-agent";
 
 export const createConversation = protectedProcedure.mutation(
   async ({ ctx }) => {
@@ -8,7 +9,11 @@ export const createConversation = protectedProcedure.mutation(
 
     const instance = await db.composioClawInstance.findUnique({
       where: { userId },
-      select: { id: true },
+      select: {
+        id: true,
+        activePersonalityId: true,
+        activeMemoryBucket: true,
+      },
     });
     if (!instance) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
@@ -34,7 +39,7 @@ export const createConversation = protectedProcedure.mutation(
         // Bump it to the top of the list, where a new chat is expected.
         await tx.conversation.update({
           where: { id: empty.id },
-          data: { lastMessageAt: new Date() },
+          data: { lastMessageAt: new Date(), ...stampFromDefaults(instance) },
         });
         await tx.composioClawInstance.update({
           where: { id: instance.id },
@@ -43,7 +48,11 @@ export const createConversation = protectedProcedure.mutation(
         return empty;
       }
       const conversation = await tx.conversation.create({
-        data: { instanceId: instance.id, title: "New chat" },
+        data: {
+          instanceId: instance.id,
+          title: "New chat",
+          ...stampFromDefaults(instance),
+        },
         select: { id: true, title: true, lastMessageAt: true },
       });
       await tx.composioClawInstance.update({
