@@ -54,7 +54,7 @@ export function FindBot({
           <span className="hidden sm:inline">Find</span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 p-0">
+      <PopoverContent align="end" className="bg-popover w-72 p-0">
         <form
           className="border-b p-2"
           onSubmit={(e) => {

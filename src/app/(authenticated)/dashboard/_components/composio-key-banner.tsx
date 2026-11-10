@@ -25,7 +25,7 @@ export function ComposioKeyBanner() {
           <KeyRound className="text-chart-4 h-4 w-4 shrink-0" />
           <span>
             No Composio API key set - tools and integrations are disabled until
-            you add one. Stored encrypted (AES-256-GCM); only this instance can
+            you add one. Stored encrypted; only this instance can
             read it.
           </span>
         </div>
