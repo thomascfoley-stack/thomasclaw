@@ -27,6 +27,8 @@ import { showErrorToast } from "~/components/core/toast-notifications";
 import type { ChatFilePart } from "../use-chat-hook";
 import { ModelPicker } from "./model-picker";
 import { useSpeechDictation } from "./use-speech-dictation";
+import { SlashMenu } from "./slash-menu";
+import { matchSlashCommands, type SlashCommand } from "./slash-commands";
 
 interface ChatInputProps {
   onSend: (message: string, files?: ChatFilePart[]) => void;
@@ -38,6 +40,8 @@ interface ChatInputProps {
   // A server-side background run is executing for this session (no local
   // stream). Input is blocked and the stop button targets the server run.
   backgroundBusy?: boolean;
+  // Text to place in the composer (a starter prompt); a new nonce applies it.
+  prefill?: { text: string; nonce: number };
   // Voice mode: speak assistant replies aloud (Smallest.ai TTS).
   voiceEnabled: boolean;
   voiceSpeaking: boolean;
@@ -99,6 +103,15 @@ function saveDraft(conversationId: string, value: string): void {
   }
 }
 
+function lastSentKey(conversationId: string): string {
+  return `trustclaw-last-sent:${conversationId}`;
+}
+
+interface QueuedMessage {
+  text: string;
+  files: ChatFilePart[];
+}
+
 interface Attachment {
   id: string;
   name: string;
@@ -122,6 +135,7 @@ export function ChatInput({
   status,
   conversationId,
   backgroundBusy = false,
+  prefill,
   voiceEnabled,
   voiceSpeaking,
   onToggleVoice,
@@ -136,16 +150,36 @@ export function ChatInput({
   const [input, setInput] = useState(() => loadDraft(conversationId));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  const [queued, setQueued] = useState<QueuedMessage | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isStreaming =
     status === "streaming" || status === "submitted" || backgroundBusy;
   const isTooLong = input.length > MAX_MESSAGE_LENGTH;
-  const canSend =
-    (input.trim().length > 0 || attachments.length > 0) &&
-    !isStreaming &&
-    !isTooLong;
+  const hasContent = input.trim().length > 0 || attachments.length > 0;
+  const canSend = hasContent && !isStreaming && !isTooLong;
+  const slashCommands = slashDismissed ? [] : matchSlashCommands(input);
+  const slashOpen = slashCommands.length > 0;
+  const activeSlash = Math.min(slashIndex, slashCommands.length - 1);
+
+  // Land in the composer on desktop; on touch devices that would pop the
+  // keyboard over the conversation.
+  useEffect(() => {
+    if (window.matchMedia?.("(pointer: fine)").matches) {
+      textareaRef.current?.focus();
+    }
+  }, []);
+
+  const prefillNonce = prefill?.nonce;
+  useEffect(() => {
+    if (prefillNonce === undefined || !prefill) return;
+    setInput(prefill.text);
+    textareaRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per nonce
+  }, [prefillNonce]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -231,18 +265,72 @@ export function ChatInput({
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   };
 
+  const rememberSent = useCallback(
+    (text: string) => {
+      try {
+        if (text) sessionStorage.setItem(lastSentKey(conversationId), text);
+      } catch {
+        // Recall of the last message is best-effort.
+      }
+    },
+    [conversationId],
+  );
+
   const handleSubmit = useCallback(() => {
-    if (!canSend) return;
+    if (!hasContent || isTooLong) return;
     const fileParts: ChatFilePart[] = attachments.map((a) => ({
       type: "file",
       mediaType: a.mediaType,
       url: a.dataUrl,
       filename: a.name,
     }));
-    onSend(input.trim(), fileParts);
+    const text = input.trim();
+    if (isStreaming) {
+      // A reply is still running: hold the message and send it the moment
+      // the run ends, instead of swallowing the keypress.
+      setQueued((prev) =>
+        prev
+          ? {
+              text: [prev.text, text].filter(Boolean).join("\n\n"),
+              files: [...prev.files, ...fileParts].slice(0, MAX_FILES),
+            }
+          : { text, files: fileParts },
+      );
+    } else {
+      onSend(text, fileParts);
+      rememberSent(text);
+    }
     setInput("");
     setAttachments([]);
-  }, [canSend, input, attachments, onSend]);
+  }, [
+    hasContent,
+    isTooLong,
+    isStreaming,
+    input,
+    attachments,
+    onSend,
+    rememberSent,
+  ]);
+
+  useEffect(() => {
+    if (isStreaming || !queued) return;
+    setQueued(null);
+    onSend(queued.text, queued.files);
+    rememberSent(queued.text);
+  }, [isStreaming, queued, onSend, rememberSent]);
+
+  const pickSlash = useCallback((command: SlashCommand) => {
+    setInput(command.text);
+    setSlashIndex(0);
+    textareaRef.current?.focus();
+  }, []);
+
+  const editQueued = () => {
+    if (!queued) return;
+    setInput((prev) => [queued.text, prev].filter(Boolean).join("\n\n"));
+    setQueued(null);
+    textareaRef.current?.focus();
+  };
 
   const handleStop = useCallback(() => {
     onStop();
@@ -253,9 +341,47 @@ export function ChatInput({
     // this guard CJK input sends half-typed messages. keyCode 229 covers
     // browsers that fire the key event before compositionend.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (slashOpen) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setSlashIndex(
+          (activeSlash + step + slashCommands.length) % slashCommands.length,
+        );
+        return;
+      }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        e.preventDefault();
+        const command = slashCommands[activeSlash];
+        if (command) pickSlash(command);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlashDismissed(true);
+        return;
+      }
+    }
+    if (e.key === "Escape" && isStreaming) {
+      e.preventDefault();
+      onStop();
+      return;
+    }
+    if (e.key === "ArrowUp" && input === "" && !isStreaming) {
+      let last = "";
+      try {
+        last = sessionStorage.getItem(lastSentKey(conversationId)) ?? "";
+      } catch {
+        last = "";
+      }
+      if (last) {
+        e.preventDefault();
+        setInput(last);
+      }
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (isStreaming) return;
       handleSubmit();
     }
   };
@@ -487,17 +613,54 @@ export function ChatInput({
           )}
         </div>
 
-        <div className="flex items-end gap-2">
+        {queued && (
+          <div className="border-border bg-muted/50 mb-2 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm">
+            <span className="text-muted-foreground shrink-0 text-xs font-medium">
+              Queued
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              {queued.text ||
+                `${queued.files.length} attachment${queued.files.length === 1 ? "" : "s"}`}
+            </span>
+            <Button variant="ghost" size="sm" onClick={editQueued}>
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0"
+              aria-label="Remove queued message"
+              onClick={() => setQueued(null)}
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+        )}
+
+        <div className="relative flex items-end gap-2">
+          {slashOpen && (
+            <SlashMenu
+              commands={slashCommands}
+              activeIndex={activeSlash}
+              onPick={pickSlash}
+              onHover={setSlashIndex}
+            />
+          )}
           <Textarea
             ref={textareaRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            aria-controls={slashOpen ? "composer-shortcuts" : undefined}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setSlashDismissed(false);
+              setSlashIndex(0);
+            }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder={
-              backgroundBusy
-                ? "Answering in the background..."
-                : "Ask me anything..."
+              isStreaming
+                ? "Type your next message, it sends when this reply finishes"
+                : "Ask anything, or type / for shortcuts"
             }
             rows={1}
             className={cn(
@@ -534,8 +697,13 @@ export function ChatInput({
           )}
         </div>
 
-        <div className="mt-1.5 flex items-center">
+        <div className="mt-1.5 flex items-center justify-between gap-3">
           <ModelPicker />
+          <p className="text-muted-foreground/70 hidden text-xs md:block">
+            {isStreaming
+              ? "Esc to stop"
+              : "Enter to send, Shift+Enter for a new line"}
+          </p>
         </div>
       </div>
       {isTooLong && (

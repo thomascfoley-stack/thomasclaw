@@ -19,6 +19,7 @@ export const SEND_CHECK_MESSAGE =
 const WRITE_TOOLS = new Set([
   "schedule",
   "memory_save",
+  "memory_delete",
   "company_brain_share",
   "knowledge_ingest",
   "knowledge_add_url",

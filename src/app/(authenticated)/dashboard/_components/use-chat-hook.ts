@@ -59,6 +59,11 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
       // Drop the finished run's resume pointer from the cache so a
       // conversation switch doesn't try to resume a dead stream.
       void utils.trustclaw.getStreamingMessage.invalidate();
+      // The agent may have changed any of these during the run.
+      void utils.trustclaw.getCronJobs.invalidate();
+      void utils.trustclaw.getMemories.invalidate();
+      void utils.trustclaw.getBuckets.invalidate();
+      void utils.trustclaw.getInstance.invalidate();
     },
     onError: (error) => {
       // Surface send failures (409 busy, 429 throttled, model errors) - the
@@ -66,12 +71,15 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
       // common statuses to plain sentences; fall back to the raw text.
       const raw = error?.message ?? "";
       let message = raw.slice(0, 200) || "Message failed - try again";
-      if (/still answering|409/i.test(raw)) {
-        message = "This chat is still answering - wait for it to finish.";
-      } else if (/too many|rate|429/i.test(raw)) {
-        message = "You're sending messages too fast - give it a moment.";
+      if (/still answering|\b409\b/i.test(raw)) {
+        message = "This chat is still answering. Wait for it to finish.";
+      } else if (/too many requests|rate limit|\b429\b/i.test(raw)) {
+        message = "You're sending messages too fast. Give it a moment.";
+      } else if (/anthropic/i.test(raw) && /api key/i.test(raw)) {
+        message = "Add your Anthropic API key in Settings to use Claude.";
       } else if (/api key|precondition/i.test(raw)) {
-        message = "Add your Anthropic API key in Settings to start chatting.";
+        message =
+          "This model needs a key that isn't set. Pick another model or add the key in Settings.";
       }
       showErrorToast(message);
       void utils.trustclaw.getHistory.invalidate();
@@ -118,7 +126,9 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
   const stopRef = useRef(chat.stop);
   stopRef.current = chat.stop;
 
+  const [isStopping, setIsStopping] = useState(false);
   const stableStop = useCallback(() => {
+    setIsStopping(true);
     // Stop the local stream view AND the server-side background run (runs
     // keep executing after a disconnect by design, so stopping requires an
     // explicit server call).
@@ -130,6 +140,7 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
     })
       .catch(() => undefined)
       .finally(() => {
+        setIsStopping(false);
         // The stop route answers once the run has wound down. Without this
         // refetch the cached run flag keeps the thinking indicator and stop
         // button up (and Send disabled) as if nothing stopped.
@@ -146,6 +157,7 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
     // Return initialMessages until seeded to avoid flash of empty state
     messages: isSeeded ? chat.messages : initialMessages,
     status: chat.status,
+    isStopping,
     error: chat.error,
     setMessages: chat.setMessages,
   };

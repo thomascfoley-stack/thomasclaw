@@ -29,15 +29,23 @@ export function WaitingInbox({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
+  // Keyed by what the ask is, so a new one landing on top doesn't re-key
+  // (and re-animate) the rows under it; the count only splits exact twins.
+  const seen = new Map<string, number>();
   const items = bots
     .flatMap((bot) =>
-      bot.waitingOn.map((w, i) => ({
-        key: `${bot.id}:${i}`,
-        bot,
-        item: w.item,
-        since: w.since,
-        fresh: seenAt !== null && (msOf(w.since) ?? 0) > seenAt,
-      })),
+      bot.waitingOn.map((w) => {
+        const base = `${bot.id}:${w.since ?? ""}:${w.item}`;
+        const twin = seen.get(base) ?? 0;
+        seen.set(base, twin + 1);
+        return {
+          key: twin ? `${base}:${twin}` : base,
+          bot,
+          item: w.item,
+          since: w.since,
+          fresh: seenAt !== null && (msOf(w.since) ?? 0) > seenAt,
+        };
+      }),
     )
     .sort(byNewest((x) => x.since));
   const freshCount = items.filter((x) => x.fresh).length;
@@ -63,7 +71,7 @@ export function WaitingInbox({
             Nothing is waiting on you. Enjoy it.
           </p>
         ) : (
-          <ul className="flex max-h-[520px] flex-col gap-1.5 overflow-y-auto">
+          <ul className="flex flex-col gap-1.5">
             {items.map((it) => {
               const selected = it.bot.id === selectedId;
               return (
@@ -74,7 +82,7 @@ export function WaitingInbox({
                     selected
                       ? "border-ring bg-primary/10"
                       : it.fresh
-                        ? "border-[#8ebfff]/50 bg-[#8ebfff]/10"
+                        ? "border-primary/40 bg-primary/10"
                         : "bg-muted/40 border-transparent",
                   )}
                 >
@@ -88,8 +96,7 @@ export function WaitingInbox({
                         {it.fresh && (
                           <span
                             aria-label="New"
-                            className="size-1.5 shrink-0 rounded-full"
-                            style={{ background: "#8ebfff" }}
+                            className="bg-primary size-1.5 shrink-0 rounded-full motion-safe:animate-pulse"
                           />
                         )}
                         <strong className="text-foreground truncate">

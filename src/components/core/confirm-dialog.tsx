@@ -27,7 +27,13 @@ interface AlertDialogProps {
   /** Cancel button label (defaults to "Cancel") */
   cancelLabel?: string;
   /** Confirm button variant (defaults to "destructive") */
-  confirmVariant?: "default" | "destructive" | "outline" | "secondary" | "ghost" | "link";
+  confirmVariant?:
+    | "default"
+    | "destructive"
+    | "outline"
+    | "secondary"
+    | "ghost"
+    | "link";
   /** Called when the user clicks confirm */
   onConfirm: () => void | Promise<void>;
   /** Whether the confirm action is in progress */
@@ -51,8 +57,12 @@ export function AlertDialog({
 
   const handleConfirm = async (e: React.MouseEvent) => {
     e.preventDefault();
-    await onConfirm();
-    setOpen(false);
+    try {
+      await onConfirm();
+      setOpen(false);
+    } catch {
+      return;
+    }
   };
 
   return (

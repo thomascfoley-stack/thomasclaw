@@ -3,8 +3,22 @@
 import { useState, useEffect } from "react";
 import { THINKING_WORDS } from "./thinking-words";
 
-export function ThinkingIndicator() {
+interface ThinkingIndicatorProps {
+  // What the run is doing right now, when known; replaces the flavor word.
+  label?: string;
+}
+
+export function ThinkingIndicator({ label }: ThinkingIndicatorProps) {
   const [index, setIndex] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    const startedAt = Date.now();
+    const interval = setInterval(() => {
+      setSeconds(Math.round((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -22,8 +36,16 @@ export function ThinkingIndicator() {
         aria-hidden="true"
         className="text-muted-foreground animate-pulse text-sm font-medium"
       >
-        {THINKING_WORDS[index]}...
+        {label ?? `${THINKING_WORDS[index]}...`}
       </span>
+      {seconds >= 5 && (
+        <span
+          aria-hidden="true"
+          className="text-muted-foreground/60 ml-2 text-xs tabular-nums"
+        >
+          {seconds}s
+        </span>
+      )}
     </div>
   );
 }

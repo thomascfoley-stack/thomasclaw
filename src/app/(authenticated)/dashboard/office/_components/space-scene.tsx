@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { trpc, type RouterOutputs } from "~/clients/trpc";
 import dayjs from "~/lib/dayjs";
-import { useIsMobile } from "~/lib/use-is-mobile";
 import { Card, CardContent } from "~/components/ui/card";
 import {
   Sheet,
@@ -16,6 +15,7 @@ import { BotDetail } from "./bot-detail";
 import { FreeTimeButton } from "./free-time-button";
 import { OfficeFilters } from "./office-filters";
 import { OfficeWorld } from "./office-world";
+import { useBelowLg } from "./use-below-lg";
 import { REFRESH_MS, type BotStatus, type Place } from "./office-model";
 import { SmokeBreakCard } from "./smoke-break-card";
 import { SpaceGraphCard } from "./space-graph-card";
@@ -35,7 +35,7 @@ const FREE_TIME_HOURS = { from: 4, until: 6 };
 // A space's building: every member's seated bots in their owner's corner,
 // your own inbox, the shared memory, the members, the log and the graph.
 export function SpaceScene({ data }: { data: SpaceData }) {
-  const isMobile = useIsMobile();
+  const inSheet = useBelowLg();
   const { space, members, bots } = data;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [team, setTeam] = useState("all");
@@ -88,12 +88,13 @@ export function SpaceScene({ data }: { data: SpaceData }) {
     (team !== "all" && bot.team !== team) ||
     (status !== "all" && bot.status !== status);
   const teams = [...new Set(bots.map((b) => b.team))];
-  const selected: SpaceBot | null = bots.find((b) => b.id === selectedId) ?? null;
+  const selected: SpaceBot | null =
+    bots.find((b) => b.id === selectedId) ?? null;
   const placeOf = (id: string): Place => places.get(id) ?? "desk";
 
   const select = (id: string) => {
     setSelectedId(id);
-    if (isMobile) return;
+    if (inSheet) return;
     window.setTimeout(() => {
       const el = detailRef.current;
       if (!el) return;
@@ -136,8 +137,8 @@ export function SpaceScene({ data }: { data: SpaceData }) {
         <div className="flex min-w-0 flex-col gap-4">
           {bots.length === 0 && (
             <p className="text-muted-foreground text-sm">
-              Nobody has seated a bot here yet. Open one of yours in My
-              office and flip Seat in {space.name}.
+              Nobody has seated a bot here yet. Open one of yours in My office
+              and flip Seat in {space.name}.
             </p>
           )}
           <OfficeWorld
@@ -145,9 +146,12 @@ export function SpaceScene({ data }: { data: SpaceData }) {
             places={places}
             selectedId={selectedId}
             onSelect={select}
+            onDeselect={() => setSelectedId(null)}
             isHidden={isHidden}
             onPlaces={setPlaces}
             freeTime={freeTime}
+            focusTeam={team}
+            onStopReplay={() => setReplayId(null)}
             replay={
               liveNight
                 ? { lines: liveNight.transcript, live: true }
@@ -179,7 +183,7 @@ export function SpaceScene({ data }: { data: SpaceData }) {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          {!isMobile && selected && (
+          {!inSheet && selected && (
             <Card ref={detailRef} className="py-4" aria-label="Selected bot">
               <CardContent className="px-4">
                 {detail(selected, () => setSelectedId(null))}
@@ -219,7 +223,7 @@ export function SpaceScene({ data }: { data: SpaceData }) {
         </aside>
       </div>
 
-      {isMobile && (
+      {inSheet && (
         <Sheet
           open={!!selected}
           onOpenChange={(open) => {
@@ -228,7 +232,7 @@ export function SpaceScene({ data }: { data: SpaceData }) {
         >
           <SheetContent
             side="bottom"
-            className="max-h-[85dvh] overflow-y-auto p-4"
+            className="mx-auto max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl p-4"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>{selected?.name ?? "Bot"}</SheetTitle>

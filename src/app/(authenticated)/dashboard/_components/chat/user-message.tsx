@@ -2,12 +2,14 @@
 
 import { memo, useState, useRef, useEffect, useMemo } from "react";
 import dayjs from "~/lib/dayjs";
-import { Copy, Check, FileText } from "lucide-react";
+import { Copy, Check, FileText, Pencil } from "lucide-react";
 import type { UIMessage } from "@ai-sdk/react";
 import { messageMeta } from "./message-metadata";
 
 interface UserMessageProps {
   message: UIMessage;
+  // Puts the message text back in the composer to edit and send again.
+  onReuse?: (text: string) => void;
 }
 
 interface RenderedAttachment {
@@ -47,6 +49,7 @@ function extractAttachments(message: UIMessage): RenderedAttachment[] {
 // every streaming tick.
 export const UserMessage = memo(function UserMessage({
   message,
+  onReuse,
 }: UserMessageProps) {
   const [copied, setCopied] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
@@ -65,8 +68,12 @@ export const UserMessage = memo(function UserMessage({
   const fileAttachments = useMemo(() => extractAttachments(message), [message]);
   const { createdAt } = messageMeta(message);
 
-  const handleCopy = () => {
-    void navigator.clipboard.writeText(textContent);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(textContent);
+    } catch {
+      return;
+    }
     setCopied(true);
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
     copyTimeoutRef.current = setTimeout(() => setCopied(false), 2000);
@@ -113,10 +120,21 @@ export const UserMessage = memo(function UserMessage({
               {dayjs(createdAt).format("h:mm A")}
             </span>
           )}
+          {onReuse && (
+            <button
+              onClick={() => onReuse(textContent)}
+              aria-label="Edit and send again"
+              title="Edit and send again"
+              className="text-muted-foreground/70 hover:text-foreground p-2 transition-colors duration-fast ease-out-quad"
+            >
+              <Pencil className="size-3.5" />
+            </button>
+          )}
           <button
-            onClick={handleCopy}
+            onClick={() => void handleCopy()}
             aria-label={copied ? "Copied" : "Copy message"}
-            className="text-muted-foreground/50 hover:text-muted-foreground p-2 transition-colors duration-fast ease-out-quad"
+            title="Copy"
+            className="text-muted-foreground/70 hover:text-foreground p-2 transition-colors duration-fast ease-out-quad"
           >
             {copied ? (
               <Check className="size-3.5" />

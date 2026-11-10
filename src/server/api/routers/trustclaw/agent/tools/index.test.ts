@@ -74,6 +74,7 @@ describe("createCustomTools", () => {
         "hydra_search",
         "knowledge_add_url",
         "knowledge_ingest",
+        "memory_delete",
         "memory_save",
         "memory_search",
         "office_status",

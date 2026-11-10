@@ -12,8 +12,8 @@ export async function saveMemory(
   instanceId: string,
   content: string,
   bucketSlug: string,
-): Promise<void> {
-  await storeMemory(instanceId, content, bucketSlug);
+): Promise<string> {
+  return storeMemory(instanceId, content, bucketSlug);
 }
 
 export function createMemorySaveTool(
@@ -21,7 +21,13 @@ export function createMemorySaveTool(
   defaultCategory: string = DEFAULT_MEMORY_BUCKET,
 ): Tool<
   MemorySaveInput,
-  { saved: boolean; content: string; category: string; error?: string }
+  {
+    saved: boolean;
+    id?: string;
+    content: string;
+    category: string;
+    error?: string;
+  }
 > {
   return {
     description: "Save an important fact or observation for future reference",
@@ -38,8 +44,8 @@ export function createMemorySaveTool(
         if (!exists) bucket = defaultCategory;
       }
       try {
-        await saveMemory(instanceId, content, bucket);
-        return { saved: true, content, category: bucket };
+        const id = await saveMemory(instanceId, content, bucket);
+        return { saved: true, id, content, category: bucket };
       } catch (err) {
         // Never crash the agent turn over a memory save - tell the model it
         // didn't land (and why) so it can say so instead of claiming success.
