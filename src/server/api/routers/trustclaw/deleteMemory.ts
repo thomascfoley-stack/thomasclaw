@@ -33,6 +33,13 @@ export const deleteMemory = protectedProcedure
           message: "That memory is still being saved - try again in a moment.",
         });
       }
+      if (err instanceof Error && /timeout|aborted/i.test(err.message)) {
+        throw new TRPCError({
+          code: "TIMEOUT",
+          message:
+            "Memory took too long to answer. A memory saved a moment ago can take a few seconds to delete, so try again shortly.",
+        });
+      }
       throw new TRPCError({
         code: "BAD_GATEWAY",
         message: `HydraDB couldn't delete that memory: ${
