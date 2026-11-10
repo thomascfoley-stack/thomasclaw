@@ -185,10 +185,24 @@ export function ChatInput({
 
   useEffect(() => {
     const textarea = textareaRef.current;
-    if (textarea) {
+    if (!textarea) return;
+    const fit = () => {
       textarea.style.height = "auto";
       textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
-    }
+    };
+    fit();
+    // The first measurement can happen while the panel is still narrow (the
+    // placeholder wraps and inflates scrollHeight), leaving an empty composer
+    // 200px tall. Measure again whenever the width changes.
+    if (typeof ResizeObserver === "undefined") return;
+    let width = textarea.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (textarea.clientWidth === width) return;
+      width = textarea.clientWidth;
+      fit();
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
   }, [input]);
 
   useEffect(() => {

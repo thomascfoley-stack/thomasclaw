@@ -75,12 +75,9 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
         message = "This chat is still answering. Wait for it to finish.";
       } else if (/too many requests|rate limit|\b429\b/i.test(raw)) {
         message = "You're sending messages too fast. Give it a moment.";
-      } else if (/anthropic/i.test(raw) && /api key/i.test(raw)) {
-        message = "Add your Anthropic API key in Settings to use Claude.";
-      } else if (/api key|precondition/i.test(raw)) {
-        message =
-          "This model needs a key that isn't set. Pick another model or add the key in Settings.";
       }
+      // Anything else is the server's own sentence (a model with no key,
+      // a provider out of credits): show it as written.
       showErrorToast(message);
       void utils.trustclaw.getHistory.invalidate();
     },
