@@ -15,7 +15,14 @@ import { PersonalityAvatar } from "~/app/_components/personality-avatar";
 // (clears activePersonalityId, falling back to the model's default voice).
 const DEFAULT_VOICE = "__default__";
 
-export function PersonalityControl() {
+interface PersonalityControlProps {
+  // Borderless, small: for the row under the composer.
+  compact?: boolean;
+}
+
+export function PersonalityControl({
+  compact = false,
+}: PersonalityControlProps) {
   const utils = trpc.useUtils();
   const { data } = trpc.trustclaw.getPersonalities.useQuery();
 
@@ -55,7 +62,15 @@ export function PersonalityControl() {
         })
       }
     >
-      <SelectTrigger className="h-9 w-[130px] sm:w-[150px]" aria-label="Personality">
+      <SelectTrigger
+        size={compact ? "sm" : "default"}
+        className={
+          compact
+            ? "text-muted-foreground hover:text-foreground hover:bg-accent w-auto data-[size=sm]:h-7 max-w-[10rem] gap-1 rounded-lg border-0 bg-transparent px-2 text-xs font-medium shadow-none dark:bg-transparent"
+            : "h-9 w-[130px] sm:w-[150px]"
+        }
+        aria-label="Personality"
+      >
         <SelectValue placeholder="Personality" />
       </SelectTrigger>
       <SelectContent>
