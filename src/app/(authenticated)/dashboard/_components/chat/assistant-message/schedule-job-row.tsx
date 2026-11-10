@@ -32,10 +32,28 @@ export function ScheduleJobRow({ job, compact = false }: ScheduleJobRowProps) {
   const utils = trpc.useUtils();
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const jobId = restoredId ?? job.jobId;
+  const knownId = restoredId ?? job.jobId;
 
-  const jobs = trpc.trustclaw.getCronJobs.useQuery({ limit: 100 });
-  const live = jobs.data?.items.find((item) => item.id === jobId);
+  const jobs = trpc.trustclaw.getCronJobs.useQuery(
+    { limit: 100 },
+    {
+      // A run started from the card ends on the server; poll until it does.
+      refetchInterval: (query) =>
+        query.state.data?.items.some((item) => item.lockedAt !== null)
+          ? 4000
+          : false,
+    },
+  );
+  // A restored task gets a new id, and that id is lost on reload: fall back
+  // to the task with the same schedule and prompt, so the card never offers
+  // to restore something that already exists.
+  const live =
+    jobs.data?.items.find((item) => item.id === knownId) ??
+    jobs.data?.items.find(
+      (item) =>
+        item.expression === job.expression && item.prompt === job.prompt,
+    );
+  const jobId = live?.id ?? knownId;
   const loaded = jobs.data !== undefined;
   const beyondPage = loaded && !live && jobs.data.nextCursor !== undefined;
   const gone = loaded && !live && !beyondPage;
