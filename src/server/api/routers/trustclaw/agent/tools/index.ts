@@ -1,6 +1,8 @@
 import type { ToolSet } from "ai";
 import { createMemorySaveTool } from "./memory-save";
 import { createMemoryDeleteTool } from "./memory-delete";
+import { createAskAgentTool, type AskAgentContext } from "./ask-agent";
+import { createListAgentsTool } from "./list-agents";
 import { createMemorySearchTool } from "./memory-search";
 import { createScheduleTool } from "./schedule";
 import { createGenerateImageTool } from "./generate-image";
@@ -52,6 +54,9 @@ interface CustomToolOptions {
     emailVerified: boolean;
     name: string;
   } | null;
+  // The chat this run is in: adds ask_agent and list_agents, so it can
+  // consult the user's other chats. Null where that isn't allowed.
+  agents?: AskAgentContext | null;
 }
 
 export function createCustomTools(
@@ -66,6 +71,7 @@ export function createCustomTools(
     radar = null,
     spaces = null,
     companyMember = null,
+    agents = null,
   } = options;
   const hydra = options.hydra ?? isHydraConfigured();
 
@@ -77,6 +83,13 @@ export function createCustomTools(
     office_status: createOfficeStatusTool(instanceId),
     smoke_break_ideas: createSmokeBreakIdeasTool(instanceId),
   };
+
+  // Asking another agent writes into that agent's thread, so it follows
+  // the incognito rule for writes.
+  if (agents) {
+    tools.list_agents = createListAgentsTool(instanceId, agents);
+    if (!incognito) tools.ask_agent = createAskAgentTool(instanceId, agents);
+  }
 
   // Memory lives in HydraDB, so without it there is no memory to offer -
   // advertising the tools would only produce failed saves.

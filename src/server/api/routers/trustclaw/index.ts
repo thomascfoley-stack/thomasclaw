@@ -33,6 +33,7 @@ import { deletePersonality } from "./deletePersonality";
 import { getConversations } from "./getConversations";
 import { createConversation } from "./createConversation";
 import { setActiveConversation } from "./setActiveConversation";
+import { createGroupConversation } from "./createGroupConversation";
 import { setConversationAgent } from "./setConversationAgent";
 import { renameConversation } from "./renameConversation";
 import { deleteConversation } from "./deleteConversation";
@@ -109,6 +110,7 @@ export const trustclawRouter = router({
   setActiveConversation,
   renameConversation,
   setConversationAgent,
+  createGroupConversation,
   deleteConversation,
   getIntegrationAuthLinks,
   saveOnboardingState,

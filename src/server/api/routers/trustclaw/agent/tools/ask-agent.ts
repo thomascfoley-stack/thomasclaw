@@ -1,0 +1,130 @@
+import { zodSchema } from "ai";
+import type { Tool } from "ai";
+import { db } from "~/server/clients/db";
+import { matchAgent, wrapAgentMessage } from "../agent-directory";
+import { markRunEnded, tryClaimRun } from "../run-registry";
+import { askAgentSchema, type AskAgentInput } from "./ask-agent.schema";
+
+// Long enough for a real answer, short enough to finish inside the calling
+// run's own step budget (see run-segments.ts).
+const ASK_TIMEOUT_MS = 150_000;
+const TIMEOUT_NOTICE = "I ran out of time before I could answer.";
+
+export type AskAgentContext = {
+  // The chat doing the asking.
+  conversationId: string;
+  name: string;
+};
+
+type AskAgentResult =
+  | {
+      asked: true;
+      agent: string;
+      agentId: string;
+      personalityId: string | null;
+      reply: string;
+    }
+  | { asked: false; error: string };
+
+// Chats another agent may be asked: the user's ordinary chats, never this
+// one, a group, or the Assistant thread.
+export async function listAskableAgents(
+  instanceId: string,
+  selfConversationId: string,
+) {
+  const rows = await db.conversation.findMany({
+    where: {
+      instanceId,
+      kind: "chat",
+      id: { not: selfConversationId },
+      memberIds: { isEmpty: true },
+    },
+    select: {
+      id: true,
+      title: true,
+      personalityId: true,
+      memoryBucket: true,
+      lastMessageAt: true,
+      activeRunStartedAt: true,
+    },
+    orderBy: { lastMessageAt: "desc" },
+    take: 100,
+  });
+  return rows;
+}
+
+export function createAskAgentTool(
+  instanceId: string,
+  self: AskAgentContext,
+): Tool<AskAgentInput, AskAgentResult> {
+  return {
+    description:
+      "Ask another of the user's agents (their other chats) a question and get its answer. It answers from its own memory and tools, and the exchange is kept in its thread.",
+    inputSchema: zodSchema(askAgentSchema),
+    execute: async ({ agent, message }) => {
+      const agents = await listAskableAgents(instanceId, self.conversationId);
+      const found = matchAgent(agent, agents);
+      if (found.kind === "none") {
+        return {
+          asked: false,
+          error: `No agent called "${agent}". Call list_agents to see who there is.`,
+        };
+      }
+      if (found.kind === "ambiguous") {
+        return {
+          asked: false,
+          error: `"${agent}" matches several agents: ${found.titles.join(", ")}. Use the exact name or id.`,
+        };
+      }
+      const target = agents.find((row) => row.id === found.agent.id);
+      if (!target) return { asked: false, error: "That agent is gone." };
+
+      const claim = await tryClaimRun(target.id);
+      if (!claim) {
+        return {
+          asked: false,
+          error: `${target.title} is busy with another run. Try again shortly.`,
+        };
+      }
+      const deadline = setTimeout(
+        () => claim.controller.abort(),
+        ASK_TIMEOUT_MS,
+      );
+      try {
+        // Imported here: the runner imports prepareAgentRun, which builds
+        // this tool.
+        const { runAgent } = await import("~/server/workers/agent-runner");
+        const result = await runAgent({
+          instanceId,
+          conversationId: target.id,
+          source: "web",
+          userMessage: wrapAgentMessage(self.name, message),
+          consult: { from: self.name },
+          abortSignal: claim.controller.signal,
+          abortNotice: TIMEOUT_NOTICE,
+        });
+        return {
+          asked: true,
+          agent: target.title,
+          agentId: target.id,
+          personalityId: target.personalityId,
+          reply: result.text.trim() || "(no answer)",
+        };
+      } catch (error) {
+        const reason = claim.controller.signal.aborted
+          ? "it ran out of time"
+          : error instanceof Error
+            ? error.message
+            : "unknown error";
+        console.error(`[ask_agent] ${target.id} failed: ${reason}`);
+        return {
+          asked: false,
+          error: `${target.title} couldn't answer: ${reason}.`,
+        };
+      } finally {
+        clearTimeout(deadline);
+        await markRunEnded(target.id, claim.claimedAt);
+      }
+    },
+  };
+}

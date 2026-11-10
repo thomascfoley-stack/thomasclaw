@@ -694,6 +694,9 @@ model Conversation {
   // personality here even when the default has one.
   personalityId String?
   memoryBucket  String?
+  // A group chat: the ids of the chats (agents) that answer in it. Empty
+  // for an ordinary chat.
+  memberIds     String[] @default([])
 
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
