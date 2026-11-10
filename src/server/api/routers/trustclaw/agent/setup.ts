@@ -58,6 +58,9 @@ import {
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import { resolveChatAgent } from "./chat-agent";
+
+const CONSULT_HELD_MESSAGE =
+  "Held: another agent asked you this, not the user, so you can't send, schedule, save or change anything in this turn. Answer from what you know and can read, and say what you would do so the asking agent can put it to the user.";
 import type { ReconstructedMessage } from "./types";
 
 type MessageSource = "web" | "telegram" | "cron" | "whatsapp";
@@ -105,6 +108,9 @@ interface PrepareAgentRunParams {
   userMessage: string;
   source: MessageSource;
   userMessageType?: "hidden";
+  // Another of the user's agents is asking this one (ask_agent). The run
+  // answers only: every write tool is held and it can't ask onward.
+  consult?: { from: string };
   // Pins the run to a specific session (validated against the instance). The
   // web client sends this so a sidebar switch in another tab can't reroute an
   // in-flight message to the wrong conversation.
@@ -161,6 +167,7 @@ export async function prepareAgentRun(
     userMessage,
     source,
     userMessageType,
+    consult,
     conversationId: pinnedConversationId,
     dedicatedConversationTitle,
     dedicatedConversationKind,
@@ -239,6 +246,7 @@ export async function prepareAgentRun(
     lastPersonalityId: true,
     personalityId: true,
     memoryBucket: true,
+    memberIds: true,
     compactionCount: true,
     memoryFlushCount: true,
     lastCompactionSummary: true,
@@ -335,6 +343,17 @@ export async function prepareAgentRun(
   // turn came from and whether or not the pilot flag is still on: a thread
   // that once had the boundary never silently loses it.
   const assistantThread = conversation.kind === ASSISTANT_CONVERSATION_KIND;
+
+  // A group chat names its members so the prompt can tell it who to ask.
+  const groupMembers =
+    conversation.memberIds.length > 0 && !consult
+      ? (
+          await db.conversation.findMany({
+            where: { instanceId, id: { in: conversation.memberIds } },
+            select: { title: true },
+          })
+        ).map((member) => member.title)
+      : [];
 
   // The chat is its own agent: its personality and bucket win over the
   // instance defaults (see chat-agent.ts).
@@ -435,6 +454,9 @@ export async function prepareAgentRun(
       spaces: spaces.map((s) => s.name),
       companyBrain: companySpace ? companySpace.name : null,
       companyRecall,
+      consultFrom: consult?.from ?? null,
+      canAskAgents: !consult && !assistantThread && !incognito,
+      groupMembers,
     }),
   );
 
@@ -641,8 +663,16 @@ export async function prepareAgentRun(
 
   // Spaces the user is in give the run space_search; the first read arms
   // the send check, which then holds every write until the user says yes.
-  const sendCheck = createSpaceSendCheck();
+  const sendCheck = createSpaceSendCheck(
+    consult ? CONSULT_HELD_MESSAGE : undefined,
+  );
+  if (consult) sendCheck.arm();
   const customTools = createCustomTools(instanceId, userTimezone, {
+    // A consulted agent answers; it doesn't ask onward (no chains or loops).
+    agents:
+      consult || assistantThread
+        ? null
+        : { conversationId: conversation.id, name: conversation.title },
     activeBucket,
     incognito,
     memory: !memoryOptedOut,
