@@ -616,7 +616,7 @@ export function OfficeWorld({
         <div className="min-w-0 basis-full md:flex-1 md:basis-0">
           {toolbarStart}
         </div>
-        <div className="flex w-full shrink-0 items-center justify-between gap-1 md:w-auto md:justify-end">
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-1 md:w-auto md:flex-nowrap md:justify-end">
           <div className="flex items-center gap-1">
             {toolbarEnd}
             <FindBot bots={bots} onPick={findBot} />
@@ -632,7 +632,7 @@ export function OfficeWorld({
               <span className="hidden sm:inline">Find me</span>
             </Button>
           </div>
-          <div className="bg-muted flex items-center rounded-lg p-0.5">
+          <div className="bg-muted flex shrink-0 items-center rounded-lg p-0.5">
             <Button
               variant="ghost"
               size="icon"
@@ -671,10 +671,10 @@ export function OfficeWorld({
                 ? "Tap the floor to walk, tap a bot to open it, pinch to zoom."
                 : "Click the map, then arrow keys or WASD to walk. Enter opens whoever is next to you, Esc closes them."}
             </li>
-            <li>
+            <li className="hidden md:list-item">
               Find jumps straight to a bot, and a room chip pans to that room.
             </li>
-            <li>
+            <li className="hidden md:list-item">
               The status tiles above filter the floor. Anything a bot needs from
               you lands in Waiting on you, and that bot pulses blue here.
             </li>
