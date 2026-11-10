@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import { canUseAssistantBrief } from "~/server/assistant/access";
+import { canUseSources } from "~/server/knowledge/sources/access";
 import { isRadarUser } from "~/server/radar/access";
 import { claudeKeySourceFor } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { syncSmokeBreakJob } from "./smoke-break/job";
@@ -57,14 +57,14 @@ export function parseFeedSnapshot(
 async function loadAppBots(params: {
   userId: string;
   instanceId: string;
-  assistant: boolean;
+  sources: boolean;
   radar: boolean;
   now: Date;
 }): Promise<OfficeBot[]> {
   const { instanceId, now } = params;
   const since = new Date(now.getTime() - CHAT_WINDOW_MS);
 
-  const [conversations, assistantThread, cronJobs, sources, radar] =
+  const [conversations, cronJobs, sources, radar] =
     await Promise.all([
       db.conversation.findMany({
         where: { instanceId, kind: "chat", lastMessageAt: { gte: since } },
@@ -72,13 +72,6 @@ async function loadAppBots(params: {
         take: CHAT_DESKS * 3,
         select: officeConversationSelect,
       }),
-      params.assistant
-        ? db.conversation.findFirst({
-            where: { instanceId, kind: "assistant" },
-            orderBy: { createdAt: "asc" },
-            select: officeConversationSelect,
-          })
-        : null,
       db.cronJob.findMany({
         // A space's smoke break job lives on its owner's instance but
         // belongs to the space's floor, not this one.
@@ -87,7 +80,7 @@ async function loadAppBots(params: {
         take: CRON_DESKS,
         select: officeCronJobSelect,
       }),
-      params.assistant
+      params.sources
         ? db.assistantSource.findMany({
             where: { instanceId },
             orderBy: { createdAt: "asc" },
@@ -115,10 +108,7 @@ async function loadAppBots(params: {
   const radarConversations = conversations.filter((c) =>
     c.title.startsWith(RADAR_CONVERSATION_PREFIX),
   );
-  const threadIds = [
-    ...chatDesks.map((c) => c.id),
-    ...(assistantThread ? [assistantThread.id] : []),
-  ];
+  const threadIds = chatDesks.map((c) => c.id);
   const messages = threadIds.length
     ? await db.message.findMany({
         where: {
@@ -135,23 +125,9 @@ async function loadAppBots(params: {
 
   const bots: OfficeBot[] = [
     ...chatDesks.map((c) => chatBot(c, messages, now)),
-    ...cronJobs
-      .filter((j) => j.kind !== "assistant_brief")
-      .map((j) => cronBot(j, now)),
+    ...cronJobs.map((j) => cronBot(j, now)),
+    ...sources.map((s) => sourceBot(s, now)),
   ];
-  if (params.assistant) {
-    if (assistantThread) {
-      bots.push(
-        chatBot(assistantThread, messages, now, { assistantThread: true }),
-      );
-    }
-    bots.push(
-      ...cronJobs
-        .filter((j) => j.kind === "assistant_brief")
-        .map((j) => cronBot(j, now)),
-      ...sources.map((s) => sourceBot(s, now)),
-    );
-  }
   if (radar) {
     const [scans, actions] = radar;
     bots.push(
@@ -198,7 +174,7 @@ export async function loadOffice(
     ? await loadAppBots({
         userId,
         instanceId: instance.id,
-        assistant: canUseAssistantBrief(user),
+        sources: canUseSources(user),
         radar: isRadarUser(user),
         now,
       })

@@ -7,10 +7,6 @@ import { db } from "~/server/clients/db";
 import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
 import {
-  ASSISTANT_NOT_ENABLED_MESSAGE,
-  isAssistantThreadRefused,
-} from "~/server/assistant/access";
-import {
   handOffRun,
   markRunEnded,
 } from "~/server/api/routers/trustclaw/agent/run-registry";
@@ -72,18 +68,10 @@ export async function POST(request: Request) {
 
   const owned = await db.conversation.findFirst({
     where: { id: conversationId, instanceId },
-    select: { id: true, kind: true, instance: { select: { userId: true } } },
+    select: { id: true },
   });
   if (!owned) {
     return new Response("Conversation not found", { status: 404 });
-  }
-
-  // Each segment of an Assistant-thread run re-checks the gate before taking
-  // the claim over. A refusal releases the previous segment's claim (it is
-  // conditional, so a claim that moved on is untouched) and the chat stops.
-  if (await isAssistantThreadRefused(owned.kind, owned.instance.userId)) {
-    await markRunEnded(conversationId, previousClaimedAt);
-    return new Response(ASSISTANT_NOT_ENABLED_MESSAGE, { status: 403 });
   }
 
   // A stop that landed after the previous segment's last poll ends the chain

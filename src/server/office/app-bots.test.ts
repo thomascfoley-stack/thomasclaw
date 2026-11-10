@@ -112,18 +112,6 @@ describe("chatBot", () => {
       "You: Compare pricing",
     ]);
   });
-
-  it("files the Assistant thread under the Assistant room", () => {
-    const bot = chatBot(conversation({ kind: "assistant" }), [], now, {
-      assistantThread: true,
-    });
-    expect(bot.team).toBe("Assistant");
-    expect(bot.action).toEqual({
-      kind: "link",
-      href: "/dashboard/assistant",
-      label: "Open Assistant",
-    });
-  });
 });
 
 describe("isChatDesk", () => {
@@ -131,7 +119,6 @@ describe("isChatDesk", () => {
     expect(isChatDesk(conversation())).toBe(true);
     expect(isChatDesk(conversation({ title: "Scheduled tasks" }))).toBe(false);
     expect(isChatDesk(conversation({ title: "Radar · Acme" }))).toBe(false);
-    expect(isChatDesk(conversation({ kind: "assistant" }))).toBe(false);
   });
 });
 
@@ -195,11 +182,8 @@ describe("cronBot", () => {
     );
   });
 
-  it("is offline when paused by hand, and the daily brief joins the Assistant", () => {
+  it("is offline when paused by hand", () => {
     expect(cronBot(job({ enabled: false }), now).status).toBe("offline");
-    const brief = cronBot(job({ kind: "assistant_brief" }), now);
-    expect(brief.name).toBe("Daily brief");
-    expect(brief.team).toBe("Assistant");
   });
 });
 
@@ -235,7 +219,7 @@ describe("sourceBot", () => {
     const bot = sourceBot({ ...source, status: "revoked" }, now);
     expect(bot.status).toBe("blocked");
     expect(bot.waitingOn[0]?.item).toBe(
-      "Reconnect Gmail mail in Assistant > Sources",
+      "Reconnect Gmail mail in Settings > Memory and knowledge",
     );
   });
 

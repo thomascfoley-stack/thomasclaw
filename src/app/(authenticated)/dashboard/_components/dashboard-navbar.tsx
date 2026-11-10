@@ -12,7 +12,6 @@ import {
   Puzzle,
   Radar,
   Settings,
-  NotebookTabs,
 } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import Link from "next/link";
@@ -33,11 +32,9 @@ import { PersonalityControl } from "./personality-control";
 
 export function DashboardNavbar({
   canSeeRadar,
-  canSeeAssistant = false,
   canSeeSdr = false,
 }: {
   canSeeRadar: boolean;
-  canSeeAssistant?: boolean;
   canSeeSdr?: boolean;
 }) {
   const pathname = usePathname();
@@ -45,7 +42,6 @@ export function DashboardNavbar({
   const isSettings = pathname.startsWith("/dashboard/settings");
   const isToolkits = pathname.startsWith("/dashboard/toolkits");
   const isRadar = pathname.startsWith("/dashboard/radar");
-  const isAssistant = pathname.startsWith("/dashboard/assistant");
   const isOffice = pathname.startsWith("/dashboard/office");
   const isSdr = pathname.startsWith("/dashboard/sdr");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
@@ -166,29 +162,6 @@ export function DashboardNavbar({
           </TooltipTrigger>
           <TooltipContent>Bot Office</TooltipContent>
         </Tooltip>
-
-        {canSeeAssistant && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                asChild
-                variant="ghost"
-                size="icon"
-                aria-label="Assistant"
-                className={`h-10 w-10 ${isAssistant ? "bg-primary/15 text-primary" : ""}`}
-              >
-                <Link
-                  href="/dashboard/assistant"
-                  prefetch={false}
-                  aria-current={isAssistant ? "page" : undefined}
-                >
-                  <NotebookTabs className="h-4 w-4" />
-                </Link>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Assistant</TooltipContent>
-          </Tooltip>
-        )}
 
         {canSeeRadar && (
           <Tooltip>

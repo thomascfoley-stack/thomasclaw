@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { purgeInstanceCompanyCopies } from "~/server/assistant/sources/company-share";
+import { purgeInstanceCompanyCopies } from "~/server/knowledge/sources/company-share";
 import { purgeInstanceFromHydra } from "./hydra-purge";
 
 const COMPANY_PURGE_BUDGET_MS = 30_000;

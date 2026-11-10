@@ -6,7 +6,6 @@ import { ComposioKeyBanner } from "./_components/composio-key-banner";
 import { AnthropicKeyBanner } from "./_components/anthropic-key-banner";
 import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
-import { canUseAssistantBrief } from "~/server/assistant/access";
 import { isSdrUser } from "~/server/sdr/access";
 
 export default async function DashboardLayout({
@@ -21,7 +20,6 @@ export default async function DashboardLayout({
     .getSession({ headers: await headers() })
     .catch(() => null);
   const canSeeRadar = isRadarUser(session?.user ?? null);
-  const canSeeAssistant = canUseAssistantBrief(session?.user ?? null);
   const canSeeSdr = isSdrUser(session?.user ?? null);
 
   return (
@@ -39,7 +37,6 @@ export default async function DashboardLayout({
         <ErrorBoundary>
           <DashboardNavbar
             canSeeRadar={canSeeRadar}
-            canSeeAssistant={canSeeAssistant}
             canSeeSdr={canSeeSdr}
           />
         </ErrorBoundary>
