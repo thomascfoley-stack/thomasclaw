@@ -710,6 +710,9 @@ model Conversation {
   agentShape        String?
   // Standing instructions: what this agent is for and how it works.
   agentInstructions String?
+  // Where the user put this agent in the roster. NULL (never placed) sorts
+  // after placed agents, by name.
+  agentOrder        Int?
 
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
