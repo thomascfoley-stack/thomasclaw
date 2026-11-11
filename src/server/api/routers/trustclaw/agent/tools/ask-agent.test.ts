@@ -89,6 +89,26 @@ describe("ask_agent", () => {
     expect(mocks.markRunEnded).toHaveBeenCalledWith("c1", claimedAt);
   });
 
+  it("keeps a room's ask out of the member's own thread", async () => {
+    await ask("SDR", "Ship Friday?", {
+      conversationId: "room",
+      name: "Launch",
+      room: true,
+    });
+    expect(mocks.runAgent.mock.calls[0]?.[0]).toMatchObject({
+      conversationId: "c1",
+      consult: { from: "Launch", hidden: true },
+    });
+  });
+
+  it("leaves an ask from another agent in the answering thread", async () => {
+    await ask("SDR");
+    const sent = mocks.runAgent.mock.calls[0]?.[0] as {
+      consult: { hidden?: boolean };
+    };
+    expect(sent.consult.hidden).toBeUndefined();
+  });
+
   it("keeps the answer where the user's other agents can recall it", async () => {
     await ask("SDR");
     expect(mocks.recordAgentExchange).toHaveBeenCalledTimes(1);
