@@ -646,7 +646,7 @@ export function ChatView({
             )}
           >
             {isEmpty ? (
-              <ChatGreeting />
+              <ChatGreeting conversationId={conversationId} />
             ) : (
               <div
                 ref={scrollRef}

@@ -1,54 +1,75 @@
+"use client";
+
 import type { CSSProperties } from "react";
+import { PersonalityAvatar } from "~/app/_components/personality-avatar";
 import { cn } from "~/lib/utils";
 import {
   agentColor,
-  agentShape,
-  type AgentShape,
+  parseAgentLook,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
+import { Blob } from "./blob";
+import { Owl } from "./owl";
 
-const SHAPES: Record<AgentShape, CSSProperties> = {
-  blob: { borderRadius: "42% 58% 55% 45% / 55% 45% 58% 42%" },
-  circle: { borderRadius: "50%" },
-  tile: { borderRadius: "28%", transform: "rotate(-8deg)" },
-  drop: { borderRadius: "50% 50% 50% 14%" },
-  hex: {
-    clipPath: "polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%)",
-  },
-};
+export type AgentMood = "idle" | "working" | "alert";
+
+// A stable 0-4s offset per agent, so a roster of owls doesn't blink and
+// bob in unison.
+function delayFor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % 4000;
+  }
+  return `-${hash}ms`;
+}
 
 interface AgentAvatarProps {
   color: string | null | undefined;
-  shape: string | null | undefined;
+  // The stored look: an owl's outfit or "icon:<key>" (see parseAgentLook).
+  look: string | null | undefined;
   size?: number;
+  // What the agent is doing: working flaps, alert hops.
+  mood?: AgentMood;
+  // Anything stable per agent (its id); offsets its animation.
+  seed?: string;
   className?: string;
 }
 
-// An agent's character: a coloured shape with two eyes. The colour is the
-// agent's own (data, picked by the user), not a theme colour.
+// An agent's character: an owl in its colour and outfit, a simple coloured
+// shape, or one of the app's avatar icons. Both breathe and react to the agent's state; the
+// motion lives in globals.css (.agent-char) and stops under reduced motion.
 export function AgentAvatar({
   color,
-  shape,
+  look,
   size = 34,
+  mood = "idle",
+  seed = "",
   className,
 }: AgentAvatarProps) {
-  const eye = {
-    width: Math.max(2, Math.round(size * 0.11)),
-    height: Math.max(5, Math.round(size * 0.27)),
+  const parsed = parseAgentLook(look);
+  const style: CSSProperties & { "--agent-delay": string } = {
+    width: size,
+    height: size,
+    "--agent-delay": delayFor(seed),
   };
   return (
     <span
       aria-hidden="true"
-      className={cn("flex shrink-0 items-center justify-center", className)}
-      style={{
-        width: size,
-        height: size,
-        gap: Math.max(2, Math.round(size * 0.11)),
-        backgroundColor: agentColor(color),
-        ...SHAPES[agentShape(shape)],
-      }}
+      data-mood={mood}
+      className={cn(
+        "agent-char shrink-0 items-center justify-center",
+        className,
+      )}
+      style={style}
     >
-      <span className="rotate-12 rounded-full bg-white" style={eye} />
-      <span className="rotate-12 rounded-full bg-white" style={eye} />
+      {parsed.kind === "icon" ? (
+        <span className="agent-icon flex overflow-hidden rounded-[28%]">
+          <PersonalityAvatar avatarKey={parsed.key} size={size / 1.1} />
+        </span>
+      ) : parsed.kind === "blob" ? (
+        <Blob color={agentColor(color)} shape={parsed.shape} size={size} />
+      ) : (
+        <Owl color={agentColor(color)} outfit={parsed.outfit} size={size} />
+      )}
     </span>
   );
 }

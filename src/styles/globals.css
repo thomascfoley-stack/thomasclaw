@@ -184,6 +184,91 @@
   animation: shimmer-text 2.4s linear infinite;
 }
 
+/* Agent characters (owls and icons): idle breathing, blinking, glancing
+   and a head tilt; faster with flapping wings while working; a hop when the
+   agent needs the user. Offsets come from --agent-delay so a roster doesn't
+   move in unison. */
+@keyframes agent-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3%); }
+}
+@keyframes agent-hop {
+  0%, 68%, 100% { transform: translateY(0); }
+  76% { transform: translateY(-11%); }
+  84% { transform: translateY(0); }
+  90% { transform: translateY(-5%); }
+  96% { transform: translateY(0); }
+}
+@keyframes owl-tilt {
+  0%, 42%, 100% { transform: rotate(0deg); }
+  50%, 72% { transform: rotate(-4deg); }
+  82%, 92% { transform: rotate(3deg); }
+}
+@keyframes owl-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  93%, 96% { transform: scaleY(0.08); }
+}
+@keyframes owl-glance {
+  0%, 28%, 100% { transform: translateX(0); }
+  36%, 52% { transform: translateX(1px); }
+  60%, 78% { transform: translateX(-1px); }
+}
+@keyframes owl-flap-l {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(20deg); }
+}
+@keyframes owl-flap-r {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-20deg); }
+}
+
+.agent-char {
+  display: inline-flex;
+  animation: agent-bob 3.8s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-char[data-mood="working"] {
+  animation-duration: 0.9s;
+}
+.agent-char[data-mood="alert"] {
+  animation: agent-hop 2.4s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-char .owl-head,
+.agent-char .agent-icon {
+  transform-box: fill-box;
+  transform-origin: 50% 85%;
+  animation: owl-tilt 9s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-char .owl-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: owl-blink 4.6s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-char .owl-pupils {
+  animation: owl-glance 7s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-char .owl-wing-l,
+.agent-char .owl-wing-r {
+  transform-box: fill-box;
+  transform-origin: 50% 8%;
+}
+.agent-char[data-mood="working"] .owl-wing-l {
+  animation: owl-flap-l 0.45s ease-in-out infinite;
+}
+.agent-char[data-mood="working"] .owl-wing-r {
+  animation: owl-flap-r 0.45s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-char,
+  .agent-char * {
+    animation: none !important;
+  }
+}
+
 @keyframes fade-in-up {
   from {
     opacity: 0;
