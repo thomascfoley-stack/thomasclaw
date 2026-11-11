@@ -17,7 +17,8 @@ export const setActiveConversation = protectedProcedure
     }
 
     const conversation = await db.conversation.findFirst({
-      where: { id: input.id, instanceId: instance.id },
+      // A deleted agent can't be opened until it is restored.
+      where: { id: input.id, instanceId: instance.id, deletedAt: null },
       select: { id: true },
     });
     if (!conversation) {
