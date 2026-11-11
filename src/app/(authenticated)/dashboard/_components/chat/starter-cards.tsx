@@ -40,7 +40,7 @@ export function StarterCards({ prompts, onPick }: StarterCardsProps) {
               key={prompt}
               type="button"
               onClick={() => onPick(prompt)}
-              className="group border-border bg-card/50 hover:bg-accent focus-visible:ring-ring/50 focus-visible:border-ring duration-fast ease-out-quad flex min-h-12 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left text-sm transition-colors outline-none focus-visible:ring-[3px]"
+              className="group border-border bg-card/50 hover:bg-accent focus-visible:ring-ring/50 focus-visible:border-ring duration-fast ease-out-quad flex min-h-12 items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors outline-none focus-visible:ring-[3px]"
             >
               <span className="bg-muted text-muted-foreground group-hover:text-foreground flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors">
                 <Icon className="size-4" />

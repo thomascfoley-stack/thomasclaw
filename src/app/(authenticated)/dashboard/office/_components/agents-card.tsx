@@ -69,13 +69,13 @@ export function AgentsCard({ nowMs }: { nowMs: number }) {
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="flex flex-row items-center justify-between px-4">
-        <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+        <CardTitle className="flex items-center gap-2 text-sm">
           <Cable className="size-4" />
           Agents you brought
         </CardTitle>
         <Button
           size="sm"
-          variant={passes.length ? "outline" : "default"}
+          variant="outline"
           className="h-8"
           onClick={() => setDialogOpen(true)}
         >
@@ -103,7 +103,7 @@ export function AgentsCard({ nowMs }: { nowMs: number }) {
                   <div className="flex items-center gap-1.5">
                     <KeyRound className="text-muted-foreground size-3.5 shrink-0" />
                     <span className="truncate font-medium">{pass.name}</span>
-                    <span className="text-muted-foreground font-mono text-[11px]">
+                    <span className="text-muted-foreground text-[11px] tabular-nums">
                       …{pass.tokenHint}
                     </span>
                   </div>

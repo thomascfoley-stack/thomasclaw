@@ -7,7 +7,7 @@ export function OfficeFloorSkeleton() {
     <div className="flex flex-col lg:h-full lg:min-h-[540px] lg:flex-row">
       <div className="relative flex min-w-0 flex-col lg:flex-1">
         <div className="z-10 flex flex-col gap-2 p-3 lg:absolute lg:top-0 lg:left-0">
-          <Skeleton className="h-9 w-56 max-w-full rounded-full" />
+          <Skeleton className="h-9 w-56 max-w-full rounded-md" />
           <Skeleton className="h-12 w-[28rem] max-w-full rounded-xl" />
         </div>
         <div className="bg-muted/40 h-[68dvh] min-h-[380px] lg:h-full lg:min-h-0" />

@@ -124,7 +124,7 @@ export function DeviceApproval({ initialCode }: { initialCode: string }) {
                       autoComplete="off"
                       autoCapitalize="characters"
                       spellCheck={false}
-                      className="min-h-11 font-mono text-lg tracking-widest"
+                      className="min-h-11 font-mono text-lg"
                       {...field}
                     />
                   </FormControl>

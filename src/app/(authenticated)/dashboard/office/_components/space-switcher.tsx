@@ -27,7 +27,7 @@ export function SpaceSwitcher({ current }: { current: string | null }) {
       href={href}
       aria-current={on ? "page" : undefined}
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors",
+        "flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors",
         on
           ? "bg-foreground text-background border-foreground"
           : "bg-card hover:bg-accent text-foreground",
@@ -38,7 +38,7 @@ export function SpaceSwitcher({ current }: { current: string | null }) {
       {count !== undefined && (
         <span
           className={cn(
-            "rounded-full px-1.5 text-[10px] tabular-nums",
+            "rounded px-1 text-[10px] tabular-nums",
             on ? "bg-background/20" : "bg-muted text-muted-foreground",
           )}
         >
@@ -77,7 +77,7 @@ export function SpaceSwitcher({ current }: { current: string | null }) {
       <button
         type="button"
         onClick={() => setNewOpen(true)}
-        className="bg-card hover:bg-accent text-muted-foreground flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-dashed px-3 text-sm"
+        className="bg-card hover:bg-accent text-muted-foreground flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed px-2.5 text-[13px]"
       >
         <Plus className="size-4" />
         New space

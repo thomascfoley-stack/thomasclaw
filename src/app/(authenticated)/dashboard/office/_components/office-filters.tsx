@@ -33,7 +33,7 @@ export function OfficeFilters({
         aria-pressed={on}
         onClick={() => onTeam(t)}
         className={cn(
-          "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors",
+          "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
           on
             ? "bg-foreground text-background border-foreground"
             : "bg-card hover:bg-accent text-foreground",
@@ -49,7 +49,7 @@ export function OfficeFilters({
         <span className="whitespace-nowrap">{label}</span>
         <span
           className={cn(
-            "rounded-full px-1 text-[10px] tabular-nums",
+            "rounded px-1 text-[10px] tabular-nums",
             on ? "bg-background/20" : "bg-muted text-muted-foreground",
           )}
         >

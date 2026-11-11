@@ -498,7 +498,7 @@ export function ChatInput({
         {conversationActive && conversationPhase !== "off" && (
           <div
             className={cn(
-              "mb-2 flex items-center justify-between gap-2 rounded-2xl border px-3 py-2",
+              "mb-2 flex items-center justify-between gap-2 rounded-lg border px-3 py-2",
               conversationMuted
                 ? "border-border bg-muted/40"
                 : "border-primary/30 bg-primary/10",
@@ -602,8 +602,8 @@ export function ChatInput({
 
         <div
           className={cn(
-            "border-border bg-card duration-base ease-out-quad relative rounded-3xl border shadow-sm transition-[border-color,box-shadow]",
-            "focus-within:border-primary/50 focus-within:shadow-[0_0_0_4px_color-mix(in_oklch,var(--primary)_14%,transparent),0_8px_30px_-12px_color-mix(in_oklch,var(--primary)_45%,transparent)]",
+            "border-border bg-card duration-fast ease-out-quad relative rounded-xl border transition-colors",
+            "focus-within:border-foreground/25",
             dragOver && "border-primary/60 bg-accent/40",
           )}
         >
@@ -746,7 +746,7 @@ export function ChatInput({
                 variant="default"
                 size="icon"
                 aria-label="Stop response"
-                className="size-10 shrink-0 rounded-full md:size-9"
+                className="size-10 shrink-0 rounded-lg md:size-8"
                 onClick={handleStop}
               >
                 <Square className="size-4 fill-current" />
@@ -757,7 +757,7 @@ export function ChatInput({
                 size="icon"
                 aria-label="Send message"
                 className={cn(
-                  "size-10 shrink-0 rounded-full shadow-md md:size-9",
+                  "size-10 shrink-0 rounded-lg md:size-8",
                   !canSend && "opacity-50",
                 )}
                 onClick={handleSubmit}

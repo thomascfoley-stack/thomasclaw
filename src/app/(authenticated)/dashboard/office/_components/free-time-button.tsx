@@ -61,6 +61,7 @@ export function FreeTimeButton({
   return (
     <Button
       size={size}
+      variant="outline"
       className={cn(size === "sm" ? "h-8" : "", className)}
       onClick={() => void handleStart()}
       disabled={disabled || start.isPending}
