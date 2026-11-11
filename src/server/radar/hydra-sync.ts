@@ -6,12 +6,12 @@ import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { categoriesByCompetitor } from "./categories";
 import {
-  HYDRA_MAX_APP_BATCH,
+  HYDRA_MAX_DOCUMENT_BATCH,
   HYDRA_NO_RESULT_ERROR,
-  hydraIngestAppKnowledgeBatch,
+  hydraIngestTextDocumentBatch,
   hydraRadarCollection,
   isHydraConfigured,
-  type HydraAppSource,
+  type HydraTextDocument,
 } from "~/server/clients/hydradb";
 import {
   actionDocument,
@@ -73,7 +73,7 @@ export type RadarHydraSyncReport = {
 
 type Batch = {
   // In cursor order: each row's watermark plus the document to ingest.
-  items: Array<{ cursor: Cursor; source: HydraAppSource }>;
+  items: Array<{ cursor: Cursor; source: HydraTextDocument }>;
 };
 
 function after_(cursor: Cursor | undefined, field: "updatedAt" | "createdAt") {
@@ -138,7 +138,7 @@ async function lookupFor(ids: {
   };
 }
 
-const take = HYDRA_MAX_APP_BATCH;
+const take = HYDRA_MAX_DOCUMENT_BATCH;
 
 async function loadBatch(
   entity: RadarHydraEntity,
@@ -543,7 +543,7 @@ export async function syncRadarToHydra(
         const batch = await loadBatch(entity, cursors[entity]);
         if (batch.items.length === 0) break;
 
-        const outcomes = await hydraIngestAppKnowledgeBatch({
+        const outcomes = await hydraIngestTextDocumentBatch({
           collection,
           sources: batch.items.map((i) => i.source),
         });

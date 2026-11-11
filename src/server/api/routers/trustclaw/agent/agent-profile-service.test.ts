@@ -41,7 +41,7 @@ vi.mock("~/server/clients/hydradb", () => ({
   HydraError: mocks.HydraError,
   isHydraConfigured: () => mocks.configured,
   hydraCollectionFor: (instanceId: string) => `col_${instanceId}`,
-  hydraIngestAppKnowledge: mocks.ingest,
+  hydraIngestTextDocument: mocks.ingest,
   hydraQuery: mocks.query,
   hydraDeleteKnowledge: mocks.deleteKnowledge,
 }));

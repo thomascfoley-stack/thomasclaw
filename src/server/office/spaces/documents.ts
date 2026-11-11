@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import moment from "moment-timezone";
-import type { HydraAppSource } from "~/server/clients/hydradb";
+import type { HydraTextDocument } from "~/server/clients/hydradb";
 import { extractEmails, peopleTag } from "~/server/knowledge/people";
 
 // What goes into a space's HydraDB collection, rendered as pure functions.
@@ -86,7 +86,7 @@ export function renderSpaceDocument(params: {
   text: string;
   provenance: SpaceProvenance;
   url?: string;
-}): HydraAppSource {
+}): HydraTextDocument {
   const body = clip(params.text, TEXT_MAX);
   return {
     id: params.id,
@@ -104,7 +104,7 @@ export function renderSpaceLineDocument(params: {
   seatId: string;
   line: { kind: "activity" | "waiting"; at: string | null; text: string };
   provenance: SpaceProvenance;
-}): HydraAppSource {
+}): HydraTextDocument {
   const { line, provenance } = params;
   const bot = provenance.bot?.name ?? "A bot";
   const when = line.at ?? provenance.at.toISOString();
@@ -136,7 +136,7 @@ export function renderSourceRecordDocument(params: {
   recordHydraId: string;
   item: { title: string; text: string; url: string | null; occurredAt: Date | null };
   provenance: SpaceProvenance & { source: { kind: string; label: string } };
-}): HydraAppSource {
+}): HydraTextDocument {
   const { item, provenance } = params;
   return renderSpaceDocument({
     id: companyRecordId(params.recordHydraId),

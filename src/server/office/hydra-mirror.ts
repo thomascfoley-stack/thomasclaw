@@ -1,16 +1,16 @@
 import { createHash } from "node:crypto";
 import moment from "moment-timezone";
 import {
-  HYDRA_MAX_APP_BATCH,
+  HYDRA_MAX_DOCUMENT_BATCH,
   hydraCollectionFor,
-  hydraIngestAppKnowledgeBatch,
+  hydraIngestTextDocumentBatch,
   isHydraConfigured,
-  type HydraAppSource,
+  type HydraTextDocument,
 } from "~/server/clients/hydradb";
 import { extractEmails, peopleTag } from "~/server/knowledge/people";
 import type { OfficeBot } from "./office-bot.schema";
 
-// Feed bots live in HydraDB too: one app-knowledge document per bot in the
+// Feed bots live in HydraDB too: one knowledge document per bot in the
 // user's own collection, upserted under a stable id, so hydra_search and
 // knowledge recall can answer "what is Gus waiting on?" and the graph links
 // the bots' people to the rest of the user's world. Neon keeps only the
@@ -42,7 +42,7 @@ export function renderOfficeBotDocument(params: {
   feedName: string;
   bot: OfficeBot;
   receivedAt: Date;
-}): HydraAppSource {
+}): HydraTextDocument {
   const { bot, feedName } = params;
   const lines = [
     `${bot.name} is a bot on ${feedName} (team ${bot.team}). Status: ${STATUS_LABEL[bot.status]}, as of ${stamp(params.receivedAt.toISOString())}.`,
@@ -122,7 +122,7 @@ export function renderOfficeLineDocument(params: {
   feedName: string;
   line: OfficeLine;
   receivedAt: Date;
-}): HydraAppSource {
+}): HydraTextDocument {
   const { line, feedName } = params;
   const id = createHash("sha256")
     .update(
@@ -178,10 +178,10 @@ export async function mirrorOfficeBots(params: {
     ...params.bots.map((bot) => renderOfficeBotDocument({ ...params, bot })),
     ...lines.map((line) => renderOfficeLineDocument({ ...params, line })),
   ];
-  for (let i = 0; i < sources.length; i += HYDRA_MAX_APP_BATCH) {
-    const batch = sources.slice(i, i + HYDRA_MAX_APP_BATCH);
+  for (let i = 0; i < sources.length; i += HYDRA_MAX_DOCUMENT_BATCH) {
+    const batch = sources.slice(i, i + HYDRA_MAX_DOCUMENT_BATCH);
     try {
-      const results = await hydraIngestAppKnowledgeBatch({
+      const results = await hydraIngestTextDocumentBatch({
         collection,
         sources: batch,
       });

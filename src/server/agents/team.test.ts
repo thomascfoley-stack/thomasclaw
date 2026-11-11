@@ -8,7 +8,7 @@ vi.mock("~/server/clients/db", () => ({
 vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => false,
   hydraCollectionFor: (id: string) => id,
-  hydraIngestAppKnowledge: vi.fn(),
+  hydraIngestTextDocument: vi.fn(),
 }));
 
 import { listTeamAgents, ownerFirstName } from "./team";

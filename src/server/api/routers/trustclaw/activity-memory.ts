@@ -4,7 +4,7 @@ import { db } from "~/server/clients/db";
 import { extractEmails, peopleTag } from "~/server/knowledge/people";
 import {
   hydraCollectionFor,
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   isHydraConfigured,
 } from "~/server/clients/hydradb";
 
@@ -12,7 +12,7 @@ import {
 // (what the user said, what the agent answered, which tools it called and
 // what they touched) and every change the user makes (settings, skills,
 // schedules, knowledge, integrations, Radar actions). Each record is one
-// app-knowledge document in the user's own collection, so hydra_search and
+// knowledge document in the user's own collection, so hydra_search and
 // knowledge recall find it next to the user's documents; memories (distilled
 // facts) stay separate in the memory corpus.
 //
@@ -76,7 +76,7 @@ async function ingestActivity(
     `${stamp(at)} UTC - ${title}.${a.text ? `\n${a.text}` : ""}`,
     TEXT_MAX,
   );
-  await hydraIngestAppKnowledge({
+  const written = await hydraIngestTextDocument({
     collection: hydraCollectionFor(instanceId),
     source: {
       id: activityHydraId(a.key),
@@ -92,6 +92,10 @@ async function ingestActivity(
       },
     },
   });
+  // A refused item is a 2xx with status "failed"; the callers log a throw.
+  if (written.status === "failed") {
+    throw new Error(written.error ?? "HydraDB refused the record");
+  }
 }
 
 // Fire-and-forget: the caller's response never waits on HydraDB.
@@ -217,7 +221,7 @@ export async function recordTurn(t: {
     at,
   });
   try {
-    await hydraIngestAppKnowledge({
+    const written = await hydraIngestTextDocument({
       collection: hydraCollectionFor(t.instanceId),
       source: {
         id: turnHydraId(t.assistantMessageId),
@@ -235,6 +239,14 @@ export async function recordTurn(t: {
         },
       },
     });
+    // A refused item is a 2xx with status "failed", not a thrown error.
+    if (written.status === "failed") {
+      console.error(
+        `[activity] HydraDB refused turn ${t.assistantMessageId} for ${t.instanceId}: ${
+          written.error ?? "unknown error"
+        }`,
+      );
+    }
   } catch (error) {
     console.error(
       `[activity] couldn't record turn ${t.assistantMessageId} for ${t.instanceId}: ${

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 // The client reads its config from ~/env at call time. Mock it so the tests
 // control configuration without touching process.env or t3-env validation.
@@ -21,7 +22,13 @@ import {
   hydraListMemories,
   hydraSaveMemories,
   hydraSaveMemory,
-  hydraIngestAppKnowledge,
+  HYDRA_ADDITIONAL_METADATA_MAX_BYTES,
+  HYDRA_NO_RESULT_ERROR,
+  hydraDocumentMetadata,
+  hydraDocumentText,
+  hydraIngestAppKnowledgeBatch,
+  hydraIngestTextDocument,
+  hydraIngestTextDocumentBatch,
   hydraIngestKnowledgeFile,
   hydraIngestMemories,
   hydraKnowledgeDownloadUrl,
@@ -30,6 +37,7 @@ import {
   hydraRelationDetails,
   hydraRelations,
   isHydraConfigured,
+  stripHydraDocumentHeader,
 } from "./hydradb";
 
 type FetchArgs = [input: string | URL | Request, init?: RequestInit];
@@ -432,8 +440,23 @@ describe("hydraIngestKnowledgeFile", () => {
   });
 });
 
-describe("hydraIngestAppKnowledge", () => {
-  it("sends extracted text as a single app_knowledge item", async () => {
+function formFile(value: FormDataEntryValue | null): File {
+  if (value instanceof File) return value;
+  throw new Error("expected a file form field");
+}
+
+const pricing = {
+  id: "ksurl_1",
+  title: "Pricing",
+  type: "webpage",
+  text: "Three tiers.",
+  url: "https://example.com/pricing",
+  timestamp: "2026-09-28T00:00:00.000Z",
+  additionalMetadata: { bucket: "sales" },
+};
+
+describe("hydraIngestTextDocument", () => {
+  it("uploads the text as a .txt document with only the allowed metadata keys", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
         { data: { results: [{ id: "ksurl_1", status: "processing" }] } },
@@ -441,34 +464,250 @@ describe("hydraIngestAppKnowledge", () => {
       ),
     );
 
-    await hydraIngestAppKnowledge({
+    const result = await hydraIngestTextDocument({
       collection: "col_a",
-      source: {
-        id: "ksurl_1",
-        title: "Pricing",
-        type: "webpage",
-        text: "Three tiers.",
-        url: "https://example.com/pricing",
-        timestamp: "2026-09-28T00:00:00.000Z",
-        additionalMetadata: { bucket: "sales" },
-      },
+      source: pricing,
     });
 
+    expect(result).toEqual({ id: "ksurl_1", status: "processing" });
     const form = lastCall().init.body as FormData;
     expect(formText(form.get("type"))).toBe("knowledge");
+    expect(formText(form.get("collection"))).toBe("col_a");
+    expect(formText(form.get("upsert"))).toBe("true");
+    expect(form.get("app_knowledge")).toBeNull();
+    const file = formFile(form.get("documents"));
+    expect(file.name).toBe("Pricing.txt");
+    expect(file.type).toBe("text/plain");
+    expect(await file.text()).toBe(
+      "Title: Pricing\nType: webpage\nDate: 2026-09-28T00:00:00.000Z\nURL: https://example.com/pricing\n\nThree tiers.",
+    );
+    expect(JSON.parse(formText(form.get("document_metadata")))).toEqual([
+      {
+        id: "ksurl_1",
+        additional_metadata: {
+          bucket: "sales",
+          doc_type: "webpage",
+          timestamp: "2026-09-28T00:00:00.000Z",
+          title: "Pricing",
+          url: "https://example.com/pricing",
+        },
+      },
+    ]);
+  });
+
+  it("reports an item that came back failed, and refuses a comma id", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { data: { results: [{ id: "ksurl_1", status: "failed" }] } },
+        202,
+      ),
+    );
+    expect(
+      await hydraIngestTextDocument({ collection: "col_a", source: pricing }),
+    ).toEqual({
+      id: "ksurl_1",
+      status: "failed",
+      error: "HydraDB rejected the item",
+    });
+    await expect(
+      hydraIngestTextDocument({
+        collection: "col_a",
+        source: { ...pricing, id: "a,b" },
+      }),
+    ).rejects.toThrow(/comma/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hydraIngestTextDocumentBatch", () => {
+  it("sends one file per item with positional metadata and positional results", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          data: {
+            results: [
+              { filename: "Pricing.txt", status: "queued" },
+              { id: "turn_2", status: "failed", error: "no readable text" },
+            ],
+          },
+        },
+        202,
+      ),
+    );
+
+    const results = await hydraIngestTextDocumentBatch({
+      collection: "col_a",
+      sources: [
+        pricing,
+        { ...pricing, id: "bad,id" },
+        { ...pricing, id: "turn_2", title: "a/b: c?" },
+        { ...pricing, id: "turn_3", title: "///" },
+      ],
+    });
+
+    expect(results).toEqual([
+      { id: "ksurl_1", status: "queued" },
+      {
+        id: "bad,id",
+        status: "failed",
+        error: "HydraDB ids can't contain a comma",
+      },
+      { id: "turn_2", status: "failed", error: "no readable text" },
+      { id: "turn_3", status: "failed", error: HYDRA_NO_RESULT_ERROR },
+    ]);
+    const form = lastCall().init.body as FormData;
+    expect(form.getAll("documents").map((f) => formFile(f).name)).toEqual([
+      "Pricing.txt",
+      "a b c.txt",
+      "turn_3.txt",
+    ]);
+    const metadata = z
+      .array(z.object({ id: z.string() }))
+      .parse(JSON.parse(formText(form.get("document_metadata"))));
+    expect(metadata.map((m) => m.id)).toEqual(["ksurl_1", "turn_2", "turn_3"]);
+  });
+
+  it("sends nothing for an empty batch", async () => {
+    expect(
+      await hydraIngestTextDocumentBatch({ collection: "col_a", sources: [] }),
+    ).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("stripHydraDocumentHeader", () => {
+  it("undoes exactly what hydraDocumentText adds", () => {
+    for (const doc of [pricing, { ...pricing, url: undefined }]) {
+      expect(stripHydraDocumentHeader(hydraDocumentText(doc))).toBe(doc.text);
+    }
+    expect(stripHydraDocumentHeader("Title: mine\nbody")).toBe(
+      "Title: mine\nbody",
+    );
+  });
+});
+
+describe("hydraDocumentMetadata", () => {
+  it("keeps the caller's tags and stays under the 1 KiB cap", () => {
+    const people = "p".repeat(900);
+    const tags = hydraDocumentMetadata({
+      ...pricing,
+      title: "t".repeat(400),
+      additionalMetadata: { entity: "turn", people },
+    });
+    expect(tags.entity).toBe("turn");
+    expect(tags.people).toBe(people);
+    expect(tags.doc_type).toBe("webpage");
+    expect(tags.title).toBeUndefined();
+    expect(
+      new TextEncoder().encode(JSON.stringify(tags)).length,
+    ).toBeLessThanOrEqual(HYDRA_ADDITIONAL_METADATA_MAX_BYTES);
+  });
+
+  it("never overrides a tag the caller set", () => {
+    expect(
+      hydraDocumentMetadata({
+        ...pricing,
+        additionalMetadata: { title: "Mine" },
+      }).title,
+    ).toBe("Mine");
+  });
+});
+
+describe("hydraIngestAppKnowledgeBatch", () => {
+  it("sends app sources in the documented shape: kind, provider, external_id, fields", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { data: { results: [{ id: "asrc_1", status: "queued" }] } },
+        202,
+      ),
+    );
+
+    const results = await hydraIngestAppKnowledgeBatch({
+      collection: "col_a",
+      items: [
+        {
+          id: "asrc_1",
+          provider: "slack",
+          externalId: "C1:1700000000.000100",
+          title: "#general thread",
+          url: "https://slack.example/t",
+          timestamp: "2026-09-28T00:00:00.000Z",
+          fields: {
+            kind: "message",
+            body: "ana@x.com: hello",
+            created_at: "2026-09-28T00:00:00.000Z",
+          },
+          additionalMetadata: { source: "slack_channel_history" },
+        },
+      ],
+    });
+
+    expect(results).toEqual([{ id: "asrc_1", status: "queued" }]);
+    const form = lastCall().init.body as FormData;
     expect(form.get("documents")).toBeNull();
     expect(JSON.parse(formText(form.get("app_knowledge")))).toEqual([
       {
-        id: "ksurl_1",
+        id: "asrc_1",
         database: "db_test",
         collection: "col_a",
-        title: "Pricing",
-        type: "webpage",
-        url: "https://example.com/pricing",
+        kind: "message",
+        provider: "slack",
+        external_id: "C1:1700000000.000100",
+        title: "#general thread",
+        url: "https://slack.example/t",
         timestamp: "2026-09-28T00:00:00.000Z",
-        content: { text: "Three tiers." },
-        additional_metadata: { bucket: "sales" },
+        fields: {
+          kind: "message",
+          body: "ana@x.com: hello",
+          created_at: "2026-09-28T00:00:00.000Z",
+        },
+        additional_metadata: { source: "slack_channel_history" },
       },
+    ]);
+  });
+});
+
+describe("hydraQuery on text documents", () => {
+  it("reads a document's type and title from its tags, not the file", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          chunks: [
+            {
+              id: "turn_1",
+              chunk_content:
+                "Title: Chat about pricing?\nType: conversation_turn\nDate: 2026-09-28T00:00:00.000Z\n\nhello",
+              source_type: "file",
+              source_title: "Chat about pricing.txt",
+              additional_metadata: {
+                entity: "turn",
+                doc_type: "conversation_turn",
+                title: "Chat about pricing?",
+              },
+            },
+            {
+              id: "turn_2",
+              chunk_content: "hi",
+              source_type: "file",
+              source_title: "Second.txt",
+              additional_metadata: { doc_type: "conversation_turn" },
+            },
+            {
+              id: "ks_1",
+              chunk_content: "pdf",
+              source_type: "pdf",
+              source_title: "notes.txt",
+            },
+          ],
+        },
+      }),
+    );
+    const { hits } = await hydraQuery({ query: "pricing", type: "knowledge" });
+    expect(hits[0]!.content).toBe("hello");
+    expect(hits.map((h) => [h.title, h.sourceType])).toEqual([
+      ["Chat about pricing?", "conversation_turn"],
+      ["Second", "conversation_turn"],
+      ["notes.txt", "pdf"],
     ]);
   });
 });

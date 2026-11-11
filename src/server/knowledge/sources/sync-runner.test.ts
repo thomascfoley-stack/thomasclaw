@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  HydraAppSource,
+  HydraAppItem,
   HydraKnowledgeWriteResult,
 } from "~/server/clients/hydradb";
 import type { SourceAdapter, SourcePage } from "./adapters/types";
@@ -62,7 +62,7 @@ const mocks = vi.hoisted(() => ({
     vi.fn<
       (params: {
         collection: string;
-        sources: HydraAppSource[];
+        items: HydraAppItem[];
       }) => Promise<HydraKnowledgeWriteResult[]>
     >(),
   hydraDelete: vi.fn(),
@@ -181,8 +181,8 @@ beforeEach(() => {
     composioUserId: "user1",
     instanceId: "inst1",
   });
-  mocks.hydraBatch.mockImplementation(async ({ sources }) =>
-    sources.map((source) => ({ id: source.id, status: "queued" as const })),
+  mocks.hydraBatch.mockImplementation(async ({ items }) =>
+    items.map((source) => ({ id: source.id, status: "queued" as const })),
   );
   mocks.hydraDelete.mockResolvedValue(1);
   mocks.hydraStatus.mockResolvedValue({ status: "completed", found: true });
@@ -220,9 +220,14 @@ describe("syncSource", () => {
     expect(mocks.hydraBatch).toHaveBeenCalledTimes(1);
     const batch = mocks.hydraBatch.mock.calls[0]![0];
     expect(batch.collection).toBe("col_inst1");
-    expect(batch.sources[0]!.id).toMatch(/^asrc_[a-f0-9]{32}$/);
-    expect(batch.sources[0]!.type).toBe("gmail");
-    expect(batch.sources[0]!.additionalMetadata).toMatchObject({
+    expect(batch.items[0]!.id).toMatch(/^asrc_[a-f0-9]{32}$/);
+    expect(batch.items[0]!.provider).toBe("gmail");
+    expect(batch.items[0]!.externalId).toBe("m1");
+    expect(batch.items[0]!.fields).toMatchObject({
+      kind: "email",
+      subject: batch.items[0]!.title,
+    });
+    expect(batch.items[0]!.additionalMetadata).toMatchObject({
       bucket: "assistant",
       source: "gmail_mail",
       from: "a@example.com",

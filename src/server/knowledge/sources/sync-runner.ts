@@ -8,8 +8,8 @@ import {
   hydraIngestAppKnowledgeBatch,
   hydraKnowledgeStatus,
   isHydraConfigured,
-  type HydraAppSource,
 } from "~/server/clients/hydradb";
+import { sourceAppItem } from "./app-item";
 import { adapterFor } from "./adapters";
 import type { SourceItem } from "./adapters/types";
 import {
@@ -212,24 +212,28 @@ async function recordPage(params: {
   for (let offset = 0; offset < pending.length; offset += HYDRA_BATCH) {
     if (!hasTime(params.deadlineAt)) throw new SyncDeadline();
     const batch = pending.slice(offset, offset + HYDRA_BATCH);
-    const sources: HydraAppSource[] = batch.map(({ item, hydraId }) => ({
-      id: hydraId,
-      title: item.title.slice(0, 500),
-      type: params.toolkitSlug,
-      text: item.text,
-      ...(item.url ? { url: item.url } : {}),
-      timestamp: (item.occurredAt ?? new Date()).toISOString(),
-      additionalMetadata: {
-        bucket: "assistant",
-        source: params.kind,
-        ...item.metadata,
-      },
-    }));
+    const items = batch.map(({ item, hydraId }) =>
+      sourceAppItem({
+        id: hydraId,
+        kind: params.kind,
+        externalId: item.externalId,
+        title: item.title.slice(0, 500),
+        text: item.text,
+        url: item.url,
+        timestamp: (item.occurredAt ?? new Date()).toISOString(),
+        additionalMetadata: {
+          bucket: "assistant",
+          source: params.kind,
+          doc_type: params.toolkitSlug,
+          ...item.metadata,
+        },
+      }),
+    );
     let results: Awaited<ReturnType<typeof hydraIngestAppKnowledgeBatch>>;
     try {
       results = await hydraIngestAppKnowledgeBatch({
         collection: params.collection,
-        sources,
+        items,
       });
     } catch (error) {
       const message = errorText(error);
