@@ -41,8 +41,11 @@ POST /execute (one per job)                 |
     |  4. Last segment - finalizeSuccess: run row -> succeeded (+result
     |     snippet, tokens), fenced lock release, nextRunAt recomputed,
     |     QStash next fire armed; then Telegram delivery (if linked)
-    |  5. finalizeFailure: run row -> failed, consecutiveFailures++,
-    |     AUTO-PAUSE at 3 straight failures (enabled=false + Telegram notice)
+    |  5. finalizeFailure: run row -> failed. An agent's job (conversationId
+    |     set, not a manual run) first retries twice, 5 min apart
+    |     (retryAttempt, retry.ts); after that consecutiveFailures++,
+    |     AUTO-PAUSE at 3 straight failures (enabled=false + Telegram notice),
+    |     and the agent gets a "Needs you" flag
 ```
 
 ### Segmented runs
@@ -77,6 +80,8 @@ Jobs use DB-level locking via atomic `UPDATE ... WHERE` to prevent duplicates:
 | Run never finishes | Failed after 30 segments (or a stalled step); counts toward auto-pause |
 | Job paused/deleted mid-chain | Next handoff's lock CAS fails (409); run row closed as failed, job untouched |
 | Job fails 3x in a row | Auto-paused (enabled=false), user notified via Telegram |
+| An agent's job fails | Retried twice 5 minutes apart (`retryAttempt`, run trigger "retry"), then counted once; a standing failure or an auto-pause flags the agent |
+| Agent deleted | Its heartbeat (and, by choice, its tasks) paused; purged with its jobs by this sweep 30 days later (`purgeDeletedAgents`) |
 | Missed tick / lost QStash delivery | Sweeper claims past-due jobs; chain-heal re-arms future ones |
 | Job disabled while running | Toggle clears lock; running agent's fenced release is a no-op |
 | Job deleted while running | Row gone; release updates 0 rows; CronRun rows cascade away |
@@ -107,9 +112,9 @@ Jobs use DB-level locking via atomic `UPDATE ... WHERE` to prevent duplicates:
 ```
 CronJob: id, instanceId, expression, prompt, timezone, enabled,
          lastRunAt, nextRunAt, lockedAt, lockedBy, lastError,
-         consecutiveFailures, qstashMessageId
+         consecutiveFailures, retryAttempt, qstashMessageId
 CronRun: id, jobId, instanceId, status (running|succeeded|failed),
-         trigger (schedule|manual), startedAt, finishedAt, error,
+         trigger (schedule|manual|retry), startedAt, finishedAt, error,
          resultText (first 500 chars), inputTokens, outputTokens
 ```
 

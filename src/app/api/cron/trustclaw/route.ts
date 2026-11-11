@@ -9,6 +9,7 @@ import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
 import { syncDueAssistantSources } from "~/server/knowledge/sources/sync-due";
 import { backfillDueTurns } from "~/server/api/routers/trustclaw/turn-backfill";
+import { purgeDeletedAgents } from "~/server/api/routers/trustclaw/purge-deleted-agents";
 import {
   dispatchCronQueue,
   sweepLookaheadMs,
@@ -254,6 +255,10 @@ export async function GET(request: Request) {
       startedAt + ASSISTANT_SYNC_HARD_DEADLINE_MS,
     ),
   );
+
+  // Deleted agents past their 30-day restore window go for good, with their
+  // jobs and pending QStash fires. Never throws.
+  after(() => purgeDeletedAgents(now));
 
   // Chat history from before live turn recording, copied into HydraDB once
   // per instance; a pass that runs out of time continues through QStash.
