@@ -113,6 +113,101 @@ describe("buildWorld", () => {
   });
 });
 
+describe("an agent's own tasks", () => {
+  const agents = ["lena", "jim", "ana", "raj", "kim", "olu"];
+  const members: TeamGroup["members"] = [
+    ...agents.map((id) => ({ id, kind: "desk" as const })),
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `lena-task-${i}`,
+      kind: "cabinet" as const,
+      owner: "lena",
+    })),
+    { id: "jim-task", kind: "cabinet", owner: "jim" },
+    { id: "olu-task", kind: "cabinet", owner: "olu" },
+    { id: "orphan", kind: "cabinet", owner: "someone-who-left" },
+    { id: "shared", kind: "cabinet" },
+  ];
+  const groups: TeamGroup[] = [
+    { team: "Agents", source: "app", members },
+    {
+      team: "Scheduled tasks",
+      source: "app",
+      members: [{ id: "loose", kind: "cabinet" }],
+    },
+  ];
+  const world = buildWorld(groups);
+  const at = (id: string) => world.stations.get(id)!;
+
+  it("stand right beside their agent's desk, in the same room", () => {
+    const desk = at("lena");
+    for (let i = 0; i < 4; i++) {
+      const cabinet = at(`lena-task-${i}`);
+      expect(cabinet.kind).toBe("cabinet");
+      expect(cabinet.y).toBe(desk.y);
+      expect(cabinet.x).toBe(desk.x + 2 + i * 2);
+    }
+    expect(at("jim-task").y).toBe(at("jim").y);
+    expect(at("jim-task").x).toBe(at("jim").x + 2);
+    expect(at("olu-task").x).toBe(at("olu").x + 2);
+    const room = (id: string) =>
+      world.roomOf[at(id).stand.y * world.cols + at(id).stand.x];
+    expect(room("lena-task-0")).toBe(room("lena"));
+    expect(room("jim-task")).toBe(room("lena"));
+  });
+
+  it("go to the wall past four, or when the owner has no desk here", () => {
+    const desk = at("lena");
+    for (const id of ["lena-task-4", "lena-task-5", "orphan", "shared"]) {
+      expect(at(id).y, id).toBeLessThan(desk.y);
+    }
+    expect(world.stations.size).toBe(members.length + 1);
+  });
+
+  it("leave every desk, cabinet and break spot reachable, with nothing overlapping", () => {
+    const taken = new Set<string>();
+    for (const st of world.stations.values()) {
+      for (let i = 0; i < st.w; i++) {
+        const key = `${st.x + i},${st.y}`;
+        expect(taken.has(key), `${st.botId} overlaps at ${key}`).toBe(false);
+        taken.add(key);
+      }
+    }
+    const targets = [
+      ...[...world.stations.values()].flatMap((st) =>
+        st.seat ? [st.seat] : [],
+      ),
+      ...[...world.stations.values()].map((st) => ({
+        key: `stand:${st.botId}`,
+        tile: st.stand,
+      })),
+      ...Object.values(world.spots).flat(),
+    ];
+    for (const spot of targets) {
+      expect(
+        findPath(world, world.spawn.tile, spot.tile),
+        spot.key,
+      ).not.toBeNull();
+    }
+  });
+
+  it("round-trip the layout key with their owner", () => {
+    expect(groupsOfKey(layoutKeyOf(groups))).toEqual(groups);
+  });
+
+  it("keep the plain desk grid in a room where nobody owns anything", () => {
+    const plain: TeamGroup[] = [
+      {
+        team: "Agents",
+        source: "app",
+        members: members.map(({ id, kind }) => ({ id, kind })),
+      },
+    ];
+    const grid = buildWorld(plain);
+    const lena = grid.stations.get("lena")!;
+    expect(grid.stations.get("lena-task-0")!.y).toBeLessThan(lena.y);
+  });
+});
+
 describe("WorldSim", () => {
   const bots = [
     bot("busy", "GTM", "working"),
@@ -205,6 +300,18 @@ describe("groupBots", () => {
     const groups = groupBots([a, c]);
     expect(groups[0]?.members[0]).toEqual({ id: "a", kind: "desk" });
     expect(groups[1]?.members[0]).toEqual({ id: "c", kind: "cabinet" });
+  });
+
+  it("names the agent a task belongs to as the cabinet's owner", () => {
+    const task = {
+      ...bot("task", "Chats", "idle", 0, "schedule"),
+      belongsTo: { id: "a", name: "A" },
+    };
+    const [group] = groupBots([a, task]);
+    expect(group?.members).toEqual([
+      { id: "a", kind: "desk" },
+      { id: "task", kind: "cabinet", owner: "a" },
+    ]);
   });
 });
 

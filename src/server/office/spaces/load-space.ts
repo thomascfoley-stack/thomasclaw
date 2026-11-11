@@ -98,6 +98,8 @@ export async function loadSpaceOffice(
         waitingOn: open ? bot.waitingOn : [],
         recentActivity: open ? bot.recentActivity : [],
         action: mine ? bot.action : null,
+        // Which of the owner's agents a task belongs to stays in their office.
+        belongsTo: undefined,
         owner: { userId: m.userId, name: first, mine },
         via,
         headline: seat.headline,

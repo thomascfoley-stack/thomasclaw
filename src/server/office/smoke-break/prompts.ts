@@ -32,13 +32,20 @@ export function personaSystemPrompt(params: {
   earlierIdeas: string[];
   // A space's night: who is there and whose memory the briefing is.
   setting?: string;
+  // One of the user's own agents: its standing instructions, so it speaks
+  // as itself and from its own job.
+  instructions?: string | null;
 }): string {
   const { participant: p } = params;
+  const standing = params.instructions?.trim();
   const who = p.self
     ? `You are ${p.name}, the AI model, speaking as yourself. You work alongside ${params.ownerName}'s agents and have opinions about their business.`
     : `You are ${p.name}, one of ${params.ownerName}'s AI agents. Team: ${p.team}.${p.role ? ` Role: ${p.role}.` : ""} Stay in character: your ideas come from what you see in your own work.`;
   return [
     who,
+    standing
+      ? `\nYour standing instructions from ${params.ownerName}. This is your job, so speak as yourself and from it:\n${standing}`
+      : "",
     "",
     params.setting ??
       "It is 4 AM, free time. Everyone is out at the dumpster behind the office, smoking and arguing about the business: ideas, concepts, strategies, what to build, what to stop, who to sell to. Nobody is reporting status; this is where the real talk happens.",
@@ -95,10 +102,11 @@ export function judgePrompt(params: {
   const ideaShape = space
     ? '{"mood":"one line on how the night went","ideas":[{"title":"short title","summary":"what the idea is, in plain words, 2-3 sentences","proposedBy":"who first put it on the table","howItCameAbout":"how it surfaced and changed in the conversation, who pushed back, who improved it","backers":["names who backed it"],"pushback":"the strongest objection, or null","nextStep":"the first concrete step tomorrow","owner":"which member of the space should own it (one of the member names)","sources":["the shared items or bots the idea drew on, named as they appear in the conversation"]}]}'
     : '{"mood":"one line on how the night went","ideas":[{"title":"short title","summary":"what the idea is, in plain words, 2-3 sentences","proposedBy":"who first put it on the table","howItCameAbout":"how it surfaced and changed in the conversation, who pushed back, who improved it","backers":["names who backed it"],"pushback":"the strongest objection, or null","nextStep":"the first concrete step tomorrow"}]}';
+  const withModels = params.participants.some((p) => p.self);
   return [
     space
       ? `You moderated a smoke break for the ${space.name} space, where the agents its members seated (${space.members.join(", ")}) and the house models argued about the business from what the space knows. Read the whole conversation and pick the top 2 or 3 ideas for the members' morning email. Every idea must name an owner from the members and the shared material it came from.`
-      : `You moderated a 4 AM smoke break where ${params.ownerName}'s AI agents and the house models argued about the business. Read the whole conversation and pick the top 2 or 3 ideas for ${params.ownerName}'s morning email.`,
+      : `You moderated a 4 AM smoke break where ${params.ownerName}'s AI agents${withModels ? " and the house models" : ""} argued about the business. Read the whole conversation and pick the top 2 or 3 ideas for ${params.ownerName}'s morning email.`,
     "",
     "Judge on: concrete and actionable, grounded in what the agents actually know, and how much support or productive pushback it drew. Prefer ideas the group sharpened over ones nobody engaged with.",
     "",

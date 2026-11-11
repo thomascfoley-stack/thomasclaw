@@ -141,7 +141,7 @@ export function SmokeBreakCard({
             <p className="text-muted-foreground text-xs">
               {space
                 ? `Free time at ${space.name}'s dumpster: the bots everyone seated argue from what the space knows, and every member gets the top ideas, each from their own Gmail.`
-                : "Free time at the dumpster: the agents and the house models argue about the business, and the top ideas land in your inbox."}
+                : "Free time at the dumpster: your agents argue about the business, and the top ideas land in your inbox. The house models join while you have fewer than three agents."}
               {data.nextRunAt
                 ? ` Next: ${stamp(data.nextRunAt)}.`
                 : data.enabled

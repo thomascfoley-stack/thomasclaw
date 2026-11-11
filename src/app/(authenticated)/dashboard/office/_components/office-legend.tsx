@@ -11,6 +11,7 @@ import {
 import { StatusDot } from "./status-dot";
 
 const PLACES: [string, string][] = [
+  ["Owl", "one of your agents, in its colour and outfit"],
   ["Desk, typing", "working on something now"],
   ["Hand up, blue bubble", "waiting on you"],
   ["Arms up, red bubble", "blocked on an error"],
@@ -22,6 +23,7 @@ const PLACES: [string, string][] = [
   ["Blue ring", "something new is waiting on you"],
   ["Out back at the dumpster", "free time, idle bots only"],
   ["File cabinet", "a scheduled task; open drawer = running"],
+  ["Cabinet by a desk", "a task that belongs to that agent"],
   ["Data rack", "a connected source; lights chase while syncing"],
 ];
 
