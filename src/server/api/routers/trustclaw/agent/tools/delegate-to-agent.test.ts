@@ -52,13 +52,14 @@ beforeEach(() => {
 });
 
 describe("delegate_to_agent", () => {
-  it("only offers this account's named agents, never this chat, a room or the quick chat", async () => {
+  it("only offers this account's live named agents, never this chat, a room, the quick chat or a deleted agent", async () => {
     await tool()("Finance");
     expect(mocks.conversationFindMany.mock.calls[0]?.[0]).toMatchObject({
       where: {
         instanceId: "inst_1",
         kind: "chat",
         isAgent: true,
+        deletedAt: null,
         id: { not: "self" },
         memberIds: { isEmpty: true },
         isQuick: false,

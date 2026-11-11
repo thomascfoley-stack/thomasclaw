@@ -114,11 +114,17 @@ beforeEach(() => {
 });
 
 describe("refreshAgentProfile", () => {
-  it("only profiles a named agent of this account", async () => {
+  it("only profiles a live named agent of this account", async () => {
     mocks.conversationFindFirst.mockResolvedValue(null);
     await expect(refresh()).resolves.toBe("skipped");
     expect(mocks.conversationFindFirst.mock.calls[0]?.[0]).toMatchObject({
-      where: { id: "c1", instanceId: "inst_1", kind: "chat", isAgent: true },
+      where: {
+        id: "c1",
+        instanceId: "inst_1",
+        kind: "chat",
+        isAgent: true,
+        deletedAt: null,
+      },
     });
     expect(mocks.ingest).not.toHaveBeenCalled();
   });

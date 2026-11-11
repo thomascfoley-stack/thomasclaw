@@ -71,7 +71,12 @@ describe("getAgentProfile", () => {
       caller.getAgentProfile({ conversationId: "c_other" }),
     ).resolves.toBeNull();
     expect(mocks.conversationFindFirst.mock.calls[0]?.[0]).toMatchObject({
-      where: { id: "c_other", instanceId: "inst_1", isAgent: true },
+      where: {
+        id: "c_other",
+        instanceId: "inst_1",
+        isAgent: true,
+        deletedAt: null,
+      },
     });
     expect(mocks.readAgentProfiles).not.toHaveBeenCalled();
     expect(mocks.profileFindUnique).not.toHaveBeenCalled();

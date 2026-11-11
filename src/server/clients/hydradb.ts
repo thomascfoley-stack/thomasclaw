@@ -69,6 +69,24 @@ const hydraMemoryMetadata = z.object({
 });
 export type HydraMemoryMetadata = z.infer<typeof hydraMemoryMetadata>;
 
+// A provenance tag on a search hit: a string, or absent. A value HydraDB
+// returns in another shape is dropped rather than failing the whole query.
+const chunkTag = z.string().optional().catch(undefined);
+
+// What a search hit's tags are read as: the memory tags, plus the provenance
+// a shared space document is written with (spaceMetadata in
+// office/spaces/documents.ts), which labels the hit with who shared it.
+// Read-only: the write side stays HydraMemoryMetadata. Other keys are
+// stripped on read.
+const hydraChunkMetadata = hydraMemoryMetadata.extend({
+  entity: chunkTag,
+  owner: chunkTag,
+  ownerName: chunkTag,
+  bot: chunkTag,
+  via: chunkTag,
+});
+export type HydraChunkMetadata = z.infer<typeof hydraChunkMetadata>;
+
 const hydraChunk = z.object({
   chunk_uuid: z.string().optional(),
   id: z.string().optional(),
@@ -77,7 +95,7 @@ const hydraChunk = z.object({
   source_title: z.string().optional(),
   source_last_updated_time: z.string().optional(),
   relevancy_score: z.number().optional(),
-  additional_metadata: hydraMemoryMetadata.nullable().optional(),
+  additional_metadata: hydraChunkMetadata.nullable().optional(),
 });
 
 const hydraSource = z.object({
@@ -169,7 +187,7 @@ export interface HydraSearchHit {
   // The memory bucket we tagged it with; absent on untagged items.
   bucket?: string;
   // Every tag we know on the item (bucket included); absent when none.
-  metadata?: HydraMemoryMetadata;
+  metadata?: HydraChunkMetadata;
 }
 
 export interface HydraRelation {

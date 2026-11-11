@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 describe("ask_agent", () => {
-  it("never offers this chat, a group or another account's chats as targets", async () => {
+  it("never offers this chat, a group, a deleted agent or another account's chats as targets", async () => {
     await ask("SDR");
     expect(mocks.findMany.mock.calls[0]?.[0]).toMatchObject({
       where: {
@@ -64,6 +64,7 @@ describe("ask_agent", () => {
         id: { not: "self" },
         memberIds: { isEmpty: true },
         isQuick: false,
+        deletedAt: null,
       },
     });
   });

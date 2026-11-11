@@ -2,6 +2,7 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { getCronJobsInput } from "./getCronJobs.schema";
 import { HEARTBEAT_JOB_KIND } from "./agent/agent-identity";
+import { deletedAgentIds, notOnDeletedAgents } from "./deleted-agent-jobs";
 
 export const getCronJobs = protectedProcedure
   .input(getCronJobsInput)
@@ -17,10 +18,12 @@ export const getCronJobs = protectedProcedure
       return { items: [], nextCursor: undefined, total: 0 };
     }
 
-    // An agent's heartbeat is managed from the agent, not listed as a task.
+    // An agent's heartbeat is managed from the agent, not listed as a task,
+    // and a deleted agent's paused tasks are hidden with it.
     const where = {
       instanceId: instance.id,
       kind: { not: HEARTBEAT_JOB_KIND },
+      ...notOnDeletedAgents(await deletedAgentIds(instance.id)),
     };
     const [total, jobs] = await Promise.all([
       db.cronJob.count({ where }),

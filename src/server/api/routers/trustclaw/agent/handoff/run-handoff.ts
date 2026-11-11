@@ -54,7 +54,7 @@ export async function startHandoffSegment(
       brief: true,
       toConversationId: true,
       from: { select: { title: true, instanceId: true } },
-      to: { select: { title: true, instanceId: true } },
+      to: { select: { title: true, instanceId: true, deletedAt: true } },
     },
   });
   // Both agents must be chats of the account the handoff belongs to.
@@ -66,6 +66,14 @@ export async function startHandoffSegment(
     return { kind: "not_found" };
   }
   if (!isOpenHandoff(handoff.status)) return { kind: "closed" };
+  // Deleted between the handoff and this segment: it does no more work.
+  if (handoff.to.deletedAt) {
+    await finishHandoff(handoff.id, {
+      status: "failed",
+      error: `${handoff.to.title} was deleted before it could finish.`,
+    });
+    return { kind: "closed" };
+  }
   const target = handoff.toConversationId;
 
   let claim: Claim;

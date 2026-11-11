@@ -65,6 +65,10 @@ export const createAgent = protectedProcedure
         instanceId: instance.id,
         conversationId: created.id,
         enabled: input.heartbeat,
+        schedule: {
+          everyHours: input.heartbeatEveryHours,
+          workHours: input.heartbeatWorkHours,
+        },
         timezone: input.timezone ?? instance.user.timezone,
       });
       return { agent: created, heartbeat: job };

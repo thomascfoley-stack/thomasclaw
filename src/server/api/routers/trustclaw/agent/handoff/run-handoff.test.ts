@@ -51,7 +51,7 @@ const handoff = {
   brief: "Chase the Acme invoice.",
   toConversationId: "to_1",
   from: { title: "Chief of staff", instanceId: "inst_1" },
-  to: { title: "Finance", instanceId: "inst_1" },
+  to: { title: "Finance", instanceId: "inst_1", deletedAt: null },
 };
 const done = {
   end: { kind: "done" },
@@ -114,7 +114,7 @@ describe("startHandoffSegment", () => {
 
   it.each([
     ["delegating", { from: { title: "X", instanceId: "inst_2" } }],
-    ["receiving", { to: { title: "X", instanceId: "inst_2" } }],
+    ["receiving", { to: { title: "X", instanceId: "inst_2", deletedAt: null } }],
   ])(
     "refuses to run when the %s agent belongs to another account",
     async (_which, over) => {
@@ -124,6 +124,20 @@ describe("startHandoffSegment", () => {
       expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
     },
   );
+
+  it("ends the handoff instead of running a deleted agent", async () => {
+    mocks.handoffFindUnique.mockResolvedValue({
+      ...handoff,
+      to: { ...handoff.to, deletedAt: new Date() },
+    });
+    await expect(first()).resolves.toEqual({ kind: "closed" });
+    expect(mocks.finishHandoff).toHaveBeenCalledWith("h1", {
+      status: "failed",
+      error: "Finance was deleted before it could finish.",
+    });
+    expect(mocks.tryClaimRun).not.toHaveBeenCalled();
+    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+  });
 
   it("does nothing for a handoff that is already closed", async () => {
     mocks.handoffFindUnique.mockResolvedValue({ ...handoff, status: "done" });

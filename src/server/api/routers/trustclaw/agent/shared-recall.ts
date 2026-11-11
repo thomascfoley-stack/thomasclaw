@@ -50,15 +50,6 @@ function nearBest(hits: HydraSearchHit[]): HydraSearchHit[] {
   );
 }
 
-// "Scout answered Atlas (2026-11-10 14:02 UTC)" -> "Scout": the name an
-// exchange was written under, for an agent that has since been removed.
-export function agentNameFromExchangeTitle(
-  title: string | undefined,
-): string | null {
-  const match = /^(.+?) (?:answered|finished work for) /.exec(title ?? "");
-  return match?.[1]?.trim() ? match[1].trim() : null;
-}
-
 export function roomNameFromDecision(text: string): string | null {
   const match = /Decision in the room "([^"]{1,120})"/.exec(text);
   return match?.[1] ?? null;
@@ -69,7 +60,8 @@ export function pickSharedRecall(input: {
   exchanges: HydraSearchHit[];
   decisions: HydraSearchHit[];
   selfConversationId: string;
-  // Current names of the user's agents, by conversation id.
+  // Current names of the user's live agents, by conversation id. An
+  // exchange from an agent missing here is left out.
   agentNames: ReadonlyMap<string, string>;
   // What memory recall already put in this turn's prompt.
   alreadyRecalled: readonly string[];
@@ -80,18 +72,20 @@ export function pickSharedRecall(input: {
 
   const exchanges = input.exchanges.filter((hit) => {
     const agentId = agentIdFromExchangeId(hit.sourceId);
-    // This agent's own answers are already its thread history.
-    return agentId !== null && agentId !== input.selfConversationId;
+    // This agent's own answers are already its thread history, and an agent
+    // that is deleted (or not this account's) is not quoted at all.
+    return (
+      agentId !== null &&
+      agentId !== input.selfConversationId &&
+      input.agentNames.has(agentId)
+    );
   });
   for (const hit of nearBest(exchanges)) {
     const agentId = agentIdFromExchangeId(hit.sourceId);
     if (!agentId) continue;
     candidates.push({
       kind: "agent",
-      from:
-        input.agentNames.get(agentId) ??
-        agentNameFromExchangeTitle(hit.title) ??
-        "another agent",
+      from: input.agentNames.get(agentId) ?? "another agent",
       text: hit.content,
       relevance: hit.relevance ?? 0,
     });
@@ -205,7 +199,13 @@ export async function recallFromOtherAgents(params: {
     const rows =
       agentIds.length > 0
         ? await db.conversation.findMany({
-            where: { instanceId: params.instanceId, id: { in: agentIds } },
+            // Live chats only: a deleted agent's answers drop out of recall
+            // (pickSharedRecall keeps only agents named here).
+            where: {
+              instanceId: params.instanceId,
+              id: { in: agentIds },
+              deletedAt: null,
+            },
             select: { id: true, title: true },
           })
         : [];

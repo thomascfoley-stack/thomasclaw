@@ -48,7 +48,6 @@ vi.mock("./tools/hydra-memory", () => ({
 }));
 
 import {
-  agentNameFromExchangeTitle,
   pickSharedRecall,
   recallFromOtherAgents,
   roomNameFromDecision,
@@ -129,17 +128,20 @@ describe("pickSharedRecall", () => {
     ).toEqual([]);
   });
 
-  it("uses the agent's current name, else the name it answered under", () => {
-    expect(pick({ agentNames: new Map([["cscout", "Scout v2"]]) })[0]).toMatchObject(
-      { from: "Scout v2" },
-    );
-    expect(pick({ agentNames: new Map() })[0]).toMatchObject({ from: "Scout" });
+  it("uses the agent's current name", () => {
     expect(
-      pick({
-        agentNames: new Map(),
-        exchanges: [{ ...scoutAnswer, title: undefined }],
-      })[0],
-    ).toMatchObject({ from: "another agent" });
+      pick({ agentNames: new Map([["cscout", "Scout v2"]]) })[0],
+    ).toMatchObject({ from: "Scout v2" });
+  });
+
+  it("quotes nothing from an agent that is deleted or not this account's", () => {
+    // Deleted agents are missing from the names the caller looked up.
+    expect(pick({ agentNames: new Map(), decisions: [] })).toEqual([]);
+    expect(
+      pick({ agentNames: new Map([["catlas", "Atlas"]]) }).map(
+        (hit) => hit.kind,
+      ),
+    ).toEqual(["room"]);
   });
 
   it("drops what recall already said, weak hits and anything past the limit", () => {
@@ -166,15 +168,6 @@ describe("pickSharedRecall", () => {
 });
 
 describe("labels read from the documents", () => {
-  it("reads the answering agent out of an exchange title", () => {
-    expect(agentNameFromExchangeTitle("Scout answered Atlas (2026)")).toBe("Scout");
-    expect(
-      agentNameFromExchangeTitle("Deal Desk finished work for Atlas (2026)"),
-    ).toBe("Deal Desk");
-    expect(agentNameFromExchangeTitle("Something else")).toBeNull();
-    expect(agentNameFromExchangeTitle(undefined)).toBeNull();
-  });
-
   it("reads the room out of a decision", () => {
     expect(roomNameFromDecision(decision.content)).toBe("Launch");
     expect(roomNameFromDecision("A plain memory")).toBeNull();
@@ -229,8 +222,19 @@ describe("recallFromOtherAgents", () => {
     }));
     await recall();
     expect(hydra.conversationFindMany.mock.calls[0]?.[0]).toMatchObject({
-      where: { instanceId: "inst_1", id: { in: ["cscout"] } },
+      where: { instanceId: "inst_1", id: { in: ["cscout"] }, deletedAt: null },
     });
+  });
+
+  it("drops a deleted agent's answers from recall", async () => {
+    hydra.query.mockImplementation(async (args) => ({
+      hits: args.type === "knowledge" ? [scoutAnswer] : [decision],
+    }));
+    // The lookup returns live chats only: Scout was deleted.
+    hydra.conversationFindMany.mockResolvedValue([]);
+    await expect(recall()).resolves.toEqual([
+      { kind: "room", from: "Launch", text: decision.content },
+    ]);
   });
 
   it("falls back to an unfiltered query when HydraDB refuses the filter, still narrowed by id", async () => {

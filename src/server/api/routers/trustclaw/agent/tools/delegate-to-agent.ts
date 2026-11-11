@@ -28,8 +28,8 @@ type DelegateResult =
     }
   | { delegated: false; error: string };
 
-// Who work can be handed to: the user's named agents, never this chat, a
-// room, the quick chat or the Assistant thread.
+// Who work can be handed to: the user's live named agents, never this chat,
+// a room, the quick chat, the Assistant thread or a deleted agent.
 export async function listDelegableAgents(
   instanceId: string,
   selfConversationId: string,
@@ -39,6 +39,8 @@ export async function listDelegableAgents(
       instanceId,
       kind: "chat",
       isAgent: true,
+      // A deleted agent takes no work.
+      deletedAt: null,
       id: { not: selfConversationId },
       memberIds: { isEmpty: true },
       isQuick: false,
