@@ -15,6 +15,8 @@ import { createOfficeStatusTool } from "./office-status";
 import { createSmokeBreakIdeasTool } from "./smoke-break-ideas";
 import { createSpaceSearchTool } from "./space-search";
 import { createCompanyBrainShareTool } from "./company-brain-share";
+import { createDailyBriefTool } from "./daily-brief";
+import { createSourcesStatusTool } from "./sources-status";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
@@ -48,6 +50,13 @@ interface CustomToolOptions {
     spaces: { id: string; name: string; company: boolean }[];
     onRead: () => void;
   } | null;
+  // The account the run belongs to: adds daily_brief (today's calendar and
+  // an inbox sample sorted by the triage rules, read with the user's own
+  // connections).
+  userId?: string;
+  // An employee with connected sources (Settings > Memory and knowledge):
+  // adds sources_status.
+  sources?: boolean;
   // An employee (src/server/company/access.ts): adds company_brain_share.
   companyMember?: {
     id: string;
@@ -75,6 +84,8 @@ export function createCustomTools(
     radar = null,
     spaces = null,
     companyMember = null,
+    userId,
+    sources = false,
     agents = null,
     agentThread = null,
   } = options;
@@ -93,6 +104,10 @@ export function createCustomTools(
     smoke_break_ideas: createSmokeBreakIdeasTool(instanceId),
   };
 
+  // Reads through the user's own connections and the sources ledger - on in
+  // incognito like the other reads.
+  if (userId) tools.daily_brief = createDailyBriefTool(userId);
+  if (sources) tools.sources_status = createSourcesStatusTool(instanceId);
   if (agentThread) {
     tools.flag_for_user = createFlagForUserTool(
       instanceId,
@@ -151,10 +166,8 @@ export function createCustomTools(
   return tools;
 }
 
-// Radar's read-only tools, for a caller already past the Radar gate. The
-// Assistant thread gets only these: it reads the team's Radar but drafts,
-// notes and marks stay on the Radar page and in the main chat.
-export function createRadarReadTools(hydra: boolean): ToolSet {
+// Radar's read-only tools, for a caller already past the Radar gate.
+function createRadarReadTools(hydra: boolean): ToolSet {
   const tools: ToolSet = {
     radar_queue: createRadarQueueTool(),
     radar_account: createRadarAccountTool(),

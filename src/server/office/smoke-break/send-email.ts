@@ -1,6 +1,6 @@
 import "server-only";
 import { getComposioForUser } from "~/server/clients/composio";
-import { providerEnvelope } from "~/server/assistant/brief/provider.schema";
+import { providerEnvelope } from "~/server/clients/composio-provider.schema";
 import { sentMessage } from "./email";
 
 // Sends through the user's own Gmail connection (Composio), so the email
