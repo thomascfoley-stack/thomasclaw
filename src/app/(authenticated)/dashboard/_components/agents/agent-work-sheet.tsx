@@ -13,6 +13,7 @@ import {
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { cn } from "~/lib/utils";
 import { useTerminalStore } from "../terminal-store";
+import { useThreadStore } from "../chat/threads/thread-store";
 import { AgentWorkBody } from "./agent-work-body";
 
 interface AgentWorkSheetProps {
@@ -31,7 +32,9 @@ export function AgentWorkSheet({
   const isMobile = useIsMobile();
   const agentPanelFor = useTerminalStore((s) => s.agentPanelFor);
   const setAgentPanelFor = useTerminalStore((s) => s.setAgentPanelFor);
-  const docked = agentPanelFor === conversationId;
+  const closeThread = useThreadStore((s) => s.closeThread);
+  const openThread = useThreadStore((s) => s.open);
+  const docked = agentPanelFor === conversationId && !openThread;
 
   const label = (
     <>
@@ -52,7 +55,11 @@ export function AgentWorkSheet({
         size="sm"
         aria-pressed={docked}
         className={cn("h-9 gap-1.5", docked && "bg-accent")}
-        onClick={() => setAgentPanelFor(docked ? null : conversationId)}
+        onClick={() => {
+          // The side panel shows one thing: Work takes it from a thread.
+          if (!docked) closeThread();
+          setAgentPanelFor(docked ? null : conversationId);
+        }}
       >
         {label}
       </Button>

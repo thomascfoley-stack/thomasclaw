@@ -29,6 +29,7 @@ import { useIsMobile } from "~/lib/use-is-mobile";
 import { useTerminalStore } from "./terminal-store";
 import { useChatDrawerStore } from "./chat-drawer-store";
 import { NotificationsButton } from "./notifications-button";
+import { useThreadStore } from "./chat/threads/thread-store";
 
 export function DashboardNavbar({
   canSeeRadar,
@@ -68,10 +69,23 @@ export function DashboardNavbar({
   const { data: composioKey } = trpc.trustclaw.getComposioKeyStatus.useQuery();
   const drawerExists = !!status?.hasInstance && !!composioKey?.hasKey;
   const router = useRouter();
-  const activityOpen = isMobile ? mobileTerminalOpen : terminalOpen;
+  // The chat's side panel shows one thing at a time. When a thread or an
+  // agent's Work panel holds it, the toggle brings the activity pane back.
+  const agentPanelFor = useTerminalStore((s) => s.agentPanelFor);
+  const setAgentPanelFor = useTerminalStore((s) => s.setAgentPanelFor);
+  const threadOpen = useThreadStore((s) => s.open);
+  const closeThread = useThreadStore((s) => s.closeThread);
+  const covered = !!agentPanelFor || !!threadOpen;
+  const activityOpen = isMobile
+    ? mobileTerminalOpen
+    : terminalOpen && !covered;
   const handleToggleTerminal = () => {
     if (isMobile) setMobileTerminalOpen(!mobileTerminalOpen);
-    else setTerminalOpen(!terminalOpen);
+    else if (covered) {
+      setAgentPanelFor(null);
+      closeThread();
+      setTerminalOpen(true);
+    } else setTerminalOpen(!terminalOpen);
   };
 
   const handleLogout = async () => {
@@ -123,7 +137,11 @@ export function DashboardNavbar({
 
   // A rail down the left edge on desktop, a bar across the top on phones.
   const tipSide = isMobile ? "bottom" : "right";
-  const item = "text-muted-foreground size-9 shrink-0";
+  // On a phone nine controls share one row: keep each 44px tall for touch
+  // but 36px wide, so the bar fits a 360px screen with the drawer button.
+  const touch =
+    "[@media(pointer:coarse)]:h-11! [@media(pointer:coarse)]:w-9! md:[@media(pointer:coarse)]:w-11!";
+  const item = `text-muted-foreground size-9 shrink-0 ${touch}`;
   const on = "bg-accent text-foreground";
 
   return (
@@ -132,7 +150,7 @@ export function DashboardNavbar({
         <Button
           variant="ghost"
           size="icon"
-          className="size-9 shrink-0 md:hidden"
+          className={`size-9 shrink-0 md:hidden ${touch}`}
           onClick={() => setDrawerOpen(true)}
           aria-label="Open chats and controls"
         >
@@ -149,7 +167,7 @@ export function DashboardNavbar({
 
       <nav
         aria-label="Primary"
-        className="flex items-center gap-0.5 md:mt-1 md:flex-1 md:flex-col md:gap-1"
+        className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] md:mt-1 md:flex-1 md:flex-col md:gap-1 md:overflow-visible"
       >
         {navItems.map(({ href, label, icon: Icon, active }) => (
           <Tooltip key={href}>

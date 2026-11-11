@@ -542,9 +542,11 @@ export function ChatView({
   // while the flag is still true.
   const setSharedCallActive = useVoiceCallStore((s) => s.setLiveCallActive);
   useEffect(() => {
+    // A thread beside its chat never holds a call; only the chat reports.
+    if (compact) return;
     setSharedCallActive(liveCallActive);
     return () => setSharedCallActive(false);
-  }, [liveCallActive, setSharedCallActive]);
+  }, [compact, liveCallActive, setSharedCallActive]);
   // Mount latch for the code-split VoiceCall: it must be mounted to react to
   // `active` flipping true, but mounting it eagerly would fetch the LiveKit
   // chunk on every dashboard load. Latched on the first call and kept mounted
@@ -627,8 +629,11 @@ export function ChatView({
   const agentPanelFor = useTerminalStore((s) => s.agentPanelFor);
   const setAgentPanelFor = useTerminalStore((s) => s.setAgentPanelFor);
   const agentPanelHere = !compact && agentPanelFor === conversationId;
+  // On a phone the thread opens in its own sheet, so the (hidden) side
+  // panel must not mount a second copy of it.
+  const threadInPanel = !isMobile ? threadHere : null;
   const sidePanelOpen =
-    !compact && (terminalOpen || !!threadHere || agentPanelHere);
+    !compact && (terminalOpen || !!threadInPanel || agentPanelHere);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
   const setMobileTerminalOpen = useTerminalStore(
     (s) => s.setMobileTerminalOpen,
@@ -641,12 +646,24 @@ export function ChatView({
     // Only latch the state for the surface actually in use - setting the
     // mobile sheet flag on desktop makes it pop open uninvited when the
     // viewport later crosses below md (e.g. tablet rotation).
+    // A thread has no activity pane of its own and must not drive its
+    // parent's.
+    if (compact) return;
     if (isMobile) setMobileTerminalOpen(true);
     else {
+      // The side panel shows one thing: make it the activity pane.
       setAgentPanelFor(null);
+      closeThread();
       setTerminalOpen(true);
     }
-  }, [isMobile, setTerminalOpen, setMobileTerminalOpen, setAgentPanelFor]);
+  }, [
+    compact,
+    isMobile,
+    setTerminalOpen,
+    setMobileTerminalOpen,
+    setAgentPanelFor,
+    closeThread,
+  ]);
 
   // Reopening the cockpit remounts its panel with the DEFAULT width - the
   // mount-time layout apply ran while the panel was absent and its share was
@@ -883,7 +900,7 @@ export function ChatView({
             prefill={prefill}
             compact={compact}
             onStartThread={
-              compact ? undefined : (text) => void startThread({ draft: text })
+              compact ? undefined : (text) => startThread({ draft: text })
             }
             contextSlot={
               compact ? undefined : (
@@ -937,10 +954,10 @@ export function ChatView({
             className="border-border border-l"
             data-mobile-hidden=""
           >
-            {threadHere ? (
+            {threadInPanel ? (
               <ThreadPanel
-                parentId={threadHere.parentId}
-                threadId={threadHere.threadId}
+                parentId={threadInPanel.parentId}
+                threadId={threadInPanel.threadId}
                 onClose={closeThread}
               />
             ) : agentPanelHere ? (

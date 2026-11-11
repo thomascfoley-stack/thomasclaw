@@ -137,6 +137,7 @@ export function SpaceScene({ data }: { data: SpaceData }) {
       <OfficeShell
         badge={waitingCount}
         openFor={inSheet ? null : selectedId}
+        onFold={() => setSelectedId(null)}
         header={
           <>
             <SpaceSwitcher current={space.id} />

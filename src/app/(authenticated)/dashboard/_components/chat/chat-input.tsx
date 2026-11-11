@@ -57,7 +57,8 @@ interface ChatInputProps {
   // A thread's composer: no model, personality or memory row under it.
   compact?: boolean;
   // Sends what is typed as the first message of a new thread instead.
-  onStartThread?: (text: string) => void;
+  // Resolves false when the thread couldn't be opened; the text then stays.
+  onStartThread?: (text: string) => Promise<boolean>;
   // Shown at the end of the context row (the chat's threads menu).
   contextSlot?: ReactNode;
   // Voice mode: speak assistant replies aloud (Smallest.ai TTS).
@@ -732,10 +733,12 @@ export function ChatInput({
                 className="shrink-0 rounded-xl"
                 aria-label="Send in a new thread"
                 title="Send in a new thread"
-                disabled={!input.trim() || isTooLong}
+                disabled={!input.trim() || isTooLong || attachments.length > 0}
                 onClick={() => {
-                  onStartThread(input.trim());
-                  setInput("");
+                  const text = input.trim();
+                  void onStartThread(text).then((opened) => {
+                    if (opened) setInput((current) => (current.trim() === text ? "" : current));
+                  });
                 }}
               >
                 <MessageSquareReply className="size-4" />

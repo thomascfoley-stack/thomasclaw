@@ -17,6 +17,7 @@ export function OfficeShell({
   panel,
   badge = 0,
   openFor,
+  onFold,
 }: {
   header: ReactNode;
   map: ReactNode;
@@ -25,6 +26,8 @@ export function OfficeShell({
   badge?: number;
   // Something the panel must show (a selected bot): it unfolds for it.
   openFor?: string | null;
+  // Folding puts away what was being shown, so picking it again reopens.
+  onFold?: () => void;
 }) {
   const [open, setOpen] = useState(true);
 
@@ -43,6 +46,7 @@ export function OfficeShell({
   const toggle = () => {
     const next = !open;
     setOpen(next);
+    if (!next) onFold?.();
     try {
       localStorage.setItem(PANEL_KEY, next ? "1" : "0");
     } catch {

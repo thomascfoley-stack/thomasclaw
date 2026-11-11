@@ -169,6 +169,7 @@ export function OfficeScene({
       <OfficeShell
         badge={waitingCount}
         openFor={inSheet ? null : selectedId}
+        onFold={() => setSelectedId(null)}
         header={
           <>
             {!smokeBreaksPreview && <SpaceSwitcher current={null} />}
