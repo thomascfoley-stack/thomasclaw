@@ -17,6 +17,9 @@ describe("isWriteTool", () => {
     expect(isWriteTool("schedule")).toBe(true);
     expect(isWriteTool("memory_save")).toBe(true);
     expect(isWriteTool("knowledge_ingest")).toBe(true);
+    // Handing work to another agent sets it acting: a write.
+    expect(isWriteTool("delegate_to_agent")).toBe(true);
+    expect(isWriteTool("list_agents")).toBe(false);
     expect(isWriteTool("hydra_search")).toBe(false);
     expect(isWriteTool("space_search")).toBe(false);
     expect(isWriteTool("office_status")).toBe(false);
@@ -64,6 +67,23 @@ describe("createSpaceSendCheck", () => {
     expect(schedule).not.toHaveBeenCalled();
     await guarded.GMAIL_FETCH_EMAILS!.execute!({}, options);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds a handoff to another agent once the check is armed", async () => {
+    const check = createSpaceSendCheck();
+    const delegate = vi.fn().mockResolvedValue({ delegated: true });
+    const guarded = check.guard({
+      delegate_to_agent: tool(delegate),
+    } as ToolSet);
+    await guarded.delegate_to_agent!.execute!({}, options);
+    expect(delegate).toHaveBeenCalledTimes(1);
+
+    check.arm();
+    const held = (await guarded.delegate_to_agent!.execute!({}, options)) as {
+      held: boolean;
+    };
+    expect(held.held).toBe(true);
+    expect(delegate).toHaveBeenCalledTimes(1);
   });
 
   it("checks the slugs inside the Tool Router's execute batch", async () => {
