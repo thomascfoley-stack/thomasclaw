@@ -14,8 +14,6 @@ const mocks = vi.hoisted(() => ({
   countConversations: vi.fn<() => Promise<number>>(),
   tryClaimRun: vi.fn<(conversationId: string) => Promise<ClaimResult>>(),
   prepareAgentRun: vi.fn(),
-  isAssistantThreadRefused:
-    vi.fn<(conversationKind: string, userId: string) => Promise<boolean>>(),
 }));
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
@@ -52,11 +50,6 @@ vi.mock("~/server/clients/redis", () => ({
   isRedisConfigured: () => false,
   slidingWindowAllow: vi.fn(),
 }));
-vi.mock("~/server/assistant/access", () => ({
-  ASSISTANT_NOT_ENABLED_MESSAGE:
-    "The Assistant is not enabled for this account.",
-  isAssistantThreadRefused: mocks.isAssistantThreadRefused,
-}));
 vi.mock("./stream-store", () => ({ getStreamContext: () => null }));
 vi.mock("./drive-run", () => ({ driveRunSegment: vi.fn() }));
 
@@ -79,41 +72,15 @@ beforeEach(() => {
   mocks.findInstance.mockResolvedValue({ id: "inst_1", userId: "user_1" });
   mocks.findConversation.mockResolvedValue({ id: "conv_1", kind: "chat" });
   mocks.countConversations.mockResolvedValue(0);
-  mocks.isAssistantThreadRefused.mockResolvedValue(false);
   // A busy chat ends the request at the claim, before any run starts.
   mocks.tryClaimRun.mockResolvedValue(null);
 });
 
-describe("POST /api/chat and the Assistant gate", () => {
-  it("refuses the Assistant thread with a 403 before any run claim", async () => {
-    mocks.findConversation.mockResolvedValue({
-      id: "conv_1",
-      kind: "assistant",
-    });
-    mocks.isAssistantThreadRefused.mockResolvedValue(true);
-
-    const res = await POST(chatRequest());
-
-    expect(res.status).toBe(403);
-    expect(await res.text()).toBe(
-      "The Assistant is not enabled for this account.",
-    );
-    expect(mocks.isAssistantThreadRefused).toHaveBeenCalledWith(
-      "assistant",
-      "user_1",
-    );
-    expect(mocks.tryClaimRun).not.toHaveBeenCalled();
-    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
-  });
-
+describe("POST /api/chat", () => {
   it("lets an ordinary chat through to the run claim", async () => {
     const res = await POST(chatRequest());
 
     expect(res.status).toBe(409);
-    expect(mocks.isAssistantThreadRefused).toHaveBeenCalledWith(
-      "chat",
-      "user_1",
-    );
     expect(mocks.tryClaimRun).toHaveBeenCalledWith("conv_1");
   });
 });

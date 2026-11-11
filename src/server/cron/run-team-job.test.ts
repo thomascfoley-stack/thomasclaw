@@ -41,12 +41,6 @@ vi.mock("~/server/clients/qstash", () => ({
   cancelScheduledFire: mocks.cancelScheduledFire,
   publishSelfPost: vi.fn().mockResolvedValue(false),
 }));
-vi.mock("~/server/assistant/push/devices", () => ({
-  notifyInstanceDevices: vi.fn(),
-}));
-vi.mock("~/server/assistant/access", () => ({
-  canUserIdUseAssistant: vi.fn().mockResolvedValue(true),
-}));
 vi.mock("~/server/office/smoke-break/run", () => ({ runSmokeBreak: vi.fn() }));
 vi.mock("~/server/office/spaces/smoke-break", () => ({
   runSpaceSmokeBreak: vi.fn(),
