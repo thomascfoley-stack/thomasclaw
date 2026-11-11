@@ -88,8 +88,8 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
         <DialogHeader>
           <DialogTitle>New room</DialogTitle>
           <DialogDescription>
-            A room puts two or more of your agents in one chat. Each answers from its
-            own memory, under its own name.
+            A room puts two or more of your agents in one chat. Each answers
+            from its own memory, under its own name.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

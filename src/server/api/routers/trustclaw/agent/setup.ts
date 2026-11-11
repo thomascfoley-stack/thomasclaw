@@ -1,5 +1,10 @@
 import { ToolLoopAgent, stepCountIs } from "ai";
-import type { ToolSet, SystemModelMessage, StopCondition } from "ai";
+import type {
+  ModelMessage,
+  StopCondition,
+  SystemModelMessage,
+  ToolSet,
+} from "ai";
 import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import { getComposioForInstance } from "~/server/clients/composio";
@@ -58,6 +63,12 @@ import {
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import { resolveChatAgent } from "./chat-agent";
+import {
+  steerPrompt,
+  takePendingSteers,
+  withInjections,
+  type SteerInjection,
+} from "./steer";
 import { isQuietHeartbeat } from "./agent-identity";
 
 const HEARTBEAT_HELD_MESSAGE =
@@ -572,6 +583,16 @@ export async function prepareAgentRun(
   const loadedMessages = incognito
     ? []
     : await loadContextMessages(conversationId, historyFrom);
+  // Anything the user added to a run that has since ended is in the
+  // transcript just loaded, so it is no longer waiting to be picked up.
+  const steerable = source === "web" && !incognito && !consult && !heartbeat;
+  if (steerable) {
+    await takePendingSteers(conversationId).catch((error: Error) =>
+      console.error(
+        `[steer] settling loaded additions failed: ${error.message}`,
+      ),
+    );
+  }
   const dbMessages =
     source === "cron"
       ? dropUnansweredUserTurns(loadedMessages)
@@ -776,6 +797,7 @@ export async function prepareAgentRun(
     },
   });
 
+  const steerInjections: SteerInjection<ModelMessage>[] = [];
   const agent = new ToolLoopAgent({
     model,
     instructions: {
@@ -791,6 +813,33 @@ export async function prepareAgentRun(
     } satisfies SystemModelMessage,
     tools: allTools,
     stopWhen,
+    // Messages the user adds while the run is working are folded in at the
+    // next step (see steer.ts), so a task can be extended without waiting
+    // for it to finish.
+    ...(steerable
+      ? {
+          prepareStep: async ({ messages }: { messages: ModelMessage[] }) => {
+            const added = await takePendingSteers(
+              conversationId,
+              assistantMessageRow.createdAt,
+            ).catch((error: Error) => {
+              console.error(
+                `[steer] reading additions failed: ${error.message}`,
+              );
+              return [] as string[];
+            });
+            for (const text of added) {
+              steerInjections.push({
+                at: messages.length,
+                message: { role: "user", content: steerPrompt(text) },
+              });
+            }
+            return steerInjections.length > 0
+              ? { messages: withInjections(messages, steerInjections) }
+              : {};
+          },
+        }
+      : {}),
     // Rate limits and overloads are the common transient failures, and the
     // SDK's default 2 retries (2s, 4s) gave up on them; retries honor the
     // provider's retry-after and stop when the run is aborted.

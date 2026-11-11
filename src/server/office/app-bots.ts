@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { Prisma } from "~/generated/prisma/client";
 import { SOURCE_KINDS, sourceKind } from "~/server/assistant/sources/kinds";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
+import { agentColor } from "~/server/api/routers/trustclaw/agent/agent-identity";
+import { messagePreview } from "~/server/api/routers/trustclaw/message-preview";
 import { DEFAULT_CLAUDE_VOICE } from "./smoke-break/roster";
 import type {
   OfficeActivity,
@@ -11,13 +13,15 @@ import type {
 } from "./office-bot.schema";
 
 // This app's own agents as Bot Office desks, mapped from the rows that
-// already describe them: chat threads (Conversation.activeRunStartedAt is
-// the live run claim), scheduled tasks (CronJob + CronRun), Assistant
-// Sources (AssistantSource + AssistantSyncRun) and Radar (RadarScan,
-// RadarAction). Pure functions over selected rows; load-office.ts queries.
+// already describe them: the agents in the roster (Conversation.isAgent;
+// activeRunStartedAt is the live run claim, AgentFlag what they need from
+// the user), scheduled tasks (CronJob + CronRun), the Assistant thread,
+// Assistant Sources (AssistantSource + AssistantSyncRun) and Radar
+// (RadarScan, RadarAction). Pure functions over selected rows;
+// load-office.ts queries.
 
 export const OFFICE_TEAMS = {
-  chats: "Chats",
+  agents: "Agents",
   schedules: "Scheduled tasks",
   assistant: "Assistant",
   radar: "Radar",
@@ -34,9 +38,17 @@ const SOURCE_SYNC_STALE_MS = 10 * 60 * 1000;
 const SCAN_STALE_MS = 6 * 60 * 60 * 1000;
 const ACTIVITY_MAX = 5;
 const TASK_MAX = 220;
+const FLAG_MAX = 20;
+const FLAG_DETAIL_MAX = 400;
+// With this many agents the floor is the user's own: the house models
+// stop being residents and stop joining the smoke break.
+export const HOUSE_MODELS_UNTIL_AGENTS = 3;
+
+export function houseModelsStay(agentCount: number): boolean {
+  return agentCount < HOUSE_MODELS_UNTIL_AGENTS;
+}
 
 export const RADAR_CONVERSATION_PREFIX = "Radar · ";
-export const SCHEDULED_CONVERSATION_TITLE = "Scheduled tasks";
 
 function clamp(
   value: string | null | undefined,
@@ -55,7 +67,7 @@ function fresh(at: Date | null | undefined, now: Date, maxMs: number) {
   return !!at && now.getTime() - at.getTime() < maxMs;
 }
 
-// ---------- chats ----------
+// ---------- agents and the Assistant thread ----------
 
 const textParts = z.union([
   z.string(),
@@ -109,61 +121,157 @@ export type OfficeMessageRow = Prisma.MessageGetPayload<{
   select: typeof officeMessageSelect;
 }>;
 
-export function isChatDesk(c: OfficeConversationRow): boolean {
-  return (
-    c.kind === "chat" &&
-    c.title !== SCHEDULED_CONVERSATION_TITLE &&
-    !c.title.startsWith(RADAR_CONVERSATION_PREFIX)
-  );
-}
-
-export function chatBot(
-  conversation: OfficeConversationRow,
-  messages: OfficeMessageRow[],
-  now: Date,
-  options: { assistantThread?: boolean } = {},
-): OfficeBot {
-  const live = fresh(conversation.activeRunStartedAt, now, RUN_STALE_MS);
-  const mine = messages
-    .filter((m) => m.conversationId === conversation.id)
+// A thread's readable messages, newest first.
+function threadLines(conversationId: string, messages: OfficeMessageRow[]) {
+  return messages
+    .filter((m) => m.conversationId === conversationId)
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     .flatMap((m) => {
       const text = messageText(m.content);
       return text ? [{ ...m, text }] : [];
     });
-  const lastUser = mine.find((m) => m.role === "user");
-  const lastReply = mine.find((m) => m.role === "assistant");
-  const channel = mine[0]?.source;
-  const role = options.assistantThread
-    ? "Your Assistant: brief, drafts and connected sources"
-    : channel === "telegram"
-      ? "Chat thread on Telegram"
-      : channel === "whatsapp"
-        ? "Chat thread on WhatsApp"
-        : "Chat thread";
-  const currentTask = live
-    ? clamp(lastUser ? `Working on: ${lastUser.text}` : "Working on a reply")
-    : clamp(lastReply?.text ?? lastUser?.text ?? null);
+}
+
+function threadActivity(lines: ReturnType<typeof threadLines>) {
+  return lines.slice(0, ACTIVITY_MAX).map((m) => ({
+    at: m.createdAt.toISOString(),
+    text: clamp(m.role === "user" ? `You: ${m.text}` : m.text) ?? "",
+  }));
+}
+
+// Which chats are agents: named, long-lived, in the roster. History chats,
+// the quick chat and rooms (group chats) are not on the floor.
+export function officeAgentWhere(instanceId: string) {
   return {
-    id: `app:chat:${conversation.id}`,
+    instanceId,
+    kind: "chat",
+    isAgent: true,
+    isQuick: false,
+    memberIds: { isEmpty: true },
+    // A deleted agent leaves the floor until it is restored.
+    deletedAt: null,
+  } satisfies Prisma.ConversationWhereInput;
+}
+
+export const officeAgentSelect = {
+  ...officeConversationSelect,
+  agentRole: true,
+  agentColor: true,
+  agentShape: true,
+  flags: {
+    where: { resolvedAt: null },
+    orderBy: { createdAt: "desc" },
+    take: FLAG_MAX,
+    select: { id: true, title: true, detail: true, createdAt: true },
+  },
+} satisfies Prisma.ConversationSelect;
+export type OfficeAgentRow = Prisma.ConversationGetPayload<{
+  select: typeof officeAgentSelect;
+}>;
+
+export const officeHeartbeatSelect = {
+  conversationId: true,
+  enabled: true,
+  lastRunAt: true,
+  nextRunAt: true,
+  lastError: true,
+} satisfies Prisma.CronJobSelect;
+export type OfficeHeartbeatRow = Prisma.CronJobGetPayload<{
+  select: typeof officeHeartbeatSelect;
+}>;
+
+export function agentBotId(conversationId: string): string {
+  return `app:chat:${conversationId}`;
+}
+
+// One of the user's agents as a resident: working while its run claim is
+// fresh, waiting while it has open flags, otherwise idle. Its headline is
+// its latest reply.
+export function agentBot(
+  agent: OfficeAgentRow,
+  context: {
+    messages: OfficeMessageRow[];
+    // The agent's latest reply, when it is older than the loaded messages.
+    latestReply?: Prisma.JsonValue | null;
+    heartbeat?: OfficeHeartbeatRow | null;
+  },
+  now: Date,
+): OfficeBot {
+  const live = fresh(agent.activeRunStartedAt, now, RUN_STALE_MS);
+  const lines = threadLines(agent.id, context.messages);
+  const lastUser = lines.find((m) => m.role === "user");
+  const lastReply =
+    lines.find((m) => m.role === "assistant")?.text ??
+    (context.latestReply
+      ? messagePreview(context.latestReply, TASK_MAX) || null
+      : null);
+  const role = agent.agentRole?.trim();
+  const heartbeat = context.heartbeat ?? null;
+  return {
+    id: agentBotId(agent.id),
     source: "app",
     kind: "agent",
-    name: options.assistantThread ? "Assistant" : conversation.title,
-    team: options.assistantThread ? OFFICE_TEAMS.assistant : OFFICE_TEAMS.chats,
-    role,
+    name: agent.title,
+    team: OFFICE_TEAMS.agents,
+    role: role === undefined || role === "" ? null : role,
+    status: live ? "working" : agent.flags.length ? "waiting" : "idle",
+    currentTask: live
+      ? clamp(lastUser ? `Working on: ${lastUser.text}` : "Working on a reply")
+      : clamp(lastReply ?? lastUser?.text ?? null),
+    lastActiveAt: isoOf(live ? agent.activeRunStartedAt : agent.lastMessageAt),
+    waitingOn: agent.flags.map((flag) => ({
+      item: clamp(flag.title) ?? "Needs you",
+      since: flag.createdAt.toISOString(),
+      detail: clamp(flag.detail, FLAG_DETAIL_MAX),
+      flagId: flag.id,
+    })),
+    recentActivity: threadActivity(lines),
+    action: { kind: "chat", conversationId: agent.id },
+    look: {
+      color: agentColor(agent.agentColor),
+      look: agent.agentShape ?? "",
+    },
+    heartbeat: heartbeat
+      ? {
+          enabled: heartbeat.enabled,
+          lastRunAt: isoOf(heartbeat.lastRunAt),
+          nextRunAt: isoOf(heartbeat.nextRunAt),
+          lastError: clamp(heartbeat.lastError, 160),
+        }
+      : null,
+  };
+}
+
+export function assistantThreadBot(
+  conversation: OfficeConversationRow,
+  messages: OfficeMessageRow[],
+  now: Date,
+): OfficeBot {
+  const live = fresh(conversation.activeRunStartedAt, now, RUN_STALE_MS);
+  const lines = threadLines(conversation.id, messages);
+  const lastUser = lines.find((m) => m.role === "user");
+  const lastReply = lines.find((m) => m.role === "assistant");
+  return {
+    id: agentBotId(conversation.id),
+    source: "app",
+    kind: "agent",
+    name: "Assistant",
+    team: OFFICE_TEAMS.assistant,
+    role: "Your Assistant: brief, drafts and connected sources",
     status: live ? "working" : "idle",
-    currentTask,
+    currentTask: live
+      ? clamp(lastUser ? `Working on: ${lastUser.text}` : "Working on a reply")
+      : clamp(lastReply?.text ?? lastUser?.text ?? null),
     lastActiveAt: isoOf(
       live ? conversation.activeRunStartedAt : conversation.lastMessageAt,
     ),
     waitingOn: [],
-    recentActivity: mine.slice(0, ACTIVITY_MAX).map((m) => ({
-      at: m.createdAt.toISOString(),
-      text: clamp(m.role === "user" ? `You: ${m.text}` : m.text) ?? "",
-    })),
-    action: options.assistantThread
-      ? { kind: "link", href: "/dashboard/assistant", label: "Open Assistant" }
-      : { kind: "chat", conversationId: conversation.id },
+    recentActivity: threadActivity(lines),
+    action: {
+      kind: "link",
+      href: "/dashboard/assistant",
+      label: "Open Assistant",
+    },
   };
 }
 
@@ -172,6 +280,7 @@ export function chatBot(
 export const officeCronJobSelect = {
   id: true,
   kind: true,
+  conversationId: true,
   expression: true,
   prompt: true,
   timezone: true,
@@ -203,7 +312,13 @@ function scheduleName(job: OfficeCronJobRow): string {
   return clamp(firstLine, 48) ?? "Scheduled task";
 }
 
-export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
+// `owner` is the agent a task belongs to (CronJob.conversationId): its
+// cabinet stands in the Agents room next to that agent.
+export function cronBot(
+  job: OfficeCronJobRow,
+  now: Date,
+  owner?: { id: string; name: string },
+): OfficeBot {
   const latest = job.runs[0];
   const running =
     latest?.status === "running" &&
@@ -253,11 +368,12 @@ export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
     source: "app",
     kind: "schedule",
     name: scheduleName(job),
-    team:
-      job.kind === "assistant_brief"
+    team: owner
+      ? OFFICE_TEAMS.agents
+      : job.kind === "assistant_brief"
         ? OFFICE_TEAMS.assistant
         : OFFICE_TEAMS.schedules,
-    role: `${next} · runs on ${job.expression}`,
+    role: `${owner ? `${owner.name}'s task · ` : ""}${next} · runs on ${job.expression}`,
     status,
     currentTask: clamp(running ? `Running now: ${job.prompt}` : job.prompt),
     lastActiveAt: isoOf(
@@ -266,6 +382,7 @@ export function cronBot(job: OfficeCronJobRow, now: Date): OfficeBot {
     waitingOn,
     recentActivity,
     action: { kind: "schedule", jobId: job.id, enabled: job.enabled },
+    ...(owner ? { belongsTo: owner } : {}),
   };
 }
 
@@ -530,8 +647,9 @@ export function radarDrafterBot(
 
 export const MODELS_TEAM = "House models";
 
-// DeepSeek, Kimi and Claude as residents: pick one to chat on, and they all
-// come out to the 4 AM smoke break. The one the chat runs on is "working".
+// DeepSeek, Kimi and Claude as guests while the user has fewer than three
+// agents (houseModelsStay): pick one to chat on, and they come out to the
+// 4 AM smoke break. The one the chat runs on is "working".
 export function modelBots(params: {
   selectedModel: string;
   // Whose Anthropic key Claude runs on, if any (claudeKeySourceFor).

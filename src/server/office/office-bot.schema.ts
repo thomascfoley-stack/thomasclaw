@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 // One desk on the Bot Office floor (docs/bot-office.md). App bots are built
-// per request from this app's own rows (chats, schedules, Assistant sources,
-// Radar); feed bots come from an outside platform's pushed snapshot.
+// per request from this app's own rows (the user's agents, schedules, the
+// Assistant and its sources, Radar); feed bots come from an outside
+// platform's pushed snapshot.
 
 export const OFFICE_STATUSES = [
   "working",
@@ -18,6 +19,9 @@ export type OfficeBotStatus = z.infer<typeof officeBotStatus>;
 export const officeWaitItem = z.object({
   item: z.string(),
   since: z.string().nullable(),
+  // An agent's flag: what it said about it, and the id that marks it done.
+  detail: z.string().nullable().optional(),
+  flagId: z.string().optional(),
 });
 export type OfficeWaitItem = z.infer<typeof officeWaitItem>;
 
@@ -47,6 +51,23 @@ export type OfficeBotAction = z.infer<typeof officeBotAction>;
 export const officeBotKind = z.enum(["agent", "schedule", "source"]);
 export type OfficeBotKind = z.infer<typeof officeBotKind>;
 
+// An agent's character: its colour as a hex and its stored look string
+// (an owl's outfit, "blob:<shape>" or "icon:<key>", see parseAgentLook).
+export const officeBotLook = z.object({
+  color: z.string(),
+  look: z.string(),
+});
+export type OfficeBotLook = z.infer<typeof officeBotLook>;
+
+// An agent's own periodic check (the "agent_heartbeat" job).
+export const officeHeartbeat = z.object({
+  enabled: z.boolean(),
+  lastRunAt: z.string().nullable(),
+  nextRunAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+});
+export type OfficeHeartbeat = z.infer<typeof officeHeartbeat>;
+
 export const officeBot = z.object({
   id: z.string(),
   source: z.enum(["app", "feed"]),
@@ -60,6 +81,12 @@ export const officeBot = z.object({
   waitingOn: z.array(officeWaitItem),
   recentActivity: z.array(officeActivity),
   action: officeBotAction.nullable(),
+  // Agents only: drawn as their own character instead of a generic avatar.
+  look: officeBotLook.optional(),
+  // Agents only: null when the agent has no heartbeat set up.
+  heartbeat: officeHeartbeat.nullable().optional(),
+  // A scheduled task that belongs to an agent: that agent's bot id and name.
+  belongsTo: z.object({ id: z.string(), name: z.string() }).optional(),
 });
 export type OfficeBot = z.infer<typeof officeBot>;
 

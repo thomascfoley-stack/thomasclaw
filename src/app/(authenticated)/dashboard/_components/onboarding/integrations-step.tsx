@@ -42,8 +42,7 @@ export function IntegrationsStep({
     trpc.trustclaw.getIntegrationAuthLinks.useQuery(undefined, {
       // Poll to catch new connections - but not when the user has no key yet
       // (nothing to connect until they add one in Settings).
-      refetchInterval: (query) =>
-        query.state.data?.keyMissing ? false : 5000,
+      refetchInterval: (query) => (query.state.data?.keyMissing ? false : 5000),
     });
 
   const integrations = useMemo(() => data?.integrations ?? [], [data]);
@@ -71,7 +70,6 @@ export function IntegrationsStep({
     initializedRef.current = true;
     prevConnectedRef.current = currentConnected;
   }, [integrations]);
-
 
   if (isLoading) {
     return <IntegrationsStepSkeleton />;

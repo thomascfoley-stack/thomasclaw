@@ -30,10 +30,30 @@ export const PERSONALITIES = [
 export type PersonalityKey = (typeof PERSONALITIES)[number]["key"];
 
 export const CURATED_EMOJIS = [
-  "\u{1F319}", "\u26A1", "\u{1F525}", "\u{1F48E}", "\u{1F30A}", "\u{1F3AF}",
-  "\u{1F98A}", "\u{1F419}", "\u{1F98B}", "\u{1F433}", "\u{1F989}", "\u{1F438}",
-  "\u{1F680}", "\u{1F3AE}", "\u{1F3B8}", "\u{1F3A8}", "\u{1F52E}", "\u{1F9E0}",
-  "\u2728", "\u{1F4AB}", "\u{1F338}", "\u{1F340}", "\u2600\uFE0F", "\u{1F308}",
+  "\u{1F319}",
+  "\u26A1",
+  "\u{1F525}",
+  "\u{1F48E}",
+  "\u{1F30A}",
+  "\u{1F3AF}",
+  "\u{1F98A}",
+  "\u{1F419}",
+  "\u{1F98B}",
+  "\u{1F433}",
+  "\u{1F989}",
+  "\u{1F438}",
+  "\u{1F680}",
+  "\u{1F3AE}",
+  "\u{1F3B8}",
+  "\u{1F3A8}",
+  "\u{1F52E}",
+  "\u{1F9E0}",
+  "\u2728",
+  "\u{1F4AB}",
+  "\u{1F338}",
+  "\u{1F340}",
+  "\u2600\uFE0F",
+  "\u{1F308}",
 ] as const;
 
 // Model lists aren't kept here: Claude models come live from Anthropic

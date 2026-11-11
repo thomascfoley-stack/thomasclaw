@@ -18,7 +18,10 @@ export function SourceBadge({ source }: SourceBadgeProps) {
   if (!label) return null;
 
   return (
-    <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
+    <Badge
+      variant="outline"
+      className="text-muted-foreground text-xs font-normal"
+    >
       {label}
     </Badge>
   );

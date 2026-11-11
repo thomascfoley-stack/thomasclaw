@@ -4,8 +4,14 @@ import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import { useChat } from "@ai-sdk/react";
 import type { UIMessage } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { z } from "zod";
 import { trpc } from "~/clients/trpc";
 import { showErrorToast } from "~/components/core/toast-notifications";
+
+const steerResponse = z.object({
+  accepted: z.boolean(),
+  id: z.string().optional(),
+});
 
 export type ChatFilePart = {
   type: "file";
@@ -14,7 +20,11 @@ export type ChatFilePart = {
   filename: string;
 };
 
-export function useChatHook({ initialMessages, streamId, conversationId }: {
+export function useChatHook({
+  initialMessages,
+  streamId,
+  conversationId,
+}: {
   initialMessages: UIMessage[];
   streamId: string | null;
   conversationId: string;
@@ -99,14 +109,11 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
   const sendMessageRef = useRef(chat.sendMessage);
   sendMessageRef.current = chat.sendMessage;
 
-  const sendMessage = useCallback(
-    (text: string, files?: ChatFilePart[]) => {
-      void sendMessageRef.current(
-        files && files.length > 0 ? { text, files } : { text },
-      );
-    },
-    [],
-  );
+  const sendMessage = useCallback((text: string, files?: ChatFilePart[]) => {
+    void sendMessageRef.current(
+      files && files.length > 0 ? { text, files } : { text },
+    );
+  }, []);
 
   const regenerateRef = useRef(chat.regenerate);
   regenerateRef.current = chat.regenerate;
@@ -147,8 +154,32 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
       });
   }, [conversationId, utils]);
 
+  // Add to the task that is running (see /api/chat/steer). Resolves with
+  // the stored message's id, or null when no run took it (none is in flight,
+  // or the request failed), in which case the caller sends it normally.
+  const steer = useCallback(
+    async (text: string): Promise<string | null> => {
+      try {
+        const response = await fetch("/api/chat/steer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId, text }),
+        });
+        if (!response.ok) return null;
+        const body = steerResponse.safeParse(await response.json());
+        return body.success && body.data.accepted
+          ? (body.data.id ?? null)
+          : null;
+      } catch {
+        return null;
+      }
+    },
+    [conversationId],
+  );
+
   return {
     sendMessage,
+    steer,
     stop: stableStop,
     regenerate,
     // Return initialMessages until seeded to avoid flash of empty state
