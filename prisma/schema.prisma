@@ -751,15 +751,71 @@ model Conversation {
   updatedAt     DateTime @updatedAt
   lastMessageAt DateTime @default(now())
 
-  instance   ComposioClawInstance       @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-  messages   Message[]
-  flags      AgentFlag[]
-  scorecards AgentScorecard[]
-  proposals  AgentInstructionProposal[]
+  instance         ComposioClawInstance       @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  messages         Message[]
+  flags            AgentFlag[]
+  scorecards       AgentScorecard[]
+  proposals        AgentInstructionProposal[]
+  profile          AgentProfile?
+  handoffsGiven    AgentHandoff[]             @relation("AgentHandoffFrom")
+  handoffsReceived AgentHandoff[]             @relation("AgentHandoffTo")
 
   @@index([instanceId, lastMessageAt])
   @@index([deletedAt])
   @@map("composio_claw_conversation")
+}
+
+// Bookkeeping for an agent's profile. The profile text itself lives only in
+// HydraDB (agentprofile_<conversationId>); this row says when it was last
+// written and from which inputs, so it is refreshed when the instructions
+// change and at most daily after the agent worked.
+model AgentProfile {
+  id             String   @id @default(cuid())
+  instanceId     String
+  conversationId String   @unique
+  // Hash of the name, role, instructions and bucket the profile was built
+  // from.
+  inputsHash     String
+  refreshedAt    DateTime
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId])
+  @@map("agent_profile")
+}
+
+// One agent handing work to another (delegate_to_agent): who asked, who took
+// it, the brief, how it went. The receiving agent does the work in its own
+// thread. At most one open handoff per receiving agent (a partial unique
+// index in the migration).
+model AgentHandoff {
+  id                 String    @id @default(cuid())
+  instanceId         String
+  fromConversationId String
+  toConversationId   String
+  title              String
+  brief              String
+  // queued | running | done | failed | stopped
+  status             String    @default("queued")
+  resultSummary      String?
+  error              String?
+  createdAt          DateTime  @default(now())
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  // When the result was posted back into the delegator's thread.
+  reportedAt         DateTime?
+  // Touched by every segment of the run; an open handoff untouched for
+  // HANDOFF_STALE_MS is settled as failed.
+  updatedAt          DateTime  @updatedAt
+
+  from Conversation @relation("AgentHandoffFrom", fields: [fromConversationId], references: [id], onDelete: Cascade)
+  to   Conversation @relation("AgentHandoffTo", fields: [toConversationId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, createdAt])
+  @@index([fromConversationId, createdAt])
+  @@index([toConversationId, createdAt])
+  @@map("agent_handoff")
 }
 
 // Something an agent raised for the user: the "Needs you" inbox. Raised by

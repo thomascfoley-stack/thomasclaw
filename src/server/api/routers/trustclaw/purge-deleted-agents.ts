@@ -1,6 +1,7 @@
 import { db } from "~/server/clients/db";
 import { cancelScheduledFire } from "~/server/clients/qstash";
 import { agentPurgeCutoff } from "./agent/agent-lifecycle";
+import { forgetAgentProfile } from "./agent/agent-profile-service";
 
 const PURGE_BATCH = 50;
 
@@ -57,7 +58,12 @@ export async function purgeDeletedAgents(
         });
         return true;
       });
-      if (gone) purged++;
+      if (gone) {
+        purged++;
+        // Its profile text lives in HydraDB (the bookkeeping row and its
+        // handoffs cascaded with the chat).
+        void forgetAgentProfile(agent.instanceId, agent.id);
+      }
     } catch (error) {
       console.error(
         `[agents/purge] agent ${agent.id} failed:`,

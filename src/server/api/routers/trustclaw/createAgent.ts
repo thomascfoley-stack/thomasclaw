@@ -8,6 +8,7 @@ import {
   formatAgentLook,
   parseAgentLook,
 } from "./agent/agent-identity";
+import { scheduleAgentProfileRefresh } from "./agent/agent-profile-service";
 import { setAgentHeartbeat, syncHeartbeatFire } from "./agent-heartbeat";
 import { createAgentInput } from "./createAgent.schema";
 import { ensureTeamJobs } from "~/server/agents/jobs";
@@ -84,5 +85,7 @@ export const createAgent = protectedProcedure
       title: `Created the agent ${agentLabel(input.name, input.role)}`,
       text: input.instructions,
     });
+    // Its profile, so other agents know what it is for from the start.
+    scheduleAgentProfileRefresh(instance.id, agent.id);
     return agent;
   });
