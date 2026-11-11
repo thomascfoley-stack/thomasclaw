@@ -19,8 +19,13 @@ import {
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
 import { formatCronDate, formatCronExpression } from "~/lib/cron-format";
+import { isOpenHandoff } from "~/server/api/routers/trustclaw/agent/handoff/handoff-status";
 import { ScheduleJobRow } from "../chat/assistant-message/schedule-job-row";
 import { AgentActivity } from "./agent-activity";
+import { AgentHandoffRow } from "./agent-handoff-row";
+import { AgentProfileSection } from "./agent-profile-section";
+
+const HANDOFF_POLL_MS = 5000;
 
 interface AgentWorkSheetProps {
   conversationId: string;
@@ -28,8 +33,9 @@ interface AgentWorkSheetProps {
   openFlags: number;
 }
 
-// One agent's work: its heartbeat, what it flagged for you, its jobs, and
-// what it did lately.
+// One agent's work: its profile, its heartbeat, what it flagged for you, its
+// jobs, the work it handed to other agents or took from them, and what it
+// did lately.
 export function AgentWorkSheet({
   conversationId,
   name,
@@ -37,7 +43,18 @@ export function AgentWorkSheet({
 }: AgentWorkSheetProps) {
   const utils = trpc.useUtils();
   const { data, isLoading, error, refetch } =
-    trpc.trustclaw.getAgentWork.useQuery({ conversationId });
+    trpc.trustclaw.getAgentWork.useQuery(
+      { conversationId },
+      {
+        // A handoff in flight changes on its own: keep its status live.
+        refetchInterval: (query) =>
+          query.state.data?.handoffs.some((handoff) =>
+            isOpenHandoff(handoff.status),
+          )
+            ? HANDOFF_POLL_MS
+            : false,
+      },
+    );
   const refresh = () => {
     void utils.trustclaw.getAgentWork.invalidate();
     void utils.trustclaw.getAgentActivity.invalidate();
@@ -71,8 +88,9 @@ export function AgentWorkSheet({
         <SheetHeader>
           <SheetTitle>{name}&apos;s work</SheetTitle>
           <SheetDescription>
-            Its heartbeat, what it needs from you, the jobs it runs, and
-            what it did lately.
+            What it is for, its heartbeat, what it needs from you, the jobs it
+            runs, the work it shares with your other agents, and what it did
+            lately.
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-6">
@@ -94,6 +112,10 @@ export function AgentWorkSheet({
             </div>
           ) : (
             <>
+              <AgentProfileSection
+                conversationId={conversationId}
+                name={name}
+              />
               <section className="border-border flex items-start gap-3 rounded-xl border p-3">
                 <HeartPulse
                   className={
@@ -199,6 +221,24 @@ export function AgentWorkSheet({
                       <ScheduleJobRow key={job.jobId} job={job} compact />
                     ))}
                   </div>
+                )}
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-muted-foreground text-xs font-medium">
+                  Handoffs
+                </h3>
+                {data.handoffs.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">
+                    No handoffs yet. Ask {name} to hand a piece of work to
+                    another agent, or another agent to hand work to {name}.
+                  </p>
+                ) : (
+                  <ul className="divide-border divide-y">
+                    {data.handoffs.map((handoff) => (
+                      <AgentHandoffRow key={handoff.id} handoff={handoff} />
+                    ))}
+                  </ul>
                 )}
               </section>
 
