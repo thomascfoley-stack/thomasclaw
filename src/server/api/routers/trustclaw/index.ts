@@ -35,6 +35,7 @@ import { createConversation } from "./createConversation";
 import { setActiveConversation } from "./setActiveConversation";
 import { createAgent } from "./createAgent";
 import { updateAgent } from "./updateAgent";
+import { reorderAgents } from "./reorderAgents";
 import { getAgentWork } from "./getAgentWork";
 import { getNeedsYou } from "./getNeedsYou";
 import { resolveAgentFlag } from "./resolveAgentFlag";
@@ -119,6 +120,7 @@ export const trustclawRouter = router({
   createGroupConversation,
   createAgent,
   updateAgent,
+  reorderAgents,
   getAgentWork,
   getNeedsYou,
   resolveAgentFlag,

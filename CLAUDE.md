@@ -458,6 +458,8 @@ Agent chat streams through a dedicated Route Handler at `app/api/chat/route.ts` 
 
 Everything else (queries, mutations) stays on tRPC. Do not add tRPC subscriptions for streaming - the Route Handler pattern above is the house pattern.
 
+**Agent order:** the Agents list in the sidebar is in the user's own order (`Conversation.agentOrder`, saved by `reorderAgents`; `agents/agent-order.ts`, `agent-roster-row.tsx`). A mouse drags the row, touch drags the grip so the list still scrolls, Alt+Up/Down moves it by keyboard, and an agent never placed sorts after the placed ones by name.
+
 ### Database (Prisma)
 
 The local tRPC backend uses Prisma with Neon PostgreSQL. The pgvector `composio_claw_memory` table and its HNSW index are legacy (memory moved to HydraDB) - don't add new vector features on it.
