@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   saveRoomDecision: vi.fn(),
   refreshAgentProfile: vi.fn(),
   recordTurn: vi.fn(),
+  messageCreate: vi.fn(),
   agentConfig: null as null | {
     onFinish: (result: {
       totalUsage: object;
@@ -44,7 +45,7 @@ vi.mock("~/server/clients/db", () => ({
     },
     personality: { findUnique: vi.fn().mockResolvedValue(null) },
     message: {
-      create: vi.fn().mockResolvedValue({ id: "m1" }),
+      create: mocks.messageCreate,
       update: vi.fn().mockResolvedValue({}),
     },
   },
@@ -125,7 +126,12 @@ import { prepareAgentRun } from "./setup";
 
 type ToolOptions = {
   delegate?: boolean;
-  agents?: { conversationId: string; name: string; remember?: boolean } | null;
+  agents?: {
+    conversationId: string;
+    name: string;
+    remember?: boolean;
+    room?: boolean;
+  } | null;
 };
 type PromptParams = {
   canDelegate?: boolean;
@@ -192,6 +198,7 @@ beforeEach(() => {
   mocks.saveRoomDecision.mockReset();
   mocks.refreshAgentProfile.mockReset();
   mocks.recordTurn.mockReset();
+  mocks.messageCreate.mockReset().mockResolvedValue({ id: "m1" });
   mocks.agentConfig = null;
 });
 
@@ -209,6 +216,7 @@ describe("prepareAgentRun: delegation", () => {
       conversationId: "c1",
       name: "Finance",
       remember: true,
+      room: false,
     });
     expect(prompt.canDelegate).toBe(true);
     expect(prompt.handoffFrom).toBeNull();
@@ -245,6 +253,41 @@ describe("prepareAgentRun: delegation", () => {
     const { tools, prompt } = await prepare();
     expect(tools.delegate).toBe(false);
     expect(prompt.canDelegate).toBe(false);
+  });
+});
+
+describe("prepareAgentRun: a room's asks stay in the room", () => {
+  const storedTypes = () =>
+    mocks.messageCreate.mock.calls.map(
+      (call) =>
+        (call[0] as { data: { role: string; messageType?: string } }).data,
+    );
+
+  it("tells ask_agent when the asking chat is a room", async () => {
+    mocks.conversationFindFirst.mockResolvedValue({
+      ...conversation,
+      id: "croom",
+      title: "Launch",
+      isAgent: false,
+      memberIds: ["c1", "c2"],
+    });
+    const { tools } = await prepare({ conversationId: "croom" });
+    expect(tools.agents).toMatchObject({ name: "Launch", room: true });
+  });
+
+  it("stores a room's ask and the member's answer hidden in the member's thread", async () => {
+    await prepare({ consult: { from: "Launch", hidden: true } });
+    expect(storedTypes()).toMatchObject([
+      { role: "user", messageType: "hidden" },
+      { role: "assistant", messageType: "hidden" },
+    ]);
+  });
+
+  it("keeps an ask from another agent visible in the thread", async () => {
+    await prepare({ consult: { from: "Atlas" } });
+    const rows = storedTypes();
+    expect(rows.map((row) => row.role)).toEqual(["user", "assistant"]);
+    expect(rows.some((row) => "messageType" in row)).toBe(false);
   });
 });
 
