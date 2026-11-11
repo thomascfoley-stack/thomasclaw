@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   publishSelfPost: vi.fn().mockResolvedValue(false),
   fetch: vi.fn(),
   messageUpdateMany: vi.fn(),
+  messageFindMany: vi.fn(),
   messageFindUnique: vi.fn(),
   messageUpdate: vi.fn(),
   conversationFindFirst: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock("~/server/clients/db", () => ({
     },
     message: {
       updateMany: mocks.messageUpdateMany,
+      findMany: mocks.messageFindMany,
       findUnique: mocks.messageFindUnique,
       update: mocks.messageUpdate,
     },
@@ -628,6 +630,44 @@ describe("an agent's job that fails", () => {
     mocks.runFindUnique.mockResolvedValue({ trigger: "schedule" });
     mocks.flagFindFirst.mockResolvedValue(null);
     mocks.flagCreate.mockResolvedValue({ id: "flag_1" });
+    mocks.messageFindMany.mockResolvedValue([]);
+  });
+
+  it("does not retry a run that already sent something, and says why", async () => {
+    mocks.jobFindUnique.mockResolvedValue(agentJob);
+    mocks.messageFindMany.mockResolvedValue([
+      {
+        content: [
+          {
+            type: "dynamic-tool",
+            toolName: "COMPOSIO_MULTI_EXECUTE_TOOL",
+            state: "output-available",
+            input: { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }] },
+          },
+        ],
+      },
+    ]);
+
+    await runSingleCronJob(params);
+
+    const write = jobWrite();
+    expect(write.data).toMatchObject({
+      retryAttempt: 0,
+      consecutiveFailures: 1,
+    });
+    const flag = mocks.flagCreate.mock.calls[0]![0] as {
+      data: { detail: string };
+    };
+    expect(flag.data.detail).toContain("already sent or changed something");
+  });
+
+  it("does not retry when its thread can't be read", async () => {
+    mocks.jobFindUnique.mockResolvedValue(agentJob);
+    mocks.messageFindMany.mockRejectedValue(new Error("db down"));
+
+    await runSingleCronJob(params);
+
+    expect(jobWrite().data).toMatchObject({ retryAttempt: 0 });
   });
 
   it("retries in a few minutes without counting toward auto-pause", async () => {
