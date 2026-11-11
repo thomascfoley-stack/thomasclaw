@@ -43,6 +43,7 @@ import { env } from "~/env";
 import { TerminalPane } from "../terminal/terminal-pane";
 import { cn } from "~/lib/utils";
 import { ChatGreeting } from "./chat-greeting";
+import { AgentHeader } from "../agents/agent-header";
 import { StarterCards } from "./starter-cards";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -635,6 +636,7 @@ export function ChatView({
           <div aria-live="polite" role="status" className="sr-only">
             {liveAnnouncement}
           </div>
+          <AgentHeader conversationId={conversationId} />
           <div
             className={cn(
               "relative min-h-0",
