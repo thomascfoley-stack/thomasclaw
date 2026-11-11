@@ -28,7 +28,7 @@ export function AgentReplyCard({ data, onOpenDetails }: AgentReplyCardProps) {
   });
 
   return (
-    <div className="border-border bg-card/60 w-full overflow-hidden rounded-2xl border">
+    <div className="border-border bg-card/60 w-full overflow-hidden rounded-lg border">
       <div className="flex items-center justify-between gap-2 px-3 pt-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className="bg-muted text-foreground flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full">

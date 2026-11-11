@@ -108,7 +108,7 @@ export function MemoryEntityPanel({
       )}
 
       <section className="space-y-2">
-        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-medium">
           Links ({formatCount(relations.length)})
         </h3>
         <ul className="divide-border divide-y">
@@ -184,7 +184,7 @@ export function MemoryEntityPanel({
       </section>
 
       <section className="space-y-2">
-        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-medium">
           Mentioned in
         </h3>
         <MemoryEntityMentions entity={node.label} bucketLabels={bucketLabels} />
