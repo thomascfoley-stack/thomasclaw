@@ -18,6 +18,7 @@ const DECOR: Partial<Record<Room["kind"], Item[]>> = {
     { sprite: "wall-clock", w: 1 },
   ],
   kitchen: [
+    { sprite: "kitchen-cabinet", w: 2 },
     { sprite: "kitchen-shelf", w: 2 },
     { sprite: "wall-clock", w: 1 },
   ],
@@ -41,7 +42,12 @@ export function wallDecor(
     const taken = new Set<number>();
     for (const f of world.furniture) {
       const onWall = f.kind === "window" && f.y === wy;
-      const tall = f.y === room.y && f.kind !== "rug" && f.kind !== "mat";
+      const tall =
+        f.y === room.y &&
+        f.kind !== "rug" &&
+        f.kind !== "mat" &&
+        f.kind !== "counter" &&
+        f.sprite !== "kitchen-kettle";
       if (!onWall && !tall) continue;
       for (let i = 0; i < f.w; i++) taken.add(f.x + i);
     }

@@ -3,7 +3,16 @@ import { characterLimb, characterOf, drawCharacter } from "./agent-sprites";
 import { drawSprite } from "./atlas";
 import { drawRoomba, type Pose } from "./sprites";
 import { drawCabinet, drawRack } from "./fixtures";
-import { couchLook, deskLook, drawDesk } from "./furniture-sprites";
+import {
+  couchLook,
+  deskLook,
+  drawDesk,
+  drawDeskChair,
+  furnitureSprite,
+  hidesWalkers,
+  isAnimated,
+} from "./furniture-sprites";
+import type { Phase } from "./world-light";
 import {
   drawStaff,
   PLAYER_LOOK,
@@ -17,7 +26,7 @@ import {
   type Pen,
   type RoomCounts,
 } from "./world-tiles";
-import type { Dir, World } from "./world-layout";
+import type { Dir, Furniture, World } from "./world-layout";
 import {
   EFFECT_MS,
   PLAYER_ID,
@@ -41,7 +50,9 @@ export type FrameInput = {
   // Wall-clock ms, the clock the sim stamps status effects with.
   now: number;
   motion: boolean;
-  night: boolean;
+  phase: Phase;
+  // The dark laid over the frame outside daytime, or null by day.
+  shade: HTMLCanvasElement | null;
   // A touch device: the prompt over the nearest bot says Tap, not Enter.
   touch: boolean;
   // Bots with an ask the viewer hasn't seen yet: they pulse.
@@ -105,6 +116,21 @@ function seatCovers(world: World): Map<string, Cover> {
   }
   coverCache.set(world, covers);
   return covers;
+}
+
+type Scene = { moving: Furniture[]; solid: Furniture[] };
+const sceneCache = new WeakMap<World, Scene>();
+
+// The furniture that animates, and the furniture someone can stand behind.
+function sceneOf(world: World): Scene {
+  const hit = sceneCache.get(world);
+  if (hit) return hit;
+  const scene = {
+    moving: world.furniture.filter(isAnimated),
+    solid: world.furniture.filter(hidesWalkers),
+  };
+  sceneCache.set(world, scene);
+  return scene;
 }
 
 // How far above its feet an actor's head ends: an owl is short, a person
@@ -551,6 +577,37 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.drawImage(f.staticLayer, 0, 0);
 
+  const lampsOn = f.phase !== "day";
+  const dark = f.phase === "night";
+  const scene = sceneOf(world);
+  const roomAt = (item: Furniture) =>
+    world.rooms[world.roomOf[item.y * world.cols + item.x] ?? -1];
+  const litDesks = new Set<string>();
+  // Any piece of furniture as it looks right now: its screen lit, its
+  // drawer open, its animation on the current frame.
+  const drawLive = (item: Furniture) => {
+    if (item.kind === "desk") {
+      const lit = litDesks.has(`${item.x},${item.y}`);
+      drawDesk(ctx, s, item.x, item.y, lit, lampsOn);
+      drawDeskChair(ctx, s, item.x, item.y);
+      return;
+    }
+    if (item.kind === "cabinet" || item.kind === "rack") {
+      for (const st of world.stations.values()) {
+        if (st.x !== item.x || st.y !== item.y) continue;
+        const bot = f.bots.get(st.botId);
+        if (item.kind === "cabinet") {
+          drawCabinet(ctx, s, p, st.x * 16, st.y * 16, bot, t);
+        } else {
+          drawRack(ctx, s, p, st.x * 16, st.y * 16, bot, t);
+        }
+      }
+      return;
+    }
+    furnitureSprite(ctx, s, p, item, roomAt(item), lampsOn, t);
+  };
+  for (const item of scene.moving) drawLive(item);
+
   for (const st of world.stations.values()) {
     const bot = f.bots.get(st.botId);
     if (st.kind === "desk") {
@@ -570,11 +627,12 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
         const gx = (st.x + 1.4) * 16 * s;
         const gy = (st.y * 16 - 4) * s;
         const halo = ctx.createRadialGradient(gx, gy, 0, gx, gy, 24 * s);
-        halo.addColorStop(0, `rgba(${glow},${f.night ? 0.34 : 0.22})`);
+        halo.addColorStop(0, `rgba(${glow},${dark ? 0.34 : 0.22})`);
         halo.addColorStop(1, `rgba(${glow},0)`);
         ctx.fillStyle = halo;
         ctx.fillRect(gx - 24 * s, gy - 24 * s, 48 * s, 48 * s);
-        drawDesk(ctx, s, st.x, st.y, true);
+        litDesks.add(`${st.x},${st.y}`);
+        drawDesk(ctx, s, st.x, st.y, true, lampsOn);
       }
     } else if (st.kind === "cabinet") {
       drawCabinet(ctx, s, p, st.x * 16, st.y * 16, bot, t);
@@ -701,6 +759,33 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
         variant: cover.variant,
       });
     }
+    // Whatever stands south of this actor is in front of them: draw it
+    // again over the patch they cover.
+    if (a.place !== "nap") {
+      const feet = a.y;
+      let clipped = false;
+      for (const item of scene.solid) {
+        const bottom = (item.y + item.h) * 16;
+        if (bottom <= feet + 2 || item.y * 16 - 48 > feet) continue;
+        if (item.x * 16 - 4 > a.x + 9 || (item.x + item.w) * 16 + 4 < a.x - 9) {
+          continue;
+        }
+        if (!clipped) {
+          clipped = true;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(
+            Math.round((a.x - 10) * s),
+            Math.round((feet - 34) * s),
+            Math.round(20 * s),
+            Math.round(37 * s),
+          );
+          ctx.clip();
+        }
+        drawLive(item);
+      }
+      if (clipped) ctx.restore();
+    }
     if (greets && bot && pose !== "smoke" && !you.path.length) {
       const limb = character
         ? characterLimb(character)
@@ -730,6 +815,10 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     p(bx - 1, left.y - 10 - hop * 14, 3, 3, "#e7f25a");
     p(bx - 1, left.y - 10 - hop * 14, 3, 1, "#ffffff");
   }
+
+  // Outside daytime the dark falls over the room and everyone in it; the
+  // marks above stay bright.
+  if (f.shade) ctx.drawImage(f.shade, 0, 0);
 
   const tags: {
     a: Pick<Actor, "x" | "y">;

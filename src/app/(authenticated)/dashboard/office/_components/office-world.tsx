@@ -29,6 +29,7 @@ import {
 import { ReplayBar, type ReplayView } from "./replay-bar";
 import { StatusDot } from "./status-dot";
 import { renderWorld, type ReplayLine } from "./world-render";
+import { buildShade, phaseAt, type Phase } from "./world-light";
 import { drawStaticWorld } from "./world-tiles";
 import {
   buildWorld,
@@ -74,9 +75,8 @@ function uiFont(): string {
   return value ? `${value}, system-ui, sans-serif` : "system-ui, sans-serif";
 }
 
-function isNight(): boolean {
-  const hour = dayjs().hour();
-  return hour < 7 || hour >= 19;
+function phaseNow(): Phase {
+  return phaseAt(dayjs().hour());
 }
 
 function touchSpan(touches: TouchList) {
@@ -142,6 +142,8 @@ export function OfficeWorld({
     dpr: number;
     css: number;
     layer: HTMLCanvasElement;
+    // The dark laid over the frame outside daytime, lamps cut out of it.
+    shade: HTMLCanvasElement | null;
   } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const openedOnPlayer = useRef(false);
@@ -158,7 +160,8 @@ export function OfficeWorld({
   const [frame, setFrame] = useState({ w: 0, h: 0, max: 0 });
   const [zoomIndex, setZoomIndex] = useState(0);
   const [font, setFont] = useState("system-ui, sans-serif");
-  const [night, setNight] = useState(false);
+  const [phase, setPhase] = useState<Phase>("day");
+  const night = phase === "night";
   const [touch, setTouch] = useState(false);
   // The pixel art atlas: nothing can be drawn until it has loaded.
   const [art, setArt] = useState(false);
@@ -174,7 +177,7 @@ export function OfficeWorld({
     tipId: null as string | null,
     plaques: new Set<string>(),
     fresh: new Set<string>(),
-    night: false,
+    phase: "day" as Phase,
     touch: false,
   });
 
@@ -206,7 +209,7 @@ export function OfficeWorld({
     latest.current.plaques = plaques ?? new Set();
     latest.current.fresh = freshIds ?? new Set();
     latest.current.tipId = tipId;
-    latest.current.night = night;
+    latest.current.phase = phase;
     latest.current.touch = touch;
   });
 
@@ -278,9 +281,9 @@ export function OfficeWorld({
       () => setArt(true),
       () => setArt(false),
     );
-    setNight(isNight());
+    setPhase(phaseNow());
     setTouch(window.matchMedia("(pointer: coarse)").matches);
-    const id = window.setInterval(() => setNight(isNight()), 10 * 60 * 1000);
+    const id = window.setInterval(() => setPhase(phaseNow()), 10 * 60 * 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -324,8 +327,14 @@ export function OfficeWorld({
     const ctx = layer.getContext("2d");
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
-    drawStaticWorld(ctx, world, s, night);
-    view.current = { s, dpr, css: cssScale, layer };
+    drawStaticWorld(ctx, world, s, phase);
+    view.current = {
+      s,
+      dpr,
+      css: cssScale,
+      layer,
+      shade: buildShade(world, s, width, height, phase),
+    };
     const scroller = scrollRef.current;
     if (!scroller) return;
     // A zoom keeps the point under the cursor (or the middle of the frame)
@@ -346,7 +355,7 @@ export function OfficeWorld({
       openedOnPlayer.current = true;
       centerOn(sim.player.x, sim.player.y, false);
     }
-  }, [world, sim, cssScale, night, mapW, mapH, centerOn, art]);
+  }, [world, sim, cssScale, phase, mapW, mapH, centerOn, art]);
 
   // Where a bot is on the map right now: its avatar, else its station.
   const spotOf = useCallback(
@@ -443,12 +452,13 @@ export function OfficeWorld({
           world,
           sim,
           staticLayer: v.layer,
+          shade: v.shade,
           s: v.s,
           dpr: v.dpr,
           t,
           now,
           motion: sim.motion,
-          night: l.night,
+          phase: l.phase,
           touch: l.touch,
           fresh: l.fresh,
           bots: l.bots,

@@ -2,7 +2,7 @@ import { hashString } from "./office-model";
 import { drawSprite, varietyFrame } from "./atlas";
 import { furnitureSprite } from "./furniture-sprites";
 import { wallDecor } from "./wall-decor";
-import { nightfall, wallShadows, windowLight } from "./world-light";
+import { wallShadows, windowLight, type Phase } from "./world-light";
 import {
   CELL_FENCE,
   CELL_FLOOR,
@@ -91,6 +91,14 @@ function fencePost(p: Pen, world: World, cx: number, cy: number) {
   }
 }
 
+// The sky behind a window's glass, top and bottom, by time of day.
+const SKY: Record<Phase, [string, string]> = {
+  day: ["#8fcbf2", "#c4e4f8"],
+  dusk: ["#5a4f9a", "#f0a070"],
+  night: ["#141a3c", "#1f2a5a"],
+  dawn: ["#6f86c9", "#f6c3a2"],
+};
+
 // The art draws a back wall as a face two tiles tall under a cap, and
 // every other wall as its cap alone. A wall cell is the bottom of a face
 // when floor lies south of it and wall stands behind it.
@@ -115,7 +123,7 @@ function drawWalls(
   p: Pen,
   world: World,
   s: number,
-  night: boolean,
+  phase: Phase,
 ) {
   const { faceBottom, cap } = wallShape(world);
   const windows = new Set<number>();
@@ -141,8 +149,9 @@ function drawWalls(
       const outside = world.floor[(cy + 1) * world.cols + cx] === "grass";
       const style = outside ? "wall-brick" : "wall-plaster";
       if (windows.has(cy * world.cols + cx)) {
-        p(x, y - 13, TILE, 22, night ? "#1b2447" : "#8fcbf2");
-        if (!night) p(x, y - 2, TILE, 8, "#c4e4f8");
+        const [sky, low] = SKY[phase];
+        p(x, y - 13, TILE, 22, sky);
+        p(x, y - 2, TILE, 8, low);
         drawSprite(ctx, s, `${style}-window`, x, y);
       } else {
         drawSprite(ctx, s, `${style}-face`, x, y, {
@@ -391,9 +400,10 @@ export function drawStaticWorld(
   ctx: CanvasRenderingContext2D,
   world: World,
   s: number,
-  night: boolean,
+  phase: Phase,
 ) {
   const p = penFor(ctx, s);
+  const lampsOn = phase !== "day";
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   for (let cy = 0; cy < world.rows; cy++) {
     for (let cx = 0; cx < world.cols; cx++) {
@@ -419,7 +429,7 @@ export function drawStaticWorld(
   }
   yardGround(ctx, world, s);
   courtLines(p, world);
-  drawWalls(ctx, p, world, s, night);
+  drawWalls(ctx, p, world, s, phase);
   for (let cy = 0; cy < world.rows; cy++) {
     for (let cx = 0; cx < world.cols; cx++) {
       if (world.cell[cy * world.cols + cx] === CELL_FENCE) {
@@ -428,7 +438,7 @@ export function drawStaticWorld(
     }
   }
   wallShadows(p, world);
-  windowLight(ctx, world, s, night);
+  windowLight(ctx, world, s, phase);
   wallDecor(ctx, world, s);
   const floorLayer = (f: Furniture) =>
     f.kind === "rug" || f.kind === "mat" ? -1 : 0;
@@ -437,8 +447,6 @@ export function drawStaticWorld(
   );
   for (const f of ordered) {
     const roomIndex = world.roomOf[f.y * world.cols + f.x] ?? -1;
-    furnitureSprite(ctx, s, p, f, world.rooms[roomIndex]);
+    furnitureSprite(ctx, s, p, f, world.rooms[roomIndex], lampsOn);
   }
-  // The frame draws lit screens and desk lamps over the dark.
-  if (night) nightfall(ctx, world, s);
 }
