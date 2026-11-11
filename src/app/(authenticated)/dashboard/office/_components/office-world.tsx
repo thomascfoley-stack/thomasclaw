@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import dayjs from "~/lib/dayjs";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { prefersReducedMotion, subscribeFrame } from "./animation-loop";
+import { BotFace } from "./bot-face";
 import { FindBot } from "./find-bot";
 import { groupBots } from "./group-bots";
 import { OfficeLegend } from "./office-legend";
@@ -60,7 +61,7 @@ const DRAG_THRESHOLD = 5;
 const TIP_W = 224;
 const HEAR_RANGE = 46;
 const HINT_KEY = "office:hint-seen";
-const TIP_H = 116;
+const TIP_H = 132;
 const ZOOM_GAP_MS = 160;
 const IDLE_FRAME_MS = 66;
 const STILL_FRAME_MS = 500;
@@ -89,8 +90,9 @@ function touchSpan(touches: TouchList) {
 }
 
 // The office as a walkable 16-bit map, Gather style: every agent is an
-// avatar in its team's room or out on a break, scheduled tasks are file
-// cabinets, sources are data racks, and "You" can walk up to anything.
+// avatar in its team's room or out on a break (the user's own agents as
+// their owls), scheduled tasks are file cabinets, sources are data racks,
+// and "You" can walk up to anything.
 // The whole office fits the frame; zoom in to walk around.
 export function OfficeWorld({
   bots,
@@ -815,7 +817,17 @@ export function OfficeWorld({
             role="tooltip"
             className="bg-popover text-popover-foreground pointer-events-none invisible absolute z-10 w-56 -translate-x-1/2 -translate-y-full rounded-lg border p-2.5 text-xs shadow-lg"
           >
-            <div className="font-semibold break-words">{tipBot.name}</div>
+            <div className="flex items-center gap-2">
+              <BotFace bot={tipBot} size={26} />
+              <div className="min-w-0">
+                <div className="font-semibold break-words">{tipBot.name}</div>
+                {tipBot.look && tipBot.role && (
+                  <div className="text-muted-foreground truncate">
+                    {tipBot.role}
+                  </div>
+                )}
+              </div>
+            </div>
             <div className="text-muted-foreground mt-0.5 flex items-center gap-1.5">
               <StatusDot status={tipBot.status} />
               {STATUS_LONG[tipBot.status]}

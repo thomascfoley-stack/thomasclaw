@@ -19,7 +19,7 @@ export type AvatarSpec = {
 };
 
 export type Pose = SpotPose | "walk" | "idle";
-type Rect = [number, number, number, number, string];
+export type Rect = [number, number, number, number, string];
 
 const OUTLINE = "#1d1626";
 const SKINS = [
@@ -223,7 +223,7 @@ function head(spec: AvatarSpec, dir: Dir, sleeping: boolean): Rect[] {
   return out;
 }
 
-function mirror(rects: Rect[]): Rect[] {
+export function mirror(rects: Rect[]): Rect[] {
   return rects.map(([x, y, w, h, c]) => [12 - x - w, y, w, h, c]);
 }
 
@@ -269,7 +269,7 @@ function body(spec: AvatarSpec, dir: Dir, frame: number): Rect[] {
   return out;
 }
 
-function draw(
+export function drawRects(
   ctx: CanvasRenderingContext2D,
   s: number,
   ox: number,
@@ -296,6 +296,73 @@ function draw(
   }
 }
 
+// The soft shadow under anyone standing at (fx, fy).
+export function groundShadow(
+  ctx: CanvasRenderingContext2D,
+  s: number,
+  fx: number,
+  fy: number,
+) {
+  ctx.fillStyle = "rgba(20,12,30,.28)";
+  ctx.fillRect(
+    Math.round((fx - 5) * s),
+    Math.round((fy - 1) * s),
+    Math.round(10 * s),
+    Math.round(2 * s),
+  );
+}
+
+// The chair or couch back drawn over whoever sits facing away.
+export function chairBack(back: string): Rect[] {
+  return [
+    [1, 11, 10, 5, back],
+    [1, 11, 10, 1, shade(back, 35)],
+    [2, 16, 1, 1, shade(back, -30)],
+    [9, 16, 1, 1, shade(back, -30)],
+  ];
+}
+
+// What a hand holds on a break, drawn on the left (mirror it for someone
+// facing right): a cigarette at the dumpster, a racket on the court.
+export function handProps(
+  pose: Pose,
+  t: number,
+  sleeve: string,
+  hand: string,
+): Rect[] {
+  if (pose === "smoke") {
+    const drag = Math.floor(t / 1400) % 3 === 0;
+    return drag
+      ? [
+          [0, 9, 2, 1, sleeve],
+          [-1, 7, 1, 2, hand],
+          [-1, 6, 1, 1, "#f4f1ea"],
+          [-1, 5, 1, 1, "#ff8a3d"],
+        ]
+      : [
+          [0, 9, 1, 4, sleeve],
+          [0, 13, 1, 1, hand],
+          [-1, 13, 1, 1, "#f4f1ea"],
+          [-2, 13, 1, 1, "#ff8a3d"],
+        ];
+  }
+  if (pose === "tennis") {
+    const up = Math.floor(t / 380) % 2 === 0;
+    return up
+      ? [
+          [-1, 6, 1, 5, "#c2a06a"],
+          [-3, 1, 4, 5, "#f7f4ee"],
+          [-2, 2, 2, 3, "#9ad06a"],
+        ]
+      : [
+          [-2, 11, 4, 1, "#c2a06a"],
+          [-5, 9, 4, 5, "#f7f4ee"],
+          [-4, 10, 2, 3, "#9ad06a"],
+        ];
+  }
+  return [];
+}
+
 export type AvatarState = {
   dir: Dir;
   frame: number;
@@ -320,13 +387,7 @@ export function drawAvatar(
     drawSleeper(ctx, s, spec, fx, fy, st.t);
     return;
   }
-  ctx.fillStyle = "rgba(20,12,30,.28)";
-  ctx.fillRect(
-    Math.round((fx - 5) * s),
-    Math.round((fy - 1) * s),
-    Math.round(10 * s),
-    Math.round(2 * s),
-  );
+  groundShadow(ctx, s, fx, fy);
   if (st.pose === "sit" && st.dir === "up") {
     const typing = st.status === "working";
     const tick = Math.floor(st.t / 140) % 2;
@@ -357,14 +418,8 @@ export function drawAvatar(
         [10, rh - 1, 1, 1, spec.skin],
       );
     }
-    draw(ctx, s, ox, oy + 1, rects);
-    const back = st.back ?? "#4a3f63";
-    draw(ctx, s, ox, oy + 1, [
-      [1, 11, 10, 5, back],
-      [1, 11, 10, 1, shade(back, 35)],
-      [2, 16, 1, 1, shade(back, -30)],
-      [9, 16, 1, 1, shade(back, -30)],
-    ]);
+    drawRects(ctx, s, ox, oy + 1, rects);
+    drawRects(ctx, s, ox, oy + 1, chairBack(st.back ?? "#4a3f63"));
     return;
   }
   if (st.pose === "sit") {
@@ -376,46 +431,16 @@ export function drawAvatar(
       [7, 16, 2, 1, spec.shoes],
       ...head(spec, "down", false),
     ];
-    draw(ctx, s, ox, oy, rects);
+    drawRects(ctx, s, ox, oy, rects);
     return;
   }
   const dir = st.dir;
   const frame = st.pose === "walk" ? st.frame : 0;
   const bob = st.pose === "walk" && frame !== 0 ? -1 : 0;
   const rects = [...body(spec, dir, frame), ...head(spec, dir, false)];
-  if (st.pose === "smoke") {
-    const drag = Math.floor(st.t / 1400) % 3 === 0;
-    const arm: Rect[] = drag
-      ? [
-          [0, 9, 2, 1, shade(spec.shirt, -25)],
-          [-1, 7, 1, 2, spec.skin],
-          [-1, 6, 1, 1, "#f4f1ea"],
-          [-1, 5, 1, 1, "#ff8a3d"],
-        ]
-      : [
-          [0, 9, 1, 4, shade(spec.shirt, -25)],
-          [0, 13, 1, 1, spec.skin],
-          [-1, 13, 1, 1, "#f4f1ea"],
-          [-2, 13, 1, 1, "#ff8a3d"],
-        ];
-    rects.push(...(dir === "right" ? mirror(arm) : arm));
-  }
-  if (st.pose === "tennis") {
-    const up = Math.floor(st.t / 380) % 2 === 0;
-    const racket: Rect[] = up
-      ? [
-          [-1, 6, 1, 5, "#c2a06a"],
-          [-3, 1, 4, 5, "#f7f4ee"],
-          [-2, 2, 2, 3, "#9ad06a"],
-        ]
-      : [
-          [-2, 11, 4, 1, "#c2a06a"],
-          [-5, 9, 4, 5, "#f7f4ee"],
-          [-4, 10, 2, 3, "#9ad06a"],
-        ];
-    rects.push(...(dir === "right" ? mirror(racket) : racket));
-  }
-  draw(ctx, s, ox, oy + bob, rects);
+  const props = handProps(st.pose, st.t, shade(spec.shirt, -25), spec.skin);
+  rects.push(...(dir === "right" ? mirror(props) : props));
+  drawRects(ctx, s, ox, oy + bob, rects);
 }
 
 function drawSleeper(
@@ -427,8 +452,8 @@ function drawSleeper(
   t: number,
 ) {
   const breathe = Math.sin(t / 500) > 0 ? 0 : 1;
-  draw(ctx, s, fx - 6, fy - 22, head(spec, "down", true));
-  draw(
+  drawRects(ctx, s, fx - 6, fy - 22, head(spec, "down", true));
+  drawRects(
     ctx,
     s,
     fx - 7,
@@ -453,11 +478,11 @@ export function drawPortrait(
   const s = ctx.canvas.width / 16;
   ctx.globalAlpha = away ? 0.45 : 1;
   if (sleeping) {
-    draw(ctx, s, 2, 6, head(spec, "down", true));
+    drawRects(ctx, s, 2, 6, head(spec, "down", true));
   } else {
     const blink = Math.floor(t / 180) % 24 === 0;
     const rects = [...body(spec, "down", 0), ...head(spec, "down", blink)];
-    draw(ctx, s, 2, 2 + (Math.floor(t / 600) % 2), rects);
+    drawRects(ctx, s, 2, 2 + (Math.floor(t / 600) % 2), rects);
   }
   ctx.globalAlpha = 1;
 }
@@ -484,7 +509,7 @@ export function drawRoomba(
     Math.round(12 * s),
     Math.round(2 * s),
   );
-  draw(ctx, s, x, y, rects, false);
+  drawRects(ctx, s, x, y, rects, false);
 }
 
 export function drawLive(ctx: CanvasRenderingContext2D, t: number) {

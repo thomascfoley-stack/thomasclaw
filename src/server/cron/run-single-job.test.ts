@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   messageUpdateMany: vi.fn(),
   messageFindUnique: vi.fn(),
   messageUpdate: vi.fn(),
+  conversationFindFirst: vi.fn(),
+  flagFindMany: vi.fn(),
 }));
 
 vi.mock("~/env", () => ({
@@ -39,6 +41,8 @@ vi.mock("~/server/clients/db", () => ({
       findUnique: mocks.messageFindUnique,
       update: mocks.messageUpdate,
     },
+    conversation: { findFirst: mocks.conversationFindFirst },
+    agentFlag: { findMany: mocks.flagFindMany },
     $transaction: mocks.transaction,
   },
 }));
@@ -141,6 +145,14 @@ beforeEach(() => {
   mocks.sendTelegramMessageChunked.mockResolvedValue(undefined);
   mocks.scheduleNextFire.mockResolvedValue(undefined);
   mocks.cancelScheduledFire.mockResolvedValue(undefined);
+  mocks.messageUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.flagFindMany.mockResolvedValue([]);
+  mocks.conversationFindFirst.mockResolvedValue({
+    id: "conv_lena",
+    title: "Lena",
+    agentRole: "EA",
+    agentInstructions: "Watch my inbox.",
+  });
 });
 
 afterEach(() => {
@@ -221,6 +233,95 @@ describe("runSingleCronJob", () => {
       "Here's the report.",
     );
     expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  describe("agent-owned jobs", () => {
+    const agentJob = { ...job, conversationId: "conv_lena" };
+    const heartbeat = { ...agentJob, kind: "agent_heartbeat" };
+    type Prepare = {
+      conversationId?: string;
+      dedicatedConversationTitle?: string;
+      heartbeat?: boolean;
+      userMessage: string;
+      userMessageType?: string;
+    };
+    const prepareArgs = () =>
+      (mocks.prepareAgentRun.mock.calls as Array<[Prepare]>)[0]![0];
+
+    it("runs an agent's task in the agent's own thread", async () => {
+      mocks.jobFindUnique.mockResolvedValue(agentJob);
+      mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+      await runSingleCronJob(params);
+
+      expect(mocks.conversationFindFirst.mock.calls[0]![0]).toMatchObject({
+        where: { id: "conv_lena", instanceId: "inst_1" },
+      });
+      expect(prepareArgs().conversationId).toBe("conv_lena");
+      expect(prepareArgs().dedicatedConversationTitle).toBeUndefined();
+      expect(prepareArgs().heartbeat).toBe(false);
+      expect(finalizedRunStatus()).toBe("succeeded");
+    });
+
+    it("fails a task whose agent is gone instead of running it elsewhere", async () => {
+      mocks.jobFindUnique.mockResolvedValue(agentJob);
+      mocks.conversationFindFirst.mockResolvedValue(null);
+
+      await runSingleCronJob(params);
+
+      expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+      expect(finalizedRunStatus()).toBe("failed");
+    });
+
+    it("runs a heartbeat as a hidden, write-held check that names open flags", async () => {
+      mocks.jobFindUnique.mockResolvedValue(heartbeat);
+      mocks.flagFindMany.mockResolvedValue([{ title: "Reply to DJ" }]);
+      mocks.generateSegment.mockResolvedValue({
+        ...segmentOutcome({ kind: "done" }),
+        text: "HEARTBEAT_OK",
+      });
+
+      await runSingleCronJob(params);
+
+      const args = prepareArgs();
+      expect(args.heartbeat).toBe(true);
+      expect(args.userMessageType).toBe("hidden");
+      expect(args.userMessage).toContain("<agent-heartbeat>");
+      expect(args.userMessage).toContain("Watch my inbox.");
+      expect(args.userMessage).toContain("Reply to DJ");
+    });
+
+    it("hides a quiet heartbeat's reply and never sends it to Telegram", async () => {
+      mocks.jobFindUnique.mockResolvedValue(heartbeat);
+      mocks.generateSegment.mockResolvedValue({
+        ...segmentOutcome({ kind: "done" }),
+        text: "HEARTBEAT_OK",
+      });
+
+      await runSingleCronJob(params);
+
+      expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+        where: { id: "msg_1" },
+        data: { messageType: "hidden" },
+      });
+      expect(mocks.sendTelegramMessageChunked).not.toHaveBeenCalled();
+      expect(finalizedRunStatus()).toBe("succeeded");
+    });
+
+    it("keeps a heartbeat's reply in the thread when it found something", async () => {
+      mocks.jobFindUnique.mockResolvedValue(heartbeat);
+      mocks.generateSegment.mockResolvedValue({
+        ...segmentOutcome({ kind: "done" }),
+        text: "Two emails need you. I flagged both.",
+      });
+
+      await runSingleCronJob(params);
+
+      expect(mocks.messageUpdateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { messageType: "hidden" } }),
+      );
+      expect(mocks.sendTelegramMessageChunked).not.toHaveBeenCalled();
+    });
   });
 
   it("hands a budget-cut run to the continue route and keeps the run open", async () => {

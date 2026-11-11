@@ -689,6 +689,31 @@ model Conversation {
   // and Telegram, which runs with the Assistant's restricted tool set.
   kind       String @default("chat")
 
+  // This chat as its own agent: its personality and memory bucket. NULL
+  // follows the instance's defaults; personalityId "none" means no
+  // personality here even when the default has one.
+  personalityId String?
+  memoryBucket  String?
+  // A group chat: the ids of the chats (agents) that answer in it. Empty
+  // for an ordinary chat.
+  memberIds     String[] @default([])
+
+  // A named, long-lived agent in the roster (docs: CLAUDE.md, "Agents").
+  // Chats that are neither an agent, a room (memberIds) nor the quick chat
+  // are History.
+  isAgent           Boolean @default(false)
+  // The one scratch thread for throwaway questions.
+  isQuick           Boolean @default(false)
+  agentRole         String?
+  // The agent's character in the roster: a palette key and a shape key.
+  agentColor        String?
+  agentShape        String?
+  // Standing instructions: what this agent is for and how it works.
+  agentInstructions String?
+  // Where the user put this agent in the roster. NULL (never placed) sorts
+  // after placed agents, by name.
+  agentOrder        Int?
+
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
   lastPersonalityId String?
@@ -713,9 +738,28 @@ model Conversation {
 
   instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   messages Message[]
+  flags    AgentFlag[]
 
   @@index([instanceId, lastMessageAt])
   @@map("composio_claw_conversation")
+}
+
+// Something an agent raised for the user: the "Needs you" inbox. Raised by
+// the flag_for_user tool, cleared when the user marks it done.
+model AgentFlag {
+  id             String    @id @default(cuid())
+  instanceId     String
+  conversationId String
+  title          String
+  detail         String?
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, resolvedAt])
+  @@index([conversationId])
+  @@map("agent_flag")
 }
 
 model Personality {
@@ -785,6 +829,10 @@ model CronJob {
   kind       String    @default("agent")
   // The space a space smoke break belongs to (docs/bot-office.md, Spaces).
   spaceId    String?
+  // The agent (chat) this job belongs to: it runs in that thread. Null runs
+  // in the shared "Scheduled tasks" thread. kind "agent_heartbeat" is an
+  // agent's own periodic check and always has one.
+  conversationId String?
   expression String
   prompt     String
   timezone   String    @default("UTC")
@@ -810,6 +858,7 @@ model CronJob {
 
   @@index([instanceId, nextRunAt])
   @@index([spaceId])
+  @@index([conversationId])
   @@map("composio_claw_cron_job")
 }
 

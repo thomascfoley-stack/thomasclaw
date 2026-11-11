@@ -8,6 +8,8 @@ import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
 import { isSdrUser } from "~/server/sdr/access";
 
+const SDR_IN_NAV = false;
+
 export default async function DashboardLayout({
   children,
 }: {
@@ -20,7 +22,9 @@ export default async function DashboardLayout({
     .getSession({ headers: await headers() })
     .catch(() => null);
   const canSeeRadar = isRadarUser(session?.user ?? null);
-  const canSeeSdr = isSdrUser(session?.user ?? null);
+  // The SDR isn't live yet, so the top bar doesn't show it. The page is
+  // still reachable at /dashboard/sdr for the accounts allowed to use it.
+  const canSeeSdr = SDR_IN_NAV && isSdrUser(session?.user ?? null);
 
   return (
     <TooltipProvider>

@@ -63,13 +63,20 @@ export async function runMemoryFlush(
 
     const model = await resolveAgentModel(instanceId, anthropicModel);
 
-    // Memory is shared across all sessions (instance-scoped), so the flush
-    // writes to the instance's active bucket regardless of conversation.
-    const instanceForBucket = await db.composioClawInstance.findUnique({
-      where: { id: instanceId },
-      select: { activeMemoryBucket: true },
-    });
-    const activeBucket = instanceForBucket?.activeMemoryBucket;
+    // The flush writes to this chat's own bucket, or the instance default
+    // when the chat doesn't set one.
+    const [instanceForBucket, chatForBucket] = await Promise.all([
+      db.composioClawInstance.findUnique({
+        where: { id: instanceId },
+        select: { activeMemoryBucket: true },
+      }),
+      db.conversation.findUnique({
+        where: { id: conversationId },
+        select: { memoryBucket: true },
+      }),
+    ]);
+    const activeBucket =
+      chatForBucket?.memoryBucket ?? instanceForBucket?.activeMemoryBucket;
 
     const memoryTools = {
       memory_save: createMemorySaveTool(instanceId, activeBucket),

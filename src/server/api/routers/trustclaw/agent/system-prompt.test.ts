@@ -225,6 +225,44 @@ describe("buildSystemPrompt", () => {
   });
 });
 
+describe("the voice check", () => {
+  it("restates the active personality last, after the tool and style rules", () => {
+    const prompt = buildSystemPrompt({
+      ...baseParams,
+      activePersonalityName: "Sherlock",
+    });
+    const check = prompt.indexOf("## Voice check: you write as Sherlock");
+    expect(check).toBeGreaterThan(prompt.indexOf("## Messaging Style"));
+    expect(check).toBeLessThan(prompt.indexOf("## Current Time"));
+    expect(prompt.slice(check)).not.toContain("## Composio Tool Router");
+    expect(prompt).toContain("leaves this chat under the user's name");
+  });
+
+  it("holds the house default voice too", () => {
+    const prompt = buildSystemPrompt({ ...baseParams, uncensored: true });
+    expect(prompt).toContain("## Voice check: you write as Unhinged");
+  });
+
+  it("is absent when no personality is active", () => {
+    expect(buildSystemPrompt(baseParams)).not.toContain("Voice check");
+  });
+
+  it("tells a named agent its voice comes from its personality", () => {
+    const named = buildSystemPrompt({
+      ...baseParams,
+      activePersonalityName: "Deadpan",
+      agent: { name: "Lena", role: "EA", instructions: "Watch my inbox." },
+    });
+    expect(named).toContain('How you sound is "Deadpan"');
+
+    const plain = buildSystemPrompt({
+      ...baseParams,
+      agent: { name: "Lena", role: "EA", instructions: "Watch my inbox." },
+    });
+    expect(plain).not.toContain("How you sound is");
+  });
+});
+
 describe("the company brain", () => {
   const companyRecall = {
     space: "HydraDB",
@@ -277,5 +315,45 @@ describe("the company brain", () => {
 
     const outsider = buildSystemPrompt({ ...baseParams, hydra: true });
     expect(outsider).not.toContain("company brain");
+  });
+
+  it("tells a named agent who it is, its instructions and how to reach the user", () => {
+    const prompt = buildSystemPrompt({
+      ...baseParams,
+      agent: { name: "Lena", role: "EA", instructions: "Watch my inbox." },
+    });
+    expect(prompt).toContain("You are Lena, EA");
+    expect(prompt).toContain("Watch my inbox.");
+    expect(prompt).toContain("flag_for_user");
+  });
+
+  describe("agents working together", () => {
+    it("tells a chat how to reach the other agents", () => {
+      const prompt = buildSystemPrompt({ ...baseParams, canAskAgents: true });
+      expect(prompt).toContain("ask_agent");
+      expect(prompt).not.toContain("This is a group chat");
+    });
+
+    it("names the members of a group chat and has it run the room", () => {
+      const prompt = buildSystemPrompt({
+        ...baseParams,
+        canAskAgents: true,
+        groupMembers: ["SDR", "Research"],
+      });
+      expect(prompt).toContain("This is a group chat");
+      expect(prompt).toContain('"SDR", "Research"');
+    });
+
+    it("tells a consulted agent it is answering another agent and cannot act", () => {
+      const prompt = buildSystemPrompt({
+        ...baseParams,
+        consultFrom: "Chief of staff",
+        canAskAgents: true,
+        groupMembers: ["SDR"],
+      });
+      expect(prompt).toContain('comes from "Chief of staff"');
+      expect(prompt).not.toContain("Working with the user's other agents");
+      expect(prompt).not.toContain("This is a group chat");
+    });
   });
 });

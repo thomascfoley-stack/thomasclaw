@@ -131,7 +131,7 @@ export type RoomTheme = {
 
 const FIXED_THEMES: [RegExp, RoomTheme][] = [
   [
-    /^chats$/i,
+    /^(agents|chats)$/i,
     { accent: "#8ebfff", floor: "#18202e", wall: "#10161f", rug: "#243247" },
   ],
   [

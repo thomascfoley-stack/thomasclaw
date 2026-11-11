@@ -106,7 +106,9 @@ export type Station = {
   stand: Pt;
 };
 
-export type Member = { id: string; kind: StationKind };
+// `owner` is the desk a fixture belongs to (an agent's own scheduled
+// task): it stands beside that desk instead of against the wall.
+export type Member = { id: string; kind: StationKind; owner?: string };
 export type TeamGroup = {
   team: string;
   source: "app" | "feed";
@@ -152,8 +154,14 @@ const FIXTURE_PITCH = 3;
 const MAX_STRETCH = 6;
 const STRETCHY = new Set<RoomKind>(["nap", "lounge", "kitchen"]);
 const MAX_BEDS = 8;
+const MAX_BAY_FIXTURES = 4;
+const BAY_GAP = 2;
+const BAY_ROW_W = 18;
 const TARGET_ASPECT = 1.7;
 const COUCH_BACK = "#8e3b46";
+
+// A desk with the fixtures that belong to it standing right beside it.
+type Bay = { desk: Member; fixtures: Member[]; w: number };
 
 type Plan = {
   kind: RoomKind;
@@ -163,18 +171,73 @@ type Plan = {
   group?: TeamGroup;
   c: number;
   fc: number;
+  desks: Member[];
+  // Fixtures against the wall: everything nobody in the room owns.
+  loose: Member[];
+  // Set when a desk in the room owns fixtures: rows of bays replace the
+  // plain desk grid.
+  bayRows: Bay[][] | null;
 };
 
+function bayRowWidth(row: Bay[]): number {
+  return row.reduce((n, b) => n + b.w, 0) + BAY_GAP * (row.length - 1);
+}
+
+// Splits a room's members into desks, the fixtures each desk owns (up to
+// four beside it) and the rest, and packs the bays into rows.
+function arrange(g: TeamGroup): Pick<Plan, "desks" | "loose" | "bayRows"> {
+  const desks = g.members.filter((m) => m.kind === "desk");
+  const deskIds = new Set(desks.map((m) => m.id));
+  const beside = new Map<string, Member[]>();
+  const loose: Member[] = [];
+  for (const m of g.members) {
+    if (m.kind === "desk") continue;
+    const owned =
+      m.owner !== undefined && deskIds.has(m.owner)
+        ? (beside.get(m.owner) ?? [])
+        : null;
+    if (m.owner === undefined || !owned || owned.length >= MAX_BAY_FIXTURES) {
+      loose.push(m);
+      continue;
+    }
+    owned.push(m);
+    beside.set(m.owner, owned);
+  }
+  if (beside.size === 0) return { desks, loose, bayRows: null };
+  const bayRows: Bay[][] = [];
+  let row: Bay[] = [];
+  let used = 0;
+  for (const desk of desks) {
+    const fixtures = beside.get(desk.id) ?? [];
+    const w = 2 + fixtures.length * 2;
+    if (row.length && used + BAY_GAP + w > BAY_ROW_W) {
+      bayRows.push(row);
+      row = [];
+      used = 0;
+    }
+    used += (row.length ? BAY_GAP : 0) + w;
+    row.push({ desk, fixtures, w });
+  }
+  if (row.length) bayRows.push(row);
+  return { desks, loose, bayRows };
+}
+
 // Desks sit in rows of up to four; cabinets and racks line up in rows of
-// their own above them, against the wall.
+// their own above them, against the wall. A fixture that belongs to a desk
+// in the room stands beside that desk instead.
 function teamPlan(g: TeamGroup): Plan {
-  const agents = g.members.filter((m) => m.kind === "desk").length;
-  const fixtures = g.members.length - agents;
+  const { desks, loose, bayRows } = arrange(g);
+  const agents = desks.length;
+  const fixtures = loose.length;
   const c = Math.min(PER_ROW, Math.max(1, agents));
-  const r = agents ? Math.ceil(agents / c) : 0;
+  const r = bayRows ? bayRows.length : agents ? Math.ceil(agents / c) : 0;
   const w = Math.max(
     9,
-    agents ? c * PITCH + 1 : 0,
+    bayRows
+      ? Math.max(...bayRows.map(bayRowWidth)) + 3
+      : agents
+        ? c * PITCH + 1
+        : 0,
     fixtures ? Math.min(fixtures, 5) * FIXTURE_PITCH + 1 : 0,
   );
   const fc = Math.max(1, Math.floor((w - 1) / FIXTURE_PITCH));
@@ -187,11 +250,24 @@ function teamPlan(g: TeamGroup): Plan {
     group: g,
     c,
     fc,
+    desks,
+    loose,
+    bayRows,
   };
 }
 
 function shared(kind: RoomKind, name: string, w: number): Plan {
-  return { kind, name, w, h: SHARED_H, c: 0, fc: 0 };
+  return {
+    kind,
+    name,
+    w,
+    h: SHARED_H,
+    c: 0,
+    fc: 0,
+    desks: [],
+    loose: [],
+    bayRows: null,
+  };
 }
 
 function spot(
@@ -220,7 +296,9 @@ export function layoutKeyOf(groups: TeamGroup[]): string {
       [
         g.team,
         g.source,
-        g.members.map((m) => `${m.kind}\u0003${m.id}`).join("\u0002"),
+        g.members
+          .map((m) => `${m.kind}\u0003${m.id}\u0003${m.owner ?? ""}`)
+          .join("\u0002"),
       ].join("\u0000"),
     )
     .join("\u0001");
@@ -235,10 +313,11 @@ export function groupsOfKey(key: string): TeamGroup[] {
       source: source === "feed" ? "feed" : "app",
       members: ids
         ? ids.split("\u0002").map((m) => {
-            const [kind = "desk", id = ""] = m.split("\u0003");
+            const [kind = "desk", id = "", owner = ""] = m.split("\u0003");
             return {
               id,
               kind: kind === "cabinet" || kind === "rack" ? kind : "desk",
+              ...(owner ? { owner } : {}),
             };
           })
         : [],
@@ -471,16 +550,8 @@ export function buildWorld(groups: TeamGroup[]): World {
         for (let wx = p.x + 2; wx < p.x + p.w - 2; wx += 5) {
           put({ kind: "window", x: wx, y: p.y - 1, w: 2, h: 1, solid: false });
         }
-        const fixtures = g.members.filter((m) => m.kind !== "desk");
-        const agents = g.members.filter((m) => m.kind === "desk");
-        const fixtureCols = Math.min(plan.fc, Math.max(1, fixtures.length));
-        const fixtureOffset = Math.floor(
-          (p.w - (fixtureCols * FIXTURE_PITCH + 1)) / 2,
-        );
-        fixtures.forEach((m, i) => {
-          const fx =
-            p.x + 1 + fixtureOffset + (i % fixtureCols) * FIXTURE_PITCH;
-          const fy = p.y + Math.floor(i / fixtureCols) * 2;
+        const fixtures = plan.loose;
+        const placeFixture = (m: Member, fx: number, fy: number) => {
           put({ kind: m.kind, x: fx, y: fy, w: 2, h: 1, solid: true, accent });
           stations.set(m.id, {
             botId: m.id,
@@ -491,12 +562,8 @@ export function buildWorld(groups: TeamGroup[]): World {
             seat: null,
             stand: { x: fx, y: fy + 1 },
           });
-        });
-        const deskTop = p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * 2;
-        const offset = Math.floor((p.w - (plan.c * PITCH + 1)) / 2);
-        agents.forEach((m, i) => {
-          const dx = p.x + 1 + offset + (i % plan.c) * PITCH;
-          const dy = deskTop + Math.floor(i / plan.c) * 3;
+        };
+        const placeDesk = (m: Member, dx: number, dy: number) => {
           put({ kind: "desk", x: dx, y: dy, w: 2, h: 1, solid: true, accent });
           stations.set(m.id, {
             botId: m.id,
@@ -515,7 +582,43 @@ export function buildWorld(groups: TeamGroup[]): World {
             ),
             stand: { x: dx + 1, y: dy + 1 },
           });
+        };
+        const fixtureCols = Math.min(plan.fc, Math.max(1, fixtures.length));
+        const fixtureOffset = Math.floor(
+          (p.w - (fixtureCols * FIXTURE_PITCH + 1)) / 2,
+        );
+        fixtures.forEach((m, i) => {
+          placeFixture(
+            m,
+            p.x + 1 + fixtureOffset + (i % fixtureCols) * FIXTURE_PITCH,
+            p.y + Math.floor(i / fixtureCols) * 2,
+          );
         });
+        const deskTop = p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * 2;
+        if (plan.bayRows) {
+          const rowW = Math.max(...plan.bayRows.map(bayRowWidth));
+          const offset = Math.floor((p.w - (rowW + 3)) / 2);
+          plan.bayRows.forEach((row, ri) => {
+            let bx = p.x + 1 + offset;
+            const dy = deskTop + ri * 3;
+            for (const bay of row) {
+              placeDesk(bay.desk, bx, dy);
+              bay.fixtures.forEach((m, i) =>
+                placeFixture(m, bx + 2 + i * 2, dy),
+              );
+              bx += bay.w + BAY_GAP;
+            }
+          });
+        } else {
+          const offset = Math.floor((p.w - (plan.c * PITCH + 1)) / 2);
+          plan.desks.forEach((m, i) => {
+            placeDesk(
+              m,
+              p.x + 1 + offset + (i % plan.c) * PITCH,
+              deskTop + Math.floor(i / plan.c) * 3,
+            );
+          });
+        }
         put({ kind: "plant", x: p.x, y: p.y, w: 1, h: 1, solid: true });
         put({
           kind: "plant",

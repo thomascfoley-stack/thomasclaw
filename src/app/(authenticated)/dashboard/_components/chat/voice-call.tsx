@@ -490,7 +490,10 @@ function CockpitBridge({
         JSON.parse(new TextDecoder().decode(msg.payload)),
       );
       if (result.success) {
-        onCockpitEvent({ ...result.data, id: result.data.id ?? result.data.name });
+        onCockpitEvent({
+          ...result.data,
+          id: result.data.id ?? result.data.name,
+        });
       }
     } catch {
       // ignore malformed (non-JSON) cockpit payloads

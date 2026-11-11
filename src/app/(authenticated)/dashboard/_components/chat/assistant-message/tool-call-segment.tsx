@@ -11,6 +11,8 @@ import { trpc } from "~/clients/trpc";
 import { DraftSendActions } from "./draft-send-actions";
 import { parseScheduleResult } from "../../tool-results/schedule/schema";
 import { ScheduleCard } from "./schedule-card";
+import { AgentReplyCard } from "./agent-reply-card";
+import { parseAgentReply } from "../../tool-results/agent-reply/schema";
 
 interface InlineConnectionAction {
   toolkit: string;
@@ -61,6 +63,7 @@ export function ToolCallSegment({
   const connectionActions = getInlineConnectionActions(toolCall);
   const createdDraftIds = getCreatedDraftIds(toolCall);
   const schedule = parseScheduleResult(toolCall);
+  const agentReply = parseAgentReply(toolCall);
 
   const allToolkits = connectionActions.map((a) => a.toolkit);
 
@@ -94,7 +97,9 @@ export function ToolCallSegment({
 
   return (
     <div className="my-2 space-y-2">
-      {schedule ? (
+      {agentReply ? (
+        <AgentReplyCard data={agentReply} onOpenDetails={handleClick} />
+      ) : schedule ? (
         <ScheduleCard data={schedule} onOpenDetails={handleClick} />
       ) : (
         <ToolInvocation toolCall={toolCall} onClick={handleClick} />

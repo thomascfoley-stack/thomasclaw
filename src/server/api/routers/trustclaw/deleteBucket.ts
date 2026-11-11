@@ -49,6 +49,11 @@ export const deleteBucket = protectedProcedure
             }),
           ]
         : []),
+      // Chats set to this bucket go back to following the default.
+      db.conversation.updateMany({
+        where: { instanceId: instance.id, memoryBucket: bucket.slug },
+        data: { memoryBucket: null },
+      }),
       db.memoryBucket.delete({ where: { id: bucket.id } }),
     ]);
     recordActivity(instance.id, {

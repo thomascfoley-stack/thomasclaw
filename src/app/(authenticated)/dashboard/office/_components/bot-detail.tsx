@@ -4,8 +4,12 @@ import { X } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
 import { BotActions } from "./bot-actions";
+import { BotFace } from "./bot-face";
 import { drawFixturePortrait } from "./fixtures";
+import { FlagDoneButton } from "./flag-done-button";
+import { HeartbeatLine } from "./heartbeat-line";
 import { SeatControls } from "./seat-controls";
 import { PixelCanvas } from "./pixel-canvas";
 import { avatarSpec, drawPortrait } from "./sprites";
@@ -22,7 +26,8 @@ import {
 } from "./office-model";
 
 // App bots that can sit in a space get the seat controls; the ones that
-// can't (chats, the Assistant, sources, the models) get the reason.
+// can't (the user's agents, sources, the models) get the
+// reason.
 function SeatSection({ bot, spaceId }: { bot: OfficeBot; spaceId?: string }) {
   const spaces = trpc.office.spaces.list.useQuery(undefined, {
     staleTime: 30_000,
@@ -92,38 +97,49 @@ export function BotDetail({
         ? "Source"
         : bot.source === "feed"
           ? (feedName ?? "Outside bot")
-          : "Agent";
+          : bot.look
+            ? "Your agent"
+            : "Agent";
+  // Only the bot's owner can clear what it flagged.
+  const canResolve = !space || space.owner.mine;
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-start gap-3">
         <div
-          className="flex size-[72px] shrink-0 items-end justify-center overflow-hidden rounded-xl"
+          className={cn(
+            "flex size-[72px] shrink-0 justify-center overflow-hidden rounded-xl",
+            bot.look ? "items-center" : "items-end",
+          )}
           style={{ background: theme.floor }}
         >
-          <PixelCanvas
-            width={96}
-            height={120}
-            draw={(ctx, t) => {
-              if (bot.kind === "schedule" || bot.kind === "source") {
-                drawFixturePortrait(
-                  ctx,
-                  bot.kind === "schedule" ? "cabinet" : "rack",
-                  bot,
-                  t,
-                );
-              } else {
-                drawPortrait(
-                  ctx,
-                  avatarSpec(bot.name),
-                  t,
-                  place === "nap",
-                  place === "away",
-                );
-              }
-            }}
-            className="h-[72px] w-[58px]"
-          />
+          {bot.look ? (
+            <BotFace bot={bot} size={50} />
+          ) : (
+            <PixelCanvas
+              width={96}
+              height={120}
+              draw={(ctx, t) => {
+                if (bot.kind === "schedule" || bot.kind === "source") {
+                  drawFixturePortrait(
+                    ctx,
+                    bot.kind === "schedule" ? "cabinet" : "rack",
+                    bot,
+                    t,
+                  );
+                } else {
+                  drawPortrait(
+                    ctx,
+                    avatarSpec(bot.name),
+                    t,
+                    place === "nap",
+                    place === "away",
+                  );
+                }
+              }}
+              className="h-[72px] w-[58px]"
+            />
+          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
@@ -202,6 +218,10 @@ export function BotDetail({
         <SeatSection bot={bot} spaceId={space?.id} />
       )}
 
+      {bot.heartbeat !== undefined && (
+        <HeartbeatLine heartbeat={bot.heartbeat} nowMs={nowMs} />
+      )}
+
       <Section title="Right now">
         <p className="bg-muted/60 rounded-lg px-3 py-2 text-sm leading-snug">
           {bot.currentTask ?? "Nothing reported."}
@@ -225,12 +245,22 @@ export function BotDetail({
           <ul className="flex flex-col gap-1.5">
             {waits.map((w, i) => (
               <li
-                key={`${w.since ?? ""}:${w.item}:${i}`}
+                key={w.flagId ?? `${w.since ?? ""}:${w.item}:${i}`}
                 className="border-primary bg-primary/10 rounded-lg border-l-2 py-1.5 pr-2 pl-3"
               >
-                <div className="text-sm leading-snug">{w.item}</div>
-                <div className="text-muted-foreground mt-0.5 text-[11px]">
-                  since {stamp(w.since)}
+                <div className="text-sm leading-snug break-words">{w.item}</div>
+                {w.detail && (
+                  <p className="text-muted-foreground mt-0.5 text-xs leading-snug break-words whitespace-pre-wrap">
+                    {w.detail}
+                  </p>
+                )}
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-muted-foreground text-[11px]">
+                    since {stamp(w.since)}
+                  </span>
+                  {w.flagId && canResolve && (
+                    <FlagDoneButton flagId={w.flagId} />
+                  )}
                 </div>
               </li>
             ))}
