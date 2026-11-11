@@ -33,6 +33,11 @@ export function segmentStopConditions(
 export const CONTINUE_PROMPT =
   "[Automatic continuation: your previous working segment hit the server's time limit and was checkpointed - everything above is the work you've done so far on the user's latest request. Pick up exactly where you left off. Don't restart, don't redo finished steps, and don't re-announce the plan. A tool result that came back empty may have been interrupted - check before repeating a write. When the whole task is done, give the user the final answer.]";
 
+// Opens the segment that follows a reply the user added to while it was
+// finishing: the addition is the last thing in the transcript.
+export const STEER_CONTINUE_PROMPT =
+  "[Automatic continuation: the user sent the message above while you were finishing your last reply, so you haven't dealt with it yet. Do that now, building on the work already done: extend or correct it, and don't repeat what you already said.]";
+
 export type SegmentEnd =
   // Finished, failed or stopped - nothing more to do.
   | { kind: "done" }

@@ -16,6 +16,7 @@ import {
 } from "~/server/api/routers/trustclaw/agent/run-registry";
 import {
   CONTINUE_PROMPT,
+  STEER_CONTINUE_PROMPT,
   MAX_RUN_SEGMENTS,
   segmentStopConditions,
 } from "~/server/api/routers/trustclaw/agent/run-segments";
@@ -37,6 +38,9 @@ const continueBody = z.object({
   // The handing-off segment's claim - only that segment can pass the run on.
   claimedAt: z.string().datetime(),
   segment: z.number().int().min(2).max(MAX_RUN_SEGMENTS),
+  // The previous segment finished its reply, but the user had added to the
+  // task meanwhile (see steer.ts): this segment answers the addition.
+  steer: z.boolean().optional(),
 });
 
 // Constant-time compare so the bearer check can't leak CRON_SECRET via timing.
@@ -107,6 +111,7 @@ export async function POST(request: Request) {
       runController: claim.controller,
       segment,
       invocationStartedAt,
+      steer: body.data.steer === true,
     }),
   );
   return Response.json({ continued: true }, { status: 202 });
@@ -120,6 +125,7 @@ async function runContinuationSegment(p: {
   runController: AbortController;
   segment: number;
   invocationStartedAt: number;
+  steer: boolean;
 }): Promise<void> {
   const streamId = crypto.randomUUID();
   let closeMcp: () => Promise<void> = () => Promise.resolve();
@@ -149,7 +155,7 @@ async function runContinuationSegment(p: {
 
     const prepared = await prepareAgentRun({
       instanceId: p.instanceId,
-      userMessage: CONTINUE_PROMPT,
+      userMessage: p.steer ? STEER_CONTINUE_PROMPT : CONTINUE_PROMPT,
       userMessageType: "hidden",
       source: "web",
       conversationId: p.conversationId,
