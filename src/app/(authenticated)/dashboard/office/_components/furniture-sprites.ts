@@ -1,4 +1,4 @@
-import { drawFrame, drawSprite, pick } from "./atlas";
+import { animFrame, drawFrame, drawSprite, pick } from "./atlas";
 import { TILE, type Furniture, type Room } from "./world-layout";
 import type { Pen } from "./world-tiles";
 
@@ -51,12 +51,16 @@ export function drawDesk(
   tx: number,
   ty: number,
   lit: boolean,
+  lampsOn = false,
 ) {
   const look = deskLook(tx, ty);
   const x = tx * TILE;
   const y = ty * TILE;
   drawSprite(ctx, s, "desk", x, y, { variant: look.wood, off: !lit });
-  drawSprite(ctx, s, look.item[0], x, y, { variant: look.item[1], off: !lit });
+  drawSprite(ctx, s, look.item[0], x, y, {
+    variant: look.item[1],
+    off: !lampsOn,
+  });
 }
 
 export function drawDeskChair(
@@ -70,12 +74,62 @@ export function drawDeskChair(
   });
 }
 
+// Water with a soft shore on every open side, lily pads, and the ducks
+// that bob on it.
+export function drawPond(
+  ctx: CanvasRenderingContext2D,
+  s: number,
+  f: Furniture,
+  t: number,
+) {
+  const flow = `flow-${Math.floor(t / 700) % 4}`;
+  for (let j = 0; j < f.h; j++) {
+    for (let i = 0; i < f.w; i++) {
+      const x = (f.x + i) * TILE;
+      const y = (f.y + j) * TILE;
+      drawSprite(ctx, s, "floor-water", x, y, { frame: flow });
+      const edges = [
+        j === 0 ? "n" : null,
+        j === f.h - 1 ? "s" : null,
+        i === f.w - 1 ? "e" : null,
+        i === 0 ? "w" : null,
+      ];
+      for (const frame of edges) {
+        if (frame) drawSprite(ctx, s, "fx-edge-water", x, y, { frame });
+      }
+    }
+  }
+  const pads: [number, number, string][] = [
+    [1, 0, "0"],
+    [f.w - 2, f.h - 1, "1"],
+    [0, f.h - 1, "0"],
+  ];
+  for (const [i, j, frame] of pads) {
+    drawSprite(ctx, s, "park-lilypads", (f.x + i) * TILE, (f.y + j) * TILE, {
+      frame,
+    });
+  }
+  const bob = `bob-${Math.floor(t / 500) % 3}`;
+  const drift = Math.sin(t / 4000) * 10;
+  drawSprite(
+    ctx,
+    s,
+    "park-ducks",
+    (f.x + f.w / 2 - 0.5) * TILE + drift,
+    (f.y + 1) * TILE,
+    { frame: bob },
+  );
+}
+
 export function furnitureSprite(
   ctx: CanvasRenderingContext2D,
   s: number,
   p: Pen,
   f: Furniture,
   room: Room | undefined,
+  lampsOn = false,
+  // Animated pieces play from this clock; the static layer draws frame 0.
+  t = 0,
 ) {
   const x = f.x * TILE;
   const y = f.y * TILE;
@@ -86,7 +140,7 @@ export function furnitureSprite(
     drawSprite(ctx, s, name, x + dx, y + dy, { variant });
   switch (f.kind) {
     case "desk":
-      drawDesk(ctx, s, f.x, f.y, false);
+      drawDesk(ctx, s, f.x, f.y, false, lampsOn);
       drawDeskChair(ctx, s, f.x, f.y);
       break;
     case "plant": {
@@ -104,7 +158,9 @@ export function furnitureSprite(
       sprite("break-couch-back", 0, 0, couchLook(f.x, f.y));
       break;
     case "tv":
-      drawSprite(ctx, s, "break-tv", x + (w - 32) / 2, y, { frame: "idle-0" });
+      drawSprite(ctx, s, "break-tv", x + (w - 32) / 2, y, {
+        frame: animFrame("break-tv", "idle", t / 2),
+      });
       break;
     case "rug":
       if (room?.kind === "nap") {
@@ -143,7 +199,9 @@ export function furnitureSprite(
       break;
     }
     case "coffee":
-      drawSprite(ctx, s, "kitchen-coffee", x, y, { frame: "steam-0" });
+      drawSprite(ctx, s, "kitchen-coffee", x, y, {
+        frame: animFrame("kitchen-coffee", "steam", t),
+      });
       break;
     case "fridge":
       sprite(
@@ -186,7 +244,9 @@ export function furnitureSprite(
       sprite("lobby-reception", 0, -TILE);
       break;
     case "cooler":
-      drawSprite(ctx, s, "kitchen-cooler", x, y, { frame: "bubble-0" });
+      drawSprite(ctx, s, "kitchen-cooler", x, y, {
+        frame: animFrame("kitchen-cooler", "bubble", t / 2),
+      });
       break;
     case "bookshelf":
       sprite("bookshelf", 0, 0, pick([undefined, "oak"], `shelf:${key}`));
@@ -215,9 +275,57 @@ export function furnitureSprite(
         p(x + bx + 3, y + by, 1, 1, "#e48f5f");
       }
       break;
+    case "prop":
+      if (f.sprite) {
+        drawSprite(ctx, s, f.sprite, x, y, {
+          variant: f.variant,
+          frame: f.anim ? animFrame(f.sprite, f.anim, t) : undefined,
+          off: !lampsOn,
+        });
+      }
+      break;
+    case "pond":
+      drawPond(ctx, s, f, t);
+      break;
     case "window":
     case "cabinet":
     case "rack":
       break;
   }
+}
+
+// Furniture that moves: the frame redraws these every tick.
+export function isAnimated(f: Furniture): boolean {
+  return (
+    f.kind === "tv" ||
+    f.kind === "coffee" ||
+    f.kind === "cooler" ||
+    f.kind === "pond" ||
+    (f.kind === "prop" && !!f.anim)
+  );
+}
+
+// Furniture a character can stand behind. Seats that face the viewer, beds
+// and anything flat on the floor never hide anyone.
+const FLAT = new Set<Furniture["kind"]>([
+  "rug",
+  "mat",
+  "flowers",
+  "butts",
+  "window",
+  "pond",
+  "bed",
+  "stool",
+  "bench",
+]);
+const OPEN_SEATS = new Set([
+  "lobby-couch",
+  "owner-bench",
+  "break-beanbag",
+  "park-reeds",
+]);
+
+export function hidesWalkers(f: Furniture): boolean {
+  if (FLAT.has(f.kind)) return false;
+  return !(f.kind === "prop" && f.sprite && OPEN_SEATS.has(f.sprite));
 }
