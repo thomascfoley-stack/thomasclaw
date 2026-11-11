@@ -47,6 +47,12 @@ import { SteerNote } from "./steer-note";
 import { AgentHeader } from "../agents/agent-header";
 import { StarterCards } from "./starter-cards";
 import { Spinner } from "~/components/ui/spinner";
+import { messageMeta } from "./message-metadata";
+import { MessageThreadLink } from "./threads/message-thread-link";
+import { ThreadPanel } from "./threads/thread-panel";
+import { ThreadsMenu } from "./threads/threads-menu";
+import { useThreadStore } from "./threads/thread-store";
+import { useStartThread } from "./threads/use-start-thread";
 
 // Code-split the LiveKit stack (livekit-client + @livekit/components-react is
 // >1MB of client JS): the chunk loads on the first call, not on every
@@ -100,6 +106,8 @@ interface ChatViewProps {
   // A run for this session is executing server-side (started before this view
   // mounted - e.g. user switched away and back).
   backgroundRunActive?: boolean;
+  // A thread shown beside its parent chat: just the messages and a composer.
+  compact?: boolean;
   historyPageCount: number;
   fetchOlderMessages: () => void;
   hasOlderMessages: boolean;
@@ -111,6 +119,7 @@ export function ChatView({
   streamId,
   conversationId,
   backgroundRunActive = false,
+  compact = false,
   historyPageCount,
   fetchOlderMessages,
   hasOlderMessages,
@@ -587,7 +596,34 @@ export function ChatView({
     groupRef: panelGroupRef,
     onLayoutChanged: onPanelLayoutChanged,
     applyStoredLayout,
-  } = usePersistedPanelLayout("trustclaw-panels-chat");
+  } = usePersistedPanelLayout(
+    compact ? "trustclaw-panels-thread" : "trustclaw-panels-chat",
+  );
+
+  // Threads that hang off this chat. One opens in the side panel, in the
+  // place of the activity pane; a thread has no threads of its own.
+  const openThread = useThreadStore((s) => s.open);
+  const showThread = useThreadStore((s) => s.openThread);
+  const closeThread = useThreadStore((s) => s.closeThread);
+  const takeThreadDraft = useThreadStore((s) => s.takeDraft);
+  const threadHere =
+    !compact && openThread?.parentId === conversationId ? openThread : null;
+  const { data: threadData } = trpc.trustclaw.getThreads.useQuery(
+    { conversationId },
+    { enabled: !compact, refetchInterval: threadHere ? 5000 : false },
+  );
+  const threadByMessage = useMemo(
+    () =>
+      new Map(
+        (threadData?.threads ?? [])
+          .filter((thread) => thread.rootMessageId)
+          .map((thread) => [thread.rootMessageId, thread]),
+      ),
+    [threadData],
+  );
+  const { start: startThread, pending: startingThread } =
+    useStartThread(conversationId);
+  const sidePanelOpen = !compact && (terminalOpen || !!threadHere);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
   const setMobileTerminalOpen = useTerminalStore(
     (s) => s.setMobileTerminalOpen,
@@ -608,10 +644,19 @@ export function ChatView({
   // mount-time layout apply ran while the panel was absent and its share was
   // dropped. Re-apply the stored layout once the panel has registered.
   useEffect(() => {
-    if (!terminalOpen) return;
+    if (!sidePanelOpen) return;
     const timer = setTimeout(() => applyStoredLayout(), 0);
     return () => clearTimeout(timer);
-  }, [terminalOpen, applyStoredLayout]);
+  }, [sidePanelOpen, applyStoredLayout]);
+
+  // A thread opened with "send in a new thread" starts with that message.
+  const sentDraft = useRef(false);
+  useEffect(() => {
+    if (!compact || sentDraft.current) return;
+    sentDraft.current = true;
+    const draft = takeThreadDraft(conversationId);
+    if (draft) handleSend(draft);
+  }, [compact, conversationId, takeThreadDraft, handleSend]);
 
   // Clear the overlay when a call ends - including a failed/aborted setup - so a
   // stale transcript / action feed doesn't linger into the next session.
@@ -659,16 +704,22 @@ export function ChatView({
           <div aria-live="polite" role="status" className="sr-only">
             {liveAnnouncement}
           </div>
-          <AgentHeader conversationId={conversationId} />
+          {!compact && <AgentHeader conversationId={conversationId} />}
           <div
             className={cn(
               "relative min-h-0",
               // A new chat centres the composer: greeting above it, starters
               // below. With messages, the list takes the room.
-              isEmpty ? "flex flex-[1.15] items-end justify-center" : "flex-1",
+              !isEmpty || compact
+                ? "flex-1"
+                : "flex flex-[1.15] items-end justify-center",
             )}
           >
-            {isEmpty ? (
+            {isEmpty && compact ? (
+              <p className="text-muted-foreground flex h-full items-end justify-center px-6 pb-6 text-center text-sm">
+                Nothing in this thread yet. What you send here stays here.
+              </p>
+            ) : isEmpty ? (
               <ChatGreeting conversationId={conversationId} />
             ) : (
               <div
@@ -743,6 +794,29 @@ export function ChatView({
                         />
                       )}
                     </ErrorBoundary>
+                    {!compact && messageMeta(message).createdAt && (
+                      <MessageThreadLink
+                        thread={threadByMessage.get(message.id)}
+                        active={
+                          !!threadHere &&
+                          threadHere.threadId ===
+                            threadByMessage.get(message.id)?.id
+                        }
+                        pending={startingThread}
+                        alignEnd={message.role === "user"}
+                        onOpen={() => {
+                          const thread = threadByMessage.get(message.id);
+                          if (thread) {
+                            showThread({
+                              parentId: conversationId,
+                              threadId: thread.id,
+                            });
+                          } else {
+                            void startThread({ messageId: message.id });
+                          }
+                        }}
+                      />
+                    )}
                   </div>
                 ))}
                 {pendingNotes.map((note) => (
@@ -799,6 +873,15 @@ export function ChatView({
             conversationId={conversationId}
             backgroundBusy={backgroundBusy}
             prefill={prefill}
+            compact={compact}
+            onStartThread={
+              compact ? undefined : (text) => void startThread({ draft: text })
+            }
+            contextSlot={
+              compact ? undefined : (
+                <ThreadsMenu conversationId={conversationId} />
+              )
+            }
             onSteer={handleSteer}
             voiceEnabled={voiceEnabled}
             voiceSpeaking={voiceSpeaking}
@@ -811,7 +894,7 @@ export function ChatView({
             onStopConversation={handleStopConversation}
             onToggleMute={handleToggleMute}
           />
-          {isEmpty && (
+          {isEmpty && !compact && (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <StarterCards prompts={samplePrompts} onPick={handleReuse} />
             </div>
@@ -829,7 +912,7 @@ export function ChatView({
         </div>
       </ResizablePanel>
 
-      {terminalOpen && (
+      {sidePanelOpen && (
         <>
           <ResizableHandle className="hidden md:flex" />
           <ResizablePanel
@@ -846,17 +929,44 @@ export function ChatView({
             className="border-border border-l"
             data-mobile-hidden=""
           >
-            <TerminalPane
-              messages={messages}
-              status={status}
-              onHide={() => setTerminalOpen(false)}
-              liveEvents={voiceEvents}
-            />
+            {threadHere ? (
+              <ThreadPanel
+                parentId={threadHere.parentId}
+                threadId={threadHere.threadId}
+                onClose={closeThread}
+              />
+            ) : (
+              <TerminalPane
+                messages={messages}
+                status={status}
+                onHide={() => setTerminalOpen(false)}
+                liveEvents={voiceEvents}
+              />
+            )}
           </ResizablePanel>
         </>
       )}
 
-      {isMobile && (
+      {isMobile && threadHere && (
+        <Sheet open onOpenChange={(next) => !next && closeThread()}>
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            className="w-full gap-0 p-0 pb-[env(safe-area-inset-bottom)] sm:max-w-full"
+          >
+            <SheetHeader className="sr-only">
+              <SheetTitle>Thread</SheetTitle>
+            </SheetHeader>
+            <ThreadPanel
+              parentId={threadHere.parentId}
+              threadId={threadHere.threadId}
+              onClose={closeThread}
+            />
+          </SheetContent>
+        </Sheet>
+      )}
+
+      {isMobile && !compact && (
         <Sheet open={mobileTerminalOpen} onOpenChange={setMobileTerminalOpen}>
           <SheetContent
             side="bottom"

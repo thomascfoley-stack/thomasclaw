@@ -51,6 +51,8 @@ import { getDeletedAgents } from "./getDeletedAgents";
 import { getAgentActivity } from "./getAgentActivity";
 import { openQuickChat } from "./openQuickChat";
 import { createGroupConversation } from "./createGroupConversation";
+import { startThread } from "./startThread";
+import { getThreads } from "./getThreads";
 import { setConversationAgent } from "./setConversationAgent";
 import { renameConversation } from "./renameConversation";
 import { deleteConversation } from "./deleteConversation";
@@ -128,6 +130,8 @@ export const trustclawRouter = router({
   renameConversation,
   setConversationAgent,
   createGroupConversation,
+  startThread,
+  getThreads,
   createAgent,
   updateAgent,
   reorderAgents,

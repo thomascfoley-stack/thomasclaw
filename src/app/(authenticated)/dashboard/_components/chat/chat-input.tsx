@@ -1,8 +1,15 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+  type ReactNode,
+} from "react";
 import {
   ArrowUp,
+  MessageSquareReply,
   Square,
   Paperclip,
   X,
@@ -47,6 +54,12 @@ interface ChatInputProps {
   onSteer?: (text: string) => Promise<boolean>;
   // Text to place in the composer (a starter prompt); a new nonce applies it.
   prefill?: { text: string; nonce: number };
+  // A thread's composer: no model, personality or memory row under it.
+  compact?: boolean;
+  // Sends what is typed as the first message of a new thread instead.
+  onStartThread?: (text: string) => void;
+  // Shown at the end of the context row (the chat's threads menu).
+  contextSlot?: ReactNode;
   // Voice mode: speak assistant replies aloud (Smallest.ai TTS).
   voiceEnabled: boolean;
   voiceSpeaking: boolean;
@@ -152,6 +165,9 @@ export function ChatInput({
   onStartConversation,
   onStopConversation,
   onToggleMute,
+  compact = false,
+  onStartThread,
+  contextSlot,
 }: ChatInputProps) {
   const [input, setInput] = useState(() => loadDraft(conversationId));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -708,6 +724,23 @@ export function ChatInput({
               </Button>
             )}
             <div className="min-w-0 flex-1" />
+            {onStartThread && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="shrink-0 rounded-xl"
+                aria-label="Send in a new thread"
+                title="Send in a new thread"
+                disabled={!input.trim() || isTooLong}
+                onClick={() => {
+                  onStartThread(input.trim());
+                  setInput("");
+                }}
+              >
+                <MessageSquareReply className="size-4" />
+              </Button>
+            )}
             {isStreaming ? (
               <Button
                 variant="default"
@@ -736,11 +769,17 @@ export function ChatInput({
           </div>
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-3">
+        <div
+          className={cn(
+            "mt-1.5 flex items-center justify-between gap-3",
+            compact && "hidden",
+          )}
+        >
           <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
             <ModelPicker />
             <PersonalityControl compact conversationId={conversationId} />
             <MemoryBucketControl compact conversationId={conversationId} />
+            {contextSlot}
           </div>
           <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
             {isStreaming
