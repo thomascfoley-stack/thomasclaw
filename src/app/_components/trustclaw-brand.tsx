@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { OpenClawLogo } from "./openclaw-logo";
+import { HydraLogo } from "./hydra-logo";
 
 interface TrustClawBrandProps {
   size?: "sm" | "md" | "lg";
@@ -17,7 +17,7 @@ const SIZES = {
 export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
   const s = SIZES[size];
 
-  const logo = <OpenClawLogo size={s.logo} />;
+  const logo = <HydraLogo size={s.logo} />;
 
   return (
     <div className={`flex min-w-0 items-center ${s.gap}`}>
@@ -35,7 +35,7 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
         <span
           className={`${s.text} text-gradient font-heading truncate font-semibold tracking-tight`}
         >
-          Claw
+          HydraSpace
         </span>
         <span
           className={`${s.by} ${s.tagline} text-muted-foreground truncate font-medium`}
