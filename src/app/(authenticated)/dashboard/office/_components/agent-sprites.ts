@@ -371,7 +371,7 @@ export function drawCharacter(
         17,
       ),
     );
-    drawRects(ctx, s, ox, oy + 1, chairBack(st.back ?? "#4a3f63"));
+    if (st.back) drawRects(ctx, s, ox, oy + 1, chairBack(st.back));
     return;
   }
   if (st.pose === "sit") {

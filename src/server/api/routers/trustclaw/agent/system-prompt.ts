@@ -382,7 +382,7 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
     Boolean(params.hydra) && !params.incognito && !params.memoryOptOut;
   const soul = (text: string) => (memoryTools ? text : withoutContinuity(text));
 
-  sections.push("# Claw by Composio Agent");
+  sections.push("# HydraBot Agent");
 
   const voiceName = params.uncensored
     ? "Unhinged"
