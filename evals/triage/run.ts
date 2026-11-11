@@ -1,4 +1,4 @@
-// Measures the brief's inbox sorting (src/server/assistant/brief/triage.ts)
+// Measures the brief's inbox sorting (src/server/brief/triage.ts)
 // against the labelled set in emails.jsonl and writes results-<model>.md
 // beside this file. See README.md.
 //
@@ -21,7 +21,7 @@ import {
   type TriageMessage,
   type TriagePerson,
   type TriageResult,
-} from "../../src/server/assistant/brief/triage";
+} from "../../src/server/brief/triage";
 
 const labelled = z.object({
   id: z.string(),

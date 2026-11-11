@@ -1,11 +1,11 @@
 "use client";
 
 import { trpc } from "~/clients/trpc";
-import { SendDraftDialog } from "~/app/(authenticated)/dashboard/assistant/_components/send-draft-dialog";
+import { SendDraftDialog } from "~/app/(authenticated)/dashboard/_components/chat/assistant-message/send/send-draft-dialog";
 
-// Send buttons under a draft the Assistant thread's agent created. The
-// server decides whether they show (the sends gate, and this conversation
-// being the caller's own Assistant thread); the agent itself never sends.
+// Send buttons under a Gmail draft the agent created. The server decides
+// whether they show (the sends gate, and this conversation being the
+// caller's own); the tap previews the draft and sends it exactly once.
 export function DraftSendActions({
   conversationId,
   draftIds,
@@ -13,7 +13,7 @@ export function DraftSendActions({
   conversationId: string;
   draftIds: string[];
 }) {
-  const access = trpc.assistant.send.getAccess.useQuery(
+  const access = trpc.send.getAccess.useQuery(
     { conversationId },
     { retry: false },
   );

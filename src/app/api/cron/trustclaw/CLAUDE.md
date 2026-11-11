@@ -41,8 +41,11 @@ POST /execute (one per job)                 |
     |  4. Last segment - finalizeSuccess: run row -> succeeded (+result
     |     snippet, tokens), fenced lock release, nextRunAt recomputed,
     |     QStash next fire armed; then Telegram delivery (if linked)
-    |  5. finalizeFailure: run row -> failed, consecutiveFailures++,
-    |     AUTO-PAUSE at 3 straight failures (enabled=false + Telegram notice)
+    |  5. finalizeFailure: run row -> failed. An agent's job (conversationId
+    |     set, not a manual run) first retries twice, 5 min apart
+    |     (retryAttempt, retry.ts); after that consecutiveFailures++,
+    |     AUTO-PAUSE at 3 straight failures (enabled=false + Telegram notice),
+    |     and the agent gets a "Needs you" flag
 ```
 
 ### Segmented runs
@@ -50,7 +53,7 @@ POST /execute (one per job)                 |
 Vercel Hobby hard-kills every function at 300s (after() work included) and a kill skips finalize, so a run longer than that is cut into segments, like the web chat's (`agent/run-segments.ts`, `agent/generate-segment.ts`):
 
 - Each segment stops starting steps at 200s and aborts a step still running at 255s, keeping the steps that finished. It then POSTs `POST /api/cron/trustclaw/continue` (CRON_SECRET bearer, dev included; addressed via `selfUrl`, i.e. `VERCEL_PROJECT_PRODUCTION_URL` on Vercel, since `NEXT_PUBLIC_APP_URL` can name another host) with `{ jobId, invocationId, runId, conversationId, lockedAt, now, segment }`.
-- The continue route accepts only a still-"running" run and takes the lock over with `handOffCronLock`: an `UPDATE ... WHERE lockedBy = invocationId AND lockedAt = <the previous segment's stamp>` that re-stamps `lockedAt`. That stamp is the segment's claim (a duplicate handoff loses the race) and the heartbeat that keeps a long chain clear of the 10-minute stale reclaim. It then runs the next segment in after() (`continueCronJob`) from the persisted transcript (Scheduled tasks, or the Assistant thread for the daily brief), with the hidden `CONTINUE_PROMPT` plus the job's prompt (scheduled runs share one conversation and can interleave) and `recallQuery` = the job's prompt.
+- The continue route accepts only a still-"running" run and takes the lock over with `handOffCronLock`: an `UPDATE ... WHERE lockedBy = invocationId AND lockedAt = <the previous segment's stamp>` that re-stamps `lockedAt`. That stamp is the segment's claim (a duplicate handoff loses the race) and the heartbeat that keeps a long chain clear of the 10-minute stale reclaim. It then runs the next segment in after() (`continueCronJob`) from the persisted transcript (Scheduled tasks), with the hidden `CONTINUE_PROMPT` plus the job's prompt (scheduled runs share one conversation and can interleave) and `recallQuery` = the job's prompt.
 - Handoff outcomes: 202 = handed off; 409 = the lock was lost (paused, deleted, reclaimed) - the run row is closed as failed and the job left alone; anything else (or a timeout) re-reads the job, and a re-stamped lock means the request landed.
 - A chain that ends unfinished - `MAX_RUN_SEGMENTS` (30) reached, a single step past the budget, or a failed handoff - is a failed run (`CRON_SEGMENT_ERRORS`), so it counts toward auto-pause: a job too big to ever finish stops running nightly.
 - Tokens accumulate on the run row across segments (`increment`).
@@ -77,6 +80,8 @@ Jobs use DB-level locking via atomic `UPDATE ... WHERE` to prevent duplicates:
 | Run never finishes | Failed after 30 segments (or a stalled step); counts toward auto-pause |
 | Job paused/deleted mid-chain | Next handoff's lock CAS fails (409); run row closed as failed, job untouched |
 | Job fails 3x in a row | Auto-paused (enabled=false), user notified via Telegram |
+| An agent's job fails | Retried twice 5 minutes apart (`retryAttempt`, run trigger "retry"), then counted once; a standing failure or an auto-pause flags the agent |
+| Agent deleted | Its heartbeat (and, by choice, its tasks) paused; purged with its jobs by this sweep 30 days later (`purgeDeletedAgents`) |
 | Missed tick / lost QStash delivery | Sweeper claims past-due jobs; chain-heal re-arms future ones |
 | Job disabled while running | Toggle clears lock; running agent's fenced release is a no-op |
 | Job deleted while running | Row gone; release updates 0 rows; CronRun rows cascade away |
@@ -107,9 +112,9 @@ Jobs use DB-level locking via atomic `UPDATE ... WHERE` to prevent duplicates:
 ```
 CronJob: id, instanceId, expression, prompt, timezone, enabled,
          lastRunAt, nextRunAt, lockedAt, lockedBy, lastError,
-         consecutiveFailures, qstashMessageId
+         consecutiveFailures, retryAttempt, qstashMessageId
 CronRun: id, jobId, instanceId, status (running|succeeded|failed),
-         trigger (schedule|manual), startedAt, finishedAt, error,
+         trigger (schedule|manual|retry), startedAt, finishedAt, error,
          resultText (first 500 chars), inputTokens, outputTokens
 ```
 

@@ -124,9 +124,7 @@ export function Onboarding({
         null,
       emoji: savedState?.emoji ?? null,
       lore: savedState?.lore ?? "",
-      anthropicModel: parsedModel.success
-        ? parsedModel.data
-        : "house/kimi-k3",
+      anthropicModel: parsedModel.success ? parsedModel.data : "house/kimi-k3",
       anthropicApiKey: "",
     };
   });

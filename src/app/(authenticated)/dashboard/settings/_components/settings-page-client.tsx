@@ -67,6 +67,13 @@ const KnowledgeSourcesSettings = dynamic(
     ),
   { loading: () => <KnowledgeSourcesSettingsSkeleton /> },
 );
+const ConnectedSourcesSettings = dynamic(
+  () =>
+    import("./sources/connected-sources-settings").then(
+      (m) => m.ConnectedSourcesSettings,
+    ),
+  { loading: () => null },
+);
 const MemorySettings = dynamic(
   () => import("./memory-settings").then((m) => m.MemorySettings),
   { loading: () => <MemorySettingsSkeleton /> },
@@ -223,6 +230,9 @@ export function SettingsPageClient() {
               </SettingsSection>
               <SettingsSection id="knowledge-sources">
                 <KnowledgeSourcesSettings />
+              </SettingsSection>
+              <SettingsSection id="connected-sources">
+                <ConnectedSourcesSettings />
               </SettingsSection>
             </>
           )}

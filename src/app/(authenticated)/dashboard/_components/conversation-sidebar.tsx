@@ -212,6 +212,7 @@ export function ConversationSidebarContent({
             <AgentRoster
               conversations={conversations}
               activeId={activeId}
+              deletedAgents={data?.deletedAgents ?? 0}
               isRunning={(c) => runningNow(c.activeRunStartedAt)}
               onOpen={openChat}
               onNavigate={onNavigate}

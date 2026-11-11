@@ -24,13 +24,14 @@ export const createGroupConversation = protectedProcedure
 
     const memberIds = [...new Set(input.memberIds)];
     // Members must be the caller's own ordinary chats: not a group (no
-    // nesting) and not the Assistant thread.
+    // nesting).
     const members = await db.conversation.findMany({
       where: {
         instanceId: instance.id,
         id: { in: memberIds },
         kind: "chat",
         memberIds: { isEmpty: true },
+        deletedAt: null,
       },
       select: { id: true, title: true },
     });

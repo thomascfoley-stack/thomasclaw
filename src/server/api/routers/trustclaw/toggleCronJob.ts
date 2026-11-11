@@ -48,9 +48,10 @@ export const toggleCronJob = protectedProcedure
           enabled: input.enabled,
           nextRunAt,
           // Re-enabling is a fresh start for the failure streak.
+          // Pausing also drops a pending automatic retry.
           ...(input.enabled
-            ? { consecutiveFailures: 0, lastError: null }
-            : { lockedAt: null, lockedBy: null }),
+            ? { consecutiveFailures: 0, retryAttempt: 0, lastError: null }
+            : { lockedAt: null, lockedBy: null, retryAttempt: 0 }),
         },
         select: {
           id: true,

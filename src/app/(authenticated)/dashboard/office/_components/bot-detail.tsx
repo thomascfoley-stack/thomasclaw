@@ -26,7 +26,7 @@ import {
 } from "./office-model";
 
 // App bots that can sit in a space get the seat controls; the ones that
-// can't (the user's agents, the Assistant, sources, the models) get the
+// can't (the user's agents, sources, the models) get the
 // reason.
 function SeatSection({ bot, spaceId }: { bot: OfficeBot; spaceId?: string }) {
   const spaces = trpc.office.spaces.list.useQuery(undefined, {

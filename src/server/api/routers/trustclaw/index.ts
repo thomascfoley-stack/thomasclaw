@@ -35,9 +35,20 @@ import { createConversation } from "./createConversation";
 import { setActiveConversation } from "./setActiveConversation";
 import { createAgent } from "./createAgent";
 import { updateAgent } from "./updateAgent";
+import { reorderAgents } from "./reorderAgents";
 import { getAgentWork } from "./getAgentWork";
+import { getAgentProfile } from "./getAgentProfile";
+import { getHandoff } from "./getHandoff";
 import { getNeedsYou } from "./getNeedsYou";
 import { resolveAgentFlag } from "./resolveAgentFlag";
+import { getAgentTeam } from "./getAgentTeam";
+import { getAgentReview } from "./getAgentReview";
+import { setAgentTeamSettings } from "./setAgentTeamSettings";
+import { rejectInstructionProposal } from "./rejectInstructionProposal";
+import { deleteAgent } from "./deleteAgent";
+import { restoreAgent } from "./restoreAgent";
+import { getDeletedAgents } from "./getDeletedAgents";
+import { getAgentActivity } from "./getAgentActivity";
 import { openQuickChat } from "./openQuickChat";
 import { createGroupConversation } from "./createGroupConversation";
 import { setConversationAgent } from "./setConversationAgent";
@@ -119,9 +130,20 @@ export const trustclawRouter = router({
   createGroupConversation,
   createAgent,
   updateAgent,
+  reorderAgents,
   getAgentWork,
+  getAgentProfile,
+  getHandoff,
+  getAgentActivity,
+  deleteAgent,
+  restoreAgent,
+  getDeletedAgents,
   getNeedsYou,
   resolveAgentFlag,
+  getAgentTeam,
+  getAgentReview,
+  setAgentTeamSettings,
+  rejectInstructionProposal,
   openQuickChat,
   deleteConversation,
   getIntegrationAuthLinks,

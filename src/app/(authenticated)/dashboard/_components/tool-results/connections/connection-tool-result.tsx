@@ -4,10 +4,7 @@ import { cn } from "~/lib/utils";
 import Link from "next/link";
 import { Clock, X } from "lucide-react";
 import type { ReactNode } from "react";
-import type {
-  ConnectionResult,
-  ConnectionToolResultData,
-} from "./schema";
+import type { ConnectionResult, ConnectionToolResultData } from "./schema";
 
 export type { ConnectionToolResultData };
 
@@ -67,8 +64,7 @@ export function ConnectionToolResult({ data }: ConnectionToolResultProps) {
     sections.push(`status-${toolkit}`);
     if (result.redirect_url) sections.push(`auth-${toolkit}`);
   }
-  const isLast = (key: string) =>
-    sections.indexOf(key) === sections.length - 1;
+  const isLast = (key: string) => sections.indexOf(key) === sections.length - 1;
 
   return (
     <div className="font-mono text-xs">
@@ -76,8 +72,7 @@ export function ConnectionToolResult({ data }: ConnectionToolResultProps) {
         {entries.map(({ toolkit, result }) => {
           const color = statusColor(result.status);
           const hasLink =
-            !!result.redirect_url &&
-            result.redirect_url.startsWith("https://");
+            !!result.redirect_url && result.redirect_url.startsWith("https://");
 
           return (
             <div key={toolkit} className="space-y-4">
@@ -86,10 +81,10 @@ export function ConnectionToolResult({ data }: ConnectionToolResultProps) {
                   {isLast(`status-${toolkit}`) ? "└" : "├"}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-muted-foreground/60 mb-0.5 text-2xs">
+                  <div className="text-muted-foreground/60 text-2xs mb-0.5">
                     {toolkit.toUpperCase()}
                   </div>
-                  <div className="flex items-center gap-1.5 text-2xs">
+                  <div className="text-2xs flex items-center gap-1.5">
                     <span className={color}>{statusDot(result.status)}</span>
                     <span className={cn("font-semibold uppercase", color)}>
                       {result.status}
@@ -109,7 +104,7 @@ export function ConnectionToolResult({ data }: ConnectionToolResultProps) {
                     {isLast(`auth-${toolkit}`) ? "└" : "├"}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-primary mb-1.5 flex items-center gap-1.5 text-2xs tracking-wider uppercase">
+                    <div className="text-primary text-2xs mb-1.5 flex items-center gap-1.5 tracking-wider uppercase">
                       <span>→</span>
                       <span>Action Required</span>
                     </div>
@@ -117,12 +112,12 @@ export function ConnectionToolResult({ data }: ConnectionToolResultProps) {
                       href={result.redirect_url!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="border-primary/30 text-primary hover:bg-primary/10 inline-flex items-center gap-2 rounded border px-3 py-1.5 text-2xs transition-colors duration-fast ease-out-quad"
+                      className="border-primary/30 text-primary hover:bg-primary/10 text-2xs duration-fast ease-out-quad inline-flex items-center gap-2 rounded border px-3 py-1.5 transition-colors"
                     >
                       Connect {toolkit}
                       <span className="text-primary/50">↗</span>
                     </Link>
-                    <div className="text-muted-foreground/60 mt-1.5 flex items-center gap-1 text-2xs">
+                    <div className="text-muted-foreground/60 text-2xs mt-1.5 flex items-center gap-1">
                       <Clock className="size-3" aria-hidden />
                       <span>Link expires in 10 minutes</span>
                     </div>

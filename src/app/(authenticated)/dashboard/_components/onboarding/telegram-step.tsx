@@ -20,7 +20,11 @@ interface TelegramStepProps {
   onComplete: () => void;
 }
 
-export function TelegramStep({ onBack, onSkip, onComplete }: TelegramStepProps) {
+export function TelegramStep({
+  onBack,
+  onSkip,
+  onComplete,
+}: TelegramStepProps) {
   const [commandCopied, setCommandCopied] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);

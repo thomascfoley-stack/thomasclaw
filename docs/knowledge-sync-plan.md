@@ -1,12 +1,14 @@
 # Knowledge sync and the living graph
 
+> **Note (2026-11-10).** Sources now lives in `src/server/knowledge/sources/`, is shown in Settings → Memory and knowledge, and is gated on `isCompanyMember`; the Assistant page this plan refers to was removed (`docs/assistant-what-remains.md`).
+
 Wireframe v1, 2026-10-21, `main` at `646d5e3`. Planning only. The question it answers: does HydraBot today sync email, Slack, calendar, CRM, Fireflies, Granola and friends every day, and does every chat build a knowledge graph with relationships? Short answer: email and calendar yes (opt-in, daily), every chat yes (as of today), everything else no. This document is the wireframe for the rest.
 
 ## 1. Where it stands today
 
 | Thing | Today | Where |
 |---|---|---|
-| Gmail mail | Opt-in source, incremental by date, daily sweep + on demand + on enable | `server/assistant/sources/adapters/gmail.ts` |
+| Gmail mail | Opt-in source, incremental by date, daily sweep + on demand + on enable | `server/knowledge/sources/adapters/gmail.ts` |
 | Google Calendar | Opt-in source, sync token, 90 days ahead, daily sweep | `adapters/googlecalendar.ts` |
 | Slack, Google Drive, Google Docs | Listed in the inventory with a "not built yet" note | `sources/kinds.ts` `TOOLKIT_NOTES` |
 | CRM (HubSpot), Fireflies, Granola, Notion, Linear | Nothing. Not in the inventory notes either | - |
@@ -34,7 +36,7 @@ Keep the Sources pipeline as the only ingestion path for connected apps (`docs/a
                  ┌────────────── Composio (per-user OAuth) ──────────────┐
   Gmail ─┐       │  Slack   Calendar   HubSpot   Fireflies   Drive/Docs  │   Granola (export/MCP)
          ▼       └───────────────┬──────────────────────────────────────┘        │
-   ┌───────────────────── Sources pipeline (server/assistant/sources) ───────────────────┐
+   ┌───────────────────── Sources pipeline (server/knowledge/sources) ───────────────────┐
    │ adapter.read(checkpoint) → items → render(item) → HydraDB upsert asrc_<kind>_<id>    │
    │ Neon: assistant_source / _record / _sync_run (checkpoints, hashes, tombstones)      │
    └────────────┬──────────────────────────────────────────────────────────────────────┘
