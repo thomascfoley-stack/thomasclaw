@@ -19,7 +19,12 @@ export const rejectInstructionProposal = protectedProcedure
       throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
     }
     const proposal = await db.agentInstructionProposal.findFirst({
-      where: { id: input.id, instanceId: instance.id, status: "pending" },
+      where: {
+        id: input.id,
+        instanceId: instance.id,
+        status: "pending",
+        conversation: { deletedAt: null },
+      },
       select: {
         id: true,
         conversationId: true,

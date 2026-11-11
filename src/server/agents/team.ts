@@ -7,12 +7,14 @@ import {
 } from "~/server/clients/hydradb";
 
 // Who is on the team: the user's named agents, the same set and order the
-// roster lists (createAgent / updateAgent mark a chat isAgent).
+// roster lists (createAgent / updateAgent mark a chat isAgent). A deleted
+// agent (deletedAt) is off the team until it is restored.
 export function listTeamAgents(instanceId: string) {
   return db.conversation.findMany({
     where: {
       instanceId,
       isAgent: true,
+      deletedAt: null,
       kind: "chat",
       isQuick: false,
       memberIds: { isEmpty: true },
@@ -38,31 +40,6 @@ export function ownerFirstName(name: string | null | undefined): string {
   const first = name?.trim().split(/\s+/)[0];
   if (!first) return "the user";
   return first;
-}
-
-// One Needs-you item from an agent, unless the same title is still open
-// (the flag_for_user tool's rule).
-export async function raiseAgentFlag(params: {
-  instanceId: string;
-  conversationId: string;
-  title: string;
-  detail: string | null;
-}): Promise<boolean> {
-  const title = params.title.trim();
-  const open = await db.agentFlag.findFirst({
-    where: { conversationId: params.conversationId, resolvedAt: null, title },
-    select: { id: true },
-  });
-  if (open) return false;
-  await db.agentFlag.create({
-    data: {
-      instanceId: params.instanceId,
-      conversationId: params.conversationId,
-      title,
-      detail: params.detail,
-    },
-  });
-  return true;
 }
 
 // A copy in the user's knowledge corpus, so hydra_search finds standups

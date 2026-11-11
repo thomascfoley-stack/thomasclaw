@@ -43,6 +43,10 @@ import { getAgentTeam } from "./getAgentTeam";
 import { getAgentReview } from "./getAgentReview";
 import { setAgentTeamSettings } from "./setAgentTeamSettings";
 import { rejectInstructionProposal } from "./rejectInstructionProposal";
+import { deleteAgent } from "./deleteAgent";
+import { restoreAgent } from "./restoreAgent";
+import { getDeletedAgents } from "./getDeletedAgents";
+import { getAgentActivity } from "./getAgentActivity";
 import { openQuickChat } from "./openQuickChat";
 import { createGroupConversation } from "./createGroupConversation";
 import { setConversationAgent } from "./setConversationAgent";
@@ -126,6 +130,10 @@ export const trustclawRouter = router({
   updateAgent,
   reorderAgents,
   getAgentWork,
+  getAgentActivity,
+  deleteAgent,
+  restoreAgent,
+  getDeletedAgents,
   getNeedsYou,
   resolveAgentFlag,
   getAgentTeam,

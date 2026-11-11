@@ -73,7 +73,9 @@ export async function syncTeamJobs(
       user: { select: { timezone: true } },
       _count: {
         select: {
-          conversations: { where: { isAgent: true, kind: "chat" } },
+          conversations: {
+            where: { isAgent: true, kind: "chat", deletedAt: null },
+          },
         },
       },
     },

@@ -71,6 +71,8 @@ const input = (instructions: string, proposalId?: string) => ({
   look: "",
   instructions,
   heartbeat: true,
+  heartbeatEveryHours: 1 as const,
+  heartbeatWorkHours: true,
   ...(proposalId ? { proposalId } : {}),
 });
 

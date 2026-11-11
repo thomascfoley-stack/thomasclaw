@@ -25,6 +25,13 @@ import {
   FormMessage,
 } from "~/components/ui/form";
 import { Input } from "~/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
@@ -33,8 +40,13 @@ import {
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
 import { agentFields } from "~/server/api/routers/trustclaw/createAgent.schema";
+import {
+  DEFAULT_HEARTBEAT_SCHEDULE,
+  HEARTBEAT_INTERVALS,
+} from "~/server/api/routers/trustclaw/agent/heartbeat-schedule";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentLookPicker } from "./agent-look-picker";
+import { DeleteAgentDialog } from "./delete-agent-dialog";
 
 const agentForm = z.object(agentFields);
 type AgentForm = z.infer<typeof agentForm>;
@@ -46,7 +58,15 @@ const BLANK: AgentForm = {
   look: "",
   instructions: "",
   heartbeat: true,
+  heartbeatEveryHours: DEFAULT_HEARTBEAT_SCHEDULE.everyHours,
+  heartbeatWorkHours: DEFAULT_HEARTBEAT_SCHEDULE.workHours,
 };
+
+function intervalLabel(hours: number): string {
+  if (hours === 1) return "Every hour";
+  if (hours === 24) return "Once a day";
+  return `Every ${hours} hours`;
+}
 
 function browserTimezone(): string | undefined {
   try {
@@ -59,12 +79,15 @@ function browserTimezone(): string | undefined {
 interface AgentFormDialogProps {
   // Set to edit an existing agent (or turn a chat into one).
   agent?: { id: string } & AgentForm;
+  // An existing agent (not a chat being turned into one) can be deleted.
+  deletable?: boolean;
   trigger: ReactNode;
   onSaved?: () => void;
 }
 
 export function AgentFormDialog({
   agent,
+  deletable = false,
   trigger,
   onSaved,
 }: AgentFormDialogProps) {
@@ -105,6 +128,7 @@ export function AgentFormDialog({
 
   const color = form.watch("color");
   const look = form.watch("look");
+  const heartbeatOn = form.watch("heartbeat");
 
   return (
     <Dialog
@@ -201,9 +225,9 @@ export function AgentFormDialog({
                   <div className="space-y-0.5">
                     <FormLabel>Heartbeat</FormLabel>
                     <FormDescription>
-                      Wakes hourly, weekdays 8 to 5, checks its own work and
-                      flags only what needs you. It never sends or changes
-                      anything by itself.
+                      Wakes on a schedule, checks its own work and flags only
+                      what needs you. It never sends or changes anything by
+                      itself.
                     </FormDescription>
                   </div>
                   <FormControl>
@@ -216,7 +240,78 @@ export function AgentFormDialog({
               )}
             />
 
-            <DialogFooter>
+            {heartbeatOn && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="heartbeatEveryHours"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>How often</FormLabel>
+                      <Select
+                        value={String(field.value)}
+                        onValueChange={(value) => {
+                          const hours = HEARTBEAT_INTERVALS.find(
+                            (interval) => String(interval) === value,
+                          );
+                          if (hours) field.onChange(hours);
+                        }}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="min-h-11 w-full sm:min-h-9">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {HEARTBEAT_INTERVALS.map((hours) => (
+                            <SelectItem key={hours} value={String(hours)}>
+                              {intervalLabel(hours)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="heartbeatWorkHours"
+                  render={({ field }) => (
+                    <FormItem className="border-border flex items-center justify-between gap-3 rounded-lg border p-3 sm:self-end">
+                      <div className="space-y-0.5">
+                        <FormLabel>Weekdays 8 to 5 only</FormLabel>
+                        <FormDescription className="text-xs">
+                          {field.value
+                            ? "Off nights and weekends."
+                            : "Around the clock, every day."}
+                        </FormDescription>
+                      </div>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 sm:justify-between">
+              {agent && deletable ? (
+                <DeleteAgentDialog
+                  agentId={agent.id}
+                  name={agent.name}
+                  onDeleted={() => {
+                    setOpen(false);
+                    onSaved?.();
+                  }}
+                />
+              ) : (
+                <span className="hidden sm:block" />
+              )}
               <Button type="submit" disabled={pending}>
                 {pending && <Spinner />}
                 {agent ? "Save" : "Create agent"}

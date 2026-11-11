@@ -48,6 +48,13 @@ import {
   buildHeartbeatPrompt,
   isQuietHeartbeat,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
+import { raiseAgentFlag } from "~/server/api/routers/trustclaw/agent/agent-flags";
+import {
+  AGENT_JOB_RETRIES,
+  AUTO_PAUSE_THRESHOLD,
+  agentJobFailureFlag,
+  planCronFailure,
+} from "./retry";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
 // per-instance batching, where a single poisoned job took down its batchmates
@@ -65,8 +72,9 @@ import {
 // Failure posture: never throws. Every exit path releases the job's lock
 // (fenced on invocationId) and finalizes the CronRun row.
 
-// Consecutive failures before the job is disabled and the user is told.
-export const AUTO_PAUSE_THRESHOLD = 3;
+// Consecutive failures before the job is disabled and the user is told
+// (an agent's jobs retry first, see retry.ts).
+export { AUTO_PAUSE_THRESHOLD };
 
 const RESULT_SNIPPET_CHARS = 500;
 
@@ -87,6 +95,10 @@ export const CRON_SEGMENT_ERRORS = {
   handoffFailed: "The run couldn't continue after a checkpoint.",
 } as const;
 
+// A job that can't run at all, with a reason the user should read as is
+// (parseAgentError would turn it into a generic "something went wrong").
+class CronJobRefusal extends Error {}
+
 // Scheduled tasks share one conversation and can interleave, so a later
 // segment is told which task it is continuing.
 export function cronContinuePrompt(prompt: string): string {
@@ -106,6 +118,7 @@ const jobSelect = {
   lockedAt: true,
   lockedBy: true,
   consecutiveFailures: true,
+  retryAttempt: true,
   instance: { select: { telegramChatId: true, userId: true } },
 } as const;
 
@@ -172,7 +185,8 @@ export async function runSingleCronJob({
         jobId: job.id,
         instanceId: job.instanceId,
         status: "running",
-        trigger,
+        // A scheduled fire while an automatic retry is pending is that retry.
+        trigger: trigger === "schedule" && job.retryAttempt > 0 ? "retry" : trigger,
       },
       select: { id: true },
     })
@@ -461,11 +475,19 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
             title: true,
             agentRole: true,
             agentInstructions: true,
+            deletedAt: true,
           },
         })
       : null;
     if (job.conversationId && !agentThread) {
-      throw new Error("This task's agent no longer exists.");
+      throw new CronJobRefusal("This task's agent no longer exists.");
+    }
+    // Its jobs were paused with it; one turned back on by hand can't run in
+    // a thread nobody can open.
+    if (agentThread?.deletedAt) {
+      throw new CronJobRefusal(
+        "This task's agent was deleted. Restore the agent, or move the task to another one.",
+      );
     }
     // An agent's task runs in the agent's own thread; its heartbeat is a
     // hidden prompt there, with every write held.
@@ -539,7 +561,8 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
     });
   } catch (error) {
     console.error(`[cron/run] job ${job.id} failed:`, error);
-    const message = parseAgentError(error);
+    const message =
+      error instanceof CronJobRefusal ? error.message : parseAgentError(error);
     await fillEmptyReply(assistantMessageId, message);
     await settleFailure(ctx, message, noTokens);
     return "ended";
@@ -864,12 +887,18 @@ interface FinalizeContext {
   job: {
     id: string;
     instanceId: string;
+    kind: string;
+    // The agent the job belongs to: it retries, and failures are flagged
+    // to the user under that agent.
+    conversationId: string | null;
+    prompt: string;
     expression: string;
     timezone: string;
     // Enabled state at run start. Manual runs on a paused job must not
     // re-arm the schedule or re-send the auto-pause notice.
     enabled: boolean;
     consecutiveFailures: number;
+    retryAttempt: number;
     instance: { telegramChatId: string | null };
   };
   runId: string;
@@ -919,12 +948,26 @@ async function finalizeSuccess({
         lockedBy: null,
         lastError: null,
         consecutiveFailures: 0,
+        retryAttempt: 0,
       },
     }),
   ]);
 
   if (job.enabled) {
     await scheduleNextFire(job.id, nextRunAt);
+  }
+}
+
+// Manual runs (Run now, Check now) never retry: the user is watching.
+async function isManualRun(runId: string): Promise<boolean> {
+  try {
+    const run = await db.cronRun.findUnique({
+      where: { id: runId },
+      select: { trigger: true },
+    });
+    return run?.trigger === "manual";
+  } catch {
+    return false;
   }
 }
 
@@ -938,26 +981,60 @@ async function finalizeFailure({
   inputTokens,
   outputTokens,
 }: FinalizeContext & SegmentTokens & { error: string }): Promise<void> {
-  const failures = job.consecutiveFailures + 1;
-  // Auto-pause only fires on the enabled -> paused transition. A manual run
-  // on an already-paused job must not re-send the notice or touch QStash.
-  const autoPause = job.enabled && failures >= AUTO_PAUSE_THRESHOLD;
+  const agentJob = !!job.conversationId;
+  const plan = planCronFailure({
+    enabled: job.enabled,
+    consecutiveFailures: job.consecutiveFailures,
+    retryAttempt: job.retryAttempt,
+    // Only looked up when a retry is possible at all.
+    retryable:
+      agentJob &&
+      job.enabled &&
+      job.retryAttempt < AGENT_JOB_RETRIES &&
+      !(await isManualRun(runId)),
+    now: new Date(),
+  });
+  const closeRun = db.cronRun.update({
+    where: { id: runId },
+    data: {
+      status: "failed",
+      finishedAt: new Date(),
+      error: error.slice(0, 1000),
+      inputTokens: { increment: inputTokens },
+      outputTokens: { increment: outputTokens },
+    },
+  });
+
+  // An agent's job tries again in a few minutes; the failure streak and
+  // auto-pause wait until its retries run out. The sweep is the backstop
+  // when QStash is off.
+  if (plan.kind === "retry") {
+    await db.$transaction([
+      closeRun,
+      db.cronJob.updateMany({
+        where: { id: job.id, lockedBy: invocationId },
+        data: {
+          lastRunAt: now,
+          nextRunAt: plan.retryAt,
+          lockedAt: null,
+          lockedBy: null,
+          lastError: error.slice(0, 1000),
+          retryAttempt: plan.retryAttempt,
+        },
+      }),
+    ]);
+    await scheduleNextFire(job.id, plan.retryAt);
+    return;
+  }
+
+  const { autoPause } = plan;
   const nextRunAt =
     job.enabled && !autoPause
       ? nextRunAfterRun(job.expression, job.timezone, scheduledFor)
       : null;
 
   await db.$transaction([
-    db.cronRun.update({
-      where: { id: runId },
-      data: {
-        status: "failed",
-        finishedAt: new Date(),
-        error: error.slice(0, 1000),
-        inputTokens: { increment: inputTokens },
-        outputTokens: { increment: outputTokens },
-      },
-    }),
+    closeRun,
     db.cronJob.updateMany({
       where: { id: job.id, lockedBy: invocationId },
       data: {
@@ -966,7 +1043,8 @@ async function finalizeFailure({
         lockedAt: null,
         lockedBy: null,
         lastError: error.slice(0, 1000),
-        consecutiveFailures: failures,
+        consecutiveFailures: plan.consecutiveFailures,
+        retryAttempt: 0,
         ...(autoPause ? { enabled: false } : {}),
       },
     }),
@@ -982,5 +1060,49 @@ async function finalizeFailure({
     }
   } else if (job.enabled) {
     await scheduleNextFire(job.id, nextRunAt);
+  }
+
+  if (agentJob) {
+    await flagAgentJobFailure(job, {
+      error,
+      retried: plan.retried,
+      autoPaused: autoPause,
+    });
+  }
+}
+
+// The agent tells the user in "Needs you" when its job still failed after
+// its retries, or was paused. Best-effort: never fails the finalize, and a
+// deleted agent's inbox is left alone.
+async function flagAgentJobFailure(
+  job: FinalizeContext["job"],
+  outcome: { error: string; retried: number; autoPaused: boolean },
+): Promise<void> {
+  if (!job.conversationId) return;
+  try {
+    const agent = await db.conversation.findFirst({
+      where: {
+        id: job.conversationId,
+        instanceId: job.instanceId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!agent) return;
+    const flag = agentJobFailureFlag({
+      heartbeat: job.kind === HEARTBEAT_JOB_KIND,
+      prompt: job.prompt,
+      ...outcome,
+    });
+    await raiseAgentFlag({
+      instanceId: job.instanceId,
+      conversationId: agent.id,
+      ...flag,
+    });
+  } catch (error) {
+    console.error(
+      `[cron/run] flagging job ${job.id}'s failure failed:`,
+      error instanceof Error ? error.message : error,
+    );
   }
 }

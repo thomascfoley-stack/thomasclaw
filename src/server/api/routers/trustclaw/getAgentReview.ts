@@ -24,7 +24,11 @@ export const getAgentReview = protectedProcedure
     });
     const agent = instance
       ? await db.conversation.findFirst({
-          where: { id: input.conversationId, instanceId: instance.id },
+          where: {
+            id: input.conversationId,
+            instanceId: instance.id,
+            deletedAt: null,
+          },
           select: { id: true, agentInstructions: true },
         })
       : null;

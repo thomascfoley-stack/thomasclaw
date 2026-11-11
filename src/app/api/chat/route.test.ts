@@ -5,7 +5,12 @@ type ClaimResult = { controller: AbortController; claimedAt: Date } | null;
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<{ user: { id: string } } | null>>(),
   findInstance: vi.fn<() => Promise<{ id: string; userId: string } | null>>(),
-  findConversation: vi.fn<() => Promise<{ id: string; kind: string } | null>>(),
+  findConversation:
+    vi.fn<
+      (args: {
+        where: Record<string, unknown>;
+      }) => Promise<{ id: string; kind: string } | null>
+    >(),
   countConversations: vi.fn<() => Promise<number>>(),
   tryClaimRun: vi.fn<(conversationId: string) => Promise<ClaimResult>>(),
   prepareAgentRun: vi.fn(),
@@ -110,5 +115,20 @@ describe("POST /api/chat and the Assistant gate", () => {
       "user_1",
     );
     expect(mocks.tryClaimRun).toHaveBeenCalledWith("conv_1");
+  });
+});
+
+describe("POST /api/chat and deleted agents", () => {
+  it("looks the chat up among the caller's live conversations only", async () => {
+    mocks.findConversation.mockResolvedValue(null);
+
+    const res = await POST(chatRequest());
+
+    expect(res.status).toBe(404);
+    expect(mocks.findConversation.mock.calls[0]?.[0]).toMatchObject({
+      where: { id: "conv_1", instanceId: "inst_1", deletedAt: null },
+    });
+    expect(mocks.tryClaimRun).not.toHaveBeenCalled();
+    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
   });
 });
