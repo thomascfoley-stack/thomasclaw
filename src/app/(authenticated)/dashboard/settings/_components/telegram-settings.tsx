@@ -6,7 +6,13 @@ import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import Link from "next/link";
 import { AlertDialog } from "~/components/core/confirm-dialog";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import {
   showSuccessToast,
@@ -14,7 +20,7 @@ import {
 } from "~/components/core/toast-notifications";
 import { Spinner } from "~/components/ui/spinner";
 
-export function TelegramSettings() {
+export function TelegramSettings({ configured }: { configured: boolean }) {
   const [commandCopied, setCommandCopied] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
   const utils = trpc.useUtils();
@@ -57,16 +63,19 @@ export function TelegramSettings() {
   // value. Derive isLinked directly from the query so we don't have to mirror
   // server state into local useState (the prior implementation did and needed
   // a useEffect to keep the two in sync - classic anti-pattern).
-  const { data: instanceData } = trpc.trustclaw.getInstance.useQuery(undefined, {
-    refetchInterval: telegramToken && !linkExpired ? 3000 : false,
-  });
+  const { data: instanceData } = trpc.trustclaw.getInstance.useQuery(
+    undefined,
+    {
+      refetchInterval: telegramToken && !linkExpired ? 3000 : false,
+    },
+  );
   const isLinked = !!instanceData?.instance?.telegramChatId;
 
   // When the link finally completes, surface a toast and clear the pending
   // token so the UI flips to the linked state.
   useEffect(() => {
     if (isLinked && telegramToken) {
-      showSuccessToast("Telegram linked successfully!");
+      showSuccessToast("Telegram linked");
       linkTelegram.reset();
     }
   }, [isLinked, telegramToken, linkTelegram]);
@@ -92,17 +101,25 @@ export function TelegramSettings() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Telegram</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <MessageSquare className="h-4 w-4" />
+          Telegram
+        </CardTitle>
         <CardDescription>
-          Chat with Claw from Telegram - messages sync with the
-          dashboard
+          Chat with your agent from Telegram. Messages stay in sync with the
+          dashboard, and scheduled tasks can report there.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {isLinked ? (
+        {!configured ? (
+          <p className="border-border bg-muted/30 text-muted-foreground rounded-md border p-3 text-sm">
+            Telegram isn&apos;t set up on this server yet. Ask whoever runs it
+            to add a Telegram bot, then link your account here.
+          </p>
+        ) : isLinked ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-primary" />
+              <MessageSquare className="text-primary h-4 w-4" />
               <span className="text-sm font-medium">Connected to Telegram</span>
               <Badge variant="secondary">Linked</Badge>
             </div>
@@ -121,23 +138,25 @@ export function TelegramSettings() {
                   Unlink
                 </Button>
               }
-              title="Unlink Telegram"
-              description="This will disconnect Telegram from your Claw instance. You can re-link it later."
+              title="Unlink Telegram?"
+              description="Your agent stops replying in Telegram and scheduled tasks stop reporting there. You can link it again at any time."
               confirmLabel="Unlink"
-              onConfirm={() =>
-                void unlinkTelegram.mutateAsync().catch(() => undefined)
-              }
+              onConfirm={async () => {
+                await unlinkTelegram.mutateAsync();
+              }}
               isPending={unlinkTelegram.isPending}
             />
           </div>
         ) : telegramToken && botUsername && linkExpired ? (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Link expired - generate a new link to connect Telegram.
+            <p className="text-muted-foreground text-sm">
+              That link expired. Generate a new one to connect Telegram.
             </p>
             <Button
               variant="outline"
-              onClick={() => void linkTelegram.mutateAsync().catch(() => undefined)}
+              onClick={() =>
+                void linkTelegram.mutateAsync().catch(() => undefined)
+              }
               disabled={linkTelegram.isPending}
             >
               {linkTelegram.isPending ? (
@@ -155,20 +174,20 @@ export function TelegramSettings() {
           </div>
         ) : telegramToken && botUsername ? (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-muted-foreground text-sm">
               Send this command to{" "}
               <Link
                 href={`https://t.me/${botUsername}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                className="text-primary inline-flex items-center gap-1 font-medium hover:underline"
               >
                 @{botUsername}
                 <ExternalLink className="h-3 w-3" />
               </Link>{" "}
               on Telegram:
             </p>
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted p-3">
+            <div className="border-border bg-muted flex items-center gap-2 rounded-lg border p-3">
               <code className="min-w-0 flex-1 truncate font-mono text-sm">
                 /start {telegramToken}
               </code>
@@ -176,10 +195,11 @@ export function TelegramSettings() {
                 variant="ghost"
                 size="sm"
                 onClick={handleCopyCommand}
-                className="shrink-0"
+                aria-label="Copy command"
+                className="h-11 w-11 shrink-0 sm:h-8 sm:w-8"
               >
                 {commandCopied ? (
-                  <Check className="h-4 w-4 text-primary" />
+                  <Check className="text-primary h-4 w-4" />
                 ) : (
                   <Copy className="h-4 w-4" />
                 )}
@@ -188,7 +208,7 @@ export function TelegramSettings() {
             <div className="text-muted-foreground flex items-center justify-between gap-2 text-sm">
               <span className="flex items-center gap-2">
                 <Spinner />
-                Waiting for Telegram link...
+                Waiting for you to send it…
               </span>
               <Button
                 variant="ghost"
@@ -201,8 +221,10 @@ export function TelegramSettings() {
           </div>
         ) : (
           <Button
-            variant="outline"
-            onClick={() => void linkTelegram.mutateAsync().catch(() => undefined)}
+            className="h-11 sm:h-9"
+            onClick={() =>
+              void linkTelegram.mutateAsync().catch(() => undefined)
+            }
             disabled={linkTelegram.isPending}
           >
             {linkTelegram.isPending ? (

@@ -1,8 +1,5 @@
 import type { ToolSet } from "ai";
-import {
-  collectToolSlugs,
-  isAssistantAllowedSlug,
-} from "~/server/assistant/thread/policy";
+import { collectToolSlugs, isReadSlug } from "./tool-slugs";
 
 // The send check (docs/bot-office.md, Spaces): once a run has read a
 // space's shared memory, nothing in that run may send, schedule or save
@@ -19,6 +16,8 @@ export const SEND_CHECK_MESSAGE =
 const WRITE_TOOLS = new Set([
   "schedule",
   "memory_save",
+  "memory_delete",
+  "company_brain_share",
   "knowledge_ingest",
   "knowledge_add_url",
   "generate_image",
@@ -29,9 +28,14 @@ const WRITE_TOOLS = new Set([
 ]);
 const READ_TOOLS = new Set([
   "memory_search",
+  "list_agents",
+  // An in-app note to the user, not an outward write.
+  "flag_for_user",
   "hydra_search",
   "hydra_relations",
   "office_status",
+  "daily_brief",
+  "sources_status",
   "smoke_break_ideas",
   "space_search",
   "radar_queue",
@@ -49,7 +53,7 @@ export function isWriteTool(name: string): boolean {
   if (READ_TOOLS.has(name)) return false;
   const upper = name.toUpperCase();
   if (upper.endsWith(SEARCH_SUFFIX)) return false;
-  return !isAssistantAllowedSlug(name);
+  return !isReadSlug(name);
 }
 
 export type SpaceSendCheck = {
@@ -58,14 +62,18 @@ export type SpaceSendCheck = {
   guard: (tools: ToolSet) => ToolSet;
 };
 
-export function createSpaceSendCheck(): SpaceSendCheck {
+// `message` is what a held tool tells the model. The same hold serves a
+// consult run (another agent asking this one), which starts armed.
+export function createSpaceSendCheck(
+  message: string = SEND_CHECK_MESSAGE,
+): SpaceSendCheck {
   let armed = false;
   const refusal = (tool: string, slugs?: string[]) => ({
     successful: false,
     held: true,
     tool,
     ...(slugs?.length ? { blocked: slugs } : {}),
-    error: SEND_CHECK_MESSAGE,
+    error: message,
   });
   return {
     arm: () => {
@@ -89,7 +97,7 @@ export function createSpaceSendCheck(): SpaceSendCheck {
             execute: async (input: object, options) => {
               if (armed) {
                 const writes = collectToolSlugs(input).filter(
-                  (slug) => !isAssistantAllowedSlug(slug),
+                  (slug) => !isReadSlug(slug),
                 );
                 if (writes.length) return refusal(name, writes);
               }

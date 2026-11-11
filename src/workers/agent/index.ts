@@ -12,8 +12,11 @@ import { env } from "~/env";
 import { createAgentWorker } from "~/server/clients/job-queue";
 import { runAgent } from "~/server/workers/agent-runner";
 import { runSingleCronJob } from "~/server/cron/run-single-job";
-import { syncDueAssistantSources } from "~/server/assistant/sources/sync-due";
+import { syncDueAssistantSources } from "~/server/knowledge/sources/sync-due";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
+import { purgeDeletedAgents } from "~/server/api/routers/trustclaw/purge-deleted-agents";
+import { isSdrEnabled } from "~/server/sdr/access";
+import { sweepSdr } from "~/server/sdr/schedule";
 
 const worker = createAgentWorker(async (job) => {
   const data = job.data;
@@ -85,6 +88,38 @@ if (sweepTimer) {
   console.log(`[worker] knowledge sweep every ${SWEEP_MS / 60_000} min`);
 }
 
+// The SDR's scheduler when self-hosted (docs/sdr.md): without QStash, this
+// sweep every 5 minutes runs each unpaused lane's missed slot once (the run
+// row's slot key keeps it to once) and is a no-op while SDR_ENABLED is off.
+const SDR_SWEEP_MS = 5 * 60_000;
+let sdrSweeping = false;
+async function sweepSdrLanes() {
+  if (sdrSweeping || !isSdrEnabled()) return;
+  sdrSweeping = true;
+  try {
+    const res = await sweepSdr(new Date());
+    if (res.dispatched.length > 0) {
+      console.log(`[worker] sdr sweep dispatched ${res.dispatched.join(", ")}`);
+    }
+  } catch (err) {
+    console.error("[worker] sdr sweep failed:", err);
+  } finally {
+    sdrSweeping = false;
+  }
+}
+const sdrTimer = setInterval(() => void sweepSdrLanes(), SDR_SWEEP_MS);
+
+// Deleted agents past their 30-day restore window, purged hourly here (the
+// daily cron sweep does the same on Vercel). purgeDeletedAgents never throws.
+const PURGE_MS = 60 * 60_000;
+async function purgeAgents() {
+  const res = await purgeDeletedAgents(new Date());
+  if (res.purged > 0) {
+    console.log(`[worker] purged ${res.purged} deleted agent(s)`);
+  }
+}
+const purgeTimer = setInterval(() => void purgeAgents(), PURGE_MS);
+
 // Graceful shutdown: stop accepting new jobs and let in-flight ones finish
 // (within the platform's grace period) before the process exits, so a deploy
 // or scale-down can't sever a run mid-tool-call.
@@ -94,6 +129,8 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   console.log(`[worker] ${signal} received - draining…`);
   if (sweepTimer) clearInterval(sweepTimer);
+  clearInterval(sdrTimer);
+  clearInterval(purgeTimer);
   try {
     await worker.close();
   } catch (err) {

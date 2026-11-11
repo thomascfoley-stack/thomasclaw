@@ -160,7 +160,7 @@ async function handleRegularMessage(
 ): Promise<void> {
   const instance = await db.composioClawInstance.findUnique({
     where: { telegramChatId: chatId },
-    select: { id: true, assistantTelegram: true },
+    select: { id: true },
   });
 
   if (!instance) {
@@ -184,7 +184,6 @@ async function handleRegularMessage(
     segment: 1,
     conversationId: null,
     sentText: false,
-    assistantThread: instance.assistantTelegram,
     invocationStartedAt,
   });
 }

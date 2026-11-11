@@ -2,12 +2,15 @@
 
 import { memo, useState, useRef, useEffect, useMemo } from "react";
 import dayjs from "~/lib/dayjs";
-import { Copy, Check, FileText } from "lucide-react";
+import { Bot, Copy, Check, FileText, Pencil } from "lucide-react";
+import { parseAgentMessage } from "~/server/api/routers/trustclaw/agent/agent-directory";
 import type { UIMessage } from "@ai-sdk/react";
 import { messageMeta } from "./message-metadata";
 
 interface UserMessageProps {
   message: UIMessage;
+  // Puts the message text back in the composer to edit and send again.
+  onReuse?: (text: string) => void;
 }
 
 interface RenderedAttachment {
@@ -47,6 +50,7 @@ function extractAttachments(message: UIMessage): RenderedAttachment[] {
 // every streaming tick.
 export const UserMessage = memo(function UserMessage({
   message,
+  onReuse,
 }: UserMessageProps) {
   const [copied, setCopied] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
@@ -57,16 +61,24 @@ export const UserMessage = memo(function UserMessage({
     };
   }, []);
 
-  const textContent = message.parts
+  const rawText = message.parts
     .filter((p): p is { type: "text"; text: string } => p.type === "text")
     .map((p) => p.text)
     .join("\n");
+  // A question another agent put to this one (ask_agent) is shown with who
+  // asked instead of its wrapper tags.
+  const fromAgent = parseAgentMessage(rawText);
+  const textContent = fromAgent?.text ?? rawText;
 
   const fileAttachments = useMemo(() => extractAttachments(message), [message]);
   const { createdAt } = messageMeta(message);
 
-  const handleCopy = () => {
-    void navigator.clipboard.writeText(textContent);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(textContent);
+    } catch {
+      return;
+    }
     setCopied(true);
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
     copyTimeoutRef.current = setTimeout(() => setCopied(false), 2000);
@@ -98,25 +110,42 @@ export const UserMessage = memo(function UserMessage({
         </div>
       )}
 
+      {fromAgent && (
+        <span className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs">
+          <Bot className="size-3.5" />
+          Asked by {fromAgent.from}
+        </span>
+      )}
       {textContent && (
         <div className="relative max-w-[80%]">
-          <div className="border-primary/20 bg-primary/12 text-foreground rounded-2xl rounded-br-md border px-3.5 py-2 text-sm">
+          <div className="border-primary/20 bg-primary/12 text-foreground rounded-3xl rounded-br-lg border px-4 py-2.5 text-sm md:text-base">
             <p className="break-words whitespace-pre-wrap">{textContent}</p>
           </div>
         </div>
       )}
 
       {textContent && (
-        <div className="-m-2 mt-1 mr-1 flex items-center gap-1">
+        <div className="duration-base -m-2 mt-1 mr-1 flex items-center gap-1 transition-opacity md:opacity-0 md:group-focus-within/msg:opacity-100 md:group-hover/msg:opacity-100">
           {createdAt && (
             <span className="text-muted-foreground/50 pr-1 text-xs">
               {dayjs(createdAt).format("h:mm A")}
             </span>
           )}
+          {onReuse && (
+            <button
+              onClick={() => onReuse(textContent)}
+              aria-label="Edit and send again"
+              title="Edit and send again"
+              className="text-muted-foreground/70 hover:text-foreground duration-fast ease-out-quad p-2 transition-colors"
+            >
+              <Pencil className="size-3.5" />
+            </button>
+          )}
           <button
-            onClick={handleCopy}
+            onClick={() => void handleCopy()}
             aria-label={copied ? "Copied" : "Copy message"}
-            className="text-muted-foreground/50 hover:text-muted-foreground p-2 transition-colors duration-fast ease-out-quad"
+            title="Copy"
+            className="text-muted-foreground/70 hover:text-foreground duration-fast ease-out-quad p-2 transition-colors"
           >
             {copied ? (
               <Check className="size-3.5" />

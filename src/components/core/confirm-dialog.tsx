@@ -27,13 +27,25 @@ interface AlertDialogProps {
   /** Cancel button label (defaults to "Cancel") */
   cancelLabel?: string;
   /** Confirm button variant (defaults to "destructive") */
-  confirmVariant?: "default" | "destructive" | "outline" | "secondary" | "ghost" | "link";
+  confirmVariant?:
+    | "default"
+    | "destructive"
+    | "outline"
+    | "secondary"
+    | "ghost"
+    | "link";
   /** Called when the user clicks confirm */
   onConfirm: () => void | Promise<void>;
   /** Whether the confirm action is in progress */
   isPending?: boolean;
   /** Whether the dialog is disabled (prevents opening) */
   disabled?: boolean;
+  /** Extra content between the description and the buttons (choices, lists) */
+  children?: React.ReactNode;
+  /** Whether the confirm button is disabled (e.g. a required choice is missing) */
+  confirmDisabled?: boolean;
+  /** Called when the dialog opens or closes */
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function AlertDialog({
@@ -46,13 +58,24 @@ export function AlertDialog({
   onConfirm,
   isPending = false,
   disabled = false,
+  children,
+  confirmDisabled = false,
+  onOpenChange,
 }: AlertDialogProps) {
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpenState] = React.useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
 
   const handleConfirm = async (e: React.MouseEvent) => {
     e.preventDefault();
-    await onConfirm();
-    setOpen(false);
+    try {
+      await onConfirm();
+      setOpen(false);
+    } catch {
+      return;
+    }
   };
 
   return (
@@ -63,13 +86,14 @@ export function AlertDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isPending}>
             {cancelLabel}
           </AlertDialogCancel>
           <AlertDialogAction
             variant={confirmVariant}
-            disabled={isPending}
+            disabled={isPending || confirmDisabled}
             onClick={handleConfirm}
           >
             {isPending ? (

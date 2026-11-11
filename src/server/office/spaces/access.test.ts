@@ -7,9 +7,24 @@ const { memberFindUnique } = vi.hoisted(() => ({
   memberFindUnique: vi.fn(),
 }));
 vi.mock("~/server/clients/db", () => ({
-  db: { officeSpaceMember: { findUnique: memberFindUnique } },
+  db: {
+    officeSpaceMember: { findUnique: memberFindUnique },
+    user: { findUnique: userFindUnique },
+  },
 }));
 vi.mock("~/env", () => ({ env: { HYDRADB_COLLECTION: "prod" } }));
+const { userFindUnique } = vi.hoisted(() => ({
+  userFindUnique:
+    vi.fn<
+      (
+        args: object,
+      ) => Promise<{ email: string; emailVerified: boolean } | null>
+    >(),
+}));
+vi.mock("~/server/company/access", () => ({
+  isCompanyMember: (user: { email: string; emailVerified: boolean } | null) =>
+    Boolean(user?.emailVerified && user.email.endsWith("@hydradb.com")),
+}));
 
 import {
   findSpaceMembership,
@@ -24,6 +39,7 @@ const space = {
   name: "GTM",
   ownerUserId: "thomas",
   smokeBreakEnabled: true,
+  company: false,
 };
 
 describe("requireSpaceMember", () => {
@@ -63,14 +79,22 @@ describe("requireSpaceMember", () => {
   });
 
   it("treats the space's owner as owner whatever the row says", async () => {
-    memberFindUnique.mockResolvedValue({ role: "member", emailIdeas: false, space });
+    memberFindUnique.mockResolvedValue({
+      role: "member",
+      emailIdeas: false,
+      space,
+    });
     const m = await requireSpaceMember("thomas", "space1");
     expect(m.role).toBe("owner");
     expect(() => requireSpaceOwner(m)).not.toThrow();
   });
 
   it("stops members from owner-only actions", async () => {
-    memberFindUnique.mockResolvedValue({ role: "member", emailIdeas: true, space });
+    memberFindUnique.mockResolvedValue({
+      role: "member",
+      emailIdeas: true,
+      space,
+    });
     const m = await requireSpaceMember("aditya", "space1");
     expect(() => requireSpaceOwner(m)).toThrow(/owner/);
   });
@@ -78,15 +102,58 @@ describe("requireSpaceMember", () => {
 
 describe("spaceCollection", () => {
   it("is one collection per space, under the deploy prefix", async () => {
-    memberFindUnique.mockResolvedValue({ role: "member", emailIdeas: true, space });
+    memberFindUnique.mockResolvedValue({
+      role: "member",
+      emailIdeas: true,
+      space,
+    });
     const m = await requireSpaceMember("aditya", "space1");
     expect(spaceCollection(m)).toBe("prod_space_space1");
     expect(spaceCollectionForJob({ id: "space1" })).toBe("prod_space_space1");
   });
 
   it("never matches a user's own collection", async () => {
-    memberFindUnique.mockResolvedValue({ role: "member", emailIdeas: true, space });
+    memberFindUnique.mockResolvedValue({
+      role: "member",
+      emailIdeas: true,
+      space,
+    });
     const m = await requireSpaceMember("aditya", "space1");
     expect(spaceCollection(m)).not.toBe("prod_space1");
+  });
+});
+
+describe("the company brain", () => {
+  beforeEach(() => {
+    memberFindUnique.mockReset();
+    userFindUnique.mockReset();
+  });
+
+  it("drops a member who is no longer an employee, on every request", async () => {
+    memberFindUnique.mockResolvedValue({
+      role: "member",
+      emailIdeas: false,
+      space: { ...space, id: "co", company: true },
+    });
+    userFindUnique.mockResolvedValueOnce({
+      email: "ana@hydradb.com",
+      emailVerified: true,
+    });
+    expect(await findSpaceMembership("ana", "co")).not.toBeNull();
+    userFindUnique.mockResolvedValueOnce({
+      email: "ana@example.com",
+      emailVerified: true,
+    });
+    expect(await findSpaceMembership("ana", "co")).toBeNull();
+  });
+
+  it("doesn't look the user up for an ordinary space", async () => {
+    memberFindUnique.mockResolvedValue({
+      role: "member",
+      emailIdeas: true,
+      space,
+    });
+    expect(await findSpaceMembership("ana", "space1")).not.toBeNull();
+    expect(userFindUnique).not.toHaveBeenCalled();
   });
 });

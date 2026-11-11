@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // network); the composer behavior under test does not depend on them.
 vi.mock("./model-picker", () => ({ ModelPicker: () => null }));
 vi.mock("./voice-picker", () => ({ VoicePicker: () => null }));
+vi.mock("../personality-control", () => ({ PersonalityControl: () => null }));
+vi.mock("../memory-bucket-control", () => ({
+  MemoryBucketControl: () => null,
+}));
 // toast-notifications pulls in the tRPC error helpers - stub the whole module.
 vi.mock("~/components/core/toast-notifications", () => ({
   showErrorToast: vi.fn(),
@@ -42,7 +46,7 @@ function makeProps(overrides: Partial<Parameters<typeof ChatInput>[0]> = {}) {
 }
 
 function getComposer(): HTMLTextAreaElement {
-  return screen.getByPlaceholderText("Ask me anything...");
+  return screen.getByRole<HTMLTextAreaElement>("textbox");
 }
 
 beforeEach(() => {
@@ -137,19 +141,61 @@ describe("ChatInput", () => {
       expect(props.onStop).toHaveBeenCalledTimes(1);
     });
 
-    it("allows type-ahead but blocks Enter from sending", async () => {
+    it("queues a message typed during a run and sends it when the run ends", async () => {
+      const user = userEvent.setup();
+      const props = makeProps({ status: "streaming" as ChatStatus });
+      const { rerender } = render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "queued question");
+      await user.type(composer, "{Enter}");
+
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(composer).toHaveValue("");
+      expect(screen.getByText("queued question")).toBeInTheDocument();
+
+      rerender(<ChatInput {...props} status={"ready" as ChatStatus} />);
+      expect(props.onSend).toHaveBeenCalledTimes(1);
+      expect(props.onSend).toHaveBeenCalledWith("queued question", []);
+    });
+
+    it("adds a message to the running task instead of holding it", async () => {
+      const user = userEvent.setup();
+      const onSteer = vi.fn().mockResolvedValue(true);
+      const props = makeProps({ status: "streaming" as ChatStatus, onSteer });
+      render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "also cc Dana");
+      await user.type(composer, "{Enter}");
+
+      expect(onSteer).toHaveBeenCalledWith("also cc Dana");
+      expect(composer).toHaveValue("");
+      expect(screen.queryByText("Queued")).not.toBeInTheDocument();
+      expect(props.onSend).not.toHaveBeenCalled();
+    });
+
+    it("holds the message when the run couldn't take it", async () => {
+      const user = userEvent.setup();
+      const onSteer = vi.fn().mockResolvedValue(false);
+      const props = makeProps({ status: "streaming" as ChatStatus, onSteer });
+      render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "one more thing");
+      await user.type(composer, "{Enter}");
+
+      expect(await screen.findByText("Queued")).toBeInTheDocument();
+      expect(screen.getByText("one more thing")).toBeInTheDocument();
+    });
+
+    it("stops the run on Escape", async () => {
       const user = userEvent.setup();
       const props = makeProps({ status: "streaming" as ChatStatus });
       render(<ChatInput {...props} />);
 
-      const composer = getComposer();
-      await user.type(composer, "queued question");
-      expect(composer).toHaveValue("queued question");
-
-      await user.type(composer, "{Enter}");
-      expect(props.onSend).not.toHaveBeenCalled();
-      // The draft survives so nothing typed ahead is lost.
-      expect(composer).toHaveValue("queued question");
+      await user.type(getComposer(), "{Escape}");
+      expect(props.onStop).toHaveBeenCalledTimes(1);
     });
 
     it("treats submitted status and background runs as streaming too", () => {
@@ -165,9 +211,24 @@ describe("ChatInput", () => {
       expect(
         screen.getByRole("button", { name: "Stop response" }),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("shortcuts", () => {
+    it("fills the composer from a slash shortcut instead of sending", async () => {
+      const user = userEvent.setup();
+      const props = makeProps();
+      render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "/rem");
       expect(
-        screen.getByPlaceholderText("Answering in the background..."),
+        screen.getByRole("option", { name: /remember/ }),
       ).toBeInTheDocument();
+      await user.type(composer, "{Enter}");
+
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(composer).toHaveValue("Remember this: ");
     });
   });
 
@@ -214,7 +275,9 @@ describe("ChatInput", () => {
       await user.type(getComposer(), "work in progress");
       unmount();
 
-      render(<ChatInput {...makeProps({ conversationId: props.conversationId })} />);
+      render(
+        <ChatInput {...makeProps({ conversationId: props.conversationId })} />,
+      );
       expect(getComposer()).toHaveValue("work in progress");
     });
 

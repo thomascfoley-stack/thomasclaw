@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Cpu } from "lucide-react";
 
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
@@ -26,6 +27,7 @@ import {
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
 import { Spinner } from "~/components/ui/spinner";
+import { UnsavedHint } from "./unsaved-hint";
 
 interface ModelSettingsProps {
   // anthropicModel - the single agent behind text chat + tool work.
@@ -73,6 +75,14 @@ export function ModelSettings({
     refetch: refetchHouse,
   } = trpc.trustclaw.getHouseModels.useQuery();
   const houseModels = houseData?.models ?? [];
+  // Company models: empty for anyone who isn't a company member.
+  const {
+    data: companyData,
+    error: companyError,
+    refetch: refetchCompany,
+  } = trpc.trustclaw.getCompanyModels.useQuery();
+  const companyModels = companyData?.models ?? [];
+  const company = companyData?.company ?? null;
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Retry transient cold-start 5xx (the write is idempotent) so a Vercel-edge
@@ -94,11 +104,41 @@ export function ModelSettings({
     selectedB !== currentModel ||
     selectedA !== (currentAgentAModel ?? AGENT_A_DEFAULT);
 
-  // The shared model option groups (Claude presets, house models, custom).
+  // The shared model option groups (Claude presets, house models, company
+  // models, custom), each labelled with whose key it runs on.
+  const knownModelIds = new Set([
+    ...claudeModels.map((m) => m.value),
+    ...houseModels.map((m) => m.value),
+    ...companyModels.map((m) => m.value),
+    ...customModels.map((m) => m.modelId),
+  ]);
+  const listsSettled =
+    !!claudeData && !!houseData && !!companyData && !!customData;
+  const missingSaved = listsSettled
+    ? [currentModel, currentAgentAModel].filter(
+        (id, i, all): id is string =>
+          id !== null && !knownModelIds.has(id) && all.indexOf(id) === i,
+      )
+    : [];
+  const mainMissing = missingSaved.includes(selectedB);
+  const voiceMissing = missingSaved.includes(selectedA);
+
   const modelGroups = (
     <>
+      {missingSaved.length > 0 && (
+        <SelectGroup>
+          <SelectLabel>No longer available</SelectLabel>
+          {missingSaved.map((id) => (
+            <SelectItem key={id} value={id}>
+              <span className="font-mono">{id}</span>
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      )}
       <SelectGroup>
-        <SelectLabel>Claude</SelectLabel>
+        <SelectLabel>
+          {claudeData?.keyLabel ? `Claude · ${claudeData.keyLabel}` : "Claude"}
+        </SelectLabel>
         {claudeModels.map((m) => (
           <SelectItem key={m.value} value={m.value}>
             <span>{m.label}</span>
@@ -119,9 +159,22 @@ export function ModelSettings({
           </SelectItem>
         ))}
       </SelectGroup>
+      {company && companyModels.length > 0 && (
+        <SelectGroup>
+          <SelectLabel>On the {company} key</SelectLabel>
+          {companyModels.map((m) => (
+            <SelectItem key={m.value} value={m.value}>
+              <span>{m.label}</span>
+              <span className="text-muted-foreground ml-2">
+                - {m.description}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      )}
       {customModels.length > 0 && (
         <SelectGroup>
-          <SelectLabel>Custom</SelectLabel>
+          <SelectLabel>Custom · your keys</SelectLabel>
           {customModels.map((m) => (
             <SelectItem key={m.id} value={m.modelId}>
               <span>{m.label}</span>
@@ -136,13 +189,15 @@ export function ModelSettings({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Models</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <Cpu className="h-4 w-4" />
+          Models
+        </CardTitle>
         <CardDescription>
-          Text chat runs on a single agent - the <strong>main model</strong>{" "}
-          below does the reasoning, runs your tools, and writes the full reply.
-          On <strong>voice</strong>, a second lightweight narrator condenses
-          replies into something speakable; everything on screen stays
-          full-length. Add your own models under Custom models below.
+          The <strong>main model</strong> does the thinking, runs your tools and
+          writes every reply. On <strong>voice</strong>, a lighter narrator
+          shortens replies into something speakable. What you see on screen
+          stays full length.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -193,9 +248,24 @@ export function ModelSettings({
             </Button>
           </div>
         )}
+        {companyError && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load the company models.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchCompany()}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
         <div className="space-y-2">
           <Label htmlFor="main-model-select">
-            Main model - chat, work &amp; tools
+            Main model (chat, work and tools)
           </Label>
           <Select value={selectedB} onValueChange={setSelectedB}>
             <SelectTrigger id="main-model-select" className="w-full sm:w-72">
@@ -203,15 +273,22 @@ export function ModelSettings({
             </SelectTrigger>
             <SelectContent>{modelGroups}</SelectContent>
           </Select>
+          {mainMissing && (
+            <p className="text-destructive text-xs">
+              This model is no longer available. Pick another one and save.
+            </p>
+          )}
           <p className="text-muted-foreground text-xs">
-            Powers every chat and the heavy multi-tool work. House models run
-            free on the house; Claude and custom models bill to your own key.
+            House models are free.{" "}
+            {company
+              ? `Models under "On the ${company} key" run on the company's keys. Claude runs on your own Anthropic key when you set one, else on the ${company} key. Custom models bill to your own key.`
+              : "Claude and custom models bill to your own key."}
           </p>
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="voice-model-select">
-            Voice narrator - spoken replies only
+            Voice narrator (spoken replies only)
           </Label>
           <Select value={selectedA} onValueChange={setSelectedA}>
             <SelectTrigger id="voice-model-select" className="w-full sm:w-72">
@@ -229,31 +306,37 @@ export function ModelSettings({
               {modelGroups}
             </SelectContent>
           </Select>
+          {voiceMissing && (
+            <p className="text-destructive text-xs">
+              This model is no longer available. Pick another one and save.
+            </p>
+          )}
           <p className="text-muted-foreground text-xs">
-            Only used when replies are spoken aloud - it shortens the on-screen
-            answer into a quick verbal brief. Text chat never uses it.
+            Only used when replies are spoken aloud. Text chat never uses it.
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          disabled={!hasChanges || updateSettings.isPending}
-          onClick={() =>
-            void updateSettings.mutateAsync({
-              anthropicModel: selectedB,
-              agentAModel: selectedA === AGENT_A_DEFAULT ? null : selectedA,
-            })
-          }
-        >
-          {updateSettings.isPending ? (
-            <>
-              <Spinner className="mr-2" />
-              Saving...
-            </>
-          ) : (
-            "Save"
-          )}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            disabled={!hasChanges || updateSettings.isPending}
+            onClick={() =>
+              void updateSettings.mutateAsync({
+                anthropicModel: selectedB,
+                agentAModel: selectedA === AGENT_A_DEFAULT ? null : selectedA,
+              })
+            }
+          >
+            {updateSettings.isPending ? (
+              <>
+                <Spinner className="mr-2" />
+                Saving...
+              </>
+            ) : (
+              "Save"
+            )}
+          </Button>
+          <UnsavedHint show={hasChanges && !updateSettings.isPending} />
+        </div>
       </CardContent>
     </Card>
   );

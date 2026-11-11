@@ -1,6 +1,6 @@
 "use client";
 
-import { Ghost } from "lucide-react";
+import { Brain, Ghost } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import {
@@ -16,8 +16,20 @@ import {
   TooltipTrigger,
 } from "~/components/ui/tooltip";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
+import { useChatAgent } from "./use-chat-agent";
 
-export function MemoryBucketControl() {
+interface MemoryBucketControlProps {
+  // Borderless, small: for the row under the composer.
+  compact?: boolean;
+  // Set: this chat's own bucket. Unset: the default for new chats.
+  conversationId?: string;
+}
+
+export function MemoryBucketControl({
+  compact = false,
+  conversationId,
+}: MemoryBucketControlProps) {
+  const chat = useChatAgent(conversationId);
   const utils = trpc.useUtils();
   const { data } = trpc.trustclaw.getInstance.useQuery();
   const { data: bucketData } = trpc.trustclaw.getBuckets.useQuery();
@@ -34,7 +46,8 @@ export function MemoryBucketControl() {
   }
 
   const incognito = instance.incognitoMode;
-  const bucket = instance.activeMemoryBucket;
+  const bucket =
+    (conversationId ? chat.memoryBucket : null) ?? instance.activeMemoryBucket;
 
   return (
     <div className="flex items-center gap-1">
@@ -42,13 +55,21 @@ export function MemoryBucketControl() {
         value={bucket}
         disabled={incognito || updateSettings.isPending}
         onValueChange={(value) =>
-          void updateSettings.mutateAsync({ activeMemoryBucket: value })
+          void (conversationId
+            ? chat.setBucket(value)
+            : updateSettings.mutateAsync({ activeMemoryBucket: value }))
         }
       >
         <SelectTrigger
-          className="h-9 w-[120px] sm:w-[150px]"
+          size={compact ? "sm" : "default"}
+          className={
+            compact
+              ? "text-muted-foreground hover:text-foreground hover:bg-accent w-auto max-w-[9rem] gap-1 rounded-lg border-0 bg-transparent px-2 text-xs font-medium shadow-none data-[size=sm]:h-7 dark:bg-transparent"
+              : "h-9 w-[120px] sm:w-[150px]"
+          }
           aria-label="Active memory bucket"
         >
+          {compact && <Brain className="size-3.5 shrink-0" />}
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -70,8 +91,12 @@ export function MemoryBucketControl() {
             size={incognito ? "sm" : "icon"}
             className={
               incognito
-                ? "h-9 gap-1.5 border border-destructive/40 bg-destructive/10 px-2.5 text-destructive hover:bg-destructive/20 hover:text-destructive"
-                : "h-9 w-9"
+                ? compact
+                  ? "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive h-7 gap-1.5 rounded-lg border px-2"
+                  : "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive h-9 gap-1.5 border px-2.5"
+                : compact
+                  ? "text-muted-foreground hover:text-foreground size-7 rounded-lg"
+                  : "h-9 w-9"
             }
             onClick={() =>
               void updateSettings.mutateAsync({ incognitoMode: !incognito })
@@ -79,7 +104,7 @@ export function MemoryBucketControl() {
             disabled={updateSettings.isPending}
             aria-pressed={incognito}
           >
-            <Ghost className="h-4 w-4" />
+            <Ghost className={compact ? "size-3.5" : "h-4 w-4"} />
             {incognito && (
               <span className="text-xs font-medium">Incognito</span>
             )}

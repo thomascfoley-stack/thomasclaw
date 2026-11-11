@@ -9,13 +9,16 @@ import { unlinkTelegram } from "./unlinkTelegram";
 import { getCronJobs } from "./getCronJobs";
 import { getCronRuns } from "./getCronRuns";
 import { toggleCronJob } from "./toggleCronJob";
+import { createCronJob } from "./createCronJob";
 import { deleteCronJob } from "./deleteCronJob";
 import { runCronJobNow } from "./runCronJobNow";
 import { getHistory } from "./getHistory";
 import { getStreamingMessage } from "./getStreamingMessage";
 import { getMemories } from "./getMemories";
 import { deleteMemory } from "./deleteMemory";
+import { saveMemory } from "./saveMemory";
 import { getHydraGraph } from "./getHydraGraph";
+import { getMemoryEntity } from "./getMemoryEntity";
 import { getKnowledgeSources } from "./getKnowledgeSources";
 import { uploadKnowledgeFile } from "./uploadKnowledgeFile";
 import { addKnowledgeUrl } from "./addKnowledgeUrl";
@@ -30,6 +33,19 @@ import { deletePersonality } from "./deletePersonality";
 import { getConversations } from "./getConversations";
 import { createConversation } from "./createConversation";
 import { setActiveConversation } from "./setActiveConversation";
+import { createAgent } from "./createAgent";
+import { updateAgent } from "./updateAgent";
+import { reorderAgents } from "./reorderAgents";
+import { getAgentWork } from "./getAgentWork";
+import { getNeedsYou } from "./getNeedsYou";
+import { resolveAgentFlag } from "./resolveAgentFlag";
+import { deleteAgent } from "./deleteAgent";
+import { restoreAgent } from "./restoreAgent";
+import { getDeletedAgents } from "./getDeletedAgents";
+import { getAgentActivity } from "./getAgentActivity";
+import { openQuickChat } from "./openQuickChat";
+import { createGroupConversation } from "./createGroupConversation";
+import { setConversationAgent } from "./setConversationAgent";
 import { renameConversation } from "./renameConversation";
 import { deleteConversation } from "./deleteConversation";
 import { getIntegrationAuthLinks } from "./getIntegrationAuthLinks";
@@ -54,6 +70,7 @@ import { deleteBucket } from "./deleteBucket";
 import { getCustomModels } from "./getCustomModels";
 import { getClaudeModels } from "./getClaudeModels";
 import { getHouseModels } from "./getHouseModels";
+import { getCompanyModels } from "./getCompanyModels";
 import { addCustomModel } from "./addCustomModel";
 import { deleteCustomModel } from "./deleteCustomModel";
 import { getMcpServers } from "./getMcpServers";
@@ -78,13 +95,16 @@ export const trustclawRouter = router({
   getCronJobs,
   getCronRuns,
   toggleCronJob,
+  createCronJob,
   deleteCronJob,
   runCronJobNow,
   getHistory,
   getStreamingMessage,
   getMemories,
   deleteMemory,
+  saveMemory,
   getHydraGraph,
+  getMemoryEntity,
   getKnowledgeSources,
   uploadKnowledgeFile,
   addKnowledgeUrl,
@@ -100,6 +120,19 @@ export const trustclawRouter = router({
   createConversation,
   setActiveConversation,
   renameConversation,
+  setConversationAgent,
+  createGroupConversation,
+  createAgent,
+  updateAgent,
+  reorderAgents,
+  getAgentWork,
+  getAgentActivity,
+  deleteAgent,
+  restoreAgent,
+  getDeletedAgents,
+  getNeedsYou,
+  resolveAgentFlag,
+  openQuickChat,
   deleteConversation,
   getIntegrationAuthLinks,
   saveOnboardingState,
@@ -123,6 +156,7 @@ export const trustclawRouter = router({
   getCustomModels,
   getClaudeModels,
   getHouseModels,
+  getCompanyModels,
   addCustomModel,
   deleteCustomModel,
   getMcpServers,

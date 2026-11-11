@@ -19,7 +19,7 @@ interface TerminalState {
 export const useTerminalStore = create<TerminalState>()(
   persist(
     (set) => ({
-      terminalOpen: true,
+      terminalOpen: false,
       setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
       mobileTerminalOpen: false,
       setMobileTerminalOpen: (mobileTerminalOpen) =>
@@ -27,6 +27,10 @@ export const useTerminalStore = create<TerminalState>()(
     }),
     {
       name: "trustclaw-terminal-open",
+      // v1: the pane starts closed, and everyone starts there once; opening
+      // it is still remembered after that.
+      version: 1,
+      migrate: () => ({ terminalOpen: false }),
       partialize: (s) => ({ terminalOpen: s.terminalOpen }),
       skipHydration: true,
     },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfficeBot } from "../office-bot.schema";
-import { buildRoster } from "./roster";
+import { buildAgentRoster, buildRoster, type AgentSpeaker } from "./roster";
 
 function bot(
   id: string,
@@ -84,5 +84,79 @@ describe("buildRoster", () => {
         .filter((p) => !p.self)
         .map((p) => p.id),
     ).toEqual(a);
+  });
+});
+
+describe("buildAgentRoster", () => {
+  const speaker = (n: number): AgentSpeaker => ({
+    id: `c${n}`,
+    title: `Agent ${n}`,
+    agentRole: n === 1 ? "Executive Assistant" : null,
+    agentInstructions: n === 1 ? "  Watch my inbox.  " : null,
+  });
+  const agents = (count: number) =>
+    Array.from({ length: count }, (_, i) => speaker(i + 1));
+
+  it("speaks as the agents, by name, under their office ids", () => {
+    const { participants, instructions } = buildAgentRoster({
+      agents: agents(3),
+      claudeVoice: "claude-opus-5-5",
+    });
+    expect(participants.map((p) => p.name)).toEqual([
+      "Agent 1",
+      "Agent 2",
+      "Agent 3",
+    ]);
+    expect(participants[0]).toEqual({
+      id: "app:chat:c1",
+      name: "Agent 1",
+      team: "Agents",
+      role: "Executive Assistant",
+      voice: "house/deepseek",
+      self: false,
+    });
+    expect(participants[1]?.voice).toBe("house/kimi-k3");
+    expect([...instructions]).toEqual([["app:chat:c1", "Watch my inbox."]]);
+  });
+
+  it("takes the six most recently active, in the order given", () => {
+    const { participants } = buildAgentRoster({
+      agents: agents(9),
+      claudeVoice: null,
+    });
+    expect(participants.map((p) => p.id)).toEqual(
+      [1, 2, 3, 4, 5, 6].map((n) => `app:chat:c${n}`),
+    );
+  });
+
+  it("brings the house models only with fewer than three agents", () => {
+    const two = buildAgentRoster({
+      agents: agents(2),
+      claudeVoice: "claude-opus-5-5",
+    }).participants;
+    expect(two.map((p) => p.name)).toEqual([
+      "Agent 1",
+      "Agent 2",
+      "DeepSeek",
+      "Kimi",
+      "Claude",
+    ]);
+    const none = buildAgentRoster({
+      agents: [],
+      claudeVoice: null,
+    }).participants;
+    expect(none.map((p) => p.name)).toEqual(["DeepSeek", "Kimi"]);
+    expect(none.every((p) => p.self)).toBe(true);
+  });
+
+  it("voices the agents only with the house models that resolve", () => {
+    const { participants } = buildAgentRoster({
+      agents: agents(4),
+      claudeVoice: null,
+      botVoices: ["house/kimi-k3"],
+    });
+    expect(new Set(participants.map((p) => p.voice))).toEqual(
+      new Set(["house/kimi-k3"]),
+    );
   });
 });

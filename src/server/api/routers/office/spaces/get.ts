@@ -35,6 +35,7 @@ export const get = protectedProcedure
       id: membership.space.id,
       name: membership.space.name,
       role: membership.role,
+      company: membership.space.company,
       emailIdeas: membership.emailIdeas,
       smokeBreakEnabled: membership.space.smokeBreakEnabled,
       smokeBreakNextRunAt: job?.enabled

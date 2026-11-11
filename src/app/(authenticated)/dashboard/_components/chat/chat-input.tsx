@@ -26,7 +26,11 @@ import { cn } from "~/lib/utils";
 import { showErrorToast } from "~/components/core/toast-notifications";
 import type { ChatFilePart } from "../use-chat-hook";
 import { ModelPicker } from "./model-picker";
+import { PersonalityControl } from "../personality-control";
+import { MemoryBucketControl } from "../memory-bucket-control";
 import { useSpeechDictation } from "./use-speech-dictation";
+import { SlashMenu } from "./slash-menu";
+import { matchSlashCommands, type SlashCommand } from "./slash-commands";
 
 interface ChatInputProps {
   onSend: (message: string, files?: ChatFilePart[]) => void;
@@ -38,6 +42,11 @@ interface ChatInputProps {
   // A server-side background run is executing for this session (no local
   // stream). Input is blocked and the stop button targets the server run.
   backgroundBusy?: boolean;
+  // Adds a message to the run in flight. Resolves false when no run took it,
+  // and the message is held to send when the run ends instead.
+  onSteer?: (text: string) => Promise<boolean>;
+  // Text to place in the composer (a starter prompt); a new nonce applies it.
+  prefill?: { text: string; nonce: number };
   // Voice mode: speak assistant replies aloud (Smallest.ai TTS).
   voiceEnabled: boolean;
   voiceSpeaking: boolean;
@@ -99,6 +108,15 @@ function saveDraft(conversationId: string, value: string): void {
   }
 }
 
+function lastSentKey(conversationId: string): string {
+  return `trustclaw-last-sent:${conversationId}`;
+}
+
+interface QueuedMessage {
+  text: string;
+  files: ChatFilePart[];
+}
+
 interface Attachment {
   id: string;
   name: string;
@@ -122,6 +140,8 @@ export function ChatInput({
   status,
   conversationId,
   backgroundBusy = false,
+  onSteer,
+  prefill,
   voiceEnabled,
   voiceSpeaking,
   onToggleVoice,
@@ -136,23 +156,57 @@ export function ChatInput({
   const [input, setInput] = useState(() => loadDraft(conversationId));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  const [queued, setQueued] = useState<QueuedMessage | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isStreaming =
     status === "streaming" || status === "submitted" || backgroundBusy;
   const isTooLong = input.length > MAX_MESSAGE_LENGTH;
-  const canSend =
-    (input.trim().length > 0 || attachments.length > 0) &&
-    !isStreaming &&
-    !isTooLong;
+  const hasContent = input.trim().length > 0 || attachments.length > 0;
+  const canSend = hasContent && !isStreaming && !isTooLong;
+  const slashCommands = slashDismissed ? [] : matchSlashCommands(input);
+  const slashOpen = slashCommands.length > 0;
+  const activeSlash = Math.min(slashIndex, slashCommands.length - 1);
+
+  // Land in the composer on desktop; on touch devices that would pop the
+  // keyboard over the conversation.
+  useEffect(() => {
+    if (window.matchMedia?.("(pointer: fine)").matches) {
+      textareaRef.current?.focus();
+    }
+  }, []);
+
+  const prefillNonce = prefill?.nonce;
+  useEffect(() => {
+    if (prefillNonce === undefined || !prefill) return;
+    setInput(prefill.text);
+    textareaRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per nonce
+  }, [prefillNonce]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
-    if (textarea) {
+    if (!textarea) return;
+    const fit = () => {
       textarea.style.height = "auto";
       textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
-    }
+    };
+    fit();
+    // The first measurement can happen while the panel is still narrow (the
+    // placeholder wraps and inflates scrollHeight), leaving an empty composer
+    // 200px tall. Measure again whenever the width changes.
+    if (typeof ResizeObserver === "undefined") return;
+    let width = textarea.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (textarea.clientWidth === width) return;
+      width = textarea.clientWidth;
+      fit();
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
   }, [input]);
 
   useEffect(() => {
@@ -200,7 +254,10 @@ export function ChatInput({
           showErrorToast(`"${file.name}" is over 3MB`);
           continue;
         }
-        if (totalBytes + Math.ceil((file.size * 4) / 3) > MAX_TOTAL_ATTACHMENT_BYTES) {
+        if (
+          totalBytes + Math.ceil((file.size * 4) / 3) >
+          MAX_TOTAL_ATTACHMENT_BYTES
+        ) {
           showErrorToast(
             `"${file.name}" would push attachments over the 3MB total limit`,
           );
@@ -231,18 +288,83 @@ export function ChatInput({
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   };
 
+  const rememberSent = useCallback(
+    (text: string) => {
+      try {
+        if (text) sessionStorage.setItem(lastSentKey(conversationId), text);
+      } catch {
+        // Recall of the last message is best-effort.
+      }
+    },
+    [conversationId],
+  );
+
   const handleSubmit = useCallback(() => {
-    if (!canSend) return;
+    if (!hasContent || isTooLong) return;
     const fileParts: ChatFilePart[] = attachments.map((a) => ({
       type: "file",
       mediaType: a.mediaType,
       url: a.dataUrl,
       filename: a.name,
     }));
-    onSend(input.trim(), fileParts);
+    const text = input.trim();
+    // Hold a message until the run ends: for attachments (a running task
+    // takes text only) and when the run couldn't take the addition.
+    const hold = () =>
+      setQueued((prev) =>
+        prev
+          ? {
+              text: [prev.text, text].filter(Boolean).join("\n\n"),
+              files: [...prev.files, ...fileParts].slice(0, MAX_FILES),
+            }
+          : { text, files: fileParts },
+      );
+    if (isStreaming) {
+      // A task is running: add this to it, so it is folded in at the next
+      // step instead of waiting for the reply to finish.
+      if (onSteer && text && fileParts.length === 0) {
+        void onSteer(text).then((taken) => {
+          if (!taken) hold();
+        });
+      } else {
+        hold();
+      }
+    } else {
+      onSend(text, fileParts);
+      rememberSent(text);
+    }
     setInput("");
     setAttachments([]);
-  }, [canSend, input, attachments, onSend]);
+  }, [
+    hasContent,
+    isTooLong,
+    isStreaming,
+    input,
+    attachments,
+    onSend,
+    onSteer,
+    rememberSent,
+  ]);
+
+  useEffect(() => {
+    if (isStreaming || !queued) return;
+    setQueued(null);
+    onSend(queued.text, queued.files);
+    rememberSent(queued.text);
+  }, [isStreaming, queued, onSend, rememberSent]);
+
+  const pickSlash = useCallback((command: SlashCommand) => {
+    setInput(command.text);
+    setSlashIndex(0);
+    textareaRef.current?.focus();
+  }, []);
+
+  const editQueued = () => {
+    if (!queued) return;
+    setInput((prev) => [queued.text, prev].filter(Boolean).join("\n\n"));
+    setQueued(null);
+    textareaRef.current?.focus();
+  };
 
   const handleStop = useCallback(() => {
     onStop();
@@ -253,9 +375,47 @@ export function ChatInput({
     // this guard CJK input sends half-typed messages. keyCode 229 covers
     // browsers that fire the key event before compositionend.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (slashOpen) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setSlashIndex(
+          (activeSlash + step + slashCommands.length) % slashCommands.length,
+        );
+        return;
+      }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        e.preventDefault();
+        const command = slashCommands[activeSlash];
+        if (command) pickSlash(command);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlashDismissed(true);
+        return;
+      }
+    }
+    if (e.key === "Escape" && isStreaming) {
+      e.preventDefault();
+      onStop();
+      return;
+    }
+    if (e.key === "ArrowUp" && input === "" && !isStreaming) {
+      let last = "";
+      try {
+        last = sessionStorage.getItem(lastSentKey(conversationId)) ?? "";
+      } catch {
+        last = "";
+      }
+      if (last) {
+        e.preventDefault();
+        setInput(last);
+      }
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (isStreaming) return;
       handleSubmit();
     }
   };
@@ -273,8 +433,7 @@ export function ChatInput({
       className={cn(
         // pb-[max(...)] keeps the composer clear of the home-indicator area
         // on notched phones without adding padding elsewhere.
-        "border-border bg-background border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:p-4 md:pb-[max(1rem,env(safe-area-inset-bottom))]",
-        dragOver && "bg-accent/40",
+        "bg-background px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4 md:pb-[max(1rem,env(safe-area-inset-bottom))]",
       )}
       onDragOver={(e) => {
         e.preventDefault();
@@ -288,7 +447,7 @@ export function ChatInput({
         if (files.length > 0) void addFiles(files);
       }}
     >
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-3xl">
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {attachments.map((a) => (
@@ -364,7 +523,7 @@ export function ChatInput({
               type="button"
               onClick={onToggleMute}
               className={cn(
-                "flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors duration-fast ease-out-quad",
+                "duration-fast ease-out-quad flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors",
                 conversationMuted
                   ? "text-primary hover:bg-primary/10"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -401,145 +560,197 @@ export function ChatInput({
           }}
         />
 
-        {/* Voice & attachment controls - their own strip so the composer gets
-            the full row width. All buttons fit on mobile again. */}
-        <div className="mb-1.5 flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="shrink-0 rounded-xl"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label="Attach files"
-          >
-            <Paperclip className="size-4" />
-          </Button>
-
-          {micSupported && (
+        {queued && (
+          <div className="border-border bg-muted/50 mb-2 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm">
+            <span className="text-muted-foreground shrink-0 text-xs font-medium">
+              Queued
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              {queued.text ||
+                `${queued.files.length} attachment${queued.files.length === 1 ? "" : "s"}`}
+            </span>
+            <Button variant="ghost" size="sm" onClick={editQueued}>
+              Edit
+            </Button>
             <Button
-              type="button"
               variant="ghost"
               size="icon"
-              className={cn(
-                "shrink-0 rounded-xl",
-                isListening && "bg-primary/15 text-primary",
-              )}
-              onClick={toggleDictation}
-              disabled={isStreaming || conversationActive}
-              aria-label={
-                isListening ? "Stop voice dictation" : "Start voice dictation"
-              }
-              aria-pressed={isListening}
+              className="size-8 shrink-0"
+              aria-label="Remove queued message"
+              onClick={() => setQueued(null)}
             >
-              <Mic className={cn("size-4", isListening && "animate-pulse")} />
+              <X className="size-4" />
             </Button>
+          </div>
+        )}
+
+        <div
+          className={cn(
+            "border-border bg-card duration-base ease-out-quad relative rounded-3xl border shadow-sm transition-[border-color,box-shadow]",
+            "focus-within:border-primary/50 focus-within:shadow-[0_0_0_4px_color-mix(in_oklch,var(--primary)_14%,transparent),0_8px_30px_-12px_color-mix(in_oklch,var(--primary)_45%,transparent)]",
+            dragOver && "border-primary/60 bg-accent/40",
           )}
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={cn(
-              "shrink-0 rounded-xl",
-              voiceEnabled && "bg-primary/15 text-primary",
-            )}
-            onClick={onToggleVoice}
-            aria-label={
-              voiceEnabled ? "Turn off spoken replies" : "Turn on spoken replies"
-            }
-            aria-pressed={voiceEnabled}
-          >
-            {voiceEnabled ? (
-              <Volume2
-                className={cn("size-4", voiceSpeaking && "animate-pulse")}
-              />
-            ) : (
-              <VolumeX className="size-4" />
-            )}
-          </Button>
-
-          {conversationSupported && <VoicePicker disabled={isStreaming} />}
-
-          {conversationSupported && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "shrink-0 rounded-xl",
-                conversationActive && "bg-primary/15 text-primary",
-              )}
-              onClick={
-                conversationActive ? onStopConversation : onStartConversation
-              }
-              aria-label={
-                conversationActive
-                  ? "End hands-free conversation"
-                  : "Start hands-free conversation"
-              }
-              aria-pressed={conversationActive}
-            >
-              {conversationActive ? (
-                <PhoneOff className="size-4" />
-              ) : (
-                <PhoneCall className="size-4" />
-              )}
-            </Button>
+        >
+          {slashOpen && (
+            <SlashMenu
+              commands={slashCommands}
+              activeIndex={activeSlash}
+              onPick={pickSlash}
+              onHover={setSlashIndex}
+            />
           )}
-        </div>
-
-        <div className="flex items-end gap-2">
           <Textarea
             ref={textareaRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            aria-controls={slashOpen ? "composer-shortcuts" : undefined}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setSlashDismissed(false);
+              setSlashIndex(0);
+            }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder={
-              backgroundBusy
-                ? "Answering in the background..."
-                : "Ask me anything..."
+              isStreaming
+                ? "Add to this task, or type what's next"
+                : "Ask anything, or type / for shortcuts"
             }
             rows={1}
             className={cn(
-              "border-border bg-card/60 max-h-[200px] min-h-[44px] resize-none rounded-2xl text-base md:text-sm",
-              "placeholder:text-muted-foreground/50",
-              "focus-visible:border-primary/40 focus-visible:ring-primary/25 focus-visible:ring-[3px]",
+              "max-h-[240px] min-h-[52px] resize-none rounded-none border-0 bg-transparent px-4 pt-3.5 pb-1 text-base shadow-none md:text-[15px] dark:bg-transparent",
+              "placeholder:text-muted-foreground/60",
+              "focus-visible:border-0 focus-visible:ring-0",
             )}
           />
 
-          {isStreaming ? (
+          <div className="flex items-center gap-0.5 px-2 pb-2">
             <Button
-              variant="default"
+              variant="ghost"
               size="icon"
-              aria-label="Stop response"
-              className="size-10 shrink-0 rounded-2xl"
-              onClick={handleStop}
+              className="shrink-0 rounded-xl"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Attach files"
             >
-              <Square className="size-4 fill-current" />
+              <Paperclip className="size-4" />
             </Button>
-          ) : (
+
+            {micSupported && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "shrink-0 rounded-xl",
+                  isListening && "bg-primary/15 text-primary",
+                )}
+                onClick={toggleDictation}
+                disabled={isStreaming || conversationActive}
+                aria-label={
+                  isListening ? "Stop voice dictation" : "Start voice dictation"
+                }
+                aria-pressed={isListening}
+              >
+                <Mic className={cn("size-4", isListening && "animate-pulse")} />
+              </Button>
+            )}
+
             <Button
-              variant="brand"
+              type="button"
+              variant="ghost"
               size="icon"
-              aria-label="Send message"
               className={cn(
-                "size-10 shrink-0 rounded-2xl shadow-md",
-                !canSend && "opacity-50",
+                "shrink-0 rounded-xl",
+                voiceEnabled && "bg-primary/15 text-primary",
               )}
-              onClick={handleSubmit}
-              disabled={!canSend}
+              onClick={onToggleVoice}
+              aria-label={
+                voiceEnabled
+                  ? "Turn off spoken replies"
+                  : "Turn on spoken replies"
+              }
+              aria-pressed={voiceEnabled}
             >
-              <ArrowUp className="size-4" />
+              {voiceEnabled ? (
+                <Volume2
+                  className={cn("size-4", voiceSpeaking && "animate-pulse")}
+                />
+              ) : (
+                <VolumeX className="size-4" />
+              )}
             </Button>
-          )}
+
+            {conversationSupported && <VoicePicker disabled={isStreaming} />}
+
+            {conversationSupported && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "shrink-0 rounded-xl",
+                  conversationActive && "bg-primary/15 text-primary",
+                )}
+                onClick={
+                  conversationActive ? onStopConversation : onStartConversation
+                }
+                aria-label={
+                  conversationActive
+                    ? "End hands-free conversation"
+                    : "Start hands-free conversation"
+                }
+                aria-pressed={conversationActive}
+              >
+                {conversationActive ? (
+                  <PhoneOff className="size-4" />
+                ) : (
+                  <PhoneCall className="size-4" />
+                )}
+              </Button>
+            )}
+            <div className="min-w-0 flex-1" />
+            {isStreaming ? (
+              <Button
+                variant="default"
+                size="icon"
+                aria-label="Stop response"
+                className="size-10 shrink-0 rounded-full md:size-9"
+                onClick={handleStop}
+              >
+                <Square className="size-4 fill-current" />
+              </Button>
+            ) : (
+              <Button
+                variant="brand"
+                size="icon"
+                aria-label="Send message"
+                className={cn(
+                  "size-10 shrink-0 rounded-full shadow-md md:size-9",
+                  !canSend && "opacity-50",
+                )}
+                onClick={handleSubmit}
+                disabled={!canSend}
+              >
+                <ArrowUp className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="mt-1.5 flex items-center">
-          <ModelPicker />
+        <div className="mt-1.5 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+            <ModelPicker />
+            <PersonalityControl compact conversationId={conversationId} />
+            <MemoryBucketControl compact conversationId={conversationId} />
+          </div>
+          <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
+            {isStreaming
+              ? "Enter adds to the running task, Esc stops it"
+              : "Enter to send, Shift+Enter for a new line"}
+          </p>
         </div>
       </div>
       {isTooLong && (
-        <p className="text-destructive mx-auto max-w-2xl text-xs">
+        <p className="text-destructive mx-auto max-w-3xl px-4 text-xs">
           Message is too long ({input.length.toLocaleString()}/
           {MAX_MESSAGE_LENGTH.toLocaleString()})
         </p>

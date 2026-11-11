@@ -119,6 +119,8 @@ export async function runSpaceSmokeBreak(params: {
         select: {
           name: true,
           timezone: true,
+          email: true,
+          emailVerified: true,
           instances: {
             select: { id: true, anthropicApiKey: true, anthropicModel: true },
             take: 1,
@@ -141,7 +143,7 @@ export async function runSpaceSmokeBreak(params: {
     ...b,
     name: `${b.name.split(" · ")[0] ?? b.name} (${b.owner.name}'s)`,
   }));
-  const claudeVoice = claudeVoiceFor(instance);
+  const claudeVoice = claudeVoiceFor({ ...instance, user: space.owner });
   const botVoices = await availableBotVoices(instance.id);
   const participants = buildRoster({ bots, dayKey, claudeVoice, botVoices });
 

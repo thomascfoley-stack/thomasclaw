@@ -1,0 +1,39 @@
+import { z } from "zod";
+import { memorySourceKind } from "./getHydraGraph.schema";
+
+export const getMemoryEntityInput = z.object({
+  // The entity's label as the graph shows it.
+  entity: z.string().trim().min(1).max(200),
+});
+
+export type GetMemoryEntityInput = z.infer<typeof getMemoryEntityInput>;
+
+export const entityMemoryHit = z.object({
+  id: z.string().nullable(),
+  content: z.string(),
+  bucket: z.string(),
+  updatedAt: z.string().nullable(),
+  // The text names the entity, rather than only being near it in meaning.
+  mentions: z.boolean(),
+});
+
+export type EntityMemoryHit = z.infer<typeof entityMemoryHit>;
+
+export const entityDocumentHit = z.object({
+  id: z.string(),
+  kind: memorySourceKind,
+  title: z.string(),
+  snippet: z.string(),
+  url: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+  mentions: z.boolean(),
+});
+
+export type EntityDocumentHit = z.infer<typeof entityDocumentHit>;
+
+export const getMemoryEntityOutput = z.object({
+  memories: z.array(entityMemoryHit),
+  documents: z.array(entityDocumentHit),
+});
+
+export type GetMemoryEntityOutput = z.infer<typeof getMemoryEntityOutput>;

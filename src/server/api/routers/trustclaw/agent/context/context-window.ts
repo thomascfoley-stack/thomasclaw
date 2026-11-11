@@ -1,6 +1,7 @@
-// Claude 4.x presets are all 200K. Custom (BYO) models are ASSUMED to be 200K
-// too - if a smaller-window model is added, compaction may trigger late. Map
-// specific custom ids here if that becomes a problem.
+// Claude presets stay at 200K (on the user's key or the company's). Custom
+// (BYO) models are ASSUMED to be 200K too - if a smaller-window model is
+// added, compaction may trigger late. Map specific custom ids here if that
+// becomes a problem.
 const CONTEXT_WINDOW = 200_000;
 
 // Models whose window differs from the 200K default. House models are
@@ -20,6 +21,13 @@ const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
   "house/kimi-k2.7-highspeed": 256_000,
   "house/kimi-k2.6": 256_000,
   "house/kimi-k2.5": 256_000,
+  // Company slots (agent/company-models.ts) follow their lines, so the window
+  // is per line, not per release. The GPT-5 lines take at least 272K of input
+  // and the Gemini Flash lines advertise 1M; stay at 256K under both.
+  "company/gpt": 256_000,
+  "company/gpt-mini": 256_000,
+  "company/gemini-flash": 256_000,
+  "company/gemini-flash-lite": 256_000,
 };
 
 export function getContextWindow(modelId: string): number {

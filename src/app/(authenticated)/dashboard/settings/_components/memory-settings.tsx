@@ -1,10 +1,9 @@
 "use client";
 
-import { MemorySettingsSkeleton } from "./memory-settings.skeleton";
-import { Brain, Trash2 } from "lucide-react";
-import { EmptyState } from "~/components/core/empty-state";
-import dayjs from "~/lib/dayjs";
+import Link from "next/link";
+import { ArrowRight, Brain, Network } from "lucide-react";
 import { trpc } from "~/clients/trpc";
+import { Button } from "~/components/ui/button";
 import {
   Card,
   CardContent,
@@ -12,145 +11,73 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
-import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
-import { trpcToastOnError } from "~/components/core/toast-notifications";
-import { ErrorDisplay } from "~/components/core/error-display";
-import { AlertDialog } from "~/components/core/confirm-dialog";
-import { ErrorBoundary } from "~/components/core/error-boundary";
-import { Spinner } from "~/components/ui/spinner";
-import { MemoryGraph } from "./memory-graph";
+import { Skeleton } from "~/components/ui/skeleton";
 
 export function MemorySettings() {
-  const utils = trpc.useUtils();
-  const {
-    data,
-    isLoading,
-    error,
-    refetch,
-    hasNextPage,
-    fetchNextPage,
-    isFetchingNextPage,
-  } = trpc.trustclaw.getMemories.useInfiniteQuery(
-    { limit: 50 },
-    {
-      getNextPageParam: (lastPage) => lastPage.nextCursor,
-    },
-  );
+  const { data, isLoading, error, refetch } =
+    trpc.trustclaw.getMemories.useInfiniteQuery(
+      { limit: 50 },
+      { getNextPageParam: (lastPage) => lastPage.nextCursor },
+    );
+  const first = data?.pages[0];
+  const configured = first?.configured ?? true;
+  const total = first?.total ?? null;
+  const loaded = first?.items.length ?? 0;
+  const more = !!first?.nextCursor;
 
-  const memories = data?.pages.flatMap((page) => page.items) ?? [];
-  const configured = data?.pages[0]?.configured ?? true;
-
-  const deleteMemory = trpc.trustclaw.deleteMemory.useMutation({
-    onSuccess: () => void utils.trustclaw.getMemories.invalidate(),
-    onError: trpcToastOnError,
-  });
+  const summary = !configured
+    ? "Memory isn't set up on this server yet, so nothing is remembered between conversations."
+    : total !== null
+      ? `${total} ${total === 1 ? "memory" : "memories"} saved.`
+      : loaded === 0
+        ? "Nothing remembered yet. Your agent saves things as you chat."
+        : `${loaded}${more ? "+" : ""} ${loaded === 1 && !more ? "memory" : "memories"} saved.`;
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Memory</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <Brain className="h-4 w-4" />
+          Memory
+        </CardTitle>
         <CardDescription>
-          Things your agent has remembered across conversations. Delete any you
-          don&apos;t want it to keep.
+          What your agent remembers across conversations. Search, read and
+          delete memories, or explore how people, companies and topics connect.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-6">
-        <ErrorBoundary
-          fallback={
-            <p className="text-muted-foreground text-sm">
-              The context graph couldn&apos;t be drawn.
-            </p>
-          }
-        >
-          <MemoryGraph />
-        </ErrorBoundary>
-
+      <CardContent className="space-y-4">
         {isLoading ? (
-          <MemorySettingsSkeleton />
+          <Skeleton className="h-5 w-48" />
         ) : error ? (
-          <ErrorDisplay
-            message={error.message || "Failed to load memories"}
-            retryText="Try again"
-            onRetry={() => void refetch()}
-          />
-        ) : !configured ? (
-          <EmptyState
-            icon={Brain}
-            title="Memory is off"
-            description="Memory is stored in HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE to turn it on."
-          />
-        ) : memories.length === 0 ? (
-          <EmptyState
-            icon={Brain}
-            title="No memories yet"
-            description="Your agent will remember things as you chat."
-          />
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-destructive">
+              Couldn&apos;t load your memory status.
+            </span>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : (
-          <>
-            <ul className="space-y-2">
-              {memories.map((memory) => (
-                <li
-                  key={memory.id}
-                  className="border-border bg-card flex items-start justify-between gap-2 rounded-md border p-3"
-                >
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <p className="text-foreground text-sm">{memory.content}</p>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="secondary" className="capitalize">
-                        {memory.category}
-                      </Badge>
-                      {memory.createdAt && (
-                        <span className="text-muted-foreground text-xs">
-                          {dayjs(memory.createdAt).fromNow()}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <AlertDialog
-                    title="Delete this memory?"
-                    description={`"${memory.content.length > 120 ? `${memory.content.slice(0, 120)}...` : memory.content}" will be permanently forgotten. This can't be undone.`}
-                    confirmLabel="Delete"
-                    onConfirm={async () => {
-                      await deleteMemory.mutateAsync({ id: memory.id });
-                    }}
-                    isPending={deleteMemory.isPending}
-                    trigger={
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-muted-foreground hover:text-destructive h-7 w-7 shrink-0"
-                        disabled={deleteMemory.isPending}
-                        aria-label="Delete memory"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-            {hasNextPage && (
-              <div className="flex justify-center pt-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void fetchNextPage()}
-                  disabled={isFetchingNextPage}
-                >
-                  {isFetchingNextPage ? (
-                    <>
-                      <Spinner className="mr-2" />
-                      Loading…
-                    </>
-                  ) : (
-                    "Load more"
-                  )}
-                </Button>
-              </div>
-            )}
-          </>
+          <p className="text-foreground text-sm font-medium">{summary}</p>
         )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button asChild className="h-11 w-full sm:h-9 sm:w-auto">
+            <Link href="/dashboard/settings/memory?view=memories">
+              Browse memories
+              <ArrowRight className="size-4" />
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant="outline"
+            className="h-11 w-full sm:h-9 sm:w-auto"
+          >
+            <Link href="/dashboard/settings/memory">
+              <Network className="size-4" />
+              Open memory graph
+            </Link>
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

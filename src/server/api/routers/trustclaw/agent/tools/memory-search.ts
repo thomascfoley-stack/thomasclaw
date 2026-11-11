@@ -15,7 +15,12 @@ export function createMemorySearchTool(
   MemorySearchInput,
   {
     found: boolean;
-    memories: Array<{ content: string; category: string; relevance?: number }>;
+    memories: Array<{
+      id?: string;
+      content: string;
+      category: string;
+      relevance?: number;
+    }>;
     error?: string;
   }
 > {
@@ -37,6 +42,7 @@ export function createMemorySearchTool(
         return {
           found: results.length > 0,
           memories: results.map((r) => ({
+            ...(r.id ? { id: r.id } : {}),
             content: r.content,
             category: r.bucket,
             relevance: r.relevance,

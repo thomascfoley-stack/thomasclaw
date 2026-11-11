@@ -58,10 +58,9 @@ describe("renderSpaceDocument", () => {
 });
 
 describe("canSeatBot", () => {
-  it("never seats chats, the Assistant, sources or the models", () => {
+  it("never seats chats, sources or the models", () => {
     expect(canSeatBot({ id: "app:chat:1", kind: "agent", team: "Chats" }).ok).toBe(false);
-    expect(canSeatBot({ id: "app:chat:1", kind: "agent", team: "Assistant" }).ok).toBe(false);
-    expect(canSeatBot({ id: "app:source:1", kind: "source", team: "Assistant" }).ok).toBe(false);
+    expect(canSeatBot({ id: "app:source:1", kind: "source", team: "Sources" }).ok).toBe(false);
     expect(canSeatBot({ id: "app:model:claude", kind: "agent", team: "House models" }).ok).toBe(false);
   });
 

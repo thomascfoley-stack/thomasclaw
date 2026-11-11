@@ -4,8 +4,14 @@ import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import { useChat } from "@ai-sdk/react";
 import type { UIMessage } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { z } from "zod";
 import { trpc } from "~/clients/trpc";
 import { showErrorToast } from "~/components/core/toast-notifications";
+
+const steerResponse = z.object({
+  accepted: z.boolean(),
+  id: z.string().optional(),
+});
 
 export type ChatFilePart = {
   type: "file";
@@ -14,7 +20,11 @@ export type ChatFilePart = {
   filename: string;
 };
 
-export function useChatHook({ initialMessages, streamId, conversationId }: {
+export function useChatHook({
+  initialMessages,
+  streamId,
+  conversationId,
+}: {
   initialMessages: UIMessage[];
   streamId: string | null;
   conversationId: string;
@@ -59,6 +69,11 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
       // Drop the finished run's resume pointer from the cache so a
       // conversation switch doesn't try to resume a dead stream.
       void utils.trustclaw.getStreamingMessage.invalidate();
+      // The agent may have changed any of these during the run.
+      void utils.trustclaw.getCronJobs.invalidate();
+      void utils.trustclaw.getMemories.invalidate();
+      void utils.trustclaw.getBuckets.invalidate();
+      void utils.trustclaw.getInstance.invalidate();
     },
     onError: (error) => {
       // Surface send failures (409 busy, 429 throttled, model errors) - the
@@ -66,13 +81,13 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
       // common statuses to plain sentences; fall back to the raw text.
       const raw = error?.message ?? "";
       let message = raw.slice(0, 200) || "Message failed - try again";
-      if (/still answering|409/i.test(raw)) {
-        message = "This chat is still answering - wait for it to finish.";
-      } else if (/too many|rate|429/i.test(raw)) {
-        message = "You're sending messages too fast - give it a moment.";
-      } else if (/api key|precondition/i.test(raw)) {
-        message = "Add your Anthropic API key in Settings to start chatting.";
+      if (/still answering|\b409\b/i.test(raw)) {
+        message = "This chat is still answering. Wait for it to finish.";
+      } else if (/too many requests|rate limit|\b429\b/i.test(raw)) {
+        message = "You're sending messages too fast. Give it a moment.";
       }
+      // Anything else is the server's own sentence (a model with no key,
+      // a provider out of credits): show it as written.
       showErrorToast(message);
       void utils.trustclaw.getHistory.invalidate();
     },
@@ -94,14 +109,11 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
   const sendMessageRef = useRef(chat.sendMessage);
   sendMessageRef.current = chat.sendMessage;
 
-  const sendMessage = useCallback(
-    (text: string, files?: ChatFilePart[]) => {
-      void sendMessageRef.current(
-        files && files.length > 0 ? { text, files } : { text },
-      );
-    },
-    [],
-  );
+  const sendMessage = useCallback((text: string, files?: ChatFilePart[]) => {
+    void sendMessageRef.current(
+      files && files.length > 0 ? { text, files } : { text },
+    );
+  }, []);
 
   const regenerateRef = useRef(chat.regenerate);
   regenerateRef.current = chat.regenerate;
@@ -118,7 +130,9 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
   const stopRef = useRef(chat.stop);
   stopRef.current = chat.stop;
 
+  const [isStopping, setIsStopping] = useState(false);
   const stableStop = useCallback(() => {
+    setIsStopping(true);
     // Stop the local stream view AND the server-side background run (runs
     // keep executing after a disconnect by design, so stopping requires an
     // explicit server call).
@@ -130,6 +144,7 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
     })
       .catch(() => undefined)
       .finally(() => {
+        setIsStopping(false);
         // The stop route answers once the run has wound down. Without this
         // refetch the cached run flag keeps the thinking indicator and stop
         // button up (and Send disabled) as if nothing stopped.
@@ -139,13 +154,38 @@ export function useChatHook({ initialMessages, streamId, conversationId }: {
       });
   }, [conversationId, utils]);
 
+  // Add to the task that is running (see /api/chat/steer). Resolves with
+  // the stored message's id, or null when no run took it (none is in flight,
+  // or the request failed), in which case the caller sends it normally.
+  const steer = useCallback(
+    async (text: string): Promise<string | null> => {
+      try {
+        const response = await fetch("/api/chat/steer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId, text }),
+        });
+        if (!response.ok) return null;
+        const body = steerResponse.safeParse(await response.json());
+        return body.success && body.data.accepted
+          ? (body.data.id ?? null)
+          : null;
+      } catch {
+        return null;
+      }
+    },
+    [conversationId],
+  );
+
   return {
     sendMessage,
+    steer,
     stop: stableStop,
     regenerate,
     // Return initialMessages until seeded to avoid flash of empty state
     messages: isSeeded ? chat.messages : initialMessages,
     status: chat.status,
+    isStopping,
     error: chat.error,
     setMessages: chat.setMessages,
   };

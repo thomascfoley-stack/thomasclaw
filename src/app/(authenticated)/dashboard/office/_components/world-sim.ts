@@ -2,6 +2,7 @@ import {
   hashString,
   msOf,
   NAP_AFTER_MIN,
+  type BotStatus,
   type OfficeBot,
   type Place,
 } from "./office-model";
@@ -18,9 +19,10 @@ import {
 } from "./world-layout";
 
 // Who is where on the map, and how they get there. Bots that are working,
-// waiting or blocked sit at their desk; idle bots nap after 70 minutes, the
-// two longest-idle awake ones play tennis, and the rest wander between the
-// kitchen, lounge, bathroom, bench and their desk. Moves follow
+// waiting or blocked sit at their desk, free time or not; idle bots nap
+// after 70 minutes, the two longest-idle awake ones play tennis, and the
+// rest wander between the kitchen, lounge, bathroom, bench and their desk
+// (or all head to the dumpster during free time). Moves follow
 // breadth-first paths along the tiles. The player is "You", steered by
 // keys, clicks or taps.
 
@@ -33,6 +35,23 @@ const FREE_TIME_SPEED = 110;
 const PLAYER_SPEED = 80;
 const TALK_RANGE = 28;
 const HIT_RADIUS = 14;
+export const EFFECT_MS = 4_000;
+
+export type EffectKind = "done" | "ping" | "alert";
+export type Effect = { kind: EffectKind; at: number };
+
+// What a status change looks like on the map: finishing work is a check
+// mark and confetti, a new ask is a ping, a new error is a shake.
+export function transitionEffect(
+  prev: BotStatus | undefined,
+  next: BotStatus,
+): EffectKind | null {
+  if (prev === undefined || prev === next) return null;
+  if (next === "waiting") return "ping";
+  if (next === "blocked") return "alert";
+  if (prev === "working" && next === "idle") return "done";
+  return null;
+}
 
 type Mode =
   | "work"
@@ -96,6 +115,11 @@ export class WorldSim {
   // Free time: everyone who is in the office is out at the dumpster.
   freeTime = false;
   onPlaces: (() => void) | null = null;
+  // Status changes seen in the last few seconds, by bot id.
+  readonly effects = new Map<string, Effect>();
+  private readonly statuses = new Map<string, BotStatus>();
+  // Where bots stood on the previous map, for a rebuilt one to pick up.
+  private carry = new Map<string, { x: number; y: number; dir: Dir }>();
   private readonly world: World;
   private readonly taken = new Map<string, string>();
   private synced = false;
@@ -146,6 +170,44 @@ export class WorldSim {
     return this.actors.get(PLAYER_ID)!;
   }
 
+  // A rebuilt map (a bot came or went) keeps everyone where they stood on
+  // the old one, as long as that tile is still floor here.
+  adopt(prev: WorldSim) {
+    const fits = (at: { x: number; y: number }) => {
+      const t = tileOf(at);
+      return walkableAt(this.world, t.x, t.y);
+    };
+    const before = prev.player;
+    if (fits(before)) {
+      const p = this.player;
+      p.x = before.x;
+      p.y = before.y;
+      p.dir = before.dir;
+    }
+    this.carry = new Map(prev.carry);
+    for (const a of prev.actors.values()) {
+      if (a.id === PLAYER_ID || a.id === ROOMBA_ID || a.hidden) continue;
+      if (fits(a)) this.carry.set(a.id, { x: a.x, y: a.y, dir: a.dir });
+    }
+    for (const [id, status] of prev.statuses) this.statuses.set(id, status);
+    for (const [id, effect] of prev.effects) this.effects.set(id, effect);
+    this.motion = prev.motion;
+    this.freeTime = prev.freeTime;
+    this.synced = prev.synced;
+  }
+
+  // Anything in motion or mid-effect: the frame loop idles when not.
+  busy(now: number): boolean {
+    if (this.held) return true;
+    for (const effect of this.effects.values()) {
+      if (now - effect.at < EFFECT_MS) return true;
+    }
+    for (const a of this.actors.values()) {
+      if (!a.hidden && a.path.length) return true;
+    }
+    return false;
+  }
+
   sync(bots: OfficeBot[], now: number) {
     const move = this.motion && this.synced;
     this.synced = true;
@@ -155,6 +217,18 @@ export class WorldSim {
         this.release(id);
         this.actors.delete(id);
       }
+    }
+
+    for (const id of [...this.statuses.keys()]) {
+      if (!ids.has(id)) this.statuses.delete(id);
+    }
+    for (const [id, effect] of this.effects) {
+      if (!ids.has(id) || now - effect.at >= EFFECT_MS) this.effects.delete(id);
+    }
+    for (const bot of bots) {
+      const kind = transitionEffect(this.statuses.get(bot.id), bot.status);
+      if (kind) this.effects.set(bot.id, { kind, at: now });
+      this.statuses.set(bot.id, bot.status);
     }
 
     const seatOf = (id: string) => this.world.stations.get(id)?.seat ?? null;
@@ -196,10 +270,20 @@ export class WorldSim {
           cycle: hashString(bot.id) % 97,
           faceTo: null,
         };
+        const kept = this.carry.get(bot.id);
+        if (kept) {
+          a.x = kept.x;
+          a.y = kept.y;
+          a.dir = kept.dir;
+          a.hidden = false;
+        }
         this.actors.set(bot.id, a);
       }
       if (bot.status === "offline" || bot.status === "unknown") {
         this.leave(a);
+      } else if (bot.status !== "idle") {
+        a.mode = "work";
+        this.go(a, seat, "desk", move);
       } else if (this.freeTime) {
         a.mode = "smoke";
         const here =
@@ -212,9 +296,6 @@ export class WorldSim {
         if (here) this.go(a, here, "smoke", move);
         else if (overflow) this.go(a, overflow, "stroll", move);
         else this.go(a, seat, "desk", move);
-      } else if (bot.status !== "idle") {
-        a.mode = "work";
-        this.go(a, seat, "desk", move);
       } else if (napping.has(bot.id)) {
         a.mode = "nap";
         const bed =
@@ -237,6 +318,7 @@ export class WorldSim {
         this.wander(a, now, move);
       }
     }
+    this.carry.clear();
   }
 
   step(dtMs: number, now: number) {
@@ -293,7 +375,6 @@ export class WorldSim {
   }
 
   approach(botId: string) {
-    if (!this.motion) return;
     const bot = this.actors.get(botId);
     const station = this.world.stations.get(botId);
     const present = !!bot && !bot.hidden;
@@ -317,6 +398,13 @@ export class WorldSim {
       p.path = path.map(tileCenter);
     } else {
       return;
+    }
+    // Reduced motion: no walk, the player is simply there.
+    const end = p.path[p.path.length - 1];
+    if (!this.motion && end) {
+      p.x = end.x;
+      p.y = end.y;
+      p.path = [];
     }
     if (!p.path.length) this.face(p, p.faceTo);
   }

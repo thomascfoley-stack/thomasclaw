@@ -1,5 +1,7 @@
 # HydraDB SDR scheduled tasks
 
+> **Moving to its own feature.** The SDR is being rebuilt as its own feature, like Radar (`docs/sdr.md`, decision O10). The new build has fixed tools per lane, caps and a ledger in code, its own Monaco and Linear keys, and a command center at `/dashboard/sdr`. The four tasks below stay live until each new lane passes its canary. The owner then pauses each old task, and finally deletes the four tasks and the two MCP servers (`docs/sdr.md`, "Migration from the prompt jobs"). The prompts below are the reference the new lanes were built from. The fixed ids are the defaults of the new build's settings. Change ids in the command center, not here.
+
 The SDR runs as thomasclaw scheduled tasks. Monaco does all sending; Linear (team GOT) holds the leads and the rules; thomasclaw only picks people, enrolls them and keeps Linear current. Thomas approves nothing. Every task uses the `America/Los_Angeles` time zone and the active `HydraDB SDR` personality.
 
 Campaign 3 (Tier 2 agentic companies, LinkedIn from Thomas's seat) and the daily email lane (SDR 1, ramping 20, 30, 40, then 50 new people a weekday from Nov 23) are live. Campaign 2 (named competitors) waits for the two avatar accounts.

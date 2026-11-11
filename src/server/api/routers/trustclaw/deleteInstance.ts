@@ -1,7 +1,10 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { purgeInstanceCompanyCopies } from "~/server/knowledge/sources/company-share";
 import { purgeInstanceFromHydra } from "./hydra-purge";
+
+const COMPANY_PURGE_BUDGET_MS = 30_000;
 
 export const deleteInstance = protectedProcedure.mutation(async ({ ctx }) => {
   const userId = ctx.session.user.id;
@@ -12,7 +15,21 @@ export const deleteInstance = protectedProcedure.mutation(async ({ ctx }) => {
     where: { userId },
     select: { id: true },
   });
-  if (existing) await purgeInstanceFromHydra(existing.id);
+  if (existing) {
+    await purgeInstanceFromHydra(existing.id);
+    // What the account's sources shared lives in the company brain's
+    // collection, not the instance's, so it goes id by id before the ledger
+    // naming it cascades away.
+    await purgeInstanceCompanyCopies(
+      existing.id,
+      Date.now() + COMPANY_PURGE_BUDGET_MS,
+    ).catch((error: unknown) => {
+      console.error(
+        "[hydra-purge] company brain copies not removed:",
+        error instanceof Error ? error.message : error,
+      );
+    });
+  }
 
   return db.$transaction(async (tx) => {
     const instance = await tx.composioClawInstance.findUnique({

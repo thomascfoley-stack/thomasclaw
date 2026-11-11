@@ -6,7 +6,7 @@ import { db } from "~/server/clients/db";
 import {
   createSourceReader,
   SourceReadError,
-} from "~/server/assistant/sources/composio-reader";
+} from "~/server/knowledge/sources/composio-reader";
 import { normalizeCompanyName } from "./linkedin";
 
 // "Which of my Radar accounts are already in HubSpot?" (docs/radar-marks.md).

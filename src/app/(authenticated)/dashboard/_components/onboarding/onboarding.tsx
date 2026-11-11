@@ -124,9 +124,7 @@ export function Onboarding({
         null,
       emoji: savedState?.emoji ?? null,
       lore: savedState?.lore ?? "",
-      anthropicModel: parsedModel.success
-        ? parsedModel.data
-        : "house/kimi-k3",
+      anthropicModel: parsedModel.success ? parsedModel.data : "house/kimi-k3",
       anthropicApiKey: "",
     };
   });
@@ -206,7 +204,8 @@ export function Onboarding({
 
   const handleModelNext = async () => {
     const key = wizardState.anthropicApiKey.trim();
-    const isHouse = wizardState.anthropicModel.startsWith("house/");
+    // Claude presets are bare ids; house and company models are prefixed.
+    const isClaude = !wizardState.anthropicModel.includes("/");
     try {
       if (!instanceCreated) {
         // The instance bakes identity/soul prompts from onboardingState, so
@@ -225,9 +224,10 @@ export function Onboarding({
           anthropicModel: wizardState.anthropicModel,
         });
       }
-      // Validate + save the user's Anthropic key. Not needed for house models
-      // (owner-funded), and skippable if one is already on the instance.
-      if (!isHouse && key) {
+      // Validate + save the user's Anthropic key. Only for Claude (house and
+      // company models are owner-funded), and skippable if one is already on
+      // the instance or Claude runs on the company key.
+      if (isClaude && key) {
         await setAnthropicKey.mutateAsync({ apiKey: key });
       }
       goToStep("integrations");

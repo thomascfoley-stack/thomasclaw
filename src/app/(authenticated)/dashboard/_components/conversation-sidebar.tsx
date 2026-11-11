@@ -1,12 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Plus, Trash2, MessageSquare, Pencil, Check, X, Clock, BookmarkPlus } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  Trash2,
+  MessageSquare,
+  Pencil,
+  Check,
+  X,
+  Clock,
+  BookmarkPlus,
+  Users,
+  Archive,
+  ChevronDown,
+} from "lucide-react";
 import { trpc } from "~/clients/trpc";
-import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
+import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
+import { PersonalityAvatar } from "~/app/_components/personality-avatar";
+import { conversationGroup } from "./conversation-groups";
+import { AgentRoster } from "./agents/agent-roster";
 import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
 import {
   showInfoToast,
@@ -95,7 +109,16 @@ export function ConversationSidebarContent({
     onSuccess: refresh,
   });
   const setActive = trpc.trustclaw.setActiveConversation.useMutation({
-    onError: trpcToastOnError,
+    // Switch at once; the server pointer catches up behind it.
+    onMutate: ({ id }) => {
+      utils.trustclaw.getConversations.setData(undefined, (prev) =>
+        prev ? { ...prev, activeConversationId: id } : prev,
+      );
+    },
+    onError: (error) => {
+      trpcToastOnError(error);
+      refresh();
+    },
     onSuccess: refresh,
   });
   const deleteConversation = trpc.trustclaw.deleteConversation.useMutation({
@@ -130,12 +153,28 @@ export function ConversationSidebarContent({
     }
   };
 
+  const { data: personalityData } = trpc.trustclaw.getPersonalities.useQuery();
+  const avatarKeys = new Map(
+    (personalityData?.personalities ?? []).map((p) => [p.id, p.avatarKey]),
+  );
   const conversations = data?.conversations ?? [];
   const activeId = data?.activeConversationId;
-  const busy =
-    createConversation.isPending ||
-    setActive.isPending ||
-    deleteConversation.isPending;
+  const busy = createConversation.isPending || deleteConversation.isPending;
+  const [filter, setFilter] = useState("");
+  const needle = filter.trim().toLowerCase();
+  // Everything that isn't an agent, a room or the quick chat is History.
+  const history = conversations.filter(
+    (c) => !c.isAgent && !c.isQuick && c.memberIds.length === 0,
+  );
+  const shown = needle
+    ? history.filter((c) => c.title.toLowerCase().includes(needle))
+    : history;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const openChat = (id: string) => {
+    warnIfCallEnds();
+    if (id !== activeId) void setActive.mutateAsync({ id });
+    onNavigate?.();
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -145,19 +184,19 @@ export function ConversationSidebarContent({
           type="button"
           onClick={() => setView("chats")}
           className={cn(
-            "focus-visible:ring-ring/50 flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors duration-fast ease-out-quad outline-none focus-visible:ring-2",
+            "focus-visible:ring-ring/50 duration-fast ease-out-quad flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2",
             view === "chats"
               ? "bg-accent text-foreground"
               : "text-muted-foreground hover:bg-accent/50",
           )}
         >
-          Chats
+          Agents
         </button>
         <button
           type="button"
           onClick={() => setView("cron")}
           className={cn(
-            "focus-visible:ring-ring/50 flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors duration-fast ease-out-quad outline-none focus-visible:ring-2",
+            "focus-visible:ring-ring/50 duration-fast ease-out-quad flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2",
             view === "cron"
               ? "bg-accent text-foreground"
               : "text-muted-foreground hover:bg-accent/50",
@@ -168,23 +207,50 @@ export function ConversationSidebarContent({
       </div>
 
       {view === "chats" ? (
-        <>
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="px-2 pb-2">
-            <Button
-              variant="brand"
-              className="w-full justify-start gap-2 shadow-md"
-              onClick={() => {
-                warnIfCallEnds();
-                void createConversation.mutateAsync();
-                onNavigate?.();
-              }}
-              disabled={createConversation.isPending}
+            <AgentRoster
+              conversations={conversations}
+              activeId={activeId}
+              deletedAgents={data?.deletedAgents ?? 0}
+              isRunning={(c) => runningNow(c.activeRunStartedAt)}
+              onOpen={openChat}
+              onNavigate={onNavigate}
+            />
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((open) => !open)}
+              aria-expanded={historyOpen}
+              className="text-muted-foreground hover:bg-accent/60 focus-visible:ring-ring/50 mt-1 flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-2"
             >
-              <Plus className="h-4 w-4" /> New chat
-            </Button>
+              <span className="flex size-[34px] shrink-0 items-center justify-center">
+                <Archive className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1 truncate">History</span>
+              <span className="text-xs tabular-nums">{history.length}</span>
+              <ChevronDown
+                className={cn(
+                  "size-3.5 transition-transform",
+                  historyOpen && "rotate-180",
+                )}
+              />
+            </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {historyOpen && history.length > 6 && (
+            <div className="px-2 pb-2">
+              <Input
+                type="search"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Search chats"
+                aria-label="Search chats"
+                className="h-9 text-sm"
+              />
+            </div>
+          )}
+
+          <div className={cn("px-2 pb-2", !historyOpen && "hidden")}>
             {error ? (
               <div className="px-2 py-4">
                 <p className="text-muted-foreground text-xs">
@@ -206,13 +272,26 @@ export function ConversationSidebarContent({
                   </li>
                 ))}
               </ul>
-            ) : conversations.length === 0 ? (
+            ) : history.length === 0 ? (
               <p className="text-muted-foreground px-2 py-4 text-xs">
-                No chats yet.
+                Nothing in History.
+              </p>
+            ) : shown.length === 0 ? (
+              <p className="text-muted-foreground px-2 py-4 text-xs">
+                No chats match &quot;{filter.trim()}&quot;.
               </p>
             ) : (
               <ul className="space-y-0.5">
-                {conversations.map((c) => {
+                {shown.map((c, index) => {
+                  const group = conversationGroup(c.lastMessageAt);
+                  const previous = shown[index - 1];
+                  const startsGroup =
+                    !previous ||
+                    conversationGroup(previous.lastMessageAt) !== group;
+                  // A chat with its own personality wears that face.
+                  const avatarKey = c.personalityId
+                    ? avatarKeys.get(c.personalityId)
+                    : undefined;
                   const isActive = c.id === activeId;
                   const isRunning = runningNow(c.activeRunStartedAt);
                   const isRenaming = renamingId === c.id;
@@ -228,6 +307,7 @@ export function ConversationSidebarContent({
                           aria-label="Chat title"
                           value={renameValue}
                           onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={() => void commitRename(c.id, c.title)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter")
                               void commitRename(c.id, c.title);
@@ -246,6 +326,7 @@ export function ConversationSidebarContent({
                         </button>
                         <button
                           type="button"
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={cancelRename}
                           className="text-muted-foreground hover:text-foreground shrink-0 p-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
                           aria-label="Cancel rename"
@@ -257,87 +338,121 @@ export function ConversationSidebarContent({
                   }
 
                   return (
-                    <li
-                      key={c.id}
-                      className={cn(
-                        "group relative flex items-center rounded-lg transition-colors duration-fast ease-out-quad",
-                        isActive
-                          ? "bg-primary/15 before:bg-primary before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full"
-                          : "hover:bg-accent/60",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (!isActive) {
-                            warnIfCallEnds();
-                            void setActive.mutateAsync({ id: c.id });
-                          }
-                          onNavigate?.();
-                        }}
-                        className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-sm"
-                      >
-                        {isRunning ? (
-                          <Spinner className="text-primary shrink-0" />
-                        ) : (
-                          <MessageSquare
-                            className={cn(
-                              "h-4 w-4 shrink-0",
-                              isActive ? "text-primary" : "text-muted-foreground",
-                            )}
-                          />
-                        )}
-                        <span
-                          className={cn("truncate", isActive && "font-medium")}
+                    <Fragment key={c.id}>
+                      {startsGroup && (
+                        <li
+                          role="presentation"
+                          className="text-muted-foreground/70 px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide uppercase first:pt-1"
                         >
-                          {c.title}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setSavingConvId(c.id)}
-                        className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 opacity-100 transition-opacity duration-fast ease-out-quad focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                        aria-label="Save chat to knowledge"
+                          {group}
+                        </li>
+                      )}
+                      <li
+                        className={cn(
+                          "group duration-fast ease-out-quad relative flex items-center rounded-lg transition-colors",
+                          isActive
+                            ? "bg-primary/15 before:bg-primary before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full"
+                            : "hover:bg-accent/60",
+                        )}
                       >
-                        <BookmarkPlus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => beginRename(c.id, c.title)}
-                        className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 opacity-100 transition-opacity duration-fast ease-out-quad focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                        aria-label="Rename chat"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <AlertDialog
-                        title="Delete this chat?"
-                        description="This permanently removes the conversation and its messages. This can't be undone."
-                        confirmLabel="Delete"
-                        onConfirm={async () => {
-                          await deleteConversation.mutateAsync({ id: c.id });
-                        }}
-                        isPending={deleteConversation.isPending}
-                        trigger={
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (!isActive) {
+                              warnIfCallEnds();
+                              void setActive.mutateAsync({ id: c.id });
+                            }
+                            onNavigate?.();
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-sm"
+                        >
+                          {isRunning ? (
+                            <Spinner className="text-primary shrink-0" />
+                          ) : c.memberIds.length > 0 ? (
+                            <Users
+                              className={cn(
+                                "h-4 w-4 shrink-0",
+                                isActive
+                                  ? "text-primary"
+                                  : "text-muted-foreground",
+                              )}
+                            />
+                          ) : avatarKey !== undefined ? (
+                            <span className="flex size-4 shrink-0 items-center justify-center">
+                              <PersonalityAvatar
+                                avatarKey={avatarKey}
+                                size={18}
+                              />
+                            </span>
+                          ) : (
+                            <MessageSquare
+                              className={cn(
+                                "h-4 w-4 shrink-0",
+                                isActive
+                                  ? "text-primary"
+                                  : "text-muted-foreground",
+                              )}
+                            />
+                          )}
+                          <span
+                            className={cn(
+                              "truncate",
+                              isActive && "font-medium",
+                            )}
+                          >
+                            {c.title}
+                          </span>
+                        </button>
+                        <div className="md:bg-popover duration-fast ease-out-quad flex shrink-0 items-center transition-opacity md:absolute md:inset-y-1 md:right-1 md:rounded-md md:opacity-0 md:shadow-sm md:group-focus-within:opacity-100 md:group-hover:opacity-100">
                           <button
                             type="button"
                             disabled={busy}
-                            className="text-muted-foreground hover:text-destructive shrink-0 px-1.5 py-2 opacity-100 transition-opacity duration-fast ease-out-quad focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                            aria-label="Delete chat"
+                            onClick={() => setSavingConvId(c.id)}
+                            className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                            aria-label="Save chat to knowledge"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <BookmarkPlus className="h-3.5 w-3.5" />
                           </button>
-                        }
-                      />
-                    </li>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => beginRename(c.id, c.title)}
+                            className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                            aria-label="Rename chat"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <AlertDialog
+                            title="Delete this chat?"
+                            description="This permanently removes the conversation and its messages. This can't be undone."
+                            confirmLabel="Delete"
+                            onConfirm={async () => {
+                              await deleteConversation.mutateAsync({
+                                id: c.id,
+                              });
+                            }}
+                            isPending={deleteConversation.isPending}
+                            trigger={
+                              <button
+                                type="button"
+                                disabled={busy}
+                                className="text-muted-foreground hover:text-destructive shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                                aria-label="Delete chat"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            }
+                          />
+                        </div>
+                      </li>
+                    </Fragment>
                   );
                 })}
               </ul>
             )}
           </div>
-        </>
+        </div>
       ) : (
         <CronList />
       )}

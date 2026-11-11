@@ -1,18 +1,14 @@
 import { ToolLoopAgent, stepCountIs } from "ai";
-import type { ToolSet, SystemModelMessage, StopCondition } from "ai";
+import type {
+  ModelMessage,
+  StopCondition,
+  SystemModelMessage,
+  ToolSet,
+} from "ai";
 import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import { getComposioForInstance } from "~/server/clients/composio";
 import { loadMcpTools } from "~/server/clients/mcp";
-import {
-  ASSISTANT_CONVERSATION_KIND,
-  ASSISTANT_CONVERSATION_TITLE,
-} from "~/server/assistant/thread/conversation";
-import {
-  assistantSessionConfig,
-  guardAssistantTools,
-} from "~/server/assistant/thread/policy";
-import { createAssistantTools } from "~/server/assistant/thread/tools";
 import {
   resolveAgentModel,
   isHouseModel,
@@ -23,7 +19,6 @@ import { isRadarUser } from "~/server/radar/access";
 import { recordTurn, type TurnPart } from "../activity-memory";
 import {
   createCustomTools,
-  createRadarReadTools,
   searchMemoriesForContext,
   getBucketMemories,
 } from "./tools";
@@ -50,7 +45,27 @@ import {
 import { settleOnAbort } from "./settle-on-abort";
 import { createSpaceSendCheck } from "./space-send-check";
 import { listSpacesForUser } from "~/server/office/spaces/access";
+import {
+  ensureCompanyMembership,
+  recallCompanyBrain,
+  type CompanyRecall,
+} from "~/server/office/spaces/company";
+import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
+import { resolveChatAgent } from "./chat-agent";
+import {
+  steerPrompt,
+  takePendingSteers,
+  withInjections,
+  type SteerInjection,
+} from "./steer";
+import { isQuietHeartbeat } from "./agent-identity";
+
+const HEARTBEAT_HELD_MESSAGE =
+  "Held: this is your own heartbeat, and the user isn't here, so you can't send, post, schedule, save or change anything. Prepare a draft if that helps, then call flag_for_user so the user can decide.";
+
+const CONSULT_HELD_MESSAGE =
+  "Held: another agent asked you this, not the user, so you can't send, schedule, save or change anything in this turn. Answer from what you know and can read, and say what you would do so the asking agent can put it to the user.";
 import type { ReconstructedMessage } from "./types";
 
 type MessageSource = "web" | "telegram" | "cron" | "whatsapp";
@@ -98,6 +113,12 @@ interface PrepareAgentRunParams {
   userMessage: string;
   source: MessageSource;
   userMessageType?: "hidden";
+  // Another of the user's agents is asking this one (ask_agent). The run
+  // answers only: every write tool is held and it can't ask onward.
+  consult?: { from: string };
+  // The agent's own periodic check (kind "agent_heartbeat"): it may read,
+  // draft and flag, but every write is held.
+  heartbeat?: boolean;
   // Pins the run to a specific session (validated against the instance). The
   // web client sends this so a sidebar switch in another tab can't reroute an
   // in-flight message to the wrong conversation.
@@ -106,9 +127,6 @@ interface PrepareAgentRunParams {
   // the user's active one - used by cron ("Scheduled tasks") and Telegram so
   // automated runs never pollute the chat the user currently has open.
   dedicatedConversationTitle?: string;
-  // Routes the run into the instance's one Assistant thread (find-or-create
-  // by kind). Telegram uses this when the user routed it to the Assistant.
-  dedicatedConversationKind?: "assistant";
   // Files attached to this turn. Images/PDFs become native model parts;
   // text-like files (csv/txt/json/md) are inlined as text.
   attachments?: Array<{ name: string; mediaType: string; data: string }>;
@@ -154,9 +172,10 @@ export async function prepareAgentRun(
     userMessage,
     source,
     userMessageType,
+    consult,
+    heartbeat = false,
     conversationId: pinnedConversationId,
     dedicatedConversationTitle,
-    dedicatedConversationKind,
     attachments = [],
     regenerate = false,
     stopWhen = [stepCountIs(100)],
@@ -192,10 +211,21 @@ export async function prepareAgentRun(
 
   const userTimezone = user?.timezone ?? "UTC";
   // The spaces the user is in (docs/bot-office.md, Spaces): named in the
-  // system prompt and searchable through space_search.
+  // system prompt and searchable through space_search. An employee is put in
+  // the company brain on the way, which is also recalled into every turn.
+  const employee =
+    user !== null &&
+    isCompanyMember({ email: user.email, emailVerified: user.emailVerified });
+  if (employee && isHydraConfigured()) {
+    await ensureCompanyMembership({ id: instance.userId, ...user }).catch(
+      (error: Error) =>
+        console.error(`[company-brain] join failed: ${error.message}`),
+    );
+  }
   const spaces = isHydraConfigured()
     ? await listSpacesForUser(instance.userId).catch(() => [])
     : [];
+  const companySpace = spaces.find((s) => s.company) ?? null;
   // Radar tools only for users who pass the Radar gate (D12).
   const radarUser =
     user !== null &&
@@ -209,7 +239,6 @@ export async function prepareAgentRun(
   // said otherwise: incognito, or this request telling it not to.
   const memoryOptedOut = !incognito && memoryOptOut(recallQuery);
   const memoryOff = incognito || memoryOptedOut;
-  const activeBucket = instance.activeMemoryBucket;
 
   // Resolve which session this run writes to, in priority order:
   //   1. explicit pin from the caller (web client pins what it's viewing)
@@ -220,6 +249,12 @@ export async function prepareAgentRun(
     title: true,
     kind: true,
     lastPersonalityId: true,
+    personalityId: true,
+    memoryBucket: true,
+    memberIds: true,
+    isAgent: true,
+    agentRole: true,
+    agentInstructions: true,
     compactionCount: true,
     memoryFlushCount: true,
     lastCompactionSummary: true,
@@ -232,23 +267,6 @@ export async function prepareAgentRun(
         select: conversationSelect,
       })
     : null;
-
-  if (!conversation && dedicatedConversationKind === "assistant") {
-    conversation =
-      (await db.conversation.findFirst({
-        where: { instanceId, kind: ASSISTANT_CONVERSATION_KIND },
-        select: conversationSelect,
-        orderBy: { createdAt: "asc" },
-      })) ??
-      (await db.conversation.create({
-        data: {
-          instanceId,
-          title: ASSISTANT_CONVERSATION_TITLE,
-          kind: ASSISTANT_CONVERSATION_KIND,
-        },
-        select: conversationSelect,
-      }));
-  }
 
   if (!conversation && dedicatedConversationTitle) {
     conversation =
@@ -312,15 +330,32 @@ export async function prepareAgentRun(
     }
   }
   const conversationId = conversation.id;
-  // The Assistant thread keeps its restricted tool set whatever surface the
-  // turn came from and whether or not the pilot flag is still on: a thread
-  // that once had the boundary never silently loses it.
-  const assistantThread = conversation.kind === ASSISTANT_CONVERSATION_KIND;
+
+  // A group chat names its members so the prompt can tell it who to ask.
+  const groupMembers =
+    conversation.memberIds.length > 0 && !consult
+      ? (
+          await db.conversation.findMany({
+            // A deleted agent leaves the room until it is restored.
+            where: {
+              instanceId,
+              id: { in: conversation.memberIds },
+              deletedAt: null,
+            },
+            select: { title: true },
+          })
+        ).map((member) => member.title)
+      : [];
+
+  // The chat is its own agent: its personality and bucket win over the
+  // instance defaults (see chat-agent.ts).
+  const chatAgent = resolveChatAgent(conversation, instance);
+  const activeBucket = chatAgent.memoryBucket;
 
   // Active personality overrides the instance soul prompt when set.
-  const activePersonality = instance.activePersonalityId
+  const activePersonality = chatAgent.personalityId
     ? await db.personality.findUnique({
-        where: { id: instance.activePersonalityId },
+        where: { id: chatAgent.personalityId },
         select: { name: true, prompt: true, instanceId: true },
       })
     : null;
@@ -332,7 +367,7 @@ export async function prepareAgentRun(
   const activePersonalityName =
     personaApplies && activePersonality ? activePersonality.name : null;
   const currentPersonalityId =
-    personaApplies && activePersonality ? instance.activePersonalityId : null;
+    personaApplies && activePersonality ? chatAgent.personalityId : null;
 
   // Detect a mid-conversation personality switch. When it changes, the prior
   // assistant turns in this session anchor the model to the old tone; a
@@ -363,7 +398,7 @@ export async function prepareAgentRun(
   // independent reads that all feed buildSystemPrompt() - fetch them
   // concurrently instead of serially. Incognito chats skip all recall; a
   // request that opted out of memory still gets its skills.
-  const [recall, productKnowledge, skills] = await Promise.all([
+  const [recall, productKnowledge, skills, companyRecall] = await Promise.all([
     memoryOff
       ? Promise.resolve<TurnRecall>({ memories: [], failed: false })
       : searchMemoriesForContext(instanceId, recallQuery, activeBucket),
@@ -381,6 +416,9 @@ export async function prepareAgentRun(
       : getEnabledSkills(instanceId).then((enabled) =>
           selectSkillsForTurn(enabled, instanceId, recallQuery),
         ),
+    memoryOff || !companySpace
+      ? Promise.resolve<CompanyRecall | null>(null)
+      : recallCompanyBrain(instance.userId, recallQuery),
   ]);
 
   const systemPrompt = sanitizeString(
@@ -403,9 +441,21 @@ export async function prepareAgentRun(
       incognito,
       memoryOptOut: memoryOptedOut,
       hydra: isHydraConfigured(),
-      radar: radarUser && !assistantThread,
-      assistant: assistantThread,
+      radar: radarUser,
+      sources: employee,
       spaces: spaces.map((s) => s.name),
+      companyBrain: companySpace ? companySpace.name : null,
+      companyRecall,
+      consultFrom: consult?.from ?? null,
+      agent: conversation.isAgent
+        ? {
+            name: conversation.title,
+            role: conversation.agentRole,
+            instructions: conversation.agentInstructions,
+          }
+        : null,
+      canAskAgents: !consult && !incognito,
+      groupMembers,
     }),
   );
 
@@ -498,6 +548,16 @@ export async function prepareAgentRun(
   const loadedMessages = incognito
     ? []
     : await loadContextMessages(conversationId, historyFrom);
+  // Anything the user added to a run that has since ended is in the
+  // transcript just loaded, so it is no longer waiting to be picked up.
+  const steerable = source === "web" && !incognito && !consult && !heartbeat;
+  if (steerable) {
+    await takePendingSteers(conversationId).catch((error: Error) =>
+      console.error(
+        `[steer] settling loaded additions failed: ${error.message}`,
+      ),
+    );
+  }
   const dbMessages =
     source === "cron"
       ? dropUnansweredUserTurns(loadedMessages)
@@ -573,27 +633,6 @@ export async function prepareAgentRun(
     (async () => {
       const { client: composio, composioUserId } =
         await getComposioForInstance(instanceId);
-      if (assistantThread) {
-        // Provider-side restriction first; if the Tool Router rejects the
-        // config the plain session is still wrapped by the policy guard, which
-        // is the enforced boundary either way.
-        let session;
-        try {
-          session = await composio.create(
-            composioUserId,
-            assistantSessionConfig(),
-          );
-        } catch (err) {
-          console.error(
-            "[setup] assistant session config rejected, falling back to guard only",
-            err instanceof Error ? err.message : err,
-          );
-          session = await composio.create(composioUserId, {
-            manageConnections: false,
-          });
-        }
-        return guardAssistantTools(await session.tools());
-      }
       const session = await composio.create(composioUserId, {
         manageConnections: {
           waitForConnections: true,
@@ -601,24 +640,37 @@ export async function prepareAgentRun(
       });
       return session.tools();
     })(),
-    // User-configured MCP servers are open-ended tool paths; the Assistant
-    // thread never loads them.
-    assistantThread
-      ? Promise.resolve({ tools: {} as ToolSet, close: async () => undefined })
-      : loadMcpTools(instanceId, {
-          toolResultImages: acceptsToolResultImages(instance.anthropicModel),
-        }),
+    loadMcpTools(instanceId, {
+      toolResultImages: acceptsToolResultImages(instance.anthropicModel),
+    }),
   ]);
 
   // Spaces the user is in give the run space_search; the first read arms
   // the send check, which then holds every write until the user says yes.
-  const sendCheck = createSpaceSendCheck();
+  const sendCheck = createSpaceSendCheck(
+    consult
+      ? CONSULT_HELD_MESSAGE
+      : heartbeat
+        ? HEARTBEAT_HELD_MESSAGE
+        : undefined,
+  );
+  if (consult || heartbeat) sendCheck.arm();
   const customTools = createCustomTools(instanceId, userTimezone, {
+    // A consulted agent answers; it doesn't ask onward (no chains or loops).
+    agents: consult
+      ? null
+      : { conversationId: conversation.id, name: conversation.title },
+    agentThread:
+      conversation.isAgent && !consult
+        ? { conversationId: conversation.id }
+        : null,
     activeBucket,
     incognito,
     memory: !memoryOptedOut,
+    userId: instance.userId,
+    sources: employee,
     radar:
-      radarUser && user && !assistantThread
+      radarUser && user
         ? { userId: instance.userId, email: user.email, conversationId }
         : null,
     spaces:
@@ -626,24 +678,24 @@ export async function prepareAgentRun(
         ? {
             userId: instance.userId,
             userName: user.name,
-            spaces: spaces.map((s) => ({ id: s.id, name: s.name })),
+            spaces: spaces.map((s) => ({
+              id: s.id,
+              name: s.name,
+              company: s.company,
+            })),
             onRead: sendCheck.arm,
           }
         : null,
+    companyMember:
+      companySpace && user
+        ? {
+            id: instance.userId,
+            email: user.email,
+            emailVerified: user.emailVerified,
+            name: user.name,
+          }
+        : null,
   });
-  if (assistantThread) {
-    // No schedules or images from the Assistant thread: automations are
-    // suggested in text and created by the user elsewhere.
-    delete customTools.schedule;
-    delete customTools.generate_image;
-    Object.assign(
-      customTools,
-      createAssistantTools({ instanceId, userId: instance.userId }),
-      // Radar users read the team's Radar here too; its write tools stay out.
-      radarUser ? createRadarReadTools(isHydraConfigured()) : {},
-    );
-  }
-
   const allTools: ToolSet = sanitizeToolResults(
     sendCheck.guard({
       ...composioTools,
@@ -673,6 +725,7 @@ export async function prepareAgentRun(
     },
   });
 
+  const steerInjections: SteerInjection<ModelMessage>[] = [];
   const agent = new ToolLoopAgent({
     model,
     instructions: {
@@ -688,6 +741,33 @@ export async function prepareAgentRun(
     } satisfies SystemModelMessage,
     tools: allTools,
     stopWhen,
+    // Messages the user adds while the run is working are folded in at the
+    // next step (see steer.ts), so a task can be extended without waiting
+    // for it to finish.
+    ...(steerable
+      ? {
+          prepareStep: async ({ messages }: { messages: ModelMessage[] }) => {
+            const added = await takePendingSteers(
+              conversationId,
+              assistantMessageRow.createdAt,
+            ).catch((error: Error) => {
+              console.error(
+                `[steer] reading additions failed: ${error.message}`,
+              );
+              return [] as string[];
+            });
+            for (const text of added) {
+              steerInjections.push({
+                at: messages.length,
+                message: { role: "user", content: steerPrompt(text) },
+              });
+            }
+            return steerInjections.length > 0
+              ? { messages: withInjections(messages, steerInjections) }
+              : {};
+          },
+        }
+      : {}),
     // Rate limits and overloads are the common transient failures, and the
     // SDK's default 2 retries (2s, 4s) gave up on them; retries honor the
     // provider's retry-after and stop when the run is aborted.
@@ -749,7 +829,16 @@ export async function prepareAgentRun(
         // Remember the whole turn (what was said, which tools ran and what
         // they touched) in HydraDB, next to the user's knowledge - unless
         // the user told this request not to use memory.
-        if (!memoryOptedOut) {
+        // A heartbeat that found nothing is not worth remembering: hourly
+        // all-clears would bury the real turns in the knowledge layer.
+        const quietHeartbeat =
+          heartbeat &&
+          isQuietHeartbeat(
+            assistantParts
+              .flatMap((part) => (part.type === "text" ? [part.text] : []))
+              .join(""),
+          );
+        if (!memoryOptedOut && !quietHeartbeat) {
           void recordTurn({
             instanceId,
             conversationId,

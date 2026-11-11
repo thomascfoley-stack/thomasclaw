@@ -71,6 +71,18 @@ export async function recordSpaceItem(params: {
   });
 }
 
+// Drop the rows of items whose HydraDB documents are already gone (the
+// caller confirmed the strict delete).
+export async function forgetSpaceItems(
+  spaceId: string,
+  hydraIds: readonly string[],
+): Promise<void> {
+  if (hydraIds.length === 0) return;
+  await db.officeSpaceItem.deleteMany({
+    where: { spaceId, hydraId: { in: [...hydraIds] } },
+  });
+}
+
 export async function shareToSpace(params: {
   membership: SpaceMembership;
   title: string;

@@ -26,17 +26,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "~/components/ui/alert-dialog";
+import { AlertDialog } from "~/components/core/confirm-dialog";
+import { usePendingIds } from "./use-pending-ids";
 import {
   Form,
   FormControl,
@@ -98,13 +89,25 @@ export function PersonalitySettings() {
   const updateMutation = trpc.trustclaw.updatePersonality.useMutation({
     onSuccess: invalidate,
   });
+  const deleting = usePendingIds();
   const deleteMutation = trpc.trustclaw.deletePersonality.useMutation({
+    onMutate: ({ id }) => deleting.start(id),
     onError: trpcToastOnError,
-    onSuccess: invalidate,
+    onSuccess: () => {
+      showSuccessToast("Personality deleted");
+      invalidate();
+    },
+    onSettled: (_data, _error, vars) => deleting.stop(vars.id),
   });
   const setActiveMutation = trpc.trustclaw.updateSettings.useMutation({
     onError: trpcToastOnError,
-    onSuccess: invalidate,
+    onSuccess: (_data, vars) => {
+      const name = data?.personalities.find(
+        (p) => p.id === vars.activePersonalityId,
+      )?.name;
+      showSuccessToast(name ? `Now using ${name}` : "Personality updated");
+      invalidate();
+    },
   });
 
   const openCreate = () => {
@@ -173,11 +176,16 @@ export function PersonalitySettings() {
             <Drama className="h-4 w-4" /> Personalities
           </CardTitle>
           <CardDescription>
-            Swappable voices for your agent. Switch the active one from the chat
-            header.
+            How your agent talks. Pick one here or switch from the chat header
+            at any time.
           </CardDescription>
         </div>
-        <Button size="sm" variant="outline" onClick={openCreate}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-11 shrink-0 sm:h-8"
+          onClick={openCreate}
+        >
           <Plus className="h-4 w-4" /> New
         </Button>
       </CardHeader>
@@ -208,10 +216,10 @@ export function PersonalitySettings() {
               return (
                 <li
                   key={personality.id}
-                  className="border-border bg-card flex items-center justify-between gap-3 rounded-md border p-3"
+                  className="border-border bg-card flex flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-2">
                       <PersonalityAvatar
                         avatarKey={personality.avatarKey}
                         size={28}
@@ -228,11 +236,12 @@ export function PersonalitySettings() {
                       {personality.prompt}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center justify-end gap-1">
                     {!isActive && (
                       <Button
                         size="sm"
                         variant="ghost"
+                        className="h-11 sm:h-8"
                         disabled={setActiveMutation.isPending}
                         onClick={() =>
                           void setActiveMutation.mutateAsync({
@@ -240,55 +249,55 @@ export function PersonalitySettings() {
                           })
                         }
                       >
-                        <Check className="h-4 w-4" /> Use
+                        {setActiveMutation.isPending &&
+                        setActiveMutation.variables?.activePersonalityId ===
+                          personality.id ? (
+                          <Spinner />
+                        ) : (
+                          <Check className="h-4 w-4" />
+                        )}{" "}
+                        Use
                       </Button>
                     )}
                     <Button
                       size="icon"
                       variant="ghost"
-                      className="h-8 w-8"
+                      className="h-11 w-11 sm:h-8 sm:w-8"
                       aria-label={`Edit ${personality.name}`}
                       onClick={() => openEdit(personality)}
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
+                    <AlertDialog
+                      title={`Delete "${personality.name}"?`}
+                      description={
+                        isActive
+                          ? "This is the active personality, so your agent goes back to its default voice. This can't be undone."
+                          : "This can't be undone."
+                      }
+                      confirmLabel="Delete personality"
+                      onConfirm={async () => {
+                        await deleteMutation.mutateAsync({
+                          id: personality.id,
+                        });
+                      }}
+                      isPending={deleting.ids.has(personality.id)}
+                      trigger={
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="text-destructive h-8 w-8"
+                          className="text-destructive h-11 w-11 sm:h-8 sm:w-8"
                           aria-label={`Delete ${personality.name}`}
+                          disabled={deleting.ids.has(personality.id)}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          {deleting.ids.has(personality.id) ? (
+                            <Spinner />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
                         </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>
-                            Delete {personality.name}?
-                          </AlertDialogTitle>
-                          <AlertDialogDescription>
-                            This can&apos;t be undone. If it&apos;s the active
-                            personality, your agent falls back to its default
-                            voice.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            variant="destructive"
-                            onClick={() =>
-                              void deleteMutation.mutateAsync({
-                                id: personality.id,
-                              })
-                            }
-                          >
-                            Delete
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                      }
+                    />
                   </div>
                 </li>
               );
@@ -326,7 +335,7 @@ export function PersonalitySettings() {
                           type="button"
                           title={t.blurb}
                           onClick={() => applyTemplate(t)}
-                          className="border-border hover:border-primary/50 hover:bg-accent flex w-28 shrink-0 flex-col items-center gap-1 rounded-md border p-2 text-center transition-colors duration-fast ease-out-quad"
+                          className="border-border hover:border-primary/50 hover:bg-accent duration-fast ease-out-quad flex w-28 shrink-0 flex-col items-center gap-1 rounded-md border p-2 text-center transition-colors"
                         >
                           <PersonalityAvatar
                             avatarKey={t.avatarKey}
@@ -336,7 +345,7 @@ export function PersonalitySettings() {
                           <span className="text-foreground text-xs leading-tight font-medium">
                             {t.name}
                           </span>
-                          <span className="text-muted-foreground line-clamp-2 text-2xs leading-tight">
+                          <span className="text-muted-foreground text-2xs line-clamp-2 leading-tight">
                             {t.blurb}
                           </span>
                         </button>
@@ -380,7 +389,7 @@ export function PersonalitySettings() {
                           })
                         }
                         className={cn(
-                          "flex items-center justify-center rounded-md p-1 transition-colors duration-fast ease-out-quad hover:bg-accent",
+                          "duration-fast ease-out-quad hover:bg-accent flex items-center justify-center rounded-md p-1 transition-colors",
                           avatarKey === a.key && "bg-accent ring-ring ring-2",
                         )}
                       >

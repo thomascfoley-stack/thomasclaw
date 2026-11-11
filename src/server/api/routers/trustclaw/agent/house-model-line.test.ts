@@ -53,4 +53,13 @@ describe("houseModelLabel", () => {
       "Kimi K2.7 Code Highspeed",
     );
   });
+
+  it("names the company GPT and Gemini lines", () => {
+    expect(houseModelLabel("gpt-5.5")).toBe("GPT 5.5");
+    expect(houseModelLabel("openai/gpt-5.4-mini")).toBe("GPT 5.4 Mini");
+    expect(houseModelLabel("gemini-3.8-flash")).toBe("Gemini 3.8 Flash");
+    expect(houseModelLabel("google/gemini-3.5-flash-lite")).toBe(
+      "Gemini 3.5 Flash Lite",
+    );
+  });
 });

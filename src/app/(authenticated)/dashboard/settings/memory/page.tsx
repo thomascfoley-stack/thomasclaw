@@ -1,0 +1,20 @@
+import type { Metadata } from "next";
+import { trpcServer, HydrateClient } from "~/clients/trpc/server";
+import { MemoryExplorer } from "./_components/memory-explorer";
+
+export const metadata: Metadata = { title: "Memory" };
+
+export default async function MemoryPage() {
+  // The graph itself is not prefetched: it's the heaviest HydraDB read and
+  // the page shows its skeleton while it lands.
+  await Promise.all([
+    trpcServer.api.trustclaw.getBuckets.prefetch(),
+    trpcServer.api.trustclaw.getMemories.prefetchInfinite({ limit: 50 }),
+  ]);
+
+  return (
+    <HydrateClient>
+      <MemoryExplorer />
+    </HydrateClient>
+  );
+}

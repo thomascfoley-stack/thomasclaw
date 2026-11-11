@@ -2,33 +2,44 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import {
   hydraCollectionFor,
-  hydraRelations,
+  hydraRelationDetails,
   isHydraConfigured,
-  type HydraRelation,
+  type HydraRelationDetail,
 } from "~/server/clients/hydradb";
 import {
   getHydraGraphInput,
   type GetHydraGraphOutput,
-  type HydraGraphEdge,
-  type HydraGraphNode,
+  type MemorySourceKind,
 } from "./getHydraGraph.schema";
+import { buildMemoryGraph, type GraphEvidence } from "./memory-graph-build";
+import {
+  assistantRecordId,
+  knowledgeSourceId,
+  lookupAssistantRecordKinds,
+  lookupKnowledgeSourceKinds,
+  sourceKindForId,
+  sourceKindForProvider,
+  unknownChunkShapes,
+} from "./memory-graph-sources";
 
-// The rendered subgraph is capped well below what HydraDB can return: the
-// client lays it out with an O(n^2) force simulation, and past ~60 entities
-// the picture stops being readable long before it stops being fast.
-const MAX_NODES = 60;
+// A few thousand relation groups is a large response: measured at about 15 s
+// for 200 groups and 21 s for 1,000, so 4,000 lands near 45 s. Give HydraDB
+// that long (the tRPC route allows 120 s) before calling the layer down; at
+// 30 s the full graph never loaded.
+const RELATIONS_TIMEOUT_MS = 75_000;
 
 const EMPTY = {
-  nodes: [] as HydraGraphNode[],
-  edges: [] as HydraGraphEdge[],
-  totalEntities: 0,
-  totalRelations: 0,
+  nodes: [],
+  edges: [],
+  totals: { entities: 0, relations: 0, evidence: 0 },
+  types: [],
+  sources: [],
   truncated: false,
 };
 
 // Unlike the agent-facing hydra helpers (which swallow every failure so a
 // HydraDB outage can't break a chat turn), this one REPORTS failure. The whole
-// point of the panel is to show whether the context layer is actually working.
+// point of the explorer is to show whether the context layer is working.
 export const getHydraGraph = protectedProcedure
   .input(getHydraGraphInput)
   .query(async ({ ctx, input }): Promise<GetHydraGraphOutput> => {
@@ -47,16 +58,28 @@ export const getHydraGraph = protectedProcedure
     // Memories and ingested knowledge share the instance's collection but are
     // separate corpora in HydraDB - draw both as one graph. Either call
     // failing is reported: a half-drawn graph would hide a broken layer.
-    let relations;
+    let memory: HydraRelationDetail[];
+    let knowledge: HydraRelationDetail[];
     let truncated: boolean;
     try {
       const collection = hydraCollectionFor(instance.id);
-      const [memory, knowledge] = await Promise.all([
-        hydraRelations({ collection, type: "memory", limit: input.limit }),
-        hydraRelations({ collection, type: "knowledge", limit: input.limit }),
+      const [m, k] = await Promise.all([
+        hydraRelationDetails({
+          collection,
+          type: "memory",
+          limit: input.limit,
+          timeoutMs: RELATIONS_TIMEOUT_MS,
+        }),
+        hydraRelationDetails({
+          collection,
+          type: "knowledge",
+          limit: input.limit,
+          timeoutMs: RELATIONS_TIMEOUT_MS,
+        }),
       ]);
-      relations = [...memory.relations, ...knowledge.relations];
-      truncated = memory.truncated || knowledge.truncated;
+      memory = m.relations;
+      knowledge = k.relations;
+      truncated = m.truncated || k.truncated;
     } catch (err) {
       return {
         status: "error",
@@ -68,54 +91,64 @@ export const getHydraGraph = protectedProcedure
       };
     }
 
-    return { status: "ok", ...reduceRelationsToGraph(relations), truncated };
+    // A failed lookup only costs the finer source split; the graph still
+    // draws, with those relations under "Other knowledge" / "Files & links".
+    const lookup = (
+      what: string,
+      run: Promise<Map<string, MemorySourceKind>>,
+    ): Promise<Map<string, MemorySourceKind>> =>
+      run.catch((err: Error) => {
+        console.error(
+          `[memory-graph] ${what} lookup failed for ${instance.id}:`,
+          err.message,
+        );
+        return new Map<string, MemorySourceKind>();
+      });
+    const [appKinds, knowledgeKinds] = await Promise.all([
+      lookup(
+        "source record",
+        lookupAssistantRecordKinds(
+          instance.id,
+          knowledge.flatMap((r) => assistantRecordId(r.chunkId) ?? []),
+        ),
+      ),
+      lookup(
+        "knowledge source",
+        lookupKnowledgeSourceKinds(
+          instance.id,
+          knowledge.flatMap((r) => knowledgeSourceId(r.chunkId) ?? []),
+        ),
+      ),
+    ]);
+
+    const knowledgeKind = (r: HydraRelationDetail): MemorySourceKind => {
+      const recordId = assistantRecordId(r.chunkId);
+      if (recordId) return appKinds.get(recordId) ?? "knowledge";
+      const sourceId = knowledgeSourceId(r.chunkId);
+      if (sourceId) return knowledgeKinds.get(sourceId) ?? "file";
+      return (
+        sourceKindForId(r.chunkId) ??
+        sourceKindForProvider(r.provider) ??
+        "knowledge"
+      );
+    };
+
+    const evidence: GraphEvidence[] = [
+      ...memory.map((relation) => ({ relation, kind: "memory" as const })),
+      ...knowledge.map((relation) => ({
+        relation,
+        kind: knowledgeKind(relation),
+      })),
+    ];
+
+    const unplaced = unknownChunkShapes(
+      evidence.flatMap((e) =>
+        e.kind === "knowledge" ? [e.relation.chunkId] : [],
+      ),
+    );
+    if (unplaced) {
+      console.warn(`[memory-graph] ${instance.id}: ${unplaced}`);
+    }
+
+    return { status: "ok", ...buildMemoryGraph(evidence), truncated };
   });
-
-// Collapse triplets into an undirected-ish graph: one node per entity
-// label, one edge per distinct (subject, predicate, object), keeping the
-// most-connected entities. Shared with the space graph.
-export function reduceRelationsToGraph(relations: HydraRelation[]): {
-  nodes: HydraGraphNode[];
-  edges: HydraGraphEdge[];
-  totalEntities: number;
-  totalRelations: number;
-} {
-  const degree = new Map<string, number>();
-  const seen = new Set<string>();
-  const edges: HydraGraphEdge[] = [];
-
-  for (const r of relations) {
-    const source = r.subject.trim();
-    const target = r.object.trim();
-    // Self-relations carry no shape and would render as a dot on itself.
-    if (!source || !target || source === target) continue;
-
-    const key = `${source}\u0000${r.predicate}\u0000${target}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-
-    edges.push({
-      source,
-      target,
-      predicate: r.predicate,
-      confidence: r.confidence,
-    });
-    degree.set(source, (degree.get(source) ?? 0) + 1);
-    degree.set(target, (degree.get(target) ?? 0) + 1);
-  }
-
-  const ranked = [...degree.entries()]
-    .map(([label, d]) => ({ id: label, label, degree: d }))
-    // Alphabetical tiebreak keeps the rendered set stable between refetches
-    // when several entities share a degree.
-    .sort((a, b) => b.degree - a.degree || a.label.localeCompare(b.label));
-
-  const nodes = ranked.slice(0, MAX_NODES);
-  const kept = new Set(nodes.map((n) => n.id));
-  return {
-    nodes,
-    edges: edges.filter((e) => kept.has(e.source) && kept.has(e.target)),
-    totalEntities: ranked.length,
-    totalRelations: edges.length,
-  };
-}

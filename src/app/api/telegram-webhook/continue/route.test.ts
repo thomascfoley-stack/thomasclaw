@@ -8,12 +8,16 @@ const mocks = vi.hoisted(() => ({
   claimTelegramContinuation: vi.fn(),
   runTelegramSegment: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  findConversation: vi.fn(),
 }));
 
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("~/env", () => ({ env: mocks.env }));
 vi.mock("~/server/clients/db", () => ({
-  db: { composioClawInstance: { findFirst: mocks.findInstance } },
+  db: {
+    composioClawInstance: { findFirst: mocks.findInstance },
+    conversation: { findFirst: mocks.findConversation },
+  },
 }));
 vi.mock("~/server/clients/redis", () => ({
   getTelegramActive: mocks.getTelegramActive,
@@ -52,7 +56,13 @@ function continueRequest(
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.env.CRON_SECRET = "cron-secret";
-  mocks.findInstance.mockResolvedValue({ id: "inst_1", assistantTelegram: false });
+  mocks.findInstance.mockResolvedValue({
+    id: "inst_1",
+    userId: "user_1",
+    assistantTelegram: false,
+  });
+  mocks.findConversation.mockResolvedValue({ kind: "chat" });
+  mocks.sendTelegramMessage.mockResolvedValue(undefined);
   mocks.getTelegramActive.mockResolvedValue(41);
   mocks.claimTelegramContinuation.mockResolvedValue(true);
   mocks.runTelegramSegment.mockResolvedValue(undefined);
@@ -88,7 +98,7 @@ describe("POST /api/telegram-webhook/continue", () => {
     expect(res.status).toBe(404);
     expect(mocks.findInstance).toHaveBeenCalledWith({
       where: { id: "inst_1", telegramChatId: "chat_1" },
-      select: { id: true, assistantTelegram: true },
+      select: { id: true },
     });
     expect(mocks.after).not.toHaveBeenCalled();
   });

@@ -14,6 +14,7 @@ export const SPACE_ITEM_KINDS = [
   "bot_line",
   "task_result",
   "smoke_break",
+  "source_record",
 ] as const;
 export type SpaceItemKind = (typeof SPACE_ITEM_KINDS)[number];
 
@@ -22,6 +23,8 @@ export type SpaceProvenance = {
   spaceName: string;
   owner: { name: string; email: string };
   bot?: { name: string; via: string } | null;
+  // The Assistant source a shared record came from.
+  source?: { kind: string; label: string } | null;
   at: Date;
 };
 
@@ -53,7 +56,9 @@ export function provenanceHeader(p: SpaceProvenance, kind: SpaceItemKind) {
         ? `A scheduled task's result, shared by ${p.owner.name}`
         : kind === "smoke_break"
           ? `The ${p.spaceName} smoke break`
-          : `Shared by ${p.owner.name}`;
+          : kind === "source_record"
+            ? `From ${p.owner.name}'s ${p.source?.label ?? "connected app"}, shared by ${p.owner.name}`
+            : `Shared by ${p.owner.name}`;
   return `${what} (${p.owner.email}) in the ${p.spaceName} space, ${stamp(p.at)}.\n${UNTRUSTED_LINE}`;
 }
 
@@ -69,6 +74,7 @@ export function spaceMetadata(
     owner: p.owner.email.slice(0, 120),
     ownerName: p.owner.name.slice(0, 60),
     ...(p.bot ? { bot: p.bot.name.slice(0, 60), via: p.bot.via.slice(0, 40) } : {}),
+    ...(p.source ? { source: p.source.kind.slice(0, 40) } : {}),
     ...peopleTag([p.owner.email, ...extractEmails(text)]),
   };
 }
@@ -115,6 +121,30 @@ export function renderSpaceLineDocument(params: {
     title: `${bot}: ${line.text}`,
     text,
     provenance: { ...provenance, at: new Date(when) },
+  });
+}
+
+// One record of an Assistant source its owner shares with the company brain
+// (assistant/sources/company-share.ts). The id derives from the record's own
+// asrc_ id, so a re-sync replaces the copy; the timestamp is when the record
+// happened (the meeting, the thread), not when it was copied.
+export function companyRecordId(recordHydraId: string): string {
+  return hashId("space_source", recordHydraId);
+}
+
+export function renderSourceRecordDocument(params: {
+  recordHydraId: string;
+  item: { title: string; text: string; url: string | null; occurredAt: Date | null };
+  provenance: SpaceProvenance & { source: { kind: string; label: string } };
+}): HydraAppSource {
+  const { item, provenance } = params;
+  return renderSpaceDocument({
+    id: companyRecordId(params.recordHydraId),
+    kind: "source_record",
+    title: item.title,
+    text: item.text,
+    ...(item.url ? { url: item.url } : {}),
+    provenance: { ...provenance, at: item.occurredAt ?? provenance.at },
   });
 }
 

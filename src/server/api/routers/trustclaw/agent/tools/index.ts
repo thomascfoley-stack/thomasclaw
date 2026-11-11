@@ -1,5 +1,9 @@
 import type { ToolSet } from "ai";
 import { createMemorySaveTool } from "./memory-save";
+import { createMemoryDeleteTool } from "./memory-delete";
+import { createAskAgentTool, type AskAgentContext } from "./ask-agent";
+import { createListAgentsTool } from "./list-agents";
+import { createFlagForUserTool } from "./flag-for-user";
 import { createMemorySearchTool } from "./memory-search";
 import { createScheduleTool } from "./schedule";
 import { createGenerateImageTool } from "./generate-image";
@@ -10,6 +14,9 @@ import { createKnowledgeAddUrlTool } from "./knowledge-add-url";
 import { createOfficeStatusTool } from "./office-status";
 import { createSmokeBreakIdeasTool } from "./smoke-break-ideas";
 import { createSpaceSearchTool } from "./space-search";
+import { createCompanyBrainShareTool } from "./company-brain-share";
+import { createDailyBriefTool } from "./daily-brief";
+import { createSourcesStatusTool } from "./sources-status";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
@@ -40,9 +47,29 @@ interface CustomToolOptions {
   spaces?: {
     userId: string;
     userName: string;
-    spaces: { id: string; name: string }[];
+    spaces: { id: string; name: string; company: boolean }[];
     onRead: () => void;
   } | null;
+  // The account the run belongs to: adds daily_brief (today's calendar and
+  // an inbox sample sorted by the triage rules, read with the user's own
+  // connections).
+  userId?: string;
+  // An employee with connected sources (Settings > Memory and knowledge):
+  // adds sources_status.
+  sources?: boolean;
+  // An employee (src/server/company/access.ts): adds company_brain_share.
+  companyMember?: {
+    id: string;
+    email: string;
+    emailVerified: boolean;
+    name: string;
+  } | null;
+  // The chat this run is in: adds ask_agent and list_agents, so it can
+  // consult the user's other chats. Null where that isn't allowed.
+  agents?: AskAgentContext | null;
+  // Set when the run is in an agent's own thread: adds flag_for_user, and
+  // schedules created there belong to that agent.
+  agentThread?: { conversationId: string } | null;
 }
 
 export function createCustomTools(
@@ -56,11 +83,20 @@ export function createCustomTools(
     memory = true,
     radar = null,
     spaces = null,
+    companyMember = null,
+    userId,
+    sources = false,
+    agents = null,
+    agentThread = null,
   } = options;
   const hydra = options.hydra ?? isHydraConfigured();
 
   const tools: ToolSet = {
-    schedule: createScheduleTool(instanceId, userTimezone),
+    schedule: createScheduleTool(
+      instanceId,
+      userTimezone,
+      agentThread?.conversationId,
+    ),
     generate_image: createGenerateImageTool(instanceId),
     // Reads of the user's own agents (status, and the ideas from their
     // smoke break) - on in incognito too.
@@ -68,11 +104,30 @@ export function createCustomTools(
     smoke_break_ideas: createSmokeBreakIdeasTool(instanceId),
   };
 
+  // Reads through the user's own connections and the sources ledger - on in
+  // incognito like the other reads.
+  if (userId) tools.daily_brief = createDailyBriefTool(userId);
+  if (sources) tools.sources_status = createSourcesStatusTool(instanceId);
+  if (agentThread) {
+    tools.flag_for_user = createFlagForUserTool(
+      instanceId,
+      agentThread.conversationId,
+    );
+  }
+
+  // Asking another agent writes into that agent's thread, so it follows
+  // the incognito rule for writes.
+  if (agents) {
+    tools.list_agents = createListAgentsTool(instanceId, agents);
+    if (!incognito) tools.ask_agent = createAskAgentTool(instanceId, agents);
+  }
+
   // Memory lives in HydraDB, so without it there is no memory to offer -
   // advertising the tools would only produce failed saves.
   if (hydra && !incognito && memory) {
     tools.memory_save = createMemorySaveTool(instanceId, activeBucket);
     tools.memory_search = createMemorySearchTool(instanceId, activeBucket);
+    tools.memory_delete = createMemoryDeleteTool(instanceId);
   }
 
   // HydraDB tools exist only when the deploy is configured for it. Search and
@@ -88,6 +143,9 @@ export function createCustomTools(
       // Knowledge ingestion is a write path - same incognito rule as memory.
       tools.knowledge_ingest = createKnowledgeIngestTool(instanceId);
       tools.knowledge_add_url = createKnowledgeAddUrlTool(instanceId);
+      if (companyMember) {
+        tools.company_brain_share = createCompanyBrainShareTool(companyMember);
+      }
     }
   }
 
@@ -108,10 +166,8 @@ export function createCustomTools(
   return tools;
 }
 
-// Radar's read-only tools, for a caller already past the Radar gate. The
-// Assistant thread gets only these: it reads the team's Radar but drafts,
-// notes and marks stay on the Radar page and in the main chat.
-export function createRadarReadTools(hydra: boolean): ToolSet {
+// Radar's read-only tools, for a caller already past the Radar gate.
+function createRadarReadTools(hydra: boolean): ToolSet {
   const tools: ToolSet = {
     radar_queue: createRadarQueueTool(),
     radar_account: createRadarAccountTool(),

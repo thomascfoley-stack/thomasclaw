@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { Globe } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import { UnsavedHint } from "./unsaved-hint";
 import {
   Select,
   SelectContent,
@@ -78,7 +80,16 @@ export function TimezoneSettings({
     ? timezones
     : [currentTimezone, ...timezones];
 
-  const detected = deviceTimezone();
+  const [detected, setDetected] = useState<string | null>(null);
+  useEffect(() => setDetected(deviceTimezone()), []);
+
+  const [search, setSearch] = useState("");
+  const needle = search.trim().toLowerCase().replaceAll(" ", "_");
+  const visible = needle
+    ? options.filter(
+        (tz) => tz === selected || tz.toLowerCase().includes(needle),
+      )
+    : options;
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     onSuccess: () => {
@@ -98,19 +109,29 @@ export function TimezoneSettings({
           Timezone
         </CardTitle>
         <CardDescription>
-          Scheduled tasks and anything time-based run in this timezone. Without
-          it, &quot;daily at 8am&quot; means 8am UTC.
+          Scheduled tasks and anything time-based run in this timezone, so
+          &quot;daily at 8am&quot; means 8am for you.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
         <Label htmlFor="timezone-select">Your timezone</Label>
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Filter by city or region, e.g. Berlin"
+          aria-label="Filter timezones"
+          className="w-full sm:w-72"
+        />
         <div className="flex flex-col gap-2 sm:flex-row">
           <Select value={selected} onValueChange={setSelected}>
             <SelectTrigger id="timezone-select" className="w-full sm:w-72">
-              <SelectValue placeholder="Pick a timezone" />
+              <SelectValue placeholder="Pick a timezone">
+                {selected.replaceAll("_", " ")}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent className="max-h-72">
-              {options.map((tz) => (
+              {visible.map((tz) => (
                 <SelectItem key={tz} value={tz}>
                   {tz.replaceAll("_", " ")}
                 </SelectItem>
@@ -118,7 +139,6 @@ export function TimezoneSettings({
             </SelectContent>
           </Select>
           <Button
-            variant="outline"
             disabled={!hasChanges || updateSettings.isPending}
             onClick={() =>
               void updateSettings.mutateAsync({ timezone: selected })
@@ -134,14 +154,17 @@ export function TimezoneSettings({
             )}
           </Button>
         </div>
+        <UnsavedHint show={hasChanges && !updateSettings.isPending} />
         {detected && detected !== selected && (
-          <button
+          <Button
             type="button"
-            className="text-primary text-xs underline-offset-4 hover:underline"
+            variant="link"
+            size="sm"
+            className="h-11 justify-start px-0 sm:h-8"
             onClick={() => setSelected(detected)}
           >
-            Use device timezone ({detected.replaceAll("_", " ")})
-          </button>
+            Use this device&apos;s timezone ({detected.replaceAll("_", " ")})
+          </Button>
         )}
         <p className="text-muted-foreground text-xs">
           New scheduled tasks default to this zone; existing ones keep the zone

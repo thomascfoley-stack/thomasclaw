@@ -1,7 +1,8 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { getClaudeCatalog } from "~/server/clients/anthropic-models";
-import { instanceAnthropicKey } from "./agent/resolve-model";
+import { companyName } from "~/server/company/access";
+import { claudeKeyFor, instanceAnthropicKey } from "./agent/resolve-model";
 
 const FAMILIES = ["fable", "mythos", "opus", "sonnet", "haiku"] as const;
 type Family = (typeof FAMILIES)[number] | "legacy";
@@ -39,15 +40,18 @@ function familyOf(modelId: string): Family {
 }
 
 // Every Claude model the caller's Anthropic key can use, live from Anthropic's
-// Models API - new releases show up on their own. Without a key (or if
-// Anthropic is unreachable) this is the static fallback list.
+// Models API - new releases show up on their own. The key is the caller's own,
+// else the company's for a company member (claudeKeyFor); it never leaves the
+// server, only which one it is. Without a key (or if Anthropic is
+// unreachable) this is the static fallback list.
 export const getClaudeModels = protectedProcedure.query(async ({ ctx }) => {
   const instance = await db.composioClawInstance.findUnique({
     where: { userId: ctx.session.user.id },
     select: { id: true },
   });
-  const apiKey = instance ? await instanceAnthropicKey(instance.id) : null;
-  const catalog = await getClaudeCatalog(apiKey);
+  const personalKey = instance ? await instanceAnthropicKey(instance.id) : null;
+  const claudeKey = claudeKeyFor(ctx.session.user, personalKey);
+  const catalog = await getClaudeCatalog(claudeKey?.apiKey ?? null);
 
   // Group by tier; Anthropic lists newest first, and the stable sort keeps
   // that order within each family.
@@ -71,5 +75,17 @@ export const getClaudeModels = protectedProcedure.query(async ({ ctx }) => {
     };
   });
 
-  return { models, live: catalog.live };
+  const keySource = claudeKey?.source ?? null;
+  return {
+    models,
+    live: catalog.live,
+    keySource,
+    // For the pickers' group label.
+    keyLabel:
+      keySource === "company"
+        ? `${companyName()} key`
+        : keySource === "personal"
+          ? "your key"
+          : null,
+  };
 });

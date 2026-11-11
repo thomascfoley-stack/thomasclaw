@@ -1,5 +1,7 @@
 # Assistant mode
 
+> **Superseded (2026-11-10).** The Assistant page, its restricted thread, WhatsApp and the phone app were removed; Sources, the approved Send and the triage rules were kept and moved. See `docs/assistant-what-remains.md` for what exists now. This document is kept as history, and its paths under `src/server/assistant/` no longer exist.
+
 Plan v3.2, 2026-11-03 (v3 of 2026-10-21 with the fixes of two independent reviews), rebased on `main` at `646d5e3`; it also reflects `7fc9d44` (knowledge K0: people anchors, per-kind Sources cadence and the worker's hourly knowledge sweep), `eee1634` (MCP servers: bearer token and API-key headers, SSE fallback) and `39ec1b6` (knowledge K1: Slack, Fireflies and HubSpot source adapters, the head of `origin/main` on 2026-10-22). Planning only: no application code was changed to write this document. It turns ThomasClaw into a full executive assistant behind one per-user toggle: an assistant that knows your world, runs your day, sends and does work for you at the safety level you pick, and is reachable from web, phone and chat apps.
 
 The first drafts of this plan were written against `b949c5a`. Since then 36 commits have landed on `main`, and an owner-only Assistant pilot has shipped with parts of Phase 1, the owner's WhatsApp channel and a phone app (section 9.3). This version applies the owner's answers of 2026-10-21 (sections 14.1 and 14.2), plans Phases 2, 3 and 4 in detail, and gives for every decision the answer that holds for the code at `646d5e3`.

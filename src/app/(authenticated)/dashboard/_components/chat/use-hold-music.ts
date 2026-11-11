@@ -36,7 +36,8 @@ export function useHoldMusic(): HoldMusic {
 
   const ensureGraph = useCallback((): AudioContext | null => {
     if (ctxRef.current) return ctxRef.current;
-    if (typeof window === "undefined" || !("AudioContext" in window)) return null;
+    if (typeof window === "undefined" || !("AudioContext" in window))
+      return null;
     const ctx = new AudioContext();
     const master = ctx.createGain();
     master.gain.value = 0;
@@ -117,7 +118,8 @@ export function useHoldMusic(): HoldMusic {
   // Full teardown on unmount.
   useEffect(() => {
     return () => {
-      if (intervalRef.current !== null) window.clearInterval(intervalRef.current);
+      if (intervalRef.current !== null)
+        window.clearInterval(intervalRef.current);
       const ctx = ctxRef.current;
       ctxRef.current = null;
       if (ctx) void ctx.close().catch(() => undefined);

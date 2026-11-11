@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { trpc } from "~/clients/trpc";
 import Link from "next/link";
 import dayjs from "~/lib/dayjs";
-import { useIsMobile } from "~/lib/use-is-mobile";
 import { Card, CardContent } from "~/components/ui/card";
 import {
   Sheet,
@@ -22,8 +21,10 @@ import { OfficeWorld } from "./office-world";
 import { FreeTimeButton } from "./free-time-button";
 import { SmokeBreakCard, type SmokeBreaksData } from "./smoke-break-card";
 import { SpaceSwitcher } from "./space-switcher";
+import { useBelowLg } from "./use-below-lg";
 import { WaitingInbox } from "./waiting-inbox";
 import {
+  freshWaitingIds,
   REFRESH_MS,
   type BotStatus,
   type OfficeBot,
@@ -43,7 +44,8 @@ export function OfficeScene({
   // Sample data for a page that renders the scene without tRPC.
   smokeBreaksPreview?: SmokeBreaksData;
 }) {
-  const isMobile = useIsMobile();
+  // Below lg the side column sits under the map, so a bot opens in a sheet.
+  const inSheet = useBelowLg();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [team, setTeam] = useState("all");
   const [status, setStatus] = useState<BotStatus | "all">("all");
@@ -145,7 +147,7 @@ export function OfficeScene({
 
   const select = (id: string) => {
     setSelectedId(id);
-    if (isMobile) return;
+    if (inSheet) return;
     window.setTimeout(() => {
       const el = detailRef.current;
       if (!el) return;
@@ -172,9 +174,9 @@ export function OfficeScene({
         <div className="min-w-0">
           {bots.length === 0 && (
             <p className="text-muted-foreground mb-2 text-sm">
-              Nobody is in the office yet. Start a{" "}
+              Nobody is in the office yet. Make an{" "}
               <Link href="/dashboard" className="underline">
-                chat
+                agent
               </Link>
               , add a scheduled task, or connect Grok Bot.
             </p>
@@ -184,10 +186,14 @@ export function OfficeScene({
             places={places}
             selectedId={selectedId}
             onSelect={select}
+            onDeselect={() => setSelectedId(null)}
             isHidden={isHidden}
             onPlaces={setPlaces}
             freeTime={freeTime}
             plaques={plaques}
+            freshIds={freshWaitingIds(bots, seenAt)}
+            focusTeam={team}
+            onStopReplay={() => setReplayId(null)}
             replay={
               liveNight
                 ? { lines: liveNight.transcript, live: true }
@@ -213,7 +219,7 @@ export function OfficeScene({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          {!isMobile && selected && (
+          {!inSheet && selected && (
             <Card ref={detailRef} className="py-4" aria-label="Selected bot">
               <CardContent className="px-4">
                 <BotDetail
@@ -256,7 +262,7 @@ export function OfficeScene({
         </aside>
       </div>
 
-      {isMobile && (
+      {inSheet && (
         <Sheet
           open={!!selected}
           onOpenChange={(open) => {
@@ -265,7 +271,7 @@ export function OfficeScene({
         >
           <SheetContent
             side="bottom"
-            className="max-h-[85dvh] overflow-y-auto p-4"
+            className="mx-auto max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl p-4"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>{selected?.name ?? "Bot"}</SheetTitle>

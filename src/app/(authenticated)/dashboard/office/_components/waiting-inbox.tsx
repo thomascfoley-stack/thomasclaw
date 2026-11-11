@@ -4,6 +4,8 @@ import { Badge } from "~/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { cn } from "~/lib/utils";
 import { BotActions } from "./bot-actions";
+import { BotFace } from "./bot-face";
+import { FlagDoneButton } from "./flag-done-button";
 import {
   byNewest,
   msOf,
@@ -13,7 +15,8 @@ import {
 } from "./office-model";
 
 // Everything waiting on the user, newest first. Items that arrived since
-// the last visit are marked, and app bots can be acted on from the row.
+// the last visit are marked, and app bots can be acted on from the row;
+// something an agent flagged can be marked done right there.
 export function WaitingInbox({
   bots,
   nowMs,
@@ -29,15 +32,25 @@ export function WaitingInbox({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
+  // Keyed by what the ask is, so a new one landing on top doesn't re-key
+  // (and re-animate) the rows under it; the count only splits exact twins.
+  const seen = new Map<string, number>();
   const items = bots
     .flatMap((bot) =>
-      bot.waitingOn.map((w, i) => ({
-        key: `${bot.id}:${i}`,
-        bot,
-        item: w.item,
-        since: w.since,
-        fresh: seenAt !== null && (msOf(w.since) ?? 0) > seenAt,
-      })),
+      bot.waitingOn.map((w) => {
+        const base = `${bot.id}:${w.since ?? ""}:${w.item}`;
+        const twin = seen.get(base) ?? 0;
+        seen.set(base, twin + 1);
+        return {
+          key: twin ? `${base}:${twin}` : base,
+          bot,
+          item: w.item,
+          detail: w.detail ?? null,
+          flagId: w.flagId ?? null,
+          since: w.since,
+          fresh: seenAt !== null && (msOf(w.since) ?? 0) > seenAt,
+        };
+      }),
     )
     .sort(byNewest((x) => x.since));
   const freshCount = items.filter((x) => x.fresh).length;
@@ -63,7 +76,7 @@ export function WaitingInbox({
             Nothing is waiting on you. Enjoy it.
           </p>
         ) : (
-          <ul className="flex max-h-[520px] flex-col gap-1.5 overflow-y-auto">
+          <ul className="flex flex-col gap-1.5">
             {items.map((it) => {
               const selected = it.bot.id === selectedId;
               return (
@@ -74,7 +87,7 @@ export function WaitingInbox({
                     selected
                       ? "border-ring bg-primary/10"
                       : it.fresh
-                        ? "border-[#8ebfff]/50 bg-[#8ebfff]/10"
+                        ? "border-primary/40 bg-primary/10"
                         : "bg-muted/40 border-transparent",
                   )}
                 >
@@ -88,10 +101,10 @@ export function WaitingInbox({
                         {it.fresh && (
                           <span
                             aria-label="New"
-                            className="size-1.5 shrink-0 rounded-full"
-                            style={{ background: "#8ebfff" }}
+                            className="bg-primary size-1.5 shrink-0 rounded-full motion-safe:animate-pulse"
                           />
                         )}
+                        <BotFace bot={it.bot} size={18} />
                         <strong className="text-foreground truncate">
                           {it.bot.name}
                         </strong>
@@ -104,11 +117,23 @@ export function WaitingInbox({
                         {relative(it.since, nowMs) || stamp(it.since)}
                       </span>
                     </div>
-                    <div className="mt-0.5 text-sm leading-snug">{it.item}</div>
+                    <div className="mt-0.5 text-sm leading-snug break-words">
+                      {it.item}
+                    </div>
+                    {it.detail && (
+                      <div className="text-muted-foreground mt-0.5 line-clamp-3 text-xs leading-snug break-words">
+                        {it.detail}
+                      </div>
+                    )}
                   </button>
-                  {it.bot.action && (
-                    <div className="flex justify-end px-2 pb-2">
-                      <BotActions bot={it.bot} feedName={feedName} compact />
+                  {(it.bot.action ?? it.flagId) && (
+                    <div className="flex flex-wrap justify-end gap-1.5 px-2 pb-2">
+                      {it.flagId && (
+                        <FlagDoneButton flagId={it.flagId} compact />
+                      )}
+                      {it.bot.action && (
+                        <BotActions bot={it.bot} feedName={feedName} compact />
+                      )}
                     </div>
                   )}
                 </li>

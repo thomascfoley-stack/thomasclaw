@@ -2,21 +2,35 @@
 
 import { CronJobsSettingsSkeleton } from "./cron-jobs-settings.skeleton";
 import { useState } from "react";
-import { Calendar, Clock, History, Play, Trash2 } from "lucide-react";
+import {
+  Calendar,
+  ChevronDown,
+  Clock,
+  History,
+  Play,
+  Trash2,
+} from "lucide-react";
 import { EmptyState } from "~/components/core/empty-state";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { AlertDialog } from "~/components/core/confirm-dialog";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
 import { Badge } from "~/components/ui/badge";
 import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
 import { ErrorDisplay } from "~/components/core/error-display";
-import { VirtualizedList } from "~/components/core/virtualized-list";
-import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
+import { formatCronDate } from "~/lib/cron-format";
+import { describeSchedule } from "./schedule-label";
+import { usePendingIds } from "./use-pending-ids";
 import { CronRunHistory } from "./cron-run-history";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -27,6 +41,9 @@ const AUTO_PAUSE_THRESHOLD = 3;
 export function CronJobsSettings() {
   const utils = trpc.useUtils();
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
+  const [openPromptId, setOpenPromptId] = useState<string | null>(null);
+  const toggling = usePendingIds();
+  const deleting = usePendingIds();
 
   const {
     data,
@@ -37,27 +54,30 @@ export function CronJobsSettings() {
     fetchNextPage,
     isFetchingNextPage,
   } = trpc.trustclaw.getCronJobs.useInfiniteQuery(
-      { limit: 20 },
-      {
-        getNextPageParam: (lastPage) => lastPage.nextCursor,
-        // While any job is mid-run, poll so the Running badge clears and
-        // nextRunAt refreshes when the run finishes.
-        refetchInterval: (query) =>
-          query.state.data?.pages.some((page) =>
-            page.items.some((item) => item.lockedAt !== null),
-          )
-            ? 5000
-            : false,
-      },
-    );
+    { limit: 20 },
+    {
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      // While any job is mid-run, poll so the Running badge clears and
+      // nextRunAt refreshes when the run finishes.
+      refetchInterval: (query) =>
+        query.state.data?.pages.some((page) =>
+          page.items.some((item) => item.lockedAt !== null),
+        )
+          ? 5000
+          : false,
+    },
+  );
 
   const cronJobs = data?.pages.flatMap((page) => page.items) ?? [];
+  const total = data?.pages[0]?.total ?? 0;
+  const remaining = Math.max(total - cronJobs.length, 0);
 
   const toggleCronJob = trpc.trustclaw.toggleCronJob.useMutation({
     // Optimistic: flip the switch immediately, roll back if the write fails.
     // Without this the toggle only moves after invalidate+refetch, which
     // reads as broken on a slow connection.
     onMutate: async ({ jobId, enabled }) => {
+      toggling.start(jobId);
       await utils.trustclaw.getCronJobs.cancel();
       const prev = utils.trustclaw.getCronJobs.getInfiniteData({ limit: 20 });
       utils.trustclaw.getCronJobs.setInfiniteData({ limit: 20 }, (old) =>
@@ -81,17 +101,23 @@ export function CronJobsSettings() {
       }
       trpcToastOnError(error);
     },
-    onSettled: () => {
+    onSuccess: (_data, vars) => {
+      showSuccessToast(vars.enabled ? "Task turned on" : "Task paused");
+    },
+    onSettled: (_data, _error, vars) => {
+      toggling.stop(vars.jobId);
       void utils.trustclaw.getCronJobs.invalidate();
     },
   });
 
   const deleteCronJob = trpc.trustclaw.deleteCronJob.useMutation({
+    onMutate: ({ jobId }) => deleting.start(jobId),
     onSuccess: () => {
-      showSuccessToast("Cron job deleted");
+      showSuccessToast("Scheduled task deleted");
       void utils.trustclaw.getCronJobs.invalidate();
     },
     onError: trpcToastOnError,
+    onSettled: (_data, _error, vars) => deleting.stop(vars.jobId),
   });
 
   const runCronJobNow = trpc.trustclaw.runCronJobNow.useMutation({
@@ -108,9 +134,15 @@ export function CronJobsSettings() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Scheduled Tasks</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <Calendar className="h-4 w-4" />
+          Scheduled tasks
+        </CardTitle>
         <CardDescription>
-          Cron jobs that run your agent on a schedule
+          Things your agent does on its own, on a schedule. To add one, ask your
+          agent in chat, for example &quot;every weekday at 8am, send me a
+          summary of my inbox&quot;.
+          {total > 0 && ` ${total} ${total === 1 ? "task" : "tasks"} so far.`}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -126,12 +158,14 @@ export function CronJobsSettings() {
           <EmptyState
             icon={Calendar}
             title="No scheduled tasks"
-            description="Ask your agent to schedule something!"
+            description="Ask your agent in chat to do something on a schedule and it shows up here."
           />
         ) : (
-          <VirtualizedList
-            items={cronJobs}
-            renderItem={(job) => {
+          // A plain list, not a virtualized one: the old 384px scroll box hid
+          // every task past the first few (SDR 1, 3 and 4 had no visible Run
+          // now), and the expanded run history fits better in normal flow.
+          <div className="space-y-3">
+            {cronJobs.map((job) => {
               const isRunning = job.lockedAt !== null;
               const isAutoPaused =
                 !job.enabled && job.consecutiveFailures >= AUTO_PAUSE_THRESHOLD;
@@ -139,16 +173,48 @@ export function CronJobsSettings() {
                 runCronJobNow.isPending &&
                 runCronJobNow.variables?.jobId === job.id;
               const isExpanded = expandedJobId === job.id;
+              const promptOpen = openPromptId === job.id;
+              const isToggling = toggling.ids.has(job.id);
+              const isDeleting = deleting.ids.has(job.id);
 
               return (
-                <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
+                <div
+                  key={job.id}
+                  className="border-border flex flex-col gap-3 rounded-lg border p-4"
+                >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-1">
-                      <p className="truncate text-sm font-medium">{job.prompt}</p>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <button
+                        type="button"
+                        className="focus-visible:ring-ring flex min-h-11 w-full items-start gap-2 rounded-md text-left outline-none focus-visible:ring-2 sm:min-h-0"
+                        aria-expanded={promptOpen}
+                        aria-label={
+                          promptOpen ? "Collapse task" : "Show the full task"
+                        }
+                        onClick={() =>
+                          setOpenPromptId(promptOpen ? null : job.id)
+                        }
+                      >
+                        <span
+                          className={`min-w-0 flex-1 text-sm font-medium break-words ${
+                            promptOpen ? "whitespace-pre-wrap" : "line-clamp-2"
+                          }`}
+                        >
+                          {job.prompt}
+                        </span>
+                        <ChevronDown
+                          className={`text-muted-foreground mt-0.5 h-4 w-4 shrink-0 transition-transform ${
+                            promptOpen ? "rotate-180" : ""
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />
-                          {formatCronExpression(job.expression)}
+                          <span title={job.expression}>
+                            {describeSchedule(job.expression)}
+                          </span>
                         </span>
                         {job.nextRunAt && (
                           <span>
@@ -163,7 +229,9 @@ export function CronJobsSettings() {
                           </Badge>
                         )}
                         {isAutoPaused ? (
-                          <Badge variant="destructive">Auto-paused</Badge>
+                          <Badge variant="destructive">
+                            Paused after {job.consecutiveFailures} failures
+                          </Badge>
                         ) : !job.enabled ? (
                           <Badge variant="secondary">Paused</Badge>
                         ) : job.lastError ? (
@@ -173,10 +241,11 @@ export function CronJobsSettings() {
                         ) : null}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 self-end sm:self-center">
+                    <div className="flex items-center gap-1 self-end sm:gap-2 sm:self-center">
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="icon"
+                        className="h-11 w-11 sm:h-8 sm:w-8"
                         aria-label="Run now"
                         title="Run now"
                         disabled={isRunning || isStartingRun}
@@ -192,13 +261,13 @@ export function CronJobsSettings() {
                       </Button>
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="icon"
                         aria-label={
                           isExpanded ? "Hide run history" : "Show run history"
                         }
                         title="Run history"
                         aria-expanded={isExpanded}
-                        className={isExpanded ? "bg-accent" : undefined}
+                        className={`h-11 w-11 sm:h-8 sm:w-8 ${isExpanded ? "bg-accent" : ""}`}
                         onClick={() =>
                           setExpandedJobId(isExpanded ? null : job.id)
                         }
@@ -207,10 +276,9 @@ export function CronJobsSettings() {
                       </Button>
                       <Switch
                         checked={job.enabled}
-                        // Guard the race: a second flip while the first write
-                        // is in flight would clobber the optimistic state.
-                        disabled={toggleCronJob.isPending}
-                        aria-label={job.enabled ? "Disable schedule" : "Enable schedule"}
+                        disabled={isToggling || isDeleting}
+                        className="mx-2 sm:mx-0"
+                        aria-label={job.enabled ? "Pause task" : "Turn task on"}
                         onCheckedChange={(checked) =>
                           void toggleCronJob.mutateAsync({
                             jobId: job.id,
@@ -222,45 +290,56 @@ export function CronJobsSettings() {
                         trigger={
                           <Button
                             variant="ghost"
-                            size="sm"
-                            aria-label="Delete cron job"
-                            className="text-destructive hover:text-destructive"
-                            disabled={deleteCronJob.isPending}
+                            size="icon"
+                            aria-label="Delete scheduled task"
+                            className="text-destructive hover:text-destructive h-11 w-11 sm:h-8 sm:w-8"
+                            disabled={isDeleting}
                           >
-                            <Trash2 className="h-4 w-4" />
+                            {isDeleting ? (
+                              <Spinner />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
                           </Button>
                         }
-                        title="Delete Cron Job"
-                        description={`This will permanently delete the scheduled task: "${job.prompt}"`}
-                        confirmLabel="Delete"
-                        onConfirm={() => void deleteCronJob.mutateAsync({ jobId: job.id })}
-                        isPending={deleteCronJob.isPending}
+                        title="Delete this scheduled task?"
+                        description={`"${job.prompt.length > 140 ? `${job.prompt.slice(0, 140)}…` : job.prompt}" stops running and its run history is removed. This can't be undone.`}
+                        confirmLabel="Delete task"
+                        onConfirm={async () => {
+                          await deleteCronJob.mutateAsync({ jobId: job.id });
+                        }}
+                        isPending={isDeleting}
                       />
                     </div>
                   </div>
                   {isExpanded && (
-                    <div className="border-t border-border pt-3">
+                    <div className="border-border border-t pt-3">
                       <CronRunHistory jobId={job.id} />
                     </div>
                   )}
                 </div>
               );
-            }}
-            estimateSize={100}
-            className="max-h-64 md:max-h-96"
-            onEndReached={() => {
-              if (hasNextPage && !isFetchingNextPage) {
-                void fetchNextPage();
-              }
-            }}
-            footer={
-              isFetchingNextPage ? (
-                <div className="flex justify-center py-4">
-                  <Spinner className="size-5 text-muted-foreground" />
-                </div>
-              ) : null
-            }
-          />
+            })}
+            {hasNextPage && (
+              <div className="flex justify-center pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void fetchNextPage()}
+                  disabled={isFetchingNextPage}
+                >
+                  {isFetchingNextPage ? (
+                    <>
+                      <Spinner className="mr-2" />
+                      Loading…
+                    </>
+                  ) : (
+                    `Load more (${remaining} more)`
+                  )}
+                </Button>
+              </div>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

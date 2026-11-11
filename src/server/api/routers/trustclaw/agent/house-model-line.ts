@@ -36,11 +36,13 @@ function compareVersions(a: number[], b: number[]): number {
 const BRAND_WORDS: Record<string, string> = {
   deepseek: "DeepSeek",
   kimi: "Kimi",
+  gpt: "GPT",
+  gemini: "Gemini",
 };
 
 // Display name from a provider model id: "deepseek/deepseek-v4.1-flash" ->
 // "DeepSeek V4.1 Flash", "kimi-k2.7-code-highspeed" -> "Kimi K2.7 Code
-// Highspeed".
+// Highspeed", "openai/gpt-5.4-mini" -> "GPT 5.4 Mini".
 export function houseModelLabel(providerModelId: string): string {
   const bare = providerModelId.slice(providerModelId.lastIndexOf("/") + 1);
   return bare

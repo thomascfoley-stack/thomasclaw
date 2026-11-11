@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "~/components/ui/badge";
-import type { GetHydraGraphOutput } from "~/server/api/routers/trustclaw/getHydraGraph.schema";
+import type { GetGraphOutput } from "~/server/api/routers/office/spaces/getGraph.schema";
 import { layoutGraph } from "./entity-graph.layout";
 
 // The SVG is laid out in this fixed coordinate space and scaled to the
@@ -19,15 +19,12 @@ const NODE_PALETTE = [
   "fill-chart-5",
 ] as const;
 
-// HydraDB's extracted entity graph as a tappable picture. Shared by the
-// personal memory graph (Settings) and a space's graph (Bot Office).
+// HydraDB's extracted entity graph as a tappable picture, for a space's
+// graph in the Bot Office. The personal graph has the memory explorer.
 export function EntityGraph({
   data,
 }: {
-  data: Pick<
-    GetHydraGraphOutput,
-    "nodes" | "edges" | "totalEntities" | "truncated"
-  >;
+  data: Pick<GetGraphOutput, "nodes" | "edges" | "totalEntities" | "truncated">;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
 

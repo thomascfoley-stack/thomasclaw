@@ -1,0 +1,169 @@
+import { TRPCError } from "@trpc/server";
+import moment from "moment-timezone";
+import { protectedProcedure } from "~/server/api/trpc";
+import { db } from "~/server/clients/db";
+import {
+  hydraCollectionFor,
+  hydraQuery,
+  isHydraConfigured,
+  type HydraSearchHit,
+} from "~/server/clients/hydradb";
+import { effectiveBucket } from "./agent/tools/hydra-memory";
+import { listInstanceBuckets } from "./bucket-service";
+import {
+  getMemoryEntityInput,
+  type EntityDocumentHit,
+  type EntityMemoryHit,
+  type GetMemoryEntityOutput,
+} from "./getMemoryEntity.schema";
+import { shortenSnippet } from "./memory-graph-build";
+import {
+  assistantRecordId,
+  sourceKindForAssistantKind,
+  sourceKindForDocumentType,
+  sourceKindForId,
+} from "./memory-graph-sources";
+
+const MEMORY_RESULTS = 8;
+const DOCUMENT_RESULTS = 12;
+const SNIPPET_CHARS = 280;
+
+function namesEntity(text: string, entity: string): boolean {
+  return text.toLowerCase().includes(entity.toLowerCase());
+}
+
+// Texts that name the entity first, then HydraDB's relevance order.
+function mentionsFirst<T extends { mentions: boolean }>(items: T[]): T[] {
+  return items
+    .map((item, i) => ({ item, i }))
+    .sort(
+      (a, b) => Number(b.item.mentions) - Number(a.item.mentions) || a.i - b.i,
+    )
+    .map(({ item }) => item);
+}
+
+// What the memory explorer's entity panel lists under "Mentioned in": the
+// memories and documents HydraDB finds for the entity. Failures are reported,
+// like the rest of the explorer.
+export const getMemoryEntity = protectedProcedure
+  .input(getMemoryEntityInput)
+  .query(async ({ ctx, input }): Promise<GetMemoryEntityOutput> => {
+    if (!isHydraConfigured()) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "HydraDB isn't configured on this deploy.",
+      });
+    }
+    const instance = await db.composioClawInstance.findUnique({
+      where: { userId: ctx.session.user.id },
+      select: { id: true },
+    });
+    if (!instance) return { memories: [], documents: [] };
+
+    const collection = hydraCollectionFor(instance.id);
+    let memoryHits: HydraSearchHit[];
+    let documentHits: HydraSearchHit[];
+    try {
+      [memoryHits, documentHits] = await Promise.all([
+        hydraQuery({
+          query: input.entity,
+          type: "memory",
+          collection,
+          maxResults: MEMORY_RESULTS,
+          mode: "fast",
+        }).then((r) => r.hits),
+        hydraQuery({
+          query: input.entity,
+          type: "knowledge",
+          collection,
+          maxResults: DOCUMENT_RESULTS,
+          mode: "fast",
+        }).then((r) => r.hits),
+      ]);
+    } catch (err) {
+      throw new TRPCError({
+        code: "BAD_GATEWAY",
+        message: `HydraDB couldn't search for ${input.entity}: ${
+          err instanceof Error ? err.message : "unknown error"
+        }`,
+      });
+    }
+
+    const known = new Set(
+      (await listInstanceBuckets(instance.id)).map((b) => b.slug),
+    );
+    const seenMemories = new Set<string>();
+    const memories: EntityMemoryHit[] = [];
+    for (const hit of memoryHits) {
+      const key = hit.sourceId ?? hit.content;
+      if (seenMemories.has(key)) continue;
+      seenMemories.add(key);
+      memories.push({
+        id: hit.sourceId ?? null,
+        content: hit.content.trim(),
+        bucket: effectiveBucket(hit.bucket, known),
+        updatedAt: isoOrNull(hit.updatedAt),
+        mentions: namesEntity(hit.content, input.entity),
+      });
+    }
+
+    const recordIds = documentHits.flatMap(
+      (h) => assistantRecordId(h.sourceId) ?? [],
+    );
+    const records =
+      recordIds.length === 0
+        ? []
+        : await db.assistantSourceRecord.findMany({
+            where: { instanceId: instance.id, hydraId: { in: recordIds } },
+            select: {
+              hydraId: true,
+              title: true,
+              url: true,
+              occurredAt: true,
+              source: { select: { kind: true } },
+            },
+          });
+    const recordById = new Map(records.map((r) => [r.hydraId, r]));
+
+    // HydraDB returns chunks; keep each document once, at its best chunk.
+    const byDocument = new Map<string, EntityDocumentHit>();
+    for (const hit of documentHits) {
+      const id = hit.sourceId ?? hit.title ?? hit.content.slice(0, 64);
+      if (byDocument.has(id)) continue;
+      const recordId = assistantRecordId(hit.sourceId);
+      const record = recordId ? recordById.get(recordId) : undefined;
+      byDocument.set(id, {
+        id,
+        kind: record
+          ? sourceKindForAssistantKind(record.source.kind)
+          : (sourceKindForDocumentType(hit.sourceType) ??
+            sourceKindForId(hit.sourceId) ??
+            "knowledge"),
+        title: (record?.title ?? hit.title ?? "").trim() || "Untitled",
+        snippet: shortenSnippet(hit.content, SNIPPET_CHARS),
+        url: record?.url ?? null,
+        updatedAt: record?.occurredAt
+          ? moment.utc(record.occurredAt).toISOString()
+          : isoOrNull(hit.updatedAt),
+        mentions: namesEntity(
+          `${hit.title ?? ""} ${hit.content}`,
+          input.entity,
+        ),
+      });
+    }
+
+    return {
+      memories: mentionsFirst(memories),
+      documents: mentionsFirst([...byDocument.values()]),
+    };
+  });
+
+// HydraDB sends RFC 3339 on some endpoints and epoch seconds on others.
+function isoOrNull(value: string | undefined): string | null {
+  if (!value) return null;
+  const asNumber = Number(value);
+  const m = Number.isFinite(asNumber)
+    ? moment.unix(asNumber)
+    : moment.utc(value, moment.ISO_8601);
+  return m.isValid() ? m.toISOString() : null;
+}

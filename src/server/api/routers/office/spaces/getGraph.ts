@@ -4,32 +4,29 @@ import {
   requireSpaceMember,
   spaceCollection,
 } from "~/server/office/spaces/access";
-import {
-  getHydraGraphInput,
-  type GetHydraGraphOutput,
-} from "~/server/api/routers/trustclaw/getHydraGraph.schema";
-import { reduceRelationsToGraph } from "~/server/api/routers/trustclaw/getHydraGraph";
-import { z } from "zod";
+import { reduceRelationsToGraph } from "~/server/office/spaces/entity-graph";
+import { getGraphInput, type GetGraphOutput } from "./getGraph.schema";
+
+const EMPTY = {
+  nodes: [],
+  edges: [],
+  totalEntities: 0,
+  totalRelations: 0,
+  truncated: false,
+};
 
 // The space's entity graph: what HydraDB extracted from everything the
 // members and their bots shared. Reports a HydraDB failure rather than
 // hiding it, like the personal graph does.
 export const getGraph = protectedProcedure
-  .input(getHydraGraphInput.extend({ spaceId: z.string().min(1) }))
-  .query(async ({ ctx, input }): Promise<GetHydraGraphOutput> => {
+  .input(getGraphInput)
+  .query(async ({ ctx, input }): Promise<GetGraphOutput> => {
     const membership = await requireSpaceMember(
       ctx.session.user.id,
       input.spaceId,
     );
     if (!isHydraConfigured()) {
-      return {
-        status: "disabled",
-        nodes: [],
-        edges: [],
-        totalEntities: 0,
-        totalRelations: 0,
-        truncated: false,
-      };
+      return { status: "disabled", ...EMPTY };
     }
     try {
       const { relations, truncated } = await hydraRelations({
@@ -45,11 +42,7 @@ export const getGraph = protectedProcedure
           err instanceof Error
             ? err.message
             : "HydraDB did not answer. Check the API key and database name.",
-        nodes: [],
-        edges: [],
-        totalEntities: 0,
-        totalRelations: 0,
-        truncated: false,
+        ...EMPTY,
       };
     }
   });

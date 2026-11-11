@@ -52,7 +52,11 @@ function continueRequest(
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.findConversation.mockResolvedValue({ id: "conv_1" });
+  mocks.findConversation.mockResolvedValue({
+    id: "conv_1",
+    kind: "chat",
+    instance: { userId: "user_1" },
+  });
   mocks.isRunAbortRequested.mockResolvedValue(false);
   mocks.markRunEnded.mockResolvedValue(undefined);
   mocks.clearRunAbortRequest.mockResolvedValue(undefined);

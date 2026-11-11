@@ -14,11 +14,15 @@ const mocks = vi.hoisted(() => ({
   scheduleNextFire: vi.fn(),
   cancelScheduledFire: vi.fn(),
   publishSelfPost: vi.fn().mockResolvedValue(false),
-  notifyInstanceDevices: vi.fn(),
   fetch: vi.fn(),
   messageUpdateMany: vi.fn(),
   messageFindUnique: vi.fn(),
   messageUpdate: vi.fn(),
+  conversationFindFirst: vi.fn(),
+  flagFindMany: vi.fn(),
+  flagFindFirst: vi.fn(),
+  flagCreate: vi.fn(),
+  runFindUnique: vi.fn(),
 }));
 
 vi.mock("~/env", () => ({
@@ -34,11 +38,18 @@ vi.mock("~/server/clients/db", () => ({
       create: mocks.runCreate,
       update: mocks.runUpdate,
       updateMany: mocks.runUpdateMany,
+      findUnique: mocks.runFindUnique,
     },
     message: {
       updateMany: mocks.messageUpdateMany,
       findUnique: mocks.messageFindUnique,
       update: mocks.messageUpdate,
+    },
+    conversation: { findFirst: mocks.conversationFindFirst },
+    agentFlag: {
+      findMany: mocks.flagFindMany,
+      findFirst: mocks.flagFindFirst,
+      create: mocks.flagCreate,
     },
     $transaction: mocks.transaction,
   },
@@ -61,9 +72,6 @@ vi.mock("~/server/clients/qstash", () => ({
   cancelScheduledFire: mocks.cancelScheduledFire,
   publishSelfPost: mocks.publishSelfPost,
 }));
-vi.mock("~/server/assistant/push/devices", () => ({
-  notifyInstanceDevices: mocks.notifyInstanceDevices,
-}));
 
 import {
   AUTO_PAUSE_THRESHOLD,
@@ -75,7 +83,6 @@ import {
   runSingleCronJob,
 } from "./run-single-job";
 import type { SegmentEnd } from "~/server/api/routers/trustclaw/agent/run-segments";
-import { ASSISTANT_BRIEF_JOB_KIND } from "~/server/assistant/brief/schedule";
 
 const lockedAt = new Date("2026-10-21T19:00:00.000Z");
 
@@ -89,7 +96,7 @@ const job = {
   lockedAt,
   lockedBy: "inv_1",
   consecutiveFailures: 0,
-  instance: { telegramChatId: "chat_1" },
+  instance: { telegramChatId: "chat_1", userId: "user_1" },
 };
 
 function segmentOutcome(end: SegmentEnd, errorMessage: string | null = null) {
@@ -146,7 +153,14 @@ beforeEach(() => {
   mocks.sendTelegramMessageChunked.mockResolvedValue(undefined);
   mocks.scheduleNextFire.mockResolvedValue(undefined);
   mocks.cancelScheduledFire.mockResolvedValue(undefined);
-  mocks.notifyInstanceDevices.mockResolvedValue({ sent: 1, revoked: 0 });
+  mocks.messageUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.flagFindMany.mockResolvedValue([]);
+  mocks.conversationFindFirst.mockResolvedValue({
+    id: "conv_lena",
+    title: "Lena",
+    agentRole: "EA",
+    agentInstructions: "Watch my inbox.",
+  });
 });
 
 afterEach(() => {
@@ -227,23 +241,94 @@ describe("runSingleCronJob", () => {
       "Here's the report.",
     );
     expect(mocks.fetch).not.toHaveBeenCalled();
-    expect(mocks.notifyInstanceDevices).not.toHaveBeenCalled();
   });
 
-  it("pushes a content-free notice when the daily brief is done", async () => {
-    mocks.jobFindUnique.mockResolvedValue({
-      ...job,
-      kind: ASSISTANT_BRIEF_JOB_KIND,
+  describe("agent-owned jobs", () => {
+    const agentJob = { ...job, conversationId: "conv_lena" };
+    const heartbeat = { ...agentJob, kind: "agent_heartbeat" };
+    type Prepare = {
+      conversationId?: string;
+      dedicatedConversationTitle?: string;
+      heartbeat?: boolean;
+      userMessage: string;
+      userMessageType?: string;
+    };
+    const prepareArgs = () =>
+      (mocks.prepareAgentRun.mock.calls as Array<[Prepare]>)[0]![0];
+
+    it("runs an agent's task in the agent's own thread", async () => {
+      mocks.jobFindUnique.mockResolvedValue(agentJob);
+      mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+      await runSingleCronJob(params);
+
+      expect(mocks.conversationFindFirst.mock.calls[0]![0]).toMatchObject({
+        where: { id: "conv_lena", instanceId: "inst_1" },
+      });
+      expect(prepareArgs().conversationId).toBe("conv_lena");
+      expect(prepareArgs().dedicatedConversationTitle).toBeUndefined();
+      expect(prepareArgs().heartbeat).toBe(false);
+      expect(finalizedRunStatus()).toBe("succeeded");
     });
-    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
 
-    await runSingleCronJob(params);
+    it("fails a task whose agent is gone instead of running it elsewhere", async () => {
+      mocks.jobFindUnique.mockResolvedValue(agentJob);
+      mocks.conversationFindFirst.mockResolvedValue(null);
 
-    expect(finalizedRunStatus()).toBe("succeeded");
-    expect(mocks.notifyInstanceDevices).toHaveBeenCalledWith("inst_1", {
-      title: "Your daily brief is ready",
-      body: "Open your Assistant to read it.",
-      url: "/",
+      await runSingleCronJob(params);
+
+      expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+      expect(finalizedRunStatus()).toBe("failed");
+    });
+
+    it("runs a heartbeat as a hidden, write-held check that names open flags", async () => {
+      mocks.jobFindUnique.mockResolvedValue(heartbeat);
+      mocks.flagFindMany.mockResolvedValue([{ title: "Reply to DJ" }]);
+      mocks.generateSegment.mockResolvedValue({
+        ...segmentOutcome({ kind: "done" }),
+        text: "HEARTBEAT_OK",
+      });
+
+      await runSingleCronJob(params);
+
+      const args = prepareArgs();
+      expect(args.heartbeat).toBe(true);
+      expect(args.userMessageType).toBe("hidden");
+      expect(args.userMessage).toContain("<agent-heartbeat>");
+      expect(args.userMessage).toContain("Watch my inbox.");
+      expect(args.userMessage).toContain("Reply to DJ");
+    });
+
+    it("hides a quiet heartbeat's reply and never sends it to Telegram", async () => {
+      mocks.jobFindUnique.mockResolvedValue(heartbeat);
+      mocks.generateSegment.mockResolvedValue({
+        ...segmentOutcome({ kind: "done" }),
+        text: "HEARTBEAT_OK",
+      });
+
+      await runSingleCronJob(params);
+
+      expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+        where: { id: "msg_1" },
+        data: { messageType: "hidden" },
+      });
+      expect(mocks.sendTelegramMessageChunked).not.toHaveBeenCalled();
+      expect(finalizedRunStatus()).toBe("succeeded");
+    });
+
+    it("keeps a heartbeat's reply in the thread when it found something", async () => {
+      mocks.jobFindUnique.mockResolvedValue(heartbeat);
+      mocks.generateSegment.mockResolvedValue({
+        ...segmentOutcome({ kind: "done" }),
+        text: "Two emails need you. I flagged both.",
+      });
+
+      await runSingleCronJob(params);
+
+      expect(mocks.messageUpdateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { messageType: "hidden" } }),
+      );
+      expect(mocks.sendTelegramMessageChunked).not.toHaveBeenCalled();
     });
   });
 
@@ -481,36 +566,6 @@ describe("runSingleCronJob failure notes", () => {
   });
 });
 
-describe("runSingleCronJob for the Assistant daily brief", () => {
-  it("keeps every segment in the Assistant thread", async () => {
-    mocks.jobFindUnique.mockResolvedValue({
-      ...job,
-      kind: ASSISTANT_BRIEF_JOB_KIND,
-    });
-    mocks.prepareAgentRun.mockResolvedValue(prepared("conv_assistant"));
-    mocks.generateSegment
-      .mockResolvedValueOnce(segmentOutcome({ kind: "continue" }))
-      .mockResolvedValueOnce(segmentOutcome({ kind: "done" }));
-
-    await runSingleCronJob({
-      jobId: "job_1",
-      invocationId: "inv_1",
-      trigger: "schedule",
-      continueInline: true,
-    });
-
-    const [first, second] = mocks.prepareAgentRun.mock.calls.map(
-      ([arg]) => arg as Record<string, string>,
-    );
-    expect(first).toMatchObject({ dedicatedConversationKind: "assistant" });
-    expect(first).not.toHaveProperty("dedicatedConversationTitle");
-    expect(second).toMatchObject({
-      dedicatedConversationKind: "assistant",
-      conversationId: "conv_assistant",
-    });
-  });
-});
-
 describe("continueCronJob", () => {
   const params = {
     jobId: "job_1",
@@ -548,5 +603,172 @@ describe("continueCronJob", () => {
     expect(mocks.runUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "run_1", status: "running" } }),
     );
+  });
+});
+
+describe("an agent's job that fails", () => {
+  const params = {
+    jobId: "job_1",
+    invocationId: "inv_1",
+    trigger: "schedule" as const,
+  };
+  const agentJob = {
+    ...job,
+    conversationId: "conv_lena",
+    kind: "agent",
+    retryAttempt: 0,
+  };
+  type JobWrite = { where: object; data: Record<string, unknown> };
+  const jobWrite = () => mocks.jobUpdateMany.mock.calls[0]![0] as JobWrite;
+
+  beforeEach(() => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "done" }, "Rate limit exceeded."),
+    );
+    mocks.runFindUnique.mockResolvedValue({ trigger: "schedule" });
+    mocks.flagFindFirst.mockResolvedValue(null);
+    mocks.flagCreate.mockResolvedValue({ id: "flag_1" });
+  });
+
+  it("retries in a few minutes without counting toward auto-pause", async () => {
+    mocks.jobFindUnique.mockResolvedValue(agentJob);
+    const before = Date.now();
+
+    await runSingleCronJob(params);
+
+    expect(finalizedRunStatus()).toBe("failed");
+    const write = jobWrite();
+    expect(write.where).toEqual({ id: "job_1", lockedBy: "inv_1" });
+    expect(write.data).toMatchObject({
+      retryAttempt: 1,
+      lockedBy: null,
+      lastError: "Rate limit exceeded.",
+    });
+    expect(write.data).not.toHaveProperty("consecutiveFailures");
+    expect(write.data).not.toHaveProperty("enabled");
+    const retryAt = write.data.nextRunAt as Date;
+    expect(retryAt.getTime()).toBeGreaterThanOrEqual(before + 4 * 60_000);
+    expect(retryAt.getTime()).toBeLessThanOrEqual(Date.now() + 6 * 60_000);
+    expect(mocks.scheduleNextFire).toHaveBeenCalledWith("job_1", retryAt);
+    expect(mocks.flagCreate).not.toHaveBeenCalled();
+  });
+
+  it("records the run a pending retry fires as a retry", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...agentJob, retryAttempt: 1 });
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob(params);
+
+    expect(mocks.runCreate.mock.calls[0]![0]).toMatchObject({
+      data: { trigger: "retry" },
+    });
+    expect(jobWrite().data).toMatchObject({
+      retryAttempt: 0,
+      consecutiveFailures: 0,
+    });
+  });
+
+  it("counts the failure and flags the agent once its retries are spent", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...agentJob, retryAttempt: 2 });
+
+    await runSingleCronJob(params);
+
+    expect(jobWrite().data).toMatchObject({
+      consecutiveFailures: 1,
+      retryAttempt: 0,
+    });
+    expect(mocks.flagFindFirst.mock.calls[0]![0]).toMatchObject({
+      where: {
+        conversationId: "conv_lena",
+        resolvedAt: null,
+        title: `Task failed: ${job.prompt}`,
+      },
+    });
+    expect(mocks.flagCreate.mock.calls[0]![0]).toMatchObject({
+      data: {
+        instanceId: "inst_1",
+        conversationId: "conv_lena",
+        title: `Task failed: ${job.prompt}`,
+      },
+    });
+    const flagged = mocks.flagCreate.mock.calls[0]![0] as {
+      data: { detail: string };
+    };
+    expect(flagged.data.detail).toContain("Rate limit exceeded.");
+  });
+
+  it("flags an auto-paused heartbeat under its agent", async () => {
+    mocks.jobFindUnique.mockResolvedValue({
+      ...agentJob,
+      kind: "agent_heartbeat",
+      retryAttempt: 2,
+      consecutiveFailures: AUTO_PAUSE_THRESHOLD - 1,
+    });
+
+    await runSingleCronJob(params);
+
+    expect(jobWrite().data).toMatchObject({ enabled: false });
+    expect(mocks.cancelScheduledFire).toHaveBeenCalledWith("job_1");
+    expect(mocks.flagCreate.mock.calls[0]![0]).toMatchObject({
+      data: {
+        title: `Heartbeat paused after ${AUTO_PAUSE_THRESHOLD} failed checks`,
+      },
+    });
+  });
+
+  it("doesn't raise the same open flag twice", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...agentJob, retryAttempt: 2 });
+    mocks.flagFindFirst.mockResolvedValue({ id: "flag_0" });
+
+    await runSingleCronJob(params);
+
+    expect(mocks.flagCreate).not.toHaveBeenCalled();
+  });
+
+  it("never retries a run started by hand", async () => {
+    mocks.jobFindUnique.mockResolvedValue(agentJob);
+    mocks.runFindUnique.mockResolvedValue({ trigger: "manual" });
+
+    await runSingleCronJob({ ...params, trigger: "manual" });
+
+    expect(jobWrite().data).toMatchObject({
+      consecutiveFailures: 1,
+      retryAttempt: 0,
+    });
+    expect(mocks.flagCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("never retries or flags a job that belongs to no agent", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...job, retryAttempt: 0 });
+
+    await runSingleCronJob(params);
+
+    expect(jobWrite().data).toMatchObject({ consecutiveFailures: 1 });
+    expect(mocks.runFindUnique).not.toHaveBeenCalled();
+    expect(mocks.flagCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses to run a deleted agent's job and leaves its inbox alone", async () => {
+    mocks.jobFindUnique.mockResolvedValue({ ...agentJob, retryAttempt: 2 });
+    mocks.conversationFindFirst.mockImplementation(
+      ({ where }: { where: { deletedAt?: null } }) =>
+        Promise.resolve(
+          "deletedAt" in where
+            ? null
+            : {
+                id: "conv_lena",
+                title: "Lena",
+                agentRole: null,
+                agentInstructions: null,
+                deletedAt: new Date(),
+              },
+        ),
+    );
+
+    await runSingleCronJob(params);
+
+    expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
+    expect(finalizedRun()?.error).toContain("agent was deleted");
+    expect(mocks.flagCreate).not.toHaveBeenCalled();
   });
 });

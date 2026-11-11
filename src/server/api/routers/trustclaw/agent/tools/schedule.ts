@@ -8,13 +8,21 @@ import {
 } from "~/server/clients/qstash";
 import { computeNextRunAt, validateCronExpression } from "./cron-utils";
 import { scheduleSchema, type ScheduleInput } from "./schedule.schema";
+import { HEARTBEAT_JOB_KIND } from "../agent-identity";
+import {
+  deletedAgentIds,
+  notOnDeletedAgents,
+} from "../../deleted-agent-jobs";
 
 export function createScheduleTool(
   instanceId: string,
   defaultTimezone: string,
+  // The agent thread this run is in: a task created here belongs to that
+  // agent and runs in its thread.
+  agentConversationId?: string,
 ): Tool<ScheduleInput, Record<string, unknown>> {
   return {
-    description: "Create, list, or delete scheduled tasks",
+    description: "Create, list, update, pause, resume, or delete scheduled tasks",
     inputSchema: zodSchema(scheduleSchema),
     execute: async ({ action, expression, prompt, timezone, jobId }) => {
       const tz = timezone ?? defaultTimezone;
@@ -42,6 +50,9 @@ export function createScheduleTool(
                 prompt,
                 timezone: tz,
                 nextRunAt: nextRun,
+                ...(agentConversationId
+                  ? { conversationId: agentConversationId }
+                  : {}),
               },
               select: {
                 id: true,
@@ -65,6 +76,7 @@ export function createScheduleTool(
               jobId: job.id,
               expression: job.expression,
               prompt: job.prompt,
+              timezone: tz,
               nextRunAt: job.nextRunAt?.toISOString(),
             };
           } catch {
@@ -76,7 +88,13 @@ export function createScheduleTool(
           // Paused jobs are included so the agent can report on and delete
           // them - filtering to enabled-only made them invisible.
           const jobs = await db.cronJob.findMany({
-            where: { instanceId },
+            // An agent's own heartbeat is not a task the user manages here,
+            // and a deleted agent's tasks are hidden with it.
+            where: {
+              instanceId,
+              kind: { not: HEARTBEAT_JOB_KIND },
+              ...notOnDeletedAgents(await deletedAgentIds(instanceId)),
+            },
             select: {
               id: true,
               expression: true,
@@ -104,6 +122,117 @@ export function createScheduleTool(
           };
         }
 
+        case "update": {
+          if (!jobId) return { error: "'jobId' is required for update" };
+          if (!expression && !prompt && !timezone) {
+            return {
+              error:
+                "Pass at least one of 'expression', 'prompt' or 'timezone' to update",
+            };
+          }
+          const job = await db.cronJob.findFirst({
+            where: { id: jobId, instanceId },
+          });
+          if (!job) return { error: "Job not found" };
+
+          const nextExpression = expression ?? job.expression;
+          const nextTimezone = timezone ?? job.timezone;
+          try {
+            if (!validateCronExpression(nextExpression)) {
+              return { error: "Invalid cron expression" };
+            }
+            const nextRunAt = job.enabled
+              ? computeNextRunAt(nextExpression, nextTimezone)
+              : null;
+            const updated = await db.cronJob.update({
+              where: { id: job.id },
+              data: {
+                expression: nextExpression,
+                timezone: nextTimezone,
+                prompt: prompt ?? job.prompt,
+                nextRunAt,
+              },
+              select: {
+                id: true,
+                expression: true,
+                prompt: true,
+                timezone: true,
+                enabled: true,
+                nextRunAt: true,
+              },
+            });
+            if (updated.enabled) {
+              await scheduleNextFire(updated.id, updated.nextRunAt);
+            }
+            recordActivity(instanceId, {
+              kind: "schedule",
+              key: `cron_${updated.id}`,
+              title: `Changed a scheduled task (${updated.expression}, ${updated.timezone})`,
+              text: updated.prompt,
+            });
+            return {
+              updated: true,
+              jobId: updated.id,
+              expression: updated.expression,
+              prompt: updated.prompt,
+              timezone: updated.timezone,
+              enabled: updated.enabled,
+              nextRunAt: updated.nextRunAt?.toISOString() ?? null,
+              previous: {
+                expression: job.expression,
+                prompt: job.prompt,
+                timezone: job.timezone,
+              },
+            };
+          } catch {
+            return { error: "Invalid cron expression" };
+          }
+        }
+
+        case "pause":
+        case "resume": {
+          if (!jobId) return { error: `'jobId' is required for ${action}` };
+          const job = await db.cronJob.findFirst({
+            where: { id: jobId, instanceId },
+          });
+          if (!job) return { error: "Job not found" };
+
+          const enabled = action === "resume";
+          const updated = await db.cronJob.update({
+            where: { id: job.id },
+            data: {
+              enabled,
+              nextRunAt: enabled
+                ? computeNextRunAt(job.expression, job.timezone)
+                : null,
+              ...(enabled
+                ? { consecutiveFailures: 0, retryAttempt: 0, lastError: null }
+                : { lockedAt: null, lockedBy: null, retryAttempt: 0 }),
+            },
+            select: { id: true, enabled: true, nextRunAt: true },
+          });
+          if (updated.enabled) {
+            await scheduleNextFire(updated.id, updated.nextRunAt);
+          } else {
+            await cancelScheduledFire(updated.id).catch(() => undefined);
+          }
+          recordActivity(instanceId, {
+            kind: "schedule",
+            key: `cron_${updated.id}`,
+            title: `${enabled ? "Resumed" : "Paused"} a scheduled task (${job.expression})`,
+            text: job.prompt,
+          });
+          return {
+            [enabled ? "resumed" : "paused"]: true,
+            jobId: updated.id,
+            expression: job.expression,
+            prompt: job.prompt,
+            timezone: job.timezone,
+            enabled: updated.enabled,
+            nextRunAt: updated.nextRunAt?.toISOString() ?? null,
+          };
+        }
+
         case "delete": {
           if (!jobId) {
             return { error: "'jobId' is required for delete" };
@@ -125,7 +254,13 @@ export function createScheduleTool(
             text: job.prompt,
           });
 
-          return { deleted: true, jobId };
+          return {
+            deleted: true,
+            jobId,
+            expression: job.expression,
+            prompt: job.prompt,
+            timezone: job.timezone,
+          };
         }
       }
     },
