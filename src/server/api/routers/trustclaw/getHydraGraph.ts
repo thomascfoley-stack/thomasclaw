@@ -22,9 +22,11 @@ import {
   unknownChunkShapes,
 } from "./memory-graph-sources";
 
-// A few thousand relation groups is a large response; give HydraDB longer
-// than the client's default 15 s before calling the layer down.
-const RELATIONS_TIMEOUT_MS = 30_000;
+// A few thousand relation groups is a large response: measured at about 15 s
+// for 200 groups and 21 s for 1,000, so 4,000 lands near 45 s. Give HydraDB
+// that long (the tRPC route allows 120 s) before calling the layer down; at
+// 30 s the full graph never loaded.
+const RELATIONS_TIMEOUT_MS = 75_000;
 
 const EMPTY = {
   nodes: [],
