@@ -88,6 +88,25 @@ describe("reorderAgents", () => {
     expect(writes().at(-1)?.data).toEqual({ agentOrder: 2 });
   });
 
+  it("refuses a deleted agent and keeps deleted ones after the live roster", async () => {
+    mocks.conversationFindMany.mockResolvedValue([
+      { id: "a", title: "Ada", agentOrder: 0, deletedAt: null },
+      { id: "z", title: "Zed", agentOrder: 1, deletedAt: new Date() },
+      { id: "c", title: "Cy", agentOrder: 2, deletedAt: null },
+    ]);
+    await expect(caller.reorderAgents({ ids: ["z", "a"] })).rejects.toThrow(
+      "out of date",
+    );
+
+    const result = await caller.reorderAgents({ ids: ["a"] });
+    expect(result.order).toEqual(["a", "c"]);
+    expect(writes().map((w) => [w.where.id, w.data.agentOrder])).toEqual([
+      ["a", 0],
+      ["c", 1],
+      ["z", 2],
+    ]);
+  });
+
   it("refuses an id that is not one of the user's agents", async () => {
     await expect(
       caller.reorderAgents({ ids: ["a", "someone-else"] }),

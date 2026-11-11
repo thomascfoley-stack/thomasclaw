@@ -5,6 +5,10 @@ import { canUseSources } from "~/server/knowledge/sources/access";
 import { isRadarUser } from "~/server/radar/access";
 import { claudeKeySourceFor } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { HEARTBEAT_JOB_KIND } from "~/server/api/routers/trustclaw/agent/agent-identity";
+import {
+  deletedAgentIds,
+  notOnDeletedAgents,
+} from "~/server/api/routers/trustclaw/deleted-agent-jobs";
 import { syncSmokeBreakJob } from "./smoke-break/job";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "./spaces/smoke-break-job";
 import {
@@ -70,6 +74,8 @@ async function loadAppBots(params: {
 }): Promise<{ bots: OfficeBot[]; agentCount: number }> {
   const { instanceId, now } = params;
   const since = new Date(now.getTime() - CHAT_WINDOW_MS);
+  // A deleted agent and its paused jobs leave the floor until restored.
+  const deletedAgents = await deletedAgentIds(instanceId);
 
   const [agents, cronJobs, heartbeats, sources, radar] = await Promise.all([
     db.conversation.findMany({
@@ -85,6 +91,7 @@ async function loadAppBots(params: {
       where: {
         instanceId,
         kind: { notIn: [SPACE_SMOKE_BREAK_JOB_KIND, HEARTBEAT_JOB_KIND] },
+        ...notOnDeletedAgents(deletedAgents),
       },
       orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }, { id: "asc" }],
       take: CRON_DESKS,

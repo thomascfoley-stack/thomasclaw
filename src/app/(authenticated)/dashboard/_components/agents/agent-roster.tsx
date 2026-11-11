@@ -13,6 +13,7 @@ import { AgentAvatar } from "./agent-avatar";
 import { AgentFormDialog } from "./agent-form-dialog";
 import { applyOrder, moveAgent, sortAgents } from "./agent-order";
 import { AgentRosterRow } from "./agent-roster-row";
+import { DeletedAgentsSheet } from "./deleted-agents-sheet";
 import { NeedsYouSheet } from "./needs-you-sheet";
 import { ROSTER_ROW as ROW } from "./roster-row-class";
 
@@ -22,6 +23,8 @@ type Conversation =
 interface AgentRosterProps {
   conversations: Conversation[];
   activeId: string | null | undefined;
+  // Deleted agents still inside their restore window.
+  deletedAgents: number;
   isRunning: (conversation: Conversation) => boolean;
   onOpen: (conversationId: string) => void;
   onNavigate?: () => void;
@@ -32,6 +35,7 @@ interface AgentRosterProps {
 export function AgentRoster({
   conversations,
   activeId,
+  deletedAgents,
   isRunning,
   onOpen,
   onNavigate,
@@ -142,6 +146,9 @@ export function AgentRoster({
           </button>
         }
       />
+      {deletedAgents > 0 && (
+        <DeletedAgentsSheet count={deletedAgents} onRestored={onNavigate} />
+      )}
 
       {(rooms.length > 0 || agents.length >= 2) && (
         <>

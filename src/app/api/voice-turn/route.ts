@@ -59,7 +59,9 @@ export async function POST(request: Request) {
   const conversationId =
     typeof body?.conversationId === "string" ? body.conversationId.trim() : "";
   if (!intent || !userId || !conversationId) {
-    return new Response("Missing intent/userId/conversationId", { status: 400 });
+    return new Response("Missing intent/userId/conversationId", {
+      status: 400,
+    });
   }
 
   // Defense in depth: the conversation must belong to this user's instance.
@@ -69,7 +71,7 @@ export async function POST(request: Request) {
   });
   if (!instance) return new Response("No instance", { status: 404 });
   const conv = await db.conversation.findFirst({
-    where: { id: conversationId, instanceId: instance.id },
+    where: { id: conversationId, instanceId: instance.id, deletedAt: null },
     select: { id: true },
   });
   if (!conv) return new Response("Conversation not found", { status: 404 });
