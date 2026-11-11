@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   });
   if (!instance) return new Response("No instance", { status: 404 });
   const conv = await db.conversation.findFirst({
-    where: { id: conversationId, instanceId: instance.id },
+    where: { id: conversationId, instanceId: instance.id, deletedAt: null },
     select: { id: true, kind: true },
   });
   if (!conv) return new Response("Conversation not found", { status: 404 });

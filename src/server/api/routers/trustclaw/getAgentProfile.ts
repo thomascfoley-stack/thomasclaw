@@ -24,6 +24,7 @@ export const getAgentProfile = protectedProcedure
         id: input.conversationId,
         instanceId: instance.id,
         isAgent: true,
+        deletedAt: null,
       },
       select: { id: true },
     });

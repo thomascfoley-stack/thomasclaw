@@ -90,7 +90,13 @@ export async function refreshAgentProfile(params: {
   const { instanceId, conversationId } = params;
   try {
     const conversation = await db.conversation.findFirst({
-      where: { id: conversationId, instanceId, kind: "chat", isAgent: true },
+      where: {
+        id: conversationId,
+        instanceId,
+        kind: "chat",
+        isAgent: true,
+        deletedAt: null,
+      },
       select: {
         title: true,
         agentRole: true,

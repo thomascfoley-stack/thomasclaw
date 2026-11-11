@@ -18,9 +18,10 @@ import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
-import { formatCronDate } from "~/lib/cron-format";
+import { formatCronDate, formatCronExpression } from "~/lib/cron-format";
 import { isOpenHandoff } from "~/server/api/routers/trustclaw/agent/handoff/handoff-status";
 import { ScheduleJobRow } from "../chat/assistant-message/schedule-job-row";
+import { AgentActivity } from "./agent-activity";
 import { AgentHandoffRow } from "./agent-handoff-row";
 import { AgentProfileSection } from "./agent-profile-section";
 
@@ -33,7 +34,8 @@ interface AgentWorkSheetProps {
 }
 
 // One agent's work: its profile, its heartbeat, what it flagged for you, its
-// jobs, and the work it handed to other agents or took from them.
+// jobs, the work it handed to other agents or took from them, and what it
+// did lately.
 export function AgentWorkSheet({
   conversationId,
   name,
@@ -55,6 +57,7 @@ export function AgentWorkSheet({
     );
   const refresh = () => {
     void utils.trustclaw.getAgentWork.invalidate();
+    void utils.trustclaw.getAgentActivity.invalidate();
     void utils.trustclaw.getConversations.invalidate();
     void utils.trustclaw.getNeedsYou.invalidate();
   };
@@ -86,7 +89,8 @@ export function AgentWorkSheet({
           <SheetTitle>{name}&apos;s work</SheetTitle>
           <SheetDescription>
             What it is for, its heartbeat, what it needs from you, the jobs it
-            runs and the work it shares with your other agents.
+            runs, the work it shares with your other agents, and what it did
+            lately.
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-6">
@@ -126,12 +130,12 @@ export function AgentWorkSheet({
                   </p>
                   <p className="text-muted-foreground text-xs">
                     {heartbeat?.enabled
-                      ? `Hourly, weekdays 8 to 5. Last check ${
+                      ? `${formatCronExpression(heartbeat.expression)} (${heartbeat.timezone.replaceAll("_", " ")}). Last check ${
                           heartbeat.lastRunAt
                             ? dayjs(heartbeat.lastRunAt).fromNow()
                             : "not yet"
                         }, next ${formatCronDate(heartbeat.nextRunAt)}.`
-                      : "Turn it on in Setup and this agent checks its own work every hour."}
+                      : "Turn it on in Setup and this agent checks its own work on a schedule you pick."}
                   </p>
                   {heartbeat?.lastError && (
                     <p className="text-destructive text-xs break-words">
@@ -236,6 +240,13 @@ export function AgentWorkSheet({
                     ))}
                   </ul>
                 )}
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-muted-foreground text-xs font-medium">
+                  Activity
+                </h3>
+                <AgentActivity conversationId={conversationId} />
               </section>
             </>
           )}

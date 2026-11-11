@@ -30,6 +30,8 @@ export const updateAgent = protectedProcedure
         kind: "chat",
         isQuick: false,
         memberIds: { isEmpty: true },
+        // A deleted agent is restored first, never edited.
+        deletedAt: null,
       },
       select: { id: true },
     });
@@ -53,6 +55,10 @@ export const updateAgent = protectedProcedure
         instanceId: instance.id,
         conversationId: conversation.id,
         enabled: input.heartbeat,
+        schedule: {
+          everyHours: input.heartbeatEveryHours,
+          workHours: input.heartbeatWorkHours,
+        },
         timezone: input.timezone ?? instance.user.timezone,
       });
     });

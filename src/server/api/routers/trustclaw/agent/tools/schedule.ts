@@ -9,6 +9,10 @@ import {
 import { computeNextRunAt, validateCronExpression } from "./cron-utils";
 import { scheduleSchema, type ScheduleInput } from "./schedule.schema";
 import { HEARTBEAT_JOB_KIND } from "../agent-identity";
+import {
+  deletedAgentIds,
+  notOnDeletedAgents,
+} from "../../deleted-agent-jobs";
 
 export function createScheduleTool(
   instanceId: string,
@@ -84,8 +88,13 @@ export function createScheduleTool(
           // Paused jobs are included so the agent can report on and delete
           // them - filtering to enabled-only made them invisible.
           const jobs = await db.cronJob.findMany({
-            // An agent's own heartbeat is not a task the user manages here.
-            where: { instanceId, kind: { not: HEARTBEAT_JOB_KIND } },
+            // An agent's own heartbeat is not a task the user manages here,
+            // and a deleted agent's tasks are hidden with it.
+            where: {
+              instanceId,
+              kind: { not: HEARTBEAT_JOB_KIND },
+              ...notOnDeletedAgents(await deletedAgentIds(instanceId)),
+            },
             select: {
               id: true,
               expression: true,
@@ -197,8 +206,8 @@ export function createScheduleTool(
                 ? computeNextRunAt(job.expression, job.timezone)
                 : null,
               ...(enabled
-                ? { consecutiveFailures: 0, lastError: null }
-                : { lockedAt: null, lockedBy: null }),
+                ? { consecutiveFailures: 0, retryAttempt: 0, lastError: null }
+                : { lockedAt: null, lockedBy: null, retryAttempt: 0 }),
             },
             select: { id: true, enabled: true, nextRunAt: true },
           });

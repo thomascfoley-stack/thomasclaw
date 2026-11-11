@@ -3,7 +3,6 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { cancelScheduledFire } from "~/server/clients/qstash";
-import { forgetAgentProfile } from "./agent/agent-profile-service";
 
 export const deleteConversation = protectedProcedure
   .input(z.object({ id: z.string() }))
@@ -20,7 +19,7 @@ export const deleteConversation = protectedProcedure
 
     const conversation = await db.conversation.findFirst({
       where: { id: input.id, instanceId: instance.id },
-      select: { id: true },
+      select: { id: true, isAgent: true },
     });
     if (!conversation) {
       throw new TRPCError({
@@ -28,10 +27,19 @@ export const deleteConversation = protectedProcedure
         message: "Conversation not found",
       });
     }
+    // Agents are deleted softly from their setup (deleteAgent), so they can
+    // be restored for 30 days; this hard delete is for History chats.
+    if (conversation.isAgent) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message:
+          "Delete an agent from its setup, where it can be restored for 30 days.",
+      });
+    }
 
     // Atomic: delete + re-point the active pointer together, so a concurrent
     // reader can't observe an activeConversationId pointing at a deleted row.
-    // An agent's tasks and heartbeat go with it: left behind, they would
+    // Any tasks that belong to the chat go with it: left behind, they would
     // fail every run looking for a thread that no longer exists.
     const ownedJobs = await db.cronJob.findMany({
       where: { instanceId: instance.id, conversationId: conversation.id },
@@ -43,7 +51,7 @@ export const deleteConversation = protectedProcedure
       ),
     );
 
-    const deleted = await db.$transaction(async (tx) => {
+    return db.$transaction(async (tx) => {
       await tx.cronJob.deleteMany({
         where: { instanceId: instance.id, conversationId: conversation.id },
       });
@@ -56,7 +64,7 @@ export const deleteConversation = protectedProcedure
       let activeConversationId = instance.activeConversationId;
       if (activeConversationId === conversation.id) {
         const next = await tx.conversation.findFirst({
-          where: { instanceId: instance.id },
+          where: { instanceId: instance.id, deletedAt: null },
           select: { id: true },
           orderBy: { lastMessageAt: "desc" },
         });
@@ -76,8 +84,4 @@ export const deleteConversation = protectedProcedure
 
       return { id: conversation.id, activeConversationId };
     });
-    // An agent's profile lives in HydraDB, so it is removed there (its
-    // handoffs and profile bookkeeping cascade with the row).
-    void forgetAgentProfile(instance.id, conversation.id);
-    return deleted;
   });

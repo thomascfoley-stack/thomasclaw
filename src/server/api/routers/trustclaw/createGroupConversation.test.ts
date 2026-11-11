@@ -68,6 +68,7 @@ describe("createGroupConversation", () => {
         id: { in: ["c1", "c2"] },
         kind: "chat",
         memberIds: { isEmpty: true },
+        deletedAt: null,
       },
     });
     expect(mocks.conversationCreate.mock.calls[0]?.[0]).toMatchObject({

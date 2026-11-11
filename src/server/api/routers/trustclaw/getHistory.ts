@@ -21,7 +21,11 @@ export const getHistory = protectedProcedure
     let conversationId = instance.activeConversationId;
     if (input.conversationId) {
       const owned = await db.conversation.findFirst({
-        where: { id: input.conversationId, instanceId: instance.id },
+        where: {
+          id: input.conversationId,
+          instanceId: instance.id,
+          deletedAt: null,
+        },
         select: { id: true },
       });
       conversationId = owned?.id ?? null;

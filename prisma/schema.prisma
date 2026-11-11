@@ -714,6 +714,13 @@ model Conversation {
   // after placed agents, by name.
   agentOrder        Int?
 
+  // Soft delete, agents only: while set the agent is hidden everywhere and
+  // can't be opened or run. Restorable for 30 days, then purged by the sweep.
+  deletedAt     DateTime?
+  // The jobs (tasks and heartbeat) the delete paused, so a restore turns
+  // back on exactly what was running.
+  deletedJobIds String[]  @default([])
+
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
   lastPersonalityId String?
@@ -744,6 +751,7 @@ model Conversation {
   handoffsReceived AgentHandoff[] @relation("AgentHandoffTo")
 
   @@index([instanceId, lastMessageAt])
+  @@index([deletedAt])
   @@map("composio_claw_conversation")
 }
 
@@ -904,6 +912,9 @@ model CronJob {
   // the job is disabled and the user notified, so a broken schedule can't
   // fail silently every night forever.
   consecutiveFailures Int @default(0)
+  // Automatic retries already spent on the current failure of an agent's
+  // job (server/cron/retry.ts). Back to 0 on success and once they run out.
+  retryAttempt        Int @default(0)
 
   // QStash one-shot message id for the next scheduled fire (push scheduling).
   // Cancelled when the job is disabled or deleted. Null when QStash is off.
@@ -926,7 +937,7 @@ model CronRun {
   jobId      String
   instanceId String
   status     String // "running" | "succeeded" | "failed"
-  trigger    String    @default("schedule") // "schedule" | "manual"
+  trigger    String    @default("schedule") // "schedule" | "manual" | "retry"
   startedAt  DateTime  @default(now())
   finishedAt DateTime?
   error      String?
