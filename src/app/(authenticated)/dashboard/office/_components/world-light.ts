@@ -136,7 +136,7 @@ export function worldLamps(world: World): Lamp[] {
 }
 
 const SHADE: Record<Exclude<Phase, "day">, { fill: string; room: number }> = {
-  night: { fill: "rgba(14,12,52,.6)", room: 0.42 },
+  night: { fill: "rgba(16,14,58,.5)", room: 0.62 },
   dusk: { fill: "rgba(74,34,72,.28)", room: 0.5 },
   dawn: { fill: "rgba(46,52,104,.24)", room: 0.5 },
 };
@@ -163,7 +163,7 @@ export function buildShade(
   d.fillRect(0, 0, width, height);
   const yard = world.rooms.find((r) => r.kind === "yard");
   if (yard && phase === "night") {
-    d.fillStyle = "rgba(8,10,40,.22)";
+    d.fillStyle = "rgba(8,10,40,.1)";
     d.fillRect(0, yard.y * TILE * s, width, height);
   }
   const lamps = worldLamps(world);

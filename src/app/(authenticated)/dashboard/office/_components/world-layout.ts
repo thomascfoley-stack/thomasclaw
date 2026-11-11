@@ -162,7 +162,10 @@ const SHARED_H = 6;
 const YARD_H = 9;
 const PER_ROW = 4;
 const PITCH = 4;
-const FIXTURE_PITCH = 3;
+// Cabinets and racks stand four tiles apart and three rows apart, so each
+// one has room for its name underneath.
+const FIXTURE_PITCH = 4;
+const FIXTURE_ROW = 3;
 const MAX_STRETCH = 6;
 const STRETCHY = new Set<RoomKind>(["nap", "lounge", "kitchen"]);
 const MAX_BEDS = 8;
@@ -258,7 +261,7 @@ function teamPlan(g: TeamGroup): Plan {
     kind: "team",
     name: g.team,
     w,
-    h: Math.max(4, fr * 2 + r * 3 + 2),
+    h: Math.max(4, fr * FIXTURE_ROW + r * 3 + 2),
     group: g,
     c,
     fc,
@@ -614,10 +617,11 @@ export function buildWorld(groups: TeamGroup[]): World {
           placeFixture(
             m,
             p.x + 1 + fixtureOffset + (i % fixtureCols) * FIXTURE_PITCH,
-            p.y + Math.floor(i / fixtureCols) * 2,
+            p.y + Math.floor(i / fixtureCols) * FIXTURE_ROW,
           );
         });
-        const deskTop = p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * 2;
+        const deskTop =
+          p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * FIXTURE_ROW;
         if (plan.bayRows) {
           const rowW = Math.max(...plan.bayRows.map(bayRowWidth));
           const offset = Math.floor((p.w - (rowW + 3)) / 2);
