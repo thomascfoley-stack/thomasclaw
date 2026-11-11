@@ -8,12 +8,8 @@ import {
   standupSince,
   STANDUP_JOB_KIND,
 } from "../schedule";
-import {
-  listTeamAgents,
-  mirrorTeamRecord,
-  ownerFirstName,
-  raiseAgentFlag,
-} from "../team";
+import { raiseAgentFlag } from "~/server/api/routers/trustclaw/agent/agent-flags";
+import { listTeamAgents, mirrorTeamRecord, ownerFirstName } from "../team";
 import { askForStandup } from "./ask";
 import {
   buildStandupPrompt,
@@ -182,8 +178,8 @@ export async function runStandup(params: {
           conversationId: agent.id,
           title: flag.title,
           detail: flag.detail,
-        }).catch(() => false);
-        if (raised) flagsRaised++;
+        }).catch(() => null);
+        if (raised && !raised.alreadyOpen) flagsRaised++;
       }
     }
   }

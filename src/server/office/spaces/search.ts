@@ -20,20 +20,18 @@ export type SpaceSearchHit = {
 
 function hitFrom(hit: HydraSearchHit): SpaceSearchHit {
   const m = hit.metadata ?? {};
-  const str = (key: string): string | null => {
-    const v = (m as Record<string, string | undefined>)[key];
-    return typeof v === "string" && v ? v : null;
-  };
+  const tag = (value: string | undefined): string | null =>
+    value && value.length > 0 ? value : null;
   return {
     text: hit.content,
     title: hit.title ?? null,
     relevance: hit.relevance ?? null,
     at: hit.updatedAt ?? null,
     from: {
-      owner: str("ownerName") ?? str("owner") ?? "a member",
-      bot: str("bot"),
-      via: str("via"),
-      kind: (str("entity") ?? "space_share").replace(/^space_/, ""),
+      owner: tag(m.ownerName) ?? tag(m.owner) ?? "a member",
+      bot: tag(m.bot),
+      via: tag(m.via),
+      kind: (tag(m.entity) ?? "space_share").replace(/^space_/, ""),
     },
   };
 }

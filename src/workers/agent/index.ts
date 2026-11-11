@@ -14,6 +14,7 @@ import { runAgent } from "~/server/workers/agent-runner";
 import { runSingleCronJob } from "~/server/cron/run-single-job";
 import { syncDueAssistantSources } from "~/server/assistant/sources/sync-due";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
+import { purgeDeletedAgents } from "~/server/api/routers/trustclaw/purge-deleted-agents";
 import { isSdrEnabled } from "~/server/sdr/access";
 import { sweepSdr } from "~/server/sdr/schedule";
 
@@ -108,6 +109,17 @@ async function sweepSdrLanes() {
 }
 const sdrTimer = setInterval(() => void sweepSdrLanes(), SDR_SWEEP_MS);
 
+// Deleted agents past their 30-day restore window, purged hourly here (the
+// daily cron sweep does the same on Vercel). purgeDeletedAgents never throws.
+const PURGE_MS = 60 * 60_000;
+async function purgeAgents() {
+  const res = await purgeDeletedAgents(new Date());
+  if (res.purged > 0) {
+    console.log(`[worker] purged ${res.purged} deleted agent(s)`);
+  }
+}
+const purgeTimer = setInterval(() => void purgeAgents(), PURGE_MS);
+
 // Graceful shutdown: stop accepting new jobs and let in-flight ones finish
 // (within the platform's grace period) before the process exits, so a deploy
 // or scale-down can't sever a run mid-tool-call.
@@ -118,6 +130,7 @@ async function shutdown(signal: string) {
   console.log(`[worker] ${signal} received - draining…`);
   if (sweepTimer) clearInterval(sweepTimer);
   clearInterval(sdrTimer);
+  clearInterval(purgeTimer);
   try {
     await worker.close();
   } catch (err) {

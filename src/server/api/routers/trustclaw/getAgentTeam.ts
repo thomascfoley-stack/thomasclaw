@@ -50,6 +50,7 @@ export const getAgentTeam = protectedProcedure.query(async ({ ctx }) => {
       where: {
         instanceId: instance.id,
         isAgent: true,
+        deletedAt: null,
         kind: "chat",
         isQuick: false,
         memberIds: { isEmpty: true },

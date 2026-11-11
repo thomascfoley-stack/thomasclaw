@@ -13,6 +13,10 @@ import {
   AGENT_COLOR_KEYS,
   type AgentColor,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
+import {
+  DEFAULT_HEARTBEAT_SCHEDULE,
+  parseHeartbeatSchedule,
+} from "~/server/api/routers/trustclaw/agent/heartbeat-schedule";
 import { InstructionDiff } from "./instruction-diff";
 
 type Proposal = RouterOutputs["trustclaw"]["getAgentReview"]["proposals"][number];
@@ -54,6 +58,11 @@ export function InstructionProposalCard({ proposal, agent }: InstructionProposal
     onSuccess: refresh,
   });
   const pending = accept.isPending || reject.isPending;
+  // The heartbeat is sent back as it is: accepting an edit changes only
+  // the instructions.
+  const schedule =
+    parseHeartbeatSchedule(agent.heartbeatExpression) ??
+    DEFAULT_HEARTBEAT_SCHEDULE;
   const proposed = proposal.proposed;
 
   return (
@@ -84,6 +93,8 @@ export function InstructionProposalCard({ proposal, agent }: InstructionProposal
                 look: agent.agentShape ?? "",
                 instructions: proposed,
                 heartbeat: agent.heartbeat,
+                heartbeatEveryHours: schedule.everyHours,
+                heartbeatWorkHours: schedule.workHours,
                 timezone: browserTimezone(),
                 proposalId: proposal.id,
               });

@@ -38,8 +38,13 @@ export async function POST(request: Request) {
     return new Response("Invalid request body", { status: 400 });
   }
 
+  // A deleted agent's thread refuses a steer like it refuses a new run.
   const owned = await db.conversation.findFirst({
-    where: { id: body.data.conversationId, instanceId: instance.id },
+    where: {
+      id: body.data.conversationId,
+      instanceId: instance.id,
+      deletedAt: null,
+    },
     select: { id: true, activeRunStartedAt: true },
   });
   if (!owned) {

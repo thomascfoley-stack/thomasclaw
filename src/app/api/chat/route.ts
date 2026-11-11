@@ -137,8 +137,9 @@ export async function POST(request: Request) {
   // Validate the pinned conversation belongs to this instance, and that it
   // doesn't already have a run in flight (runs are per-session; one at a time
   // per session, up to MAX_CONCURRENT_RUNS per account).
+  // A deleted agent can't run until it is restored.
   const owned = await db.conversation.findFirst({
-    where: { id: body.data.conversationId, instanceId },
+    where: { id: body.data.conversationId, instanceId, deletedAt: null },
     select: { id: true, kind: true },
   });
   if (!owned) {

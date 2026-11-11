@@ -8,11 +8,11 @@ import {
 } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { runPool } from "../bounded";
 import { reviewPeriod, safeTimezone } from "../schedule";
+import { raiseAgentFlag } from "~/server/api/routers/trustclaw/agent/agent-flags";
 import {
   listTeamAgents,
   mirrorTeamRecord,
   ownerFirstName,
-  raiseAgentFlag,
   type TeamAgent,
 } from "../team";
 import type { TeamJobResult } from "../standup/run";
@@ -296,7 +296,7 @@ async function reviewAgent(p: {
       conversationId: p.agent.id,
       title: PROPOSALS_FLAG_TITLE,
       detail: `${created.count} ${created.count === 1 ? "suggestion" : "suggestions"} from my weekly review (${p.period.weekKey}). Open my Work panel to see each change against my current instructions and accept or reject it.`,
-    }).catch(() => false);
+    }).catch(() => null);
   }
   mirrorReview(p, stats, review);
   return {
