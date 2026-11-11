@@ -195,7 +195,7 @@ function inviteCodeValid(supplied: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-// The one client allowed to start the device flow: the ThomasClaw app.
+// The one client allowed to start the device flow: the HydraBot app.
 export const MOBILE_CLIENT_ID = "trustclaw-mobile";
 
 // The sign-in gate for paths that hold a user but create no session: the MCP
