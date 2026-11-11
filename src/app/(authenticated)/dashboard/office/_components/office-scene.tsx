@@ -174,9 +174,9 @@ export function OfficeScene({
         <div className="min-w-0">
           {bots.length === 0 && (
             <p className="text-muted-foreground mb-2 text-sm">
-              Nobody is in the office yet. Start a{" "}
+              Nobody is in the office yet. Make an{" "}
               <Link href="/dashboard" className="underline">
-                chat
+                agent
               </Link>
               , add a scheduled task, or connect Grok Bot.
             </p>
