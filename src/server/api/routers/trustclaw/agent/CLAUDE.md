@@ -46,6 +46,11 @@ agent/
 ├── run-segments.ts             # Segment budgets, continuation prompt, decideSegmentEnd (long runs)
 ├── generate-segment.ts         # One segment via agent.generate() - cron and Telegram
 ├── step-parts.ts               # Steps -> persisted assistant parts (onFinish + aborted segments)
+├── agent-profile.ts / agent-profile-service.ts  # Agent profiles: text in HydraDB, bookkeeping in agent_profile
+├── agent-exchange.ts           # What one agent concluded for another, as a HydraDB document
+├── room-decision.ts            # A room's wrap-up, saved as one General memory
+├── shared-recall.ts            # Per-turn recall of other agents' conclusions
+├── handoff/                    # delegate_to_agent: rules, agent_handoff ledger, dispatch, segmented run
 │
 ├── context/                    # Context window management
 │   ├── build-context.ts        # DB loading, message reconstruction, post-response orchestration
@@ -135,10 +140,14 @@ When real LLM usage is available (from `result.usage` after `streamText()`), tho
 - **schedule**: Create/list/delete cron jobs (see `../../../app/api/cron/trustclaw/CLAUDE.md`)
 - **radar_queue / radar_account / radar_propose_action / radar_note / radar_search**: Competitor Deal Radar, only for users who pass the Radar gate (`tools/radar/`). `radar_search` exists only when HydraDB is configured and reads the team's shared Radar collection (`hydraRadarCollection()`), never the user's own. The read subset (`createRadarReadTools`: queue, account, competitors, search) is also what the Assistant thread gets.
 - **company_brain_share**: employees only, outside incognito: adds something to the company brain (`src/server/office/spaces/company.ts`) on the user's request. The company brain is also recalled every turn (`recallCompanyBrain` in `setup.ts`, "From the company brain" in the prompt).
+- **list_agents / ask_agent / delegate_to_agent**: the user's other agents (not in the Assistant thread; `ask_agent` and `delegate_to_agent` not in incognito). `list_agents` returns each agent's profile from HydraDB (`agent-profile-service.ts`). `ask_agent` runs the other agent as a consult and records its answer as an `agent_exchange` document. `delegate_to_agent` (only where `runCanDelegate` holds: never in consult, heartbeat or delegated runs) opens an `agent_handoff` row and starts the other agent's run through `/api/agents/handoff/run` (`handoff/`); it is a write tool for the send check.
 - **office_status / smoke_break_ideas**: reads of the user's own agents, on in incognito and in the Assistant thread. `office_status` is the Bot Office floor; `smoke_break_ideas` reads `office_smoke_break` rows (ideas, participants, email status, a bounded transcript on request).
 
 ### What a turn leaves behind
-`onFinish` persists the assistant row, then (never in incognito) calls `recordTurn` (`../activity-memory.ts`) so the whole turn - the user's words, the reply, every tool call with bounded input and output - is one `conversation_turn` document in the user's HydraDB collection (`turn_<assistantMessageId>`, upserted). It is knowledge, not memory: `hydra_search` and knowledge recall find it, per-turn memory recall does not.
+`onFinish` persists the assistant row, then (never in incognito) calls `recordTurn` (`../activity-memory.ts`) so the whole turn - the user's words, the reply, every tool call with bounded input and output - is one `conversation_turn` document in the user's HydraDB collection (`turn_<assistantMessageId>`, upserted). It is knowledge, not memory: `hydra_search` and knowledge recall find it, per-turn memory recall does not. A room turn in which members answered also stores its wrap-up as one General memory (`room-decision.ts`), and an agent's turn refreshes its profile when it is a day old (`agent-profile-service.ts`).
+
+### Shared recall
+Next to its own memories, every run recalls what the user's other agents already concluded on the topic (`shared-recall.ts`): `agent_exchange` documents and room decisions only, labelled with the agent or room, rendered as "From your other agents". Other agents' bucket memories are never read. Skipped in incognito and on a memory opt-out; failures return nothing and never break the turn.
 
 ## Skill selection
 

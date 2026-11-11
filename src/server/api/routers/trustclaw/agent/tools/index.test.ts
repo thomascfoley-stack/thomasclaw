@@ -133,5 +133,39 @@ describe("createCustomTools", () => {
       expect(tools.ask_agent).toBeUndefined();
       expect(tools.list_agents).toBeDefined();
     });
+
+    it("adds delegate_to_agent only where the run setup allows handing work over", () => {
+      // The setup passes delegate: false for consult, heartbeat and
+      // delegated runs and the Assistant thread (runCanDelegate).
+      const asking = createCustomTools("instance-1", "UTC", {
+        hydra: false,
+        agents,
+      });
+      expect(asking.ask_agent).toBeDefined();
+      expect(asking.delegate_to_agent).toBeUndefined();
+
+      const delegating = createCustomTools("instance-1", "UTC", {
+        hydra: false,
+        agents,
+        delegate: true,
+      });
+      expect(delegating.delegate_to_agent).toBeDefined();
+    });
+
+    it("never offers delegate_to_agent without the agents context or in incognito", () => {
+      const noAgents = createCustomTools("instance-1", "UTC", {
+        hydra: false,
+        delegate: true,
+      });
+      expect(noAgents.delegate_to_agent).toBeUndefined();
+
+      const incognito = createCustomTools("instance-1", "UTC", {
+        hydra: false,
+        incognito: true,
+        agents,
+        delegate: true,
+      });
+      expect(incognito.delegate_to_agent).toBeUndefined();
+    });
   });
 });

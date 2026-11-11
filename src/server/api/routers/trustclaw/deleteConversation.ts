@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { cancelScheduledFire } from "~/server/clients/qstash";
+import { forgetAgentProfile } from "./agent/agent-profile-service";
 
 export const deleteConversation = protectedProcedure
   .input(z.object({ id: z.string() }))
@@ -42,7 +43,7 @@ export const deleteConversation = protectedProcedure
       ),
     );
 
-    return db.$transaction(async (tx) => {
+    const deleted = await db.$transaction(async (tx) => {
       await tx.cronJob.deleteMany({
         where: { instanceId: instance.id, conversationId: conversation.id },
       });
@@ -75,4 +76,8 @@ export const deleteConversation = protectedProcedure
 
       return { id: conversation.id, activeConversationId };
     });
+    // An agent's profile lives in HydraDB, so it is removed there (its
+    // handoffs and profile bookkeeping cascade with the row).
+    void forgetAgentProfile(instance.id, conversation.id);
+    return deleted;
   });
