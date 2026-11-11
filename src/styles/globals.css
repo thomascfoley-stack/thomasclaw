@@ -6,13 +6,13 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  /* The system face first (San Francisco on Apple devices), Inter elsewhere. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text",
-    var(--font-inter), "Helvetica Neue", ui-sans-serif, system-ui, sans-serif,
-    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-heading: -apple-system, BlinkMacSystemFont, "SF Pro Display",
-    var(--font-inter), "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", var(--font-ibm-plex-mono), Menlo,
+  /* Geist is the brand typeface, for text and headings alike. */
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system,
+    "Helvetica Neue", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Segoe UI Symbol", "Noto Color Emoji";
+  --font-heading: var(--font-geist), ui-sans-serif, system-ui, -apple-system,
+    "Helvetica Neue", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo,
     monospace;
 
   /* Motion tokens: fast for color/opacity, base for transforms, slow for
@@ -85,82 +85,79 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* ── Palette ─────────────────────────────────────────────────────────────
-   Neutral greys with a barely-there cool cast, hairline separators, and one
-   accent: blue, kept for actions, links, focus and selection. Surfaces
-   separate by lightness, not by colour. */
+/* ── Palette: HydraDB brand ──────────────────────────────────────────────
+   Black, white and one orange (#FF5719), over the brand's cool grey scale:
+   Graphite #6E7180, Space #9DA2B3, Steel #BCBFCC, Smoke #D3D6E0, Cloud
+   #EDEFF7. Dark is the default: near-black canvas, surfaces a step lighter,
+   hairline borders. Orange is for the primary action, focus and selection
+   only; text on it is black (6.7:1; white on it is 3.1:1). */
 :root {
-  --radius: 0.75rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.235 0.004 286);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.235 0.004 286);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.235 0.004 286);
-  /* White on this blue is 4.7:1; the blue on white is the same pair. */
-  --primary: oklch(0.565 0.195 256);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.966 0.002 286);
-  --secondary-foreground: oklch(0.235 0.004 286);
-  --muted: oklch(0.966 0.002 286);
-  --muted-foreground: oklch(0.52 0.006 286);
-  --accent: oklch(0.95 0.002 286);
-  --accent-foreground: oklch(0.235 0.004 286);
-  --destructive: oklch(0.58 0.22 27);
-  --border: oklch(0.922 0.002 286);
-  --input: oklch(0.885 0.003 286);
-  --ring: oklch(0.565 0.195 256);
-  --chart-1: oklch(0.565 0.195 256);
-  --chart-2: oklch(0.68 0.12 215);
-  --chart-3: oklch(0.65 0.2 12);
-  --chart-4: oklch(0.76 0.16 65);
-  --chart-5: oklch(0.7 0.19 148);
-  --sidebar: oklch(0.975 0.002 286);
-  --sidebar-foreground: oklch(0.235 0.004 286);
-  --sidebar-primary: oklch(0.565 0.195 256);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.935 0.003 286);
-  --sidebar-accent-foreground: oklch(0.235 0.004 286);
-  --sidebar-border: oklch(0.922 0.002 286);
-  --sidebar-ring: oklch(0.565 0.195 256);
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: oklch(0.17 0.006 275);
+  --card: #ffffff;
+  --card-foreground: oklch(0.17 0.006 275);
+  --popover: #ffffff;
+  --popover-foreground: oklch(0.17 0.006 275);
+  --primary: #ff5719;
+  --primary-foreground: #000000;
+  --secondary: #edeff7;
+  --secondary-foreground: oklch(0.17 0.006 275);
+  --muted: #edeff7;
+  --muted-foreground: #6e7180;
+  --accent: #e9ebf4;
+  --accent-foreground: oklch(0.17 0.006 275);
+  --destructive: oklch(0.56 0.22 18);
+  --border: #e1e4ee;
+  --input: #d3d6e0;
+  --ring: #ff5719;
+  --chart-1: #ff5719;
+  --chart-2: oklch(0.62 0.12 225);
+  --chart-3: oklch(0.6 0.16 295);
+  --chart-4: oklch(0.74 0.15 80);
+  --chart-5: oklch(0.64 0.16 152);
+  --sidebar: #f7f8fc;
+  --sidebar-foreground: oklch(0.17 0.006 275);
+  --sidebar-primary: #ff5719;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #e9ebf4;
+  --sidebar-accent-foreground: oklch(0.17 0.006 275);
+  --sidebar-border: #e1e4ee;
+  --sidebar-ring: #ff5719;
 }
 
 .dark {
-  --background: oklch(0.17 0.003 286);
-  --foreground: oklch(0.965 0.002 286);
-  --card: oklch(0.215 0.004 286);
-  --card-foreground: oklch(0.965 0.002 286);
-  --popover: oklch(0.235 0.004 286);
-  --popover-foreground: oklch(0.965 0.002 286);
-  /* One blue has to work as a fill under white text and as link text on
-     the dark canvas. This one is 5:1 as text on --background and 3.7:1
-     under white, which meets AA for controls and large or medium-weight
-     labels (buttons are 14px medium). */
-  --primary: oklch(0.64 0.19 256);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.27 0.004 286);
-  --secondary-foreground: oklch(0.965 0.002 286);
-  --muted: oklch(0.27 0.004 286);
-  --muted-foreground: oklch(0.72 0.006 286);
-  --accent: oklch(0.29 0.004 286);
+  --background: oklch(0.145 0.004 275);
+  --foreground: oklch(0.965 0.004 275);
+  --card: oklch(0.178 0.005 275);
+  --card-foreground: oklch(0.965 0.004 275);
+  --popover: oklch(0.195 0.006 275);
+  --popover-foreground: oklch(0.965 0.004 275);
+  --primary: #ff5719;
+  --primary-foreground: #000000;
+  --secondary: oklch(0.225 0.006 275);
+  --secondary-foreground: oklch(0.965 0.004 275);
+  --muted: oklch(0.225 0.006 275);
+  --muted-foreground: #9da2b3;
+  --accent: oklch(0.245 0.007 275);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.66 0.21 25);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.64 0.19 256);
-  --chart-1: oklch(0.64 0.19 256);
-  --chart-2: oklch(0.74 0.12 213);
-  --chart-3: oklch(0.7 0.19 12);
-  --chart-4: oklch(0.8 0.15 70);
-  --chart-5: oklch(0.76 0.19 148);
-  --sidebar: oklch(0.15 0.003 286);
-  --sidebar-foreground: oklch(0.965 0.002 286);
-  --sidebar-primary: oklch(0.64 0.19 256);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.265 0.004 286);
+  --destructive: oklch(0.66 0.21 18);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: #ff5719;
+  --chart-1: #ff5719;
+  --chart-2: oklch(0.72 0.11 225);
+  --chart-3: oklch(0.7 0.14 295);
+  --chart-4: oklch(0.8 0.14 82);
+  --chart-5: oklch(0.74 0.16 152);
+  --sidebar: oklch(0.125 0.004 275);
+  --sidebar-foreground: oklch(0.965 0.004 275);
+  --sidebar-primary: #ff5719;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: oklch(0.215 0.006 275);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.64 0.19 256);
+  --sidebar-border: oklch(1 0 0 / 7%);
+  --sidebar-ring: #ff5719;
 }
 
 @keyframes shimmer-text {
@@ -357,6 +354,7 @@
   }
   body {
     @apply bg-background text-foreground;
+    letter-spacing: -0.011em;
   }
 
   /* Text selection: a tint of the accent, text keeps its own colour. */
@@ -391,7 +389,7 @@
   h2,
   h3 {
     font-family: var(--font-heading);
-    letter-spacing: -0.022em;
+    letter-spacing: -0.03em;
   }
 }
 
@@ -416,15 +414,13 @@
     border: 1px solid var(--border);
   }
 
-  /* Depth for cards: a contact shadow and a wide, faint ambient one. Dark
-     surfaces separate by lightness, so the shadow there is only a seat. */
+  /* Surfaces separate by a hairline and a step of lightness, not by
+     shadow. Light mode keeps the faintest contact shadow. */
   .elevated {
-    box-shadow:
-      0 1px 2px 0 oklch(0 0 0 / 0.04),
-      0 6px 20px -10px oklch(0 0 0 / 0.08);
+    box-shadow: 0 1px 2px 0 oklch(0 0 0 / 0.03);
   }
   .dark .elevated {
-    box-shadow: 0 1px 2px 0 oklch(0 0 0 / 0.3);
+    box-shadow: none;
   }
 
   /* Hero backdrops stay clean. Kept as a hook so pages don't change. */

@@ -285,7 +285,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                               className={cn(
                                 "text-2xs mr-1.5 inline-block rounded-sm px-1 py-px tracking-wider uppercase",
                                 step.required
-                                  ? "bg-primary/10 text-primary"
+                                  ? "bg-muted text-foreground"
                                   : "bg-muted text-muted-foreground/60",
                               )}
                             >

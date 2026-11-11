@@ -81,7 +81,7 @@ export function AgentRosterRow({
           dragging
             ? "cursor-grabbing"
             : active
-              ? "bg-primary/15"
+              ? "bg-accent"
               : "hover:bg-accent/60",
         )}
       >

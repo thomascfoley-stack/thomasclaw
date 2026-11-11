@@ -96,7 +96,7 @@ export function AgentRoster({
       <NeedsYouSheet count={needsYou} onOpenAgent={onOpen} />
 
       <div className="flex items-center justify-between px-2.5 pt-3 pb-1">
-        <p className="text-muted-foreground/70 text-[11px] font-medium tracking-wide uppercase">
+        <p className="text-muted-foreground text-xs font-medium">
           Agents
         </p>
         {agents.length > 0 && <TeamSheet onOpen={onOpen} />}
@@ -157,7 +157,7 @@ export function AgentRoster({
       {(rooms.length > 0 || agents.length >= 2) && (
         <>
           <div className="flex items-center justify-between px-2.5 pt-3 pb-1">
-            <p className="text-muted-foreground/70 text-[11px] font-medium tracking-wide uppercase">
+            <p className="text-muted-foreground text-xs font-medium">
               Rooms
             </p>
             <NewGroupDialog
@@ -179,7 +179,7 @@ export function AgentRoster({
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       ROW,
-                      active ? "bg-primary/15" : "hover:bg-accent/60",
+                      active ? "bg-accent" : "hover:bg-accent/60",
                     )}
                   >
                     <span className="relative size-[34px] shrink-0">
@@ -243,7 +243,7 @@ export function AgentRoster({
             ROW,
             "min-h-11",
             quick && quick.id === activeId
-              ? "bg-primary/15"
+              ? "bg-accent"
               : "text-muted-foreground hover:bg-accent/60",
           )}
         >

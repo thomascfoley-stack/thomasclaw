@@ -641,7 +641,7 @@ export function ChatInput({
                 size="icon"
                 className={cn(
                   "shrink-0 rounded-xl",
-                  isListening && "bg-primary/15 text-primary",
+                  isListening && "bg-accent text-foreground",
                 )}
                 onClick={toggleDictation}
                 disabled={isStreaming || conversationActive}
@@ -660,7 +660,7 @@ export function ChatInput({
               size="icon"
               className={cn(
                 "shrink-0 rounded-xl",
-                voiceEnabled && "bg-primary/15 text-primary",
+                voiceEnabled && "bg-accent text-foreground",
               )}
               onClick={onToggleVoice}
               aria-label={
@@ -688,7 +688,7 @@ export function ChatInput({
                 size="icon"
                 className={cn(
                   "shrink-0 rounded-xl",
-                  conversationActive && "bg-primary/15 text-primary",
+                  conversationActive && "bg-accent text-foreground",
                 )}
                 onClick={
                   conversationActive ? onStopConversation : onStartConversation

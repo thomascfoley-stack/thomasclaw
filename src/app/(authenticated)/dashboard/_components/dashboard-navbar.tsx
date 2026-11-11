@@ -21,13 +21,14 @@ import {
   TooltipTrigger,
 } from "~/components/ui/tooltip";
 import { ThemeToggle } from "~/components/core/theme-toggle";
-import { TrustClawBrand } from "~/app/_components/trustclaw-brand";
+import { OpenClawLogo } from "~/app/_components/openclaw-logo";
 import { cn } from "~/lib/utils";
 import { trpc } from "~/clients/trpc";
 import { authClient } from "~/clients/auth/react";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { useTerminalStore } from "./terminal-store";
 import { useChatDrawerStore } from "./chat-drawer-store";
+import { NotificationsButton } from "./notifications-button";
 
 export function DashboardNavbar({
   canSeeRadar,
@@ -120,55 +121,57 @@ export function DashboardNavbar({
     },
   ];
 
-  return (
-    <header className="border-border bg-background/80 supports-[backdrop-filter]:bg-background/70 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-xl backdrop-saturate-150">
-      <div className="flex min-w-0 items-center gap-1">
-        {isChat && drawerExists && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-10 w-10 shrink-0 md:hidden"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open chats and controls"
-          >
-            <Menu className="h-5 w-5" />
-          </Button>
-        )}
-        {/* The nav tabs need the room on phones, so the brand is hidden
-            below sm (Chat still links home). The theme toggle always stays
-            visible. */}
-        <div className="hidden sm:flex">
-          <TrustClawBrand size="sm" logoLink="/dashboard" />
-        </div>
-      </div>
+  // A rail down the left edge on desktop, a bar across the top on phones.
+  const tipSide = isMobile ? "bottom" : "right";
+  const item = "text-muted-foreground size-9 shrink-0";
+  const on = "bg-accent text-foreground";
 
-      <nav aria-label="Primary" className="flex items-center gap-0.5 sm:gap-1">
+  return (
+    <header className="border-sidebar-border bg-sidebar flex h-12 shrink-0 items-center justify-between gap-1 border-b px-2 md:h-full md:w-[52px] md:flex-col md:justify-start md:gap-2 md:border-r md:border-b-0 md:px-0 md:py-3">
+      {isChat && drawerExists && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-9 shrink-0 md:hidden"
+          onClick={() => setDrawerOpen(true)}
+          aria-label="Open chats and controls"
+        >
+          <Menu className="size-5" />
+        </Button>
+      )}
+      <Link
+        href="/dashboard"
+        aria-label="Claw home"
+        className="duration-fast ease-out-quad hidden shrink-0 transition-opacity hover:opacity-80 md:block"
+      >
+        <OpenClawLogo size={26} />
+      </Link>
+
+      <nav
+        aria-label="Primary"
+        className="flex items-center gap-0.5 md:mt-1 md:flex-1 md:flex-col md:gap-1"
+      >
         {navItems.map(({ href, label, icon: Icon, active }) => (
           <Tooltip key={href}>
             <TooltipTrigger asChild>
               <Button
                 asChild
                 variant="ghost"
+                size="icon"
                 aria-label={label}
-                className={cn(
-                  "text-muted-foreground h-10 w-10 gap-2 px-0 xl:w-auto xl:px-3",
-                  active && "bg-accent text-foreground",
-                )}
+                className={cn(item, active && on)}
               >
                 <Link href={href} aria-current={active ? "page" : undefined}>
-                  <Icon className="h-4 w-4" />
-                  <span className="hidden text-sm font-medium xl:inline">
-                    {label}
-                  </span>
+                  <Icon className="size-4" />
                 </Link>
               </Button>
             </TooltipTrigger>
-            <TooltipContent className="xl:hidden">{label}</TooltipContent>
+            <TooltipContent side={tipSide}>{label}</TooltipContent>
           </Tooltip>
         ))}
+      </nav>
 
-        <div className="bg-border mx-1 hidden h-5 w-px sm:block" />
-
+      <div className="flex items-center gap-0.5 md:flex-col md:gap-1">
         {isChat && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -178,23 +181,25 @@ export function DashboardNavbar({
                 aria-label={
                   activityOpen ? "Hide activity panel" : "Show activity panel"
                 }
-                className={`h-10 w-10 ${activityOpen ? "bg-accent text-foreground" : ""}`}
+                className={cn(item, activityOpen && on)}
                 onClick={handleToggleTerminal}
               >
-                <PanelRight className="h-4 w-4" />
+                <PanelRight className="size-4" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>
+            <TooltipContent side={tipSide}>
               {activityOpen ? "Hide" : "Show"} activity
             </TooltipContent>
           </Tooltip>
         )}
 
+        <NotificationsButton side={tipSide} className={item} />
+
         <Tooltip>
           <TooltipTrigger asChild>
-            <ThemeToggle />
+            <ThemeToggle className={item} />
           </TooltipTrigger>
-          <TooltipContent>Toggle theme</TooltipContent>
+          <TooltipContent side={tipSide}>Toggle theme</TooltipContent>
         </Tooltip>
 
         <Tooltip>
@@ -203,15 +208,15 @@ export function DashboardNavbar({
               variant="ghost"
               size="icon"
               aria-label="Log out"
-              className="h-10 w-10"
+              className={item}
               onClick={() => handleLogout()}
             >
-              <LogOut className="h-4 w-4" />
+              <LogOut className="size-4" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Logout</TooltipContent>
+          <TooltipContent side={tipSide}>Logout</TooltipContent>
         </Tooltip>
-      </nav>
+      </div>
     </header>
   );
 }
