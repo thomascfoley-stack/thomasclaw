@@ -19,10 +19,9 @@ export function OnboardingClient({
   const router = useRouter();
   const utils = trpc.useUtils();
 
-  const { data, isLoading } = trpc.trustclaw.getInstance.useQuery(
-    undefined,
-    { enabled: hasOnboardingState },
-  );
+  const { data, isLoading } = trpc.trustclaw.getInstance.useQuery(undefined, {
+    enabled: hasOnboardingState,
+  });
 
   // Clears the "Re-run setup" flag; a no-op on a fresh first run.
   const completeOnboarding = trpc.trustclaw.completeOnboarding.useMutation({

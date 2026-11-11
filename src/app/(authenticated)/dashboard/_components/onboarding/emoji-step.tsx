@@ -12,12 +12,7 @@ interface EmojiStepProps {
   onBack: () => void;
 }
 
-export function EmojiStep({
-  value,
-  onChange,
-  onNext,
-  onBack,
-}: EmojiStepProps) {
+export function EmojiStep({ value, onChange, onNext, onBack }: EmojiStepProps) {
   return (
     <StepLayout
       title="Pick my emoji!"
@@ -35,7 +30,7 @@ export function EmojiStep({
                 onChange(emoji);
               }}
               className={cn(
-                "flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border text-xl transition-all duration-fast ease-out-quad",
+                "duration-fast ease-out-quad flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border text-xl transition-all",
                 value === emoji
                   ? "border-primary ring-primary ring-2"
                   : "border-border hover:border-primary/50",

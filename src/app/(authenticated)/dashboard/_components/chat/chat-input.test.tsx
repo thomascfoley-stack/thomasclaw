@@ -159,6 +159,36 @@ describe("ChatInput", () => {
       expect(props.onSend).toHaveBeenCalledWith("queued question", []);
     });
 
+    it("adds a message to the running task instead of holding it", async () => {
+      const user = userEvent.setup();
+      const onSteer = vi.fn().mockResolvedValue(true);
+      const props = makeProps({ status: "streaming" as ChatStatus, onSteer });
+      render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "also cc Dana");
+      await user.type(composer, "{Enter}");
+
+      expect(onSteer).toHaveBeenCalledWith("also cc Dana");
+      expect(composer).toHaveValue("");
+      expect(screen.queryByText("Queued")).not.toBeInTheDocument();
+      expect(props.onSend).not.toHaveBeenCalled();
+    });
+
+    it("holds the message when the run couldn't take it", async () => {
+      const user = userEvent.setup();
+      const onSteer = vi.fn().mockResolvedValue(false);
+      const props = makeProps({ status: "streaming" as ChatStatus, onSteer });
+      render(<ChatInput {...props} />);
+
+      const composer = getComposer();
+      await user.type(composer, "one more thing");
+      await user.type(composer, "{Enter}");
+
+      expect(await screen.findByText("Queued")).toBeInTheDocument();
+      expect(screen.getByText("one more thing")).toBeInTheDocument();
+    });
+
     it("stops the run on Escape", async () => {
       const user = userEvent.setup();
       const props = makeProps({ status: "streaming" as ChatStatus });
@@ -192,7 +222,9 @@ describe("ChatInput", () => {
 
       const composer = getComposer();
       await user.type(composer, "/rem");
-      expect(screen.getByRole("option", { name: /remember/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("option", { name: /remember/ }),
+      ).toBeInTheDocument();
       await user.type(composer, "{Enter}");
 
       expect(props.onSend).not.toHaveBeenCalled();
@@ -243,7 +275,9 @@ describe("ChatInput", () => {
       await user.type(getComposer(), "work in progress");
       unmount();
 
-      render(<ChatInput {...makeProps({ conversationId: props.conversationId })} />);
+      render(
+        <ChatInput {...makeProps({ conversationId: props.conversationId })} />,
+      );
       expect(getComposer()).toHaveValue("work in progress");
     });
 

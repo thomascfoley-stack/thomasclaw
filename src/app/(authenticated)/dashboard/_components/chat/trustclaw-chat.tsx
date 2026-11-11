@@ -45,11 +45,7 @@ export function TrustClawChat() {
     );
   }
 
-  if (
-    !activeConversationId ||
-    !historyQuery.data ||
-    streamingQuery.isLoading
-  ) {
+  if (!activeConversationId || !historyQuery.data || streamingQuery.isLoading) {
     return <TrustClawChatSkeleton />;
   }
 

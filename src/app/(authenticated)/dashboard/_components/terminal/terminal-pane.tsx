@@ -18,9 +18,7 @@ export function useToolFocusHighlight() {
       const detail = (e as CustomEvent<{ toolCallId: string }>).detail;
       if (detail?.toolCallId) {
         requestAnimationFrame(() => {
-          const el = document.getElementById(
-            `tool-log-${detail.toolCallId}`,
-          );
+          const el = document.getElementById(`tool-log-${detail.toolCallId}`);
           if (el) {
             el.scrollIntoView({ behavior: "smooth", block: "center" });
             el.classList.add("ring-1", "ring-chart-4/60");
@@ -168,13 +166,13 @@ export function TerminalPane({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-card">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
-        <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5">
+    <div className="bg-card flex h-full flex-col overflow-hidden">
+      <div className="border-border flex items-center gap-2 border-b px-3 py-2.5">
+        <div className="bg-muted flex items-center gap-0.5 rounded-lg p-0.5">
           <button
             onClick={() => setViewMode("live")}
             className={cn(
-              "focus-visible:ring-ring/50 rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-fast ease-out-quad outline-none focus-visible:ring-2",
+              "focus-visible:ring-ring/50 duration-fast ease-out-quad rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2",
               viewMode === "live"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
@@ -185,7 +183,7 @@ export function TerminalPane({
           <button
             onClick={() => setViewMode("receipts")}
             className={cn(
-              "focus-visible:ring-ring/50 rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-fast ease-out-quad outline-none focus-visible:ring-2",
+              "focus-visible:ring-ring/50 duration-fast ease-out-quad rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2",
               viewMode === "receipts"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
@@ -195,14 +193,14 @@ export function TerminalPane({
           </button>
         </div>
         {toolCount > 0 && (
-          <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-2xs text-muted-foreground">
+          <span className="bg-muted text-2xs text-muted-foreground rounded-full px-2 py-0.5 font-mono">
             {toolCount} call{toolCount !== 1 ? "s" : ""}
           </span>
         )}
         {onHide && (
           <button
             onClick={onHide}
-            className="focus-visible:ring-ring/50 ml-auto inline-flex items-center gap-1.5 rounded-md p-1.5 text-xs text-muted-foreground transition-colors duration-fast ease-out-quad outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2"
+            className="focus-visible:ring-ring/50 text-muted-foreground duration-fast ease-out-quad hover:bg-accent hover:text-foreground ml-auto inline-flex items-center gap-1.5 rounded-md p-1.5 text-xs transition-colors outline-none focus-visible:ring-2"
           >
             <PanelRightClose className="size-4" />
             Hide
@@ -219,7 +217,7 @@ export function TerminalPane({
           <CockpitView entries={logEntries} status={status} />
         ) : logEntries.length === 0 ? (
           <div className="flex h-full items-center justify-center">
-            <div className="text-center font-mono text-xs text-muted-foreground/40">
+            <div className="text-muted-foreground/40 text-center font-mono text-xs">
               <Terminal className="mx-auto mb-2 size-8" />
               <p>Tool calls will appear here</p>
             </div>
