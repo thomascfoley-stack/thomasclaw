@@ -20,6 +20,7 @@ import {
 } from "~/components/core/toast-notifications";
 import { formatCronDate } from "~/lib/cron-format";
 import { ScheduleJobRow } from "../chat/assistant-message/schedule-job-row";
+import { AgentReviewSection } from "./agent-review-section";
 
 interface AgentWorkSheetProps {
   conversationId: string;
@@ -68,7 +69,7 @@ export function AgentWorkSheet({
         <SheetHeader>
           <SheetTitle>{name}&apos;s work</SheetTitle>
           <SheetDescription>
-            Its heartbeat, what it needs from you, and the jobs it runs.
+            Its heartbeat, what it needs from you, its weekly review and the jobs it runs.
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-6">
@@ -179,6 +180,8 @@ export function AgentWorkSheet({
                   </ul>
                 )}
               </section>
+
+              <AgentReviewSection conversationId={conversationId} name={name} />
 
               <section className="space-y-1">
                 <h3 className="text-muted-foreground text-xs font-medium">
