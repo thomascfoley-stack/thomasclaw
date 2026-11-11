@@ -51,7 +51,7 @@ export function FreeTimeButton({
         )}
       >
         <span className="relative flex size-2">
-          <span className="bg-primary absolute inline-flex size-full animate-ping rounded-full opacity-60" />
+          <span className="bg-primary absolute inline-flex size-full rounded-full opacity-60" />
           <span className="bg-primary relative inline-flex size-2 rounded-full" />
         </span>
         Free time · live

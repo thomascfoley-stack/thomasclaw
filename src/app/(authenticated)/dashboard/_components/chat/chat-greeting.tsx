@@ -34,7 +34,7 @@ export function ChatGreeting({ conversationId }: ChatGreetingProps) {
           size={84}
         />
         <div className="space-y-1.5">
-          <h2 className="font-heading text-2xl font-bold tracking-tight text-balance md:text-4xl">
+          <h2 className="font-heading text-2xl font-semibold tracking-tight text-balance md:text-4xl">
             {chat.title}
           </h2>
           <p className="text-muted-foreground text-sm md:text-base">
@@ -51,7 +51,7 @@ export function ChatGreeting({ conversationId }: ChatGreetingProps) {
     <div className="animate-in fade-in slide-in-from-bottom-2 flex flex-col items-center gap-4 px-4 pb-6 text-center duration-500 md:pb-8">
       <OpenClawLogo size={52} className="opacity-95" />
       <div className="space-y-1.5">
-        <h2 className="font-heading text-2xl font-bold tracking-tight text-balance md:text-4xl">
+        <h2 className="font-heading text-2xl font-semibold tracking-tight text-balance md:text-4xl">
           {partOfDay(dayjs().hour())}
           {firstName ? `, ${firstName}` : ""}
         </h2>

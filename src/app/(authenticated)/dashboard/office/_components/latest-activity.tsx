@@ -35,7 +35,7 @@ export function LatestActivity({
       <CardHeader className="flex flex-row items-center justify-between px-4">
         <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
           <span className="relative flex size-2">
-            <span className="bg-chart-2 absolute inline-flex size-full animate-ping rounded-full opacity-60" />
+            <span className="bg-chart-2 absolute inline-flex size-full rounded-full opacity-60" />
             <span className="bg-chart-2 relative inline-flex size-2 rounded-full" />
           </span>
           Latest

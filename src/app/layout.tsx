@@ -1,25 +1,20 @@
 import "~/styles/globals.css";
 
 import { type Metadata, type Viewport } from "next";
-import { Bricolage_Grotesque, IBM_Plex_Mono, Inter } from "next/font/google";
+import { IBM_Plex_Mono, Inter } from "next/font/google";
 import { Toaster } from "~/components/ui/sonner";
 import { TRPCReactProvider } from "~/clients/trpc";
 import { ThemeProvider } from "~/components/core/theme-provider";
 
 const primary = Inter({
   subsets: ["latin"],
-  variable: "--font-sans",
+  variable: "--font-inter",
   display: "swap",
 });
 const code = IBM_Plex_Mono({
   subsets: ["latin"],
   variable: "--font-ibm-plex-mono",
   weight: ["400", "500", "600", "700"],
-});
-const heading = Bricolage_Grotesque({
-  subsets: ["latin"],
-  variable: "--font-heading",
-  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -51,7 +46,7 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${primary.variable} ${code.variable} ${heading.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${primary.variable} ${code.variable}`} suppressHydrationWarning>
       <body className="bg-background min-h-screen font-sans antialiased">
         <ThemeProvider>
           <TRPCReactProvider>
