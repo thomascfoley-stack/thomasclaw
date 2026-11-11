@@ -18,7 +18,13 @@ export const setActiveConversation = protectedProcedure
 
     const conversation = await db.conversation.findFirst({
       // A deleted agent can't be opened until it is restored.
-      where: { id: input.id, instanceId: instance.id, deletedAt: null },
+      // A thread is opened beside its parent, never as the active chat.
+      where: {
+        id: input.id,
+        instanceId: instance.id,
+        deletedAt: null,
+        threadParentId: null,
+      },
       select: { id: true },
     });
     if (!conversation) {

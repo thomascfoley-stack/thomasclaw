@@ -32,7 +32,7 @@ import {
 
 function botInstructions(endpoint: string, token: string): string {
   return [
-    "Every time you regenerate status.json for Bot Office, also push it to ThomasClaw:",
+    "Every time you regenerate status.json for Bot Office, also push it to HydraSpace:",
     "",
     `curl -sS -X POST ${endpoint} \\`,
     `  -H "Authorization: Bearer ${token}" \\`,
@@ -41,7 +41,7 @@ function botInstructions(endpoint: string, token: string): string {
     "",
     "A 200 reply means the office updated.",
     "",
-    "Also push everything that happens inside the platform into ThomasClaw's memory, so it can be searched and used by the other agents. At least every 30 minutes, and after each finished conversation, routine run or failure, send what is new since your last push:",
+    "Also push everything that happens inside the platform into HydraSpace's memory, so it can be searched and used by the other agents. At least every 30 minutes, and after each finished conversation, routine run or failure, send what is new since your last push:",
     "",
     `curl -sS -X POST ${endpoint.replace(/\/feed$/, "/memory")} \\`,
     `  -H "Authorization: Bearer ${token}" \\`,

@@ -33,6 +33,7 @@ export const updateAgent = protectedProcedure
         instanceId: instance.id,
         kind: "chat",
         isQuick: false,
+        threadParentId: null,
         memberIds: { isEmpty: true },
         // A deleted agent is restored first, never edited.
         deletedAt: null,

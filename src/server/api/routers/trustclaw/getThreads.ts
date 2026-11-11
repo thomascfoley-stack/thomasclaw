@@ -20,6 +20,8 @@ export const getThreads = protectedProcedure
         instanceId: instance.id,
         threadParentId: input.conversationId,
         deletedAt: null,
+        // A deleted agent's threads are hidden with it.
+        threadParent: { deletedAt: null },
       },
       select: {
         id: true,

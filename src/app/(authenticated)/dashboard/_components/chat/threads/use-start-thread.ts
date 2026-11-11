@@ -17,7 +17,11 @@ export function useStartThread(conversationId: string) {
   const openThread = useThreadStore((s) => s.openThread);
   const mutation = trpc.trustclaw.startThread.useMutation();
 
-  const start = async ({ messageId, draft }: StartOptions = {}) => {
+  // Resolves true once the thread is open, false when it couldn't be made.
+  const start = async ({
+    messageId,
+    draft,
+  }: StartOptions = {}): Promise<boolean> => {
     try {
       const thread = await mutation.mutateAsync({
         conversationId,
@@ -26,8 +30,10 @@ export function useStartThread(conversationId: string) {
       });
       openThread({ parentId: conversationId, threadId: thread.id, draft });
       void utils.trustclaw.getThreads.invalidate({ conversationId });
+      return true;
     } catch (error) {
       showTrpcErrorToast(error);
+      return false;
     }
   };
 
