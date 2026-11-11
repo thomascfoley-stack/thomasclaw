@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { cancelScheduledFire } from "~/server/clients/qstash";
 
 export const deleteConversation = protectedProcedure
   .input(z.object({ id: z.string() }))
@@ -29,7 +30,22 @@ export const deleteConversation = protectedProcedure
 
     // Atomic: delete + re-point the active pointer together, so a concurrent
     // reader can't observe an activeConversationId pointing at a deleted row.
+    // An agent's tasks and heartbeat go with it: left behind, they would
+    // fail every run looking for a thread that no longer exists.
+    const ownedJobs = await db.cronJob.findMany({
+      where: { instanceId: instance.id, conversationId: conversation.id },
+      select: { id: true },
+    });
+    await Promise.all(
+      ownedJobs.map((job) =>
+        cancelScheduledFire(job.id).catch(() => undefined),
+      ),
+    );
+
     return db.$transaction(async (tx) => {
+      await tx.cronJob.deleteMany({
+        where: { instanceId: instance.id, conversationId: conversation.id },
+      });
       // Cascade-deletes the conversation's messages.
       await tx.conversation.delete({ where: { id: conversation.id } });
 

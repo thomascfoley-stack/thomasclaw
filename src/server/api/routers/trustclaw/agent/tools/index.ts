@@ -3,6 +3,7 @@ import { createMemorySaveTool } from "./memory-save";
 import { createMemoryDeleteTool } from "./memory-delete";
 import { createAskAgentTool, type AskAgentContext } from "./ask-agent";
 import { createListAgentsTool } from "./list-agents";
+import { createFlagForUserTool } from "./flag-for-user";
 import { createMemorySearchTool } from "./memory-search";
 import { createScheduleTool } from "./schedule";
 import { createGenerateImageTool } from "./generate-image";
@@ -57,6 +58,9 @@ interface CustomToolOptions {
   // The chat this run is in: adds ask_agent and list_agents, so it can
   // consult the user's other chats. Null where that isn't allowed.
   agents?: AskAgentContext | null;
+  // Set when the run is in an agent's own thread: adds flag_for_user, and
+  // schedules created there belong to that agent.
+  agentThread?: { conversationId: string } | null;
 }
 
 export function createCustomTools(
@@ -72,17 +76,29 @@ export function createCustomTools(
     spaces = null,
     companyMember = null,
     agents = null,
+    agentThread = null,
   } = options;
   const hydra = options.hydra ?? isHydraConfigured();
 
   const tools: ToolSet = {
-    schedule: createScheduleTool(instanceId, userTimezone),
+    schedule: createScheduleTool(
+      instanceId,
+      userTimezone,
+      agentThread?.conversationId,
+    ),
     generate_image: createGenerateImageTool(instanceId),
     // Reads of the user's own agents (status, and the ideas from their
     // smoke break) - on in incognito too.
     office_status: createOfficeStatusTool(instanceId),
     smoke_break_ideas: createSmokeBreakIdeasTool(instanceId),
   };
+
+  if (agentThread) {
+    tools.flag_for_user = createFlagForUserTool(
+      instanceId,
+      agentThread.conversationId,
+    );
+  }
 
   // Asking another agent writes into that agent's thread, so it follows
   // the incognito rule for writes.

@@ -1,6 +1,7 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { getCronJobsInput } from "./getCronJobs.schema";
+import { HEARTBEAT_JOB_KIND } from "./agent/agent-identity";
 
 export const getCronJobs = protectedProcedure
   .input(getCronJobsInput)
@@ -16,7 +17,11 @@ export const getCronJobs = protectedProcedure
       return { items: [], nextCursor: undefined, total: 0 };
     }
 
-    const where = { instanceId: instance.id };
+    // An agent's heartbeat is managed from the agent, not listed as a task.
+    const where = {
+      instanceId: instance.id,
+      kind: { not: HEARTBEAT_JOB_KIND },
+    };
     const [total, jobs] = await Promise.all([
       db.cronJob.count({ where }),
       db.cronJob.findMany({
@@ -32,6 +37,7 @@ export const getCronJobs = protectedProcedure
           lockedAt: true,
           lastError: true,
           consecutiveFailures: true,
+          conversationId: true,
         },
         // id tiebreak: nextRunAt is null for every disabled job, and cursor
         // paging over a non-unique sort key can skip or duplicate rows.

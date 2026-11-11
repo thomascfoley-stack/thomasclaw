@@ -8,10 +8,14 @@ import {
 } from "~/server/clients/qstash";
 import { computeNextRunAt, validateCronExpression } from "./cron-utils";
 import { scheduleSchema, type ScheduleInput } from "./schedule.schema";
+import { HEARTBEAT_JOB_KIND } from "../agent-identity";
 
 export function createScheduleTool(
   instanceId: string,
   defaultTimezone: string,
+  // The agent thread this run is in: a task created here belongs to that
+  // agent and runs in its thread.
+  agentConversationId?: string,
 ): Tool<ScheduleInput, Record<string, unknown>> {
   return {
     description: "Create, list, update, pause, resume, or delete scheduled tasks",
@@ -42,6 +46,9 @@ export function createScheduleTool(
                 prompt,
                 timezone: tz,
                 nextRunAt: nextRun,
+                ...(agentConversationId
+                  ? { conversationId: agentConversationId }
+                  : {}),
               },
               select: {
                 id: true,
@@ -77,7 +84,8 @@ export function createScheduleTool(
           // Paused jobs are included so the agent can report on and delete
           // them - filtering to enabled-only made them invisible.
           const jobs = await db.cronJob.findMany({
-            where: { instanceId },
+            // An agent's own heartbeat is not a task the user manages here.
+            where: { instanceId, kind: { not: HEARTBEAT_JOB_KIND } },
             select: {
               id: true,
               expression: true,

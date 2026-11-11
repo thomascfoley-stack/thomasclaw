@@ -279,6 +279,16 @@ describe("the company brain", () => {
     expect(outsider).not.toContain("company brain");
   });
 
+  it("tells a named agent who it is, its instructions and how to reach the user", () => {
+    const prompt = buildSystemPrompt({
+      ...baseParams,
+      agent: { name: "Lena", role: "EA", instructions: "Watch my inbox." },
+    });
+    expect(prompt).toContain("You are Lena, EA");
+    expect(prompt).toContain("Watch my inbox.");
+    expect(prompt).toContain("flag_for_user");
+  });
+
   describe("agents working together", () => {
     it("tells a chat how to reach the other agents", () => {
       const prompt = buildSystemPrompt({ ...baseParams, canAskAgents: true });

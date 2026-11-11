@@ -63,7 +63,7 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
 
   const submit = form.handleSubmit(async (values) => {
     await create.mutateAsync(values);
-    showSuccessToast("Group chat started");
+    showSuccessToast("Room opened");
     setOpen(false);
     setFilter("");
     form.reset();
@@ -74,11 +74,11 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon"
-          className="size-9 shrink-0"
-          aria-label="New group chat"
-          title="New group chat"
+          className="text-muted-foreground size-8 shrink-0"
+          aria-label="New room"
+          title="New room"
           disabled={agents.length < 2}
         >
           <Users className="size-4" />
@@ -86,9 +86,9 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New group chat</DialogTitle>
+          <DialogTitle>New room</DialogTitle>
           <DialogDescription>
-            Put two or more of your agents in one room. Each answers from its
+            A room puts two or more of your agents in one chat. Each answers from its
             own memory, under its own name.
           </DialogDescription>
         </DialogHeader>
@@ -125,15 +125,15 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
                       type="search"
                       value={filter}
                       onChange={(event) => setFilter(event.target.value)}
-                      placeholder="Search your chats"
-                      aria-label="Search your chats"
+                      placeholder="Search your agents"
+                      aria-label="Search your agents"
                       className="h-9"
                     />
                   )}
                   <div className="border-border max-h-60 space-y-0.5 overflow-y-auto rounded-lg border p-1">
                     {shown.length === 0 && (
                       <p className="text-muted-foreground px-2 py-3 text-sm">
-                        No chats match.
+                        No agents match.
                       </p>
                     )}
                     {shown.map((agent) => {
@@ -167,7 +167,7 @@ export function NewGroupDialog({ agents, onCreated }: NewGroupDialogProps) {
             <DialogFooter>
               <Button type="submit" disabled={create.isPending}>
                 {create.isPending && <Spinner />}
-                Start group
+                Open room
               </Button>
             </DialogFooter>
           </form>
