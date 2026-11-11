@@ -42,7 +42,7 @@ Meta's WhatsApp Business terms (§4.7) bar general-purpose AI assistants. The ch
    curl -X POST "https://graph.facebook.com/v25.0/<WABA_ID>/subscribed_apps" -H "Authorization: Bearer <WHATSAPP_ACCESS_TOKEN>"
    ```
 
-8. **Link your number.** In ThomasClaw, open **Assistant → WhatsApp**:
+8. **Link your number.** In HydraBot, open **Assistant → WhatsApp**:
    - Tick the opt-in box, then **Get link code**.
    - **Open WhatsApp**, and send the pre-filled `LINK XXXX-XXXX`.
    - Back on the web, **Confirm** the number. If it asks, sign in again; confirming needs a sign-in from the last 10 minutes.

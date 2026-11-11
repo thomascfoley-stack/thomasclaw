@@ -55,7 +55,7 @@ export async function deploy(): Promise<void> {
         })
       : new Set<string>();
 
-    // Composio keys are no longer set at deploy time. TrustClaw is now
+    // Composio keys are no longer set at deploy time. HydraBot is now
     // per-user: each user adds their own Composio API key from the app's
     // Settings UI after the deploy completes.
 

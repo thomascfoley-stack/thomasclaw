@@ -1,4 +1,4 @@
-# claw-voice - Thomas Claw real-time voice agent (LiveKit cascade)
+# claw-voice - HydraBot real-time voice agent (LiveKit cascade)
 
 A separate **Python** worker (LiveKit Agents 1.x) that runs the real-time voice
 plane: **Smallest Pulse STT → A→B bridge → Smallest Lightning TTS**, with

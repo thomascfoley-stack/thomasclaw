@@ -122,7 +122,7 @@ export default function SignInScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={[styles.title, { color: theme.foreground }]}>
-          ThomasClaw
+          HydraBot
         </Text>
         <Text style={[styles.body, { color: theme.mutedForeground }]}>
           Sign in on the web, then approve this phone. Your password or Google

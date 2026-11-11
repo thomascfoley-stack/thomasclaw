@@ -1,7 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`buildSystemPrompt > renders an active persona 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -149,7 +149,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders incognito mode 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -314,7 +314,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders the Radar tools section for Radar users 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -495,7 +495,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders the default config 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -660,7 +660,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders the session-continuity note with a compaction summary 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 

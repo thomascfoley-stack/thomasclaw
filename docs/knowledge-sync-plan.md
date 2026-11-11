@@ -1,6 +1,6 @@
 # Knowledge sync and the living graph
 
-Wireframe v1, 2026-10-21, `main` at `646d5e3`. Planning only. The question it answers: does ThomasClaw today sync email, Slack, calendar, CRM, Fireflies, Granola and friends every day, and does every chat build a knowledge graph with relationships? Short answer: email and calendar yes (opt-in, daily), every chat yes (as of today), everything else no. This document is the wireframe for the rest.
+Wireframe v1, 2026-10-21, `main` at `646d5e3`. Planning only. The question it answers: does HydraBot today sync email, Slack, calendar, CRM, Fireflies, Granola and friends every day, and does every chat build a knowledge graph with relationships? Short answer: email and calendar yes (opt-in, daily), every chat yes (as of today), everything else no. This document is the wireframe for the rest.
 
 ## 1. Where it stands today
 

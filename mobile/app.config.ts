@@ -15,7 +15,7 @@ const easProjectId = process.env.EAS_PROJECT_ID;
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
 
 const config: ExpoConfig = {
-  name: "ThomasClaw",
+  name: "HydraBot",
   slug: "thomasclaw",
   scheme: "thomasclaw",
   version: "0.1.0",

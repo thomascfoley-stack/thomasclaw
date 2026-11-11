@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import dayjs from "~/lib/dayjs";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { prefersReducedMotion, subscribeFrame } from "./animation-loop";
+import { loadAtlas } from "./atlas";
 import { BotFace } from "./bot-face";
 import { FindBot } from "./find-bot";
 import { groupBots } from "./group-bots";
@@ -159,6 +160,8 @@ export function OfficeWorld({
   const [font, setFont] = useState("system-ui, sans-serif");
   const [night, setNight] = useState(false);
   const [touch, setTouch] = useState(false);
+  // The pixel art atlas: nothing can be drawn until it has loaded.
+  const [art, setArt] = useState(false);
   const [tipId, setTipId] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
   const [replayView, setReplayView] = useState<ReplayView | null>(null);
@@ -271,6 +274,10 @@ export function OfficeWorld({
       setHint(false);
     }
     setFont(uiFont());
+    void loadAtlas().then(
+      () => setArt(true),
+      () => setArt(false),
+    );
     setNight(isNight());
     setTouch(window.matchMedia("(pointer: coarse)").matches);
     const id = window.setInterval(() => setNight(isNight()), 10 * 60 * 1000);
@@ -300,7 +307,7 @@ export function OfficeWorld({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !cssScale) return;
+    if (!canvas || !cssScale || !art) return;
     // Zoomed right in on a big office the canvas would run to tens of
     // megapixels (twice, with the cached layer): trade sharpness for it.
     const dpr = canvasDpr(mapW, mapH, cssScale, window.devicePixelRatio || 1);
@@ -339,7 +346,7 @@ export function OfficeWorld({
       openedOnPlayer.current = true;
       centerOn(sim.player.x, sim.player.y, false);
     }
-  }, [world, sim, cssScale, night, mapW, mapH, centerOn]);
+  }, [world, sim, cssScale, night, mapW, mapH, centerOn, art]);
 
   // Where a bot is on the map right now: its avatar, else its station.
   const spotOf = useCallback(

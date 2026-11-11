@@ -1,13 +1,15 @@
 import { STATUS_LED, type OfficeBot } from "./office-model";
 import { characterLimb, characterOf, drawCharacter } from "./agent-sprites";
-import {
-  avatarSpec,
-  drawAvatar,
-  drawRoomba,
-  PLAYER_SPEC,
-  type Pose,
-} from "./sprites";
+import { drawSprite } from "./atlas";
+import { drawRoomba, type Pose } from "./sprites";
 import { drawCabinet, drawRack } from "./fixtures";
+import { couchLook, deskLook, drawDesk } from "./furniture-sprites";
+import {
+  drawStaff,
+  PLAYER_LOOK,
+  STAFF_HEIGHT,
+  staffLook,
+} from "./staff-sprites";
 import {
   drawSigns,
   labelPx,
@@ -60,6 +62,7 @@ export type FrameInput = {
 
 export type ReplayLine = { speakerId: string; speaker: string; text: string };
 const GREET_RANGE = 46;
+const INK = "#1d1626";
 const CONFETTI = ["#ffd166", "#5ee0a0", "#8ebfff", "#ff8f6b", "#d9a3ff"];
 
 // Smoke break participant ids map onto office bots: an agent speaks under
@@ -71,61 +74,45 @@ function actorForSpeaker(sim: WorldSim, speakerId: string): Actor | undefined {
   );
 }
 
-function screen(
-  p: Pen,
-  x: number,
-  y: number,
-  bot: OfficeBot | undefined,
-  present: boolean,
-  t: number,
-) {
-  const sx = x * 16 + 9;
-  const sy = y * 16 - 3;
-  if (!bot || !present) {
-    p(sx, sy, 14, 9, "#10131a");
-    return;
+// The seat a sitter facing away is on: its back is drawn again over them,
+// the way a chair hides the lower half of whoever sits in it.
+type Cover = { sprite: string; variant?: string; x: number; y: number };
+const coverCache = new WeakMap<World, Map<string, Cover>>();
+
+function seatCovers(world: World): Map<string, Cover> {
+  const hit = coverCache.get(world);
+  if (hit) return hit;
+  const covers = new Map<string, Cover>();
+  for (const st of world.stations.values()) {
+    if (!st.seat) continue;
+    covers.set(st.seat.key, {
+      sprite: "chair",
+      variant: deskLook(st.x, st.y).chair,
+      x: (st.x + 1) * 16,
+      y: (st.y + 1) * 16,
+    });
   }
-  const seed = (x * 7 + y * 13) % 5;
-  switch (bot.status) {
-    case "working": {
-      p(sx, sy, 14, 9, Math.sin(t / 380) > 0 ? "#0a2b1f" : "#0c3324");
-      const f = Math.floor(t / 220);
-      for (let row = 0; row < 3; row++) {
-        const w = 2 + ((f * (row + 1) + seed + row) % 9);
-        p(sx + 1, sy + 1 + row * 3, Math.min(11, w), 1, "#7dffc3");
-      }
-      break;
-    }
-    case "waiting":
-      p(sx, sy, 14, 9, "#14233d");
-      if (Math.floor(t / 500) % 2) {
-        p(sx + 5, sy + 1, 4, 1, "#8ebfff");
-        p(sx + 8, sy + 2, 1, 2, "#8ebfff");
-        p(sx + 6, sy + 4, 2, 1, "#8ebfff");
-        p(sx + 6, sy + 6, 2, 1, "#8ebfff");
-      }
-      break;
-    case "blocked": {
-      p(sx, sy, 14, 9, Math.floor(t / 300) % 2 ? "#4a1414" : "#2e0d0d");
-      for (let i = 0; i < 5; i++) {
-        p(sx + 4 + i, sy + 2 + i, 1, 1, "#ff8080");
-        p(sx + 8 - i, sy + 2 + i, 1, 1, "#ff8080");
-      }
-      break;
-    }
-    default: {
-      p(sx, sy, 14, 9, "#141a24");
-      const u = (t / 2400 + seed / 5) % 1;
-      const tri = u < 0.5 ? u * 2 : 2 - u * 2;
-      p(
-        sx + 1 + Math.round(tri * 11),
-        sy + 1 + Math.round(((t / 1700 + seed) % 1) * 6),
-        1,
-        1,
-        "#e2b15a",
-      );
+  for (const f of world.furniture) {
+    if (f.kind !== "couch") continue;
+    for (let i = 0; i < f.w; i++) {
+      covers.set(`lounge:${f.x + i}`, {
+        sprite: "break-couch-back",
+        variant: couchLook(f.x, f.y),
+        x: f.x * 16,
+        y: f.y * 16,
+      });
     }
   }
+  coverCache.set(world, covers);
+  return covers;
+}
+
+// How far above its feet an actor's head ends: an owl is short, a person
+// tall, and a seat at a desk lifts both.
+function headRoom(a: Actor, owl: boolean): number {
+  // At a desk the mark has to clear the monitor in front of the sitter.
+  if (a.place === "desk") return 46;
+  return owl ? 20 : STAFF_HEIGHT + 1;
 }
 
 function poseOf(a: Actor): Pose {
@@ -143,7 +130,7 @@ function bubble(
   s: number,
 ) {
   const x = a.x;
-  const y = a.y - (a.place === "desk" ? 38 : 25);
+  const y = a.y - headRoom(a, !!characterOf(bot.look)) - 6;
   if (a.place === "nap") {
     ctx.font = `700 ${Math.round(7 * s)}px monospace`;
     ctx.fillStyle = "#d9ccff";
@@ -160,29 +147,31 @@ function bubble(
     return;
   }
   if (a.path.length) return;
-  const box = (bg: string) => {
-    p(x - 6, y - 5, 12, 8, "#1d1626");
-    p(x - 5, y - 4, 10, 6, bg);
-    p(x - 1, y + 3, 2, 1, "#1d1626");
-    p(x - 1, y + 2, 2, 1, bg);
+  const box = (bg: string, lift = 0) => {
+    p(x - 7, y - 7 - lift, 14, 11, INK);
+    p(x - 6, y - 6 - lift, 12, 9, bg);
+    p(x - 6, y - 6 - lift, 12, 1, "rgba(255,255,255,.35)");
+    p(x - 2, y + 4 - lift, 4, 1, INK);
+    p(x - 1, y + 5 - lift, 2, 1, INK);
+    p(x - 1, y + 3 - lift, 2, 1, bg);
   };
   const bounce = Math.floor(t / 400) % 2;
   if (bot.status === "working" && a.place === "desk") {
     box("#ffffff");
     for (let i = 0; i < 3; i++) {
       const on = Math.floor(t / 250) % 4 > i;
-      p(x - 4 + i * 3, y - 1, 2, 2, on ? "#3f3a55" : "#c9c4d6");
+      p(x - 5 + i * 4, y - 3, 2, 3, on ? "#2fae74" : "#c9c4d6");
     }
   } else if (bot.status === "waiting") {
-    p(x - 6, y - 5 - bounce, 12, 9, "#1d1626");
-    p(x - 5, y - 4 - bounce, 10, 7, "#5aa2ff");
-    p(x - 1, y - 3 - bounce, 2, 3, "#ffffff");
-    p(x - 1, y + 1 - bounce, 2, 1, "#ffffff");
+    box("#3f8cff", bounce);
+    p(x - 1, y - 5 - bounce, 2, 4, "#ffffff");
+    p(x - 1, y - bounce, 2, 2, "#ffffff");
   } else if (bot.status === "blocked") {
-    p(x - 6, y - 5 - bounce, 12, 9, "#1d1626");
-    p(x - 5, y - 4 - bounce, 10, 7, "#ff5a5a");
-    p(x - 1, y - 3 - bounce, 2, 3, "#ffffff");
-    p(x - 1, y + 1 - bounce, 2, 1, "#ffffff");
+    box("#ef4444", bounce);
+    for (let i = 0; i < 5; i++) {
+      p(x - 3 + i, y - 4 + i - bounce, 2, 1, "#ffffff");
+      p(x + 1 - i, y - 4 + i - bounce, 2, 1, "#ffffff");
+    }
   } else if (
     a.place === "kitchen" ||
     (a.place === "desk" && bot.status === "idle")
@@ -220,8 +209,8 @@ function nameTag(
   ctx.font = `600 ${size}px ${f.font}`;
   const dotW = dot ? size * 0.55 + 2 * f.dpr : 0;
   const w = ctx.measureText(label).width + dotW;
-  const padX = 3 * f.dpr;
-  const h = size + 3 * f.dpr;
+  const padX = 4 * f.dpr;
+  const h = size + 4 * f.dpr;
   const cx = Math.round(x * f.s);
   const top = Math.round(y * f.s);
   const box: Box = [cx - w / 2 - padX, top, w + padX * 2, h];
@@ -237,10 +226,15 @@ function nameTag(
       ? "#ffd166"
       : tone === "player"
         ? "#7c5cff"
-        : "rgba(29,22,38,.78)";
+        : "rgba(24,18,36,.9)";
   ctx.beginPath();
-  ctx.roundRect(box[0], box[1], box[2], box[3], 3 * f.dpr);
+  ctx.roundRect(box[0], box[1], box[2], box[3], 3.5 * f.dpr);
   ctx.fill();
+  if (tone === "plain") {
+    ctx.strokeStyle = "rgba(255,255,255,.2)";
+    ctx.lineWidth = f.dpr;
+    ctx.stroke();
+  }
   if (dot) {
     ctx.fillStyle = dot;
     ctx.beginPath();
@@ -324,10 +318,11 @@ function dirToward(
 function anchorOf(f: FrameInput, id: string) {
   const a = f.sim.actors.get(id);
   if (a && !a.hidden) {
+    const bot = f.bots.get(id);
     return {
       x: a.x,
       y: a.y,
-      top: a.y - (a.place === "desk" ? 38 : 25),
+      top: a.y - headRoom(a, !!characterOf(bot?.look)) - 6,
       actor: a,
     };
   }
@@ -561,27 +556,30 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     if (st.kind === "desk") {
       const actor = sim.actors.get(st.botId);
       const present = !!actor && !actor.hidden && actor.place === "desk";
-      if (f.night && bot && present) {
-        ctx.fillStyle = "rgba(255,214,140,.17)";
-        ctx.beginPath();
-        ctx.ellipse(
-          (st.x + 1) * 16 * s,
-          (st.y * 16 + 6) * s,
-          24 * s,
-          16 * s,
-          0,
-          0,
-          Math.PI * 2,
-        );
-        ctx.fill();
-        p(st.x * 16 + 3, st.y * 16 - 2, 3, 2, "#fff3c2");
-        p(st.x * 16 + 4, st.y * 16, 1, 3, "#6e4a2c");
+      const lit =
+        !!bot && present && bot.status !== "idle" && bot.status !== "offline";
+      if (lit) {
+        const glow =
+          bot.status === "working"
+            ? "94,224,160"
+            : bot.status === "waiting"
+              ? "110,170,255"
+              : bot.status === "blocked"
+                ? "255,109,109"
+                : "195,177,255";
+        const gx = (st.x + 1.4) * 16 * s;
+        const gy = (st.y * 16 - 4) * s;
+        const halo = ctx.createRadialGradient(gx, gy, 0, gx, gy, 24 * s);
+        halo.addColorStop(0, `rgba(${glow},${f.night ? 0.34 : 0.22})`);
+        halo.addColorStop(1, `rgba(${glow},0)`);
+        ctx.fillStyle = halo;
+        ctx.fillRect(gx - 24 * s, gy - 24 * s, 48 * s, 48 * s);
+        drawDesk(ctx, s, st.x, st.y, true);
       }
-      screen(p, st.x, st.y, bot, present, t);
     } else if (st.kind === "cabinet") {
-      drawCabinet(p, st.x * 16, st.y * 16 - 14, bot, t);
+      drawCabinet(ctx, s, p, st.x * 16, st.y * 16, bot, t);
     } else {
-      drawRack(p, st.x * 16, st.y * 16 - 14, bot, t);
+      drawRack(ctx, s, p, st.x * 16, st.y * 16, bot, t);
     }
   }
 
@@ -601,7 +599,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   if (spot) {
     const r = 14 + Math.sin(t / 300) * 1.5;
     ctx.save();
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = 0.3;
     ctx.fillStyle = "#ffd166";
     ctx.beginPath();
     ctx.ellipse(
@@ -614,6 +612,10 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       Math.PI * 2,
     );
     ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "#ffd166";
+    ctx.lineWidth = Math.max(1.5, 1.2 * s);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -629,6 +631,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   }
 
   const you = sim.player;
+  const covers = seatCovers(world);
   for (const a of visible) {
     if (a.id === ROOMBA_ID) {
       drawRoomba(ctx, s, a.x, a.y - 2, t);
@@ -666,39 +669,48 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       ctx.globalAlpha = 1;
     }
     ctx.globalAlpha = faded ? 0.3 : 1;
+    const cover =
+      pose === "sit" && a.dir === "up" && a.spot
+        ? covers.get(a.spot.key)
+        : undefined;
     const state = {
       dir: greets ? dirToward(a, you) : a.dir,
       frame: a.path.length ? (Math.floor(a.stride / 5) % 2) + 1 : 0,
       pose,
       status: bot?.status ?? ("player" as const),
       t: t + ((a.id.length * 97) % 400),
-      back: greets ? undefined : a.spot?.back,
+      back: undefined,
     };
     // An agent is drawn as its own character (an owl in its outfit, or a
-    // round creature); everyone else gets a person seeded from their name.
+    // round creature); everyone else is one of the office's people.
     const character = characterOf(bot?.look);
     if (character) {
-      drawCharacter(ctx, s, character, ax, a.y, state);
+      drawCharacter(ctx, s, character, ax, cover ? a.y - 7 : a.y, state);
     } else {
-      drawAvatar(
+      drawStaff(
         ctx,
         s,
-        isPlayer ? PLAYER_SPEC : avatarSpec(bot?.name ?? a.id),
+        isPlayer ? PLAYER_LOOK : staffLook(bot?.name ?? a.id),
         ax,
         a.y,
         state,
       );
     }
+    if (cover) {
+      drawSprite(ctx, s, cover.sprite, cover.x, cover.y, {
+        variant: cover.variant,
+      });
+    }
     if (greets && bot && pose !== "smoke" && !you.path.length) {
-      const spec = avatarSpec(bot.name);
       const limb = character
         ? characterLimb(character)
-        : { sleeve: spec.shirt, hand: spec.skin };
+        : { sleeve: "#3c678a", hand: "#f5d4b4" };
+      const up = character ? 0 : 6;
       const lift = Math.floor((t + a.id.length * 90) / 220) % 2;
-      p(ax + 6, a.y - 13, 1, 4, "#1d1626");
-      p(ax + 5, a.y - 12, 1, 3, limb.sleeve);
-      p(ax + 5 + lift, a.y - 16, 3, 3, "#1d1626");
-      p(ax + 6 + lift, a.y - 15, 1, 1, limb.hand);
+      p(ax + 6, a.y - 13 - up, 1, 4, "#1d1626");
+      p(ax + 5, a.y - 12 - up, 1, 3, limb.sleeve);
+      p(ax + 5 + lift, a.y - 16 - up, 3, 3, "#1d1626");
+      p(ax + 6 + lift, a.y - 15 - up, 1, 1, limb.hand);
     }
     ctx.globalAlpha = 1;
   }
@@ -762,6 +774,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   }
   const drawn: Box[] = [];
   for (const tag of tags.sort((x, y) => x.rank - y.rank || x.a.y - y.a.y)) {
+    const tagBot = tag.id ? f.bots.get(tag.id) : undefined;
     const full = nameTag(
       ctx,
       drawn,
@@ -771,13 +784,14 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       f,
       tag.tone,
       tag.rank <= 2,
+      tagBot ? STATUS_LED[tagBot.status] : undefined,
     );
     if (full && tag.id && f.plaques.has(tag.id)) {
       plaque(ctx, drawn[drawn.length - 1]!, f);
     }
     // No room for the name: an initial and a status light, or at least
     // the light.
-    const bot = tag.id ? f.bots.get(tag.id) : undefined;
+    const bot = tagBot;
     if (full || !bot) continue;
     const led = STATUS_LED[bot.status];
     const small = nameTag(
@@ -799,8 +813,21 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     if (bot && !f.dim(bot)) drawEffect(ctx, p, f, id, effect);
   }
 
+  const picked = f.selectedId ? anchorOf(f, f.selectedId) : null;
+  if (picked) {
+    const hop = Math.round(Math.abs(Math.sin(t / 260)) * 3);
+    const ay = picked.top - 14 - hop;
+    p(picked.x - 5, ay - 1, 10, 5, INK);
+    p(picked.x - 3, ay + 4, 6, 2, INK);
+    p(picked.x - 1, ay + 6, 2, 2, INK);
+    p(picked.x - 4, ay, 8, 3, "#ffd166");
+    p(picked.x - 2, ay + 3, 4, 2, "#ffd166");
+    p(picked.x - 1, ay + 5, 2, 1, "#ffd166");
+    p(picked.x - 4, ay, 8, 1, "#fff0b8");
+  }
+
   // Signs hang on the wall above fixtures and bubbles, so they stay legible.
-  drawSigns(ctx, p, world, s, f.font, f.dpr, roomCounts(f));
+  drawSigns(ctx, world, s, f.font, f.dpr, roomCounts(f));
 
   // What the player can hear: nearby bots say what they're on, nearest
   // last so it lands on top, each bubble pushed up clear of the others.
@@ -820,7 +847,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       f.dpr,
       f.font,
       a.x,
-      a.y - (a.place === "desk" ? 40 : 27),
+      a.y - headRoom(a, !!characterOf(f.bots.get(a.id)?.look)) - 8,
       line,
       said,
     );
@@ -864,7 +891,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
         f.dpr,
         f.font,
         a.x,
-        a.y - (a.place === "desk" ? 40 : 27),
+        a.y - headRoom(a, !!characterOf(f.bots.get(a.id)?.look)) - 8,
         `${line.speaker}: ${line.text}`,
         replayed,
       );
@@ -882,13 +909,17 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     const w = ctx.measureText(label).width / s + 6;
     const h = size / s + 4;
     const x = near.x;
-    const y = near.y - 30 - h / 2;
+    const y =
+      near.y -
+      headRoom(near, !!characterOf(f.bots.get(near.id)?.look)) -
+      10 -
+      h / 2;
     p(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2, "#1d1626");
     p(x - w / 2, y - h / 2, w, h, "#ffffff");
     ctx.fillStyle = "#1d1626";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("Enter", Math.round(x * s), Math.round(y * s));
+    ctx.fillText(label, Math.round(x * s), Math.round(y * s));
     ctx.textAlign = "start";
   }
 }
