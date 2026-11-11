@@ -729,6 +729,12 @@ model Conversation {
   // back on exactly what was running.
   deletedJobIds String[]  @default([])
 
+  // A thread: a side chat that hangs off another chat (its parent), optionally
+  // off one message in it. It has its own history and run slot, borrows the
+  // parent's identity at run time, and is never listed as a chat of its own.
+  threadParentId      String?
+  threadRootMessageId String?
+
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
   lastPersonalityId String?
@@ -759,9 +765,12 @@ model Conversation {
   profile          AgentProfile?
   handoffsGiven    AgentHandoff[]             @relation("AgentHandoffFrom")
   handoffsReceived AgentHandoff[]             @relation("AgentHandoffTo")
+  threadParent     Conversation?              @relation("ConversationThreads", fields: [threadParentId], references: [id], onDelete: Cascade)
+  threads          Conversation[]             @relation("ConversationThreads")
 
   @@index([instanceId, lastMessageAt])
   @@index([deletedAt])
+  @@index([threadParentId])
   @@map("composio_claw_conversation")
 }
 
