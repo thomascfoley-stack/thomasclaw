@@ -58,6 +58,7 @@ import {
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import { resolveChatAgent } from "./chat-agent";
+import { isQuietHeartbeat } from "./agent-identity";
 
 const HEARTBEAT_HELD_MESSAGE =
   "Held: this is your own heartbeat, and the user isn't here, so you can't send, post, schedule, save or change anything. Prepare a draft if that helps, then call flag_for_user so the user can decide.";
@@ -846,7 +847,16 @@ export async function prepareAgentRun(
         // Remember the whole turn (what was said, which tools ran and what
         // they touched) in HydraDB, next to the user's knowledge - unless
         // the user told this request not to use memory.
-        if (!memoryOptedOut) {
+        // A heartbeat that found nothing is not worth remembering: hourly
+        // all-clears would bury the real turns in the knowledge layer.
+        const quietHeartbeat =
+          heartbeat &&
+          isQuietHeartbeat(
+            assistantParts
+              .flatMap((part) => (part.type === "text" ? [part.text] : []))
+              .join(""),
+          );
+        if (!memoryOptedOut && !quietHeartbeat) {
           void recordTurn({
             instanceId,
             conversationId,
