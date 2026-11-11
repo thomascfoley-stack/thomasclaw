@@ -27,6 +27,7 @@ export function Owl({ color, outfit, size }: OwlProps) {
       height={size}
       aria-hidden="true"
       focusable="false"
+      className="shrink-0 overflow-visible"
     >
       <defs>
         <clipPath id={clip}>
