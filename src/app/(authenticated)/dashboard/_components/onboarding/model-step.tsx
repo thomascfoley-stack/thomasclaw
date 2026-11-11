@@ -253,8 +253,8 @@ export function ModelStep({
             >
               Anthropic console
             </a>
-            . We validate it before continuing. Stored encrypted;
-            only this instance can read it.
+            . We validate it before continuing. Stored encrypted; only this
+            instance can read it.
           </p>
         </motion.div>
       )}

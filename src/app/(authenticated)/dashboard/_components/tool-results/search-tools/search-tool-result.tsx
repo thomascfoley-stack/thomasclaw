@@ -62,7 +62,7 @@ function DifficultyBadge({ level }: { level: string }) {
   const color = colors[level] ?? "text-muted-foreground";
 
   return (
-    <span className="flex items-center gap-1.5 text-2xs">
+    <span className="text-2xs flex items-center gap-1.5">
       <span className="tracking-wider">
         {[1, 2, 3].map((i) => (
           <span
@@ -87,7 +87,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
 
   if (!result) {
     return (
-      <div className="font-mono text-xs text-muted-foreground">
+      <div className="text-muted-foreground font-mono text-xs">
         <span className="text-destructive">⊘</span> No results found.
       </div>
     );
@@ -113,16 +113,16 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
 
   return (
     <div className="font-mono text-xs">
-      <div className="space-y-4 border border-border py-3 pr-3">
+      <div className="border-border space-y-4 border py-3 pr-3">
         <div className="-ml-3 flex">
-          <span className="w-6 shrink-0 text-center text-muted-foreground">
+          <span className="text-muted-foreground w-6 shrink-0 text-center">
             ├
           </span>
           <div className="flex-1">
-            <div className="mb-0.5 text-2xs text-muted-foreground/60">
+            <div className="text-2xs text-muted-foreground/60 mb-0.5">
               USE CASE
             </div>
-            <div className="text-sm font-semibold uppercase text-foreground/90">
+            <div className="text-foreground/90 text-sm font-semibold uppercase">
               {result.use_case}
             </div>
           </div>
@@ -130,14 +130,14 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
 
         {connection && (
           <div className="-ml-3 flex">
-            <span className="w-6 shrink-0 text-center text-muted-foreground">
+            <span className="text-muted-foreground w-6 shrink-0 text-center">
               ├
             </span>
             <div className="flex-1">
-              <div className="mb-0.5 text-2xs text-muted-foreground/60">
+              <div className="text-2xs text-muted-foreground/60 mb-0.5">
                 {connection.toolkit.toUpperCase()}
               </div>
-              <div className="flex items-center gap-1.5 text-2xs">
+              <div className="text-2xs flex items-center gap-1.5">
                 {isConnected ? (
                   <>
                     <span className="text-chart-2">●</span>
@@ -163,15 +163,15 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
         )}
 
         <div className="-ml-3 flex">
-          <span className="w-6 shrink-0 text-center text-muted-foreground">
+          <span className="text-muted-foreground w-6 shrink-0 text-center">
             {hasPlan ? "├" : "└"}
           </span>
           <div className="flex-1">
-            <div className="mb-0.5 text-2xs text-muted-foreground/60">
+            <div className="text-2xs text-muted-foreground/60 mb-0.5">
               RECOMMENDED TOOL
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-foreground/90">
+              <span className="text-foreground/90 text-sm font-semibold">
                 {primaryTool ?? "No tool found"}
               </span>
               {result.difficulty && (
@@ -182,24 +182,23 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
             {hasDescription && (
               <div className="mt-3 space-y-5">
                 <div>
-                  <div className="mb-1 flex items-center gap-1.5 text-2xs uppercase tracking-wider text-primary">
+                  <div className="text-2xs text-primary mb-1 flex items-center gap-1.5 tracking-wider uppercase">
                     <span>?</span>
                     <span>Description</span>
                   </div>
-                  <p className="border-l border-border pl-2 text-2xs leading-relaxed text-muted-foreground">
+                  <p className="border-border text-2xs text-muted-foreground border-l pl-2 leading-relaxed">
                     {primarySchema?.description}
                   </p>
                 </div>
 
                 <div>
-                  <div className="mb-1 flex items-center gap-1.5 text-2xs uppercase tracking-wider text-chart-4">
+                  <div className="text-2xs text-chart-4 mb-1 flex items-center gap-1.5 tracking-wider uppercase">
                     <span>!</span>
                     <span>
-                      Known Pitfalls{" "}
-                      {hasTips && `(${primaryPitfalls.length})`}
+                      Known Pitfalls {hasTips && `(${primaryPitfalls.length})`}
                     </span>
                   </div>
-                  <div className="border-l border-border pl-2">
+                  <div className="border-border border-l pl-2">
                     {hasTips ? (
                       <>
                         <div className="space-y-1.5">
@@ -209,10 +208,10 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                           ).map((msg, i) => (
                             <div
                               key={i}
-                              className="flex items-start gap-2 text-2xs"
+                              className="text-2xs flex items-start gap-2"
                             >
-                              <span className="shrink-0 text-chart-4">-</span>
-                              <span className="leading-relaxed text-muted-foreground">
+                              <span className="text-chart-4 shrink-0">-</span>
+                              <span className="text-muted-foreground leading-relaxed">
                                 {msg}
                               </span>
                             </div>
@@ -221,17 +220,17 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                         {primaryPitfalls.length > 2 && (
                           <button
                             onClick={() => setShowAllPitfalls((v) => !v)}
-                            className="mt-2 flex items-center gap-1.5 text-2xs text-muted-foreground/60 transition-colors duration-fast ease-out-quad hover:text-muted-foreground"
+                            className="text-2xs text-muted-foreground/60 duration-fast ease-out-quad hover:text-muted-foreground mt-2 flex items-center gap-1.5 transition-colors"
                           >
                             <span
                               className={cn(
-                                "transition-transform duration-base ease-out-quad",
+                                "duration-base ease-out-quad transition-transform",
                                 showAllPitfalls && "rotate-90",
                               )}
                             >
                               ▸
                             </span>
-                            <span className="uppercase tracking-wider">
+                            <span className="tracking-wider uppercase">
                               {showAllPitfalls
                                 ? "Show less"
                                 : `${primaryPitfalls.length - 2} more pitfalls`}
@@ -240,7 +239,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                         )}
                       </>
                     ) : (
-                      <p className="text-2xs italic text-muted-foreground/60">
+                      <p className="text-2xs text-muted-foreground/60 italic">
                         No known pitfalls
                       </p>
                     )}
@@ -253,28 +252,25 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
 
         {hasPlan && (
           <div className="-ml-3 flex">
-            <span className="w-6 shrink-0 text-center text-muted-foreground">
+            <span className="text-muted-foreground w-6 shrink-0 text-center">
               └
             </span>
             <div className="flex-1">
-              <div className="mb-0.5 text-2xs text-muted-foreground/60">
+              <div className="text-2xs text-muted-foreground/60 mb-0.5">
                 RECOMMENDED PLAN
               </div>
               {result.execution_guidance && (
-                <p className="mb-3 text-2xs leading-relaxed text-muted-foreground/70">
+                <p className="text-2xs text-muted-foreground/70 mb-3 leading-relaxed">
                   {result.execution_guidance}
                 </p>
               )}
               <div className="space-y-1">
                 {(showAllSteps ? planSteps : planSteps.slice(0, 3)).map(
                   (step, i) => (
-                    <div
-                      key={i}
-                      className="flex items-start gap-2 text-2xs"
-                    >
+                    <div key={i} className="text-2xs flex items-start gap-2">
                       <span
                         className={cn(
-                          "mt-px shrink-0 text-2xs font-semibold",
+                          "text-2xs mt-px shrink-0 font-semibold",
                           step.required
                             ? "text-primary"
                             : "text-muted-foreground/50",
@@ -283,11 +279,11 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                         {i + 1}.
                       </span>
                       <div className="min-w-0 flex-1">
-                        <span className="leading-relaxed text-muted-foreground">
+                        <span className="text-muted-foreground leading-relaxed">
                           {step.label && (
                             <span
                               className={cn(
-                                "mr-1.5 inline-block rounded-sm px-1 py-px text-2xs uppercase tracking-wider",
+                                "text-2xs mr-1.5 inline-block rounded-sm px-1 py-px tracking-wider uppercase",
                                 step.required
                                   ? "bg-primary/10 text-primary"
                                   : "bg-muted text-muted-foreground/60",
@@ -306,17 +302,17 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
               {planSteps.length > 3 && (
                 <button
                   onClick={() => setShowAllSteps((v) => !v)}
-                  className="mt-2 flex items-center gap-1.5 text-2xs text-muted-foreground/60 transition-colors duration-fast ease-out-quad hover:text-muted-foreground"
+                  className="text-2xs text-muted-foreground/60 duration-fast ease-out-quad hover:text-muted-foreground mt-2 flex items-center gap-1.5 transition-colors"
                 >
                   <span
                     className={cn(
-                      "transition-transform duration-base ease-out-quad",
+                      "duration-base ease-out-quad transition-transform",
                       showAllSteps && "rotate-90",
                     )}
                   >
                     ▸
                   </span>
-                  <span className="uppercase tracking-wider">
+                  <span className="tracking-wider uppercase">
                     {showAllSteps
                       ? "Show less"
                       : `${planSteps.length - 3} more steps`}
@@ -326,19 +322,19 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
 
               {nextSteps.length > 0 && (
                 <div className="mt-4">
-                  <div className="mb-1 flex items-center gap-1.5 text-2xs uppercase tracking-wider text-chart-2">
+                  <div className="text-2xs text-chart-2 mb-1 flex items-center gap-1.5 tracking-wider uppercase">
                     <span>→</span>
                     <span>Next Steps</span>
                   </div>
-                  <div className="border-l border-border pl-2">
+                  <div className="border-border border-l pl-2">
                     <div className="space-y-1">
                       {nextSteps.map((step, i) => (
                         <div
                           key={i}
-                          className="flex items-start gap-2 text-2xs"
+                          className="text-2xs flex items-start gap-2"
                         >
-                          <span className="shrink-0 text-chart-2">-</span>
-                          <span className="leading-relaxed text-muted-foreground">
+                          <span className="text-chart-2 shrink-0">-</span>
+                          <span className="text-muted-foreground leading-relaxed">
                             {step}
                           </span>
                         </div>
@@ -355,14 +351,14 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
       {relatedTools.length > 0 && (
         <Collapsible open={showMore} onOpenChange={setShowMore}>
           <CollapsibleTrigger asChild>
-            <button className="group mt-3 flex w-full items-center gap-2 text-2xs text-muted-foreground/60 transition-colors duration-fast ease-out-quad hover:text-muted-foreground">
-              <span className="transition-transform duration-base ease-out-quad group-data-[state=open]:rotate-90">
+            <button className="group text-2xs text-muted-foreground/60 duration-fast ease-out-quad hover:text-muted-foreground mt-3 flex w-full items-center gap-2 transition-colors">
+              <span className="duration-base ease-out-quad transition-transform group-data-[state=open]:rotate-90">
                 ▸
               </span>
-              <span className="uppercase tracking-wider">
+              <span className="tracking-wider uppercase">
                 {relatedTools.length} related tools
               </span>
-              <span className="flex-1 overflow-hidden text-border">
+              <span className="text-border flex-1 overflow-hidden">
                 {"─".repeat(50)}
               </span>
             </button>
@@ -376,17 +372,17 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                 return (
                   <div
                     key={tool}
-                    className="flex py-1 transition-colors duration-fast ease-out-quad hover:bg-accent/30"
+                    className="duration-fast ease-out-quad hover:bg-accent/30 flex py-1 transition-colors"
                   >
-                    <span className="shrink-0 text-2xs text-muted-foreground/60">
+                    <span className="text-2xs text-muted-foreground/60 shrink-0">
                       {isLast ? "└─ " : "├─ "}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <span className="text-2xs font-medium text-muted-foreground">
+                      <span className="text-2xs text-muted-foreground font-medium">
                         {tool}
                       </span>
                       {schema?.description && (
-                        <p className="mt-0.5 line-clamp-1 text-2xs text-muted-foreground/60">
+                        <p className="text-2xs text-muted-foreground/60 mt-0.5 line-clamp-1">
                           {schema.description}
                         </p>
                       )}

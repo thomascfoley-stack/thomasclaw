@@ -10,7 +10,12 @@ export const getNeedsYou = protectedProcedure.query(async ({ ctx }) => {
   if (!instance) return { flags: [] };
 
   const flags = await db.agentFlag.findMany({
-    where: { instanceId: instance.id, resolvedAt: null },
+    // A deleted agent's flags wait with it and come back on restore.
+    where: {
+      instanceId: instance.id,
+      resolvedAt: null,
+      conversation: { deletedAt: null },
+    },
     select: {
       id: true,
       title: true,

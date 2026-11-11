@@ -6,7 +6,6 @@ import { db } from "~/server/clients/db";
 import { sendTelegramMessage } from "~/server/clients/telegram";
 import { recordActivity } from "~/server/api/routers/trustclaw/activity-memory";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
-import { canUserIdUseAssistant } from "~/server/assistant/access";
 import {
   claimTelegramUpdate,
   setTelegramActive,
@@ -161,7 +160,7 @@ async function handleRegularMessage(
 ): Promise<void> {
   const instance = await db.composioClawInstance.findUnique({
     where: { telegramChatId: chatId },
-    select: { id: true, userId: true, assistantTelegram: true },
+    select: { id: true },
   });
 
   if (!instance) {
@@ -185,11 +184,6 @@ async function handleRegularMessage(
     segment: 1,
     conversationId: null,
     sentText: false,
-    // Routed to the Assistant only while the gate still lets the user in;
-    // otherwise the message lands in the ordinary Telegram thread.
-    assistantThread:
-      instance.assistantTelegram &&
-      (await canUserIdUseAssistant(instance.userId)),
     invocationStartedAt,
   });
 }

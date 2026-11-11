@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   tryClaimRun: vi.fn(),
   markRunEnded: vi.fn(),
   runAgent: vi.fn(),
+  recordAgentExchange: vi.fn(),
 }));
 
 vi.mock("~/server/clients/db", () => ({
@@ -15,6 +16,9 @@ vi.mock("../run-registry", () => ({
   markRunEnded: mocks.markRunEnded,
 }));
 vi.mock("~/server/workers/agent-runner", () => ({ runAgent: mocks.runAgent }));
+vi.mock("../agent-exchange", () => ({
+  recordAgentExchange: mocks.recordAgentExchange,
+}));
 
 import { createAskAgentTool } from "./ask-agent";
 
@@ -29,8 +33,12 @@ const sdr = {
 };
 const claimedAt = new Date("2026-11-10T00:00:00Z");
 
-function ask(agent: string, message = "Who owns Acme?") {
-  const tool = createAskAgentTool("inst_1", self);
+function ask(
+  agent: string,
+  message = "Who owns Acme?",
+  context: Parameters<typeof createAskAgentTool>[1] = self,
+) {
+  const tool = createAskAgentTool("inst_1", context);
   if (!tool.execute) throw new Error("ask_agent has no execute");
   return tool.execute({ agent, message }, { toolCallId: "t", messages: [] });
 }
@@ -47,7 +55,7 @@ beforeEach(() => {
 });
 
 describe("ask_agent", () => {
-  it("never offers this chat, a group or another account's chats as targets", async () => {
+  it("never offers this chat, a group, a deleted agent or another account's chats as targets", async () => {
     await ask("SDR");
     expect(mocks.findMany.mock.calls[0]?.[0]).toMatchObject({
       where: {
@@ -56,6 +64,7 @@ describe("ask_agent", () => {
         id: { not: "self" },
         memberIds: { isEmpty: true },
         isQuick: false,
+        deletedAt: null,
       },
     });
   });
@@ -78,6 +87,30 @@ describe("ask_agent", () => {
       reply: "Dana.",
     });
     expect(mocks.markRunEnded).toHaveBeenCalledWith("c1", claimedAt);
+  });
+
+  it("keeps the answer where the user's other agents can recall it", async () => {
+    await ask("SDR");
+    expect(mocks.recordAgentExchange).toHaveBeenCalledTimes(1);
+    expect(mocks.recordAgentExchange.mock.calls[0]).toMatchObject([
+      "inst_1",
+      {
+        kind: "consult",
+        agent: { id: "c1", name: "SDR" },
+        from: { id: "self", name: "Chief of staff" },
+        question: "Who owns Acme?",
+        answer: "Dana.",
+      },
+    ]);
+  });
+
+  it("keeps nothing when the request turned memory off, or nothing was answered", async () => {
+    await ask("SDR", "Who owns Acme?", { ...self, remember: false });
+    mocks.runAgent.mockResolvedValue({ conversationId: "c1", text: "  " });
+    await ask("SDR");
+    mocks.runAgent.mockRejectedValue(new Error("model down"));
+    await ask("SDR");
+    expect(mocks.recordAgentExchange).not.toHaveBeenCalled();
   });
 
   it("does not start a run for an unknown agent", async () => {

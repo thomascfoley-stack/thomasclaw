@@ -43,6 +43,16 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     text: "Add this page to my knowledge: ",
   },
   {
+    name: "brief",
+    hint: "Today's meetings and the mail that needs you",
+    text: "Give me today's brief",
+  },
+  {
+    name: "prep",
+    hint: "Prepare for a meeting",
+    text: "Prepare me for my meeting with ",
+  },
+  {
     name: "summarize",
     hint: "Sum up this chat",
     text: "Summarize this conversation so far",

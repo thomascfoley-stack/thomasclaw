@@ -1,6 +1,8 @@
 "use client";
 
+import { Reorder } from "framer-motion";
 import { Plus, Users, Zap } from "lucide-react";
+import { useRef, useState } from "react";
 import type { RouterOutputs } from "~/clients/trpc";
 import { trpc } from "~/clients/trpc";
 import { Spinner } from "~/components/ui/spinner";
@@ -9,17 +11,21 @@ import { cn } from "~/lib/utils";
 import { NewGroupDialog } from "../new-group-dialog";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentFormDialog } from "./agent-form-dialog";
+import { applyOrder, moveAgent, sortAgents } from "./agent-order";
+import { AgentRosterRow } from "./agent-roster-row";
+import { DeletedAgentsSheet } from "./deleted-agents-sheet";
 import { NeedsYouSheet } from "./needs-you-sheet";
+import { ROSTER_ROW as ROW } from "./roster-row-class";
+import { TeamSheet } from "./team-sheet";
 
 type Conversation =
   RouterOutputs["trustclaw"]["getConversations"]["conversations"][number];
 
-const ROW =
-  "focus-visible:ring-ring/50 flex min-h-12 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2";
-
 interface AgentRosterProps {
   conversations: Conversation[];
   activeId: string | null | undefined;
+  // Deleted agents still inside their restore window.
+  deletedAgents: number;
   isRunning: (conversation: Conversation) => boolean;
   onOpen: (conversationId: string) => void;
   onNavigate?: () => void;
@@ -30,14 +36,19 @@ interface AgentRosterProps {
 export function AgentRoster({
   conversations,
   activeId,
+  deletedAgents,
   isRunning,
   onOpen,
   onNavigate,
 }: AgentRosterProps) {
   const utils = trpc.useUtils();
-  const agents = conversations
-    .filter((c) => c.isAgent)
-    .sort((a, b) => a.title.localeCompare(b.title));
+  // The order being dragged or saved; null follows the server's order.
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+  const dropped = useRef<string[] | null>(null);
+  const orderVersion = useRef(0);
+  const sorted = sortAgents(conversations.filter((c) => c.isAgent));
+  const agents = dragOrder ? applyOrder(sorted, dragOrder) : sorted;
+  const agentIds = agents.map((agent) => agent.id);
   const rooms = conversations.filter((c) => c.memberIds.length > 0);
   const quick = conversations.find((c) => c.isQuick);
   const needsYou = agents.reduce((sum, agent) => sum + agent.openFlags, 0);
@@ -51,78 +62,80 @@ export function AgentRoster({
     },
   });
 
+  const reorder = trpc.trustclaw.reorderAgents.useMutation({
+    onError: trpcToastOnError,
+  });
+
+  const saveOrder = (ids: string[]) => {
+    const version = ++orderVersion.current;
+    setDragOrder(ids);
+    void reorder
+      .mutateAsync({ ids })
+      .then(({ order }) => {
+        utils.trustclaw.getConversations.setData(undefined, (prev) =>
+          prev
+            ? {
+                ...prev,
+                conversations: prev.conversations.map((c) => {
+                  const at = order.indexOf(c.id);
+                  return at < 0 ? c : { ...c, agentOrder: at };
+                }),
+              }
+            : prev,
+        );
+        return utils.trustclaw.getConversations.invalidate();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (orderVersion.current === version) setDragOrder(null);
+      });
+  };
+
   return (
     <div className="space-y-1">
       <NeedsYouSheet count={needsYou} onOpenAgent={onOpen} />
 
-      <p className="text-muted-foreground/70 px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide uppercase">
-        Agents
-      </p>
+      <div className="flex items-center justify-between px-2.5 pt-3 pb-1">
+        <p className="text-muted-foreground/70 text-[11px] font-medium tracking-wide uppercase">
+          Agents
+        </p>
+        {agents.length > 0 && <TeamSheet onOpen={onOpen} />}
+      </div>
       {agents.length === 0 && (
         <p className="text-muted-foreground px-2.5 pb-1 text-xs">
           No agents yet. Create one for each job you want handled: an EA, an
           SDR, a researcher.
         </p>
       )}
-      <ul className="space-y-0.5">
-        {agents.map((agent) => {
-          const active = agent.id === activeId;
-          return (
-            <li key={agent.id}>
-              <button
-                type="button"
-                onClick={() => onOpen(agent.id)}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  ROW,
-                  active ? "bg-primary/15" : "hover:bg-accent/60",
-                )}
-              >
-                <AgentAvatar
-                  color={agent.agentColor}
-                  look={agent.agentShape}
-                  seed={agent.id}
-                  mood={
-                    isRunning(agent)
-                      ? "working"
-                      : agent.openFlags > 0
-                        ? "alert"
-                        : "idle"
-                  }
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline gap-1.5">
-                    <span className="truncate text-sm font-medium">
-                      {agent.title}
-                    </span>
-                    {agent.agentRole && (
-                      <span className="text-muted-foreground shrink-0 truncate text-xs">
-                        {agent.agentRole}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {isRunning(agent)
-                      ? "Working..."
-                      : agent.preview ||
-                        (agent.heartbeat
-                          ? "On the clock, nothing to report"
-                          : "Say hello to get started")}
-                  </span>
-                </span>
-                {isRunning(agent) ? (
-                  <Spinner className="text-primary shrink-0" />
-                ) : agent.openFlags > 0 ? (
-                  <span
-                    className="bg-primary size-2 shrink-0 rounded-full"
-                    aria-label={`${agent.openFlags} waiting on you`}
-                  />
-                ) : null}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <Reorder.Group
+        axis="y"
+        values={agentIds}
+        onReorder={(ids: string[]) => {
+          orderVersion.current += 1;
+          dropped.current = ids;
+          setDragOrder(ids);
+        }}
+        className="space-y-0.5"
+      >
+        {agents.map((agent) => (
+          <AgentRosterRow
+            key={agent.id}
+            agent={agent}
+            active={agent.id === activeId}
+            running={isRunning(agent)}
+            onOpen={onOpen}
+            onMove={(id, step) => {
+              const next = moveAgent(agentIds, id, step);
+              if (next) saveOrder(next);
+            }}
+            onDrop={() => {
+              const ids = dropped.current;
+              dropped.current = null;
+              if (ids) saveOrder(ids);
+            }}
+          />
+        ))}
+      </Reorder.Group>
       <AgentFormDialog
         onSaved={onNavigate}
         trigger={
@@ -137,6 +150,9 @@ export function AgentRoster({
           </button>
         }
       />
+      {deletedAgents > 0 && (
+        <DeletedAgentsSheet count={deletedAgents} onRestored={onNavigate} />
+      )}
 
       {(rooms.length > 0 || agents.length >= 2) && (
         <>

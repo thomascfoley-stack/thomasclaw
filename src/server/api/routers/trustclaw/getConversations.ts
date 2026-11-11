@@ -12,11 +12,13 @@ export const getConversations = protectedProcedure.query(async ({ ctx }) => {
   });
 
   if (!instance) {
-    return { conversations: [], activeConversationId: null };
+    return { conversations: [], activeConversationId: null, deletedAgents: 0 };
   }
 
+  // A deleted agent is hidden everywhere until it is restored; rooms keep
+  // its id in memberIds, so it comes back to them on restore.
   const rows = await db.conversation.findMany({
-    where: { instanceId: instance.id },
+    where: { instanceId: instance.id, deletedAt: null },
     select: {
       id: true,
       title: true,
@@ -32,20 +34,21 @@ export const getConversations = protectedProcedure.query(async ({ ctx }) => {
       agentColor: true,
       agentShape: true,
       agentInstructions: true,
+      agentOrder: true,
       _count: { select: { flags: { where: { resolvedAt: null } } } },
     },
     orderBy: { lastMessageAt: "desc" },
   });
 
-  // Roster rows show the agent's latest line and whether its heartbeat is
-  // on. Agents are few, so this is two small queries, not one per chat.
+  // Roster rows show the agent's latest line and its heartbeat. Agents are
+  // few, so this is two small queries, not one per chat.
   const rosterIds = rows
     .filter((c) => c.isAgent || c.memberIds.length > 0)
     .map((c) => c.id);
-  const [latest, heartbeats] =
+  const [[latest, heartbeats], deletedAgents] = await Promise.all([
     rosterIds.length === 0
-      ? [[], []]
-      : await Promise.all([
+      ? Promise.resolve([[], []] as const)
+      : Promise.all([
           db.message.findMany({
             where: {
               conversationId: { in: rosterIds },
@@ -62,24 +65,35 @@ export const getConversations = protectedProcedure.query(async ({ ctx }) => {
               kind: HEARTBEAT_JOB_KIND,
               conversationId: { in: rosterIds },
             },
-            select: { conversationId: true, enabled: true },
+            select: { conversationId: true, enabled: true, expression: true },
           }),
-        ]);
+        ]),
+    db.conversation.count({
+      where: { instanceId: instance.id, isAgent: true, deletedAt: { not: null } },
+    }),
+  ]);
   const previews = new Map(
     latest.map((m) => [m.conversationId, messagePreview(m.content)]),
   );
   const beating = new Set(
     heartbeats.filter((job) => job.enabled).map((job) => job.conversationId),
   );
+  const schedules = new Map(
+    heartbeats.map((job) => [job.conversationId, job.expression]),
+  );
   const conversations = rows.map(({ _count, ...c }) => ({
     ...c,
     openFlags: _count.flags,
     preview: previews.get(c.id) ?? "",
     heartbeat: beating.has(c.id),
+    // The heartbeat job's cron expression, on or off; null when it never had one.
+    heartbeatExpression: schedules.get(c.id) ?? null,
   }));
 
   return {
     conversations,
     activeConversationId: instance.activeConversationId,
+    // Deleted agents still inside their restore window.
+    deletedAgents,
   };
 });

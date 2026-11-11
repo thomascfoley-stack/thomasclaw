@@ -222,7 +222,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       {hasTextContent && (
         <div
           className={cn(
-            "-m-2 flex items-center gap-1 transition-opacity duration-base",
+            "duration-base -m-2 flex items-center gap-1 transition-opacity",
             // Quiet until you reach for them; the latest reply keeps its
             // actions in view.
             !onRegenerate &&

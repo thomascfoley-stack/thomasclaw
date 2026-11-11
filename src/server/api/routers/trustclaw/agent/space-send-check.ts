@@ -1,8 +1,5 @@
 import type { ToolSet } from "ai";
-import {
-  collectToolSlugs,
-  isAssistantAllowedSlug,
-} from "~/server/assistant/thread/policy";
+import { collectToolSlugs, isReadSlug } from "./tool-slugs";
 
 // The send check (docs/bot-office.md, Spaces): once a run has read a
 // space's shared memory, nothing in that run may send, schedule or save
@@ -24,6 +21,8 @@ const WRITE_TOOLS = new Set([
   "knowledge_ingest",
   "knowledge_add_url",
   "generate_image",
+  // Hands work to another agent, which then acts with its own tools.
+  "delegate_to_agent",
   "radar_propose_action",
   "radar_note",
   "radar_add_competitor",
@@ -37,6 +36,8 @@ const READ_TOOLS = new Set([
   "hydra_search",
   "hydra_relations",
   "office_status",
+  "daily_brief",
+  "sources_status",
   "smoke_break_ideas",
   "space_search",
   "radar_queue",
@@ -54,7 +55,7 @@ export function isWriteTool(name: string): boolean {
   if (READ_TOOLS.has(name)) return false;
   const upper = name.toUpperCase();
   if (upper.endsWith(SEARCH_SUFFIX)) return false;
-  return !isAssistantAllowedSlug(name);
+  return !isReadSlug(name);
 }
 
 export type SpaceSendCheck = {
@@ -98,7 +99,7 @@ export function createSpaceSendCheck(
             execute: async (input: object, options) => {
               if (armed) {
                 const writes = collectToolSlugs(input).filter(
-                  (slug) => !isAssistantAllowedSlug(slug),
+                  (slug) => !isReadSlug(slug),
                 );
                 if (writes.length) return refusal(name, writes);
               }

@@ -30,6 +30,7 @@ export const createConversation = protectedProcedure.mutation(
           kind: "chat",
           title: "New chat",
           activeRunStartedAt: null,
+          deletedAt: null,
           messages: { none: {} },
         },
         select: { id: true, title: true, lastMessageAt: true },

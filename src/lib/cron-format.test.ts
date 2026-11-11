@@ -43,11 +43,52 @@ describe("formatCronExpression", () => {
     it.each([
       "1-5 9 * * *", // range minute
       "0,30 * * * *", // list minute
-      "0 9-17 * * *", // range hour
       "15,45 9 * * 1", // list minute on a weekly job
     ])("returns %s unchanged", (expression) => {
       expect(formatCronExpression(expression)).toBe(expression);
     });
+  });
+
+  describe("hour windows and steps (an agent's heartbeat)", () => {
+    it("renders an hourly window on weekdays", () => {
+      expect(formatCronExpression("0 8-17 * * 1-5")).toBe(
+        "Every hour, 8 AM to 5 PM, weekdays",
+      );
+      expect(formatCronExpression("0 9-17 * * *")).toBe(
+        "Every hour, 9 AM to 5 PM",
+      );
+    });
+
+    it("names the last hour a stepped window actually fires", () => {
+      expect(formatCronExpression("0 8-17/2 * * 1-5")).toBe(
+        "Every 2 hours, 8 AM to 4 PM, weekdays",
+      );
+      expect(formatCronExpression("0 8-17/3 * * 1-5")).toBe(
+        "Every 3 hours, 8 AM to 5 PM, weekdays",
+      );
+    });
+
+    it("reads a window that fires once a day as a plain time", () => {
+      expect(formatCronExpression("0 8-17/12 * * 1-5")).toBe(
+        "Weekdays at 8:00 AM",
+      );
+    });
+
+    it("renders an hour step on some days", () => {
+      expect(formatCronExpression("0 */6 * * 1-5")).toBe(
+        "Every 6 hours, weekdays",
+      );
+      expect(formatCronExpression("0 */4 * * 1")).toBe(
+        "Every 4 hours, on Monday",
+      );
+    });
+
+    it.each(["0 17-8 * * *", "0 8-30 * * *", "0 8-17 * * MON", "0 8-17 1 * *"])(
+      "returns %s unchanged",
+      (expression) => {
+        expect(formatCronExpression(expression)).toBe(expression);
+      },
+    );
   });
 
   describe("unhandled shapes fall back to the raw expression", () => {

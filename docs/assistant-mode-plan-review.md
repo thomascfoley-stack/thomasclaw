@@ -1,5 +1,7 @@
 # Assistant mode plan: independent review
 
+> **Superseded (2026-11-10).** The Assistant page, its restricted thread, WhatsApp and the phone app were removed; Sources, the approved Send and the triage rules were kept and moved. See `docs/assistant-what-remains.md` for what exists now. This document is kept as history, and its paths under `src/server/assistant/` no longer exist.
+
 Review of `docs/assistant-mode-plan.md` (PR #20, branch `docs/assistant-mode-plan`, at `198d046`) against `main` at `bb9c90c`, 2026-10-28. The accepted fixes are applied to the plan in the same PR, so the plan now reads as v3.1. Plan line numbers in this file refer to the plan as reviewed (`198d046`); code citations are at `bb9c90c`.
 
 This file and the plan stay out of the public repository (D35).

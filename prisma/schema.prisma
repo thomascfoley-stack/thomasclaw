@@ -224,8 +224,8 @@ model ComposioClawInstance {
   activeConversationId String?
 
   // Telegram linking
-  // Route linked Telegram messages into the Assistant thread instead of the
-  // plain "Telegram" conversation. Set only through the gated Assistant UI.
+  // Unused since the Assistant thread was folded into the main chat; kept
+  // so removing it needs no migration against live rows.
   assistantTelegram Boolean @default(false)
 
   telegramChatId             String?   @unique
@@ -274,6 +274,14 @@ model ComposioClawInstance {
   // default; the morning email goes to the account's address.
   smokeBreakEnabled Boolean @default(true)
   smokeBreakEmail   Boolean @default(true)
+
+  // The agents' team rituals (src/server/agents/): the weekday morning
+  // standup and the Friday scorecards + instruction proposals. On by
+  // default; the jobs are created the first time the user has an agent.
+  // standupConversationId is the "Standup" room the standup posts into.
+  standupEnabled        Boolean @default(true)
+  agentReviewEnabled    Boolean @default(true)
+  standupConversationId String?
 
   // Assistant inbox sorting: consent to send each brief message's sender,
   // recipients, subject and Gmail snippet to the provider behind this model
@@ -710,6 +718,16 @@ model Conversation {
   agentShape        String?
   // Standing instructions: what this agent is for and how it works.
   agentInstructions String?
+  // Where the user put this agent in the roster. NULL (never placed) sorts
+  // after placed agents, by name.
+  agentOrder        Int?
+
+  // Soft delete, agents only: while set the agent is hidden everywhere and
+  // can't be opened or run. Restorable for 30 days, then purged by the sweep.
+  deletedAt     DateTime?
+  // The jobs (tasks and heartbeat) the delete paused, so a restore turns
+  // back on exactly what was running.
+  deletedJobIds String[]  @default([])
 
   // Last personality used in this session, so a mid-conversation switch can be
   // detected and the new voice forced against the established tone.
@@ -733,12 +751,71 @@ model Conversation {
   updatedAt     DateTime @updatedAt
   lastMessageAt DateTime @default(now())
 
-  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-  messages Message[]
-  flags    AgentFlag[]
+  instance         ComposioClawInstance       @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  messages         Message[]
+  flags            AgentFlag[]
+  scorecards       AgentScorecard[]
+  proposals        AgentInstructionProposal[]
+  profile          AgentProfile?
+  handoffsGiven    AgentHandoff[]             @relation("AgentHandoffFrom")
+  handoffsReceived AgentHandoff[]             @relation("AgentHandoffTo")
 
   @@index([instanceId, lastMessageAt])
+  @@index([deletedAt])
   @@map("composio_claw_conversation")
+}
+
+// Bookkeeping for an agent's profile. The profile text itself lives only in
+// HydraDB (agentprofile_<conversationId>); this row says when it was last
+// written and from which inputs, so it is refreshed when the instructions
+// change and at most daily after the agent worked.
+model AgentProfile {
+  id             String   @id @default(cuid())
+  instanceId     String
+  conversationId String   @unique
+  // Hash of the name, role, instructions and bucket the profile was built
+  // from.
+  inputsHash     String
+  refreshedAt    DateTime
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId])
+  @@map("agent_profile")
+}
+
+// One agent handing work to another (delegate_to_agent): who asked, who took
+// it, the brief, how it went. The receiving agent does the work in its own
+// thread. At most one open handoff per receiving agent (a partial unique
+// index in the migration).
+model AgentHandoff {
+  id                 String    @id @default(cuid())
+  instanceId         String
+  fromConversationId String
+  toConversationId   String
+  title              String
+  brief              String
+  // queued | running | done | failed | stopped
+  status             String    @default("queued")
+  resultSummary      String?
+  error              String?
+  createdAt          DateTime  @default(now())
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  // When the result was posted back into the delegator's thread.
+  reportedAt         DateTime?
+  // Touched by every segment of the run; an open handoff untouched for
+  // HANDOFF_STALE_MS is settled as failed.
+  updatedAt          DateTime  @updatedAt
+
+  from Conversation @relation("AgentHandoffFrom", fields: [fromConversationId], references: [id], onDelete: Cascade)
+  to   Conversation @relation("AgentHandoffTo", fields: [toConversationId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, createdAt])
+  @@index([fromConversationId, createdAt])
+  @@index([toConversationId, createdAt])
+  @@map("agent_handoff")
 }
 
 // Something an agent raised for the user: the "Needs you" inbox. Raised by
@@ -757,6 +834,67 @@ model AgentFlag {
   @@index([instanceId, resolvedAt])
   @@index([conversationId])
   @@map("agent_flag")
+}
+
+// One agent's week (src/server/agents/review/): numbers computed from
+// CronRun, AgentFlag and the agent's thread, plus a short review its own
+// model wrote from them. One row per agent per ISO week in the user's
+// timezone; a re-run recomputes the numbers and keeps the review.
+model AgentScorecard {
+  id             String   @id @default(cuid())
+  instanceId     String
+  conversationId String
+  // "2026-W46"
+  weekKey        String
+  periodStart    DateTime
+  periodEnd      DateTime
+  // ScorecardStats (scorecard.ts)
+  stats          Json
+  // 0-100 from reliability and acceptance; null when there was nothing to score.
+  score          Int?
+  // AgentReview (review-prompt.ts): performance, collaboration, toUser, toAgent.
+  review         Json?
+  reviewError    String?
+  inputTokens    Int      @default(0)
+  outputTokens   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, weekKey])
+  @@index([instanceId, weekKey])
+  @@map("agent_scorecard")
+}
+
+// An edit an agent proposed to its own standing instructions in a weekly
+// review. Applied only when the user accepts it (updateAgent with
+// proposalId); a rejected one stays so the same edit is never proposed
+// again (fingerprint is unique per agent).
+model AgentInstructionProposal {
+  id             String    @id @default(cuid())
+  instanceId     String
+  conversationId String
+  weekKey        String
+  // "add" | "replace" | "remove"
+  kind           String
+  // The exact current text a replace or remove changes.
+  before         String?
+  // The new text an add or replace writes.
+  after          String?
+  reason         String
+  evidence       String
+  fingerprint    String
+  // "pending" | "accepted" | "rejected"
+  status         String    @default("pending")
+  createdAt      DateTime  @default(now())
+  decidedAt      DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, fingerprint])
+  @@index([conversationId, status])
+  @@map("agent_instruction_proposal")
 }
 
 model Personality {
@@ -791,6 +929,10 @@ model Message {
   cacheReadTokens  Int?
   cacheWriteTokens Int?
 
+  // An assistant reply the user asked for again (regenerate): the reply it
+  // replaced is deleted, so this is what the weekly scorecard counts.
+  regenerated Boolean @default(false)
+
   createdAt    DateTime             @default(now())
   instance     ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   conversation Conversation?        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -821,8 +963,10 @@ model CronJob {
   instanceId String
   // "agent" (a prompt the agent runs in "Scheduled tasks"),
   // "assistant_brief" (the daily brief, run in the Assistant thread),
-  // "office_smoke_break" (the owner's nightly free time) or
-  // "office_space_smoke_break" (a space's, on the space owner's instance).
+  // "office_smoke_break" (the owner's nightly free time),
+  // "office_space_smoke_break" (a space's, on the space owner's instance),
+  // "agent_standup" (the agents' weekday standup) or "agent_weekly_review"
+  // (Friday scorecards and instruction proposals).
   kind       String    @default("agent")
   // The space a space smoke break belongs to (docs/bot-office.md, Spaces).
   spaceId    String?
@@ -845,6 +989,9 @@ model CronJob {
   // the job is disabled and the user notified, so a broken schedule can't
   // fail silently every night forever.
   consecutiveFailures Int @default(0)
+  // Automatic retries already spent on the current failure of an agent's
+  // job (server/cron/retry.ts). Back to 0 on success and once they run out.
+  retryAttempt        Int @default(0)
 
   // QStash one-shot message id for the next scheduled fire (push scheduling).
   // Cancelled when the job is disabled or deleted. Null when QStash is off.
@@ -867,7 +1014,7 @@ model CronRun {
   jobId      String
   instanceId String
   status     String // "running" | "succeeded" | "failed"
-  trigger    String    @default("schedule") // "schedule" | "manual"
+  trigger    String    @default("schedule") // "schedule" | "manual" | "retry"
   startedAt  DateTime  @default(now())
   finishedAt DateTime?
   error      String?
