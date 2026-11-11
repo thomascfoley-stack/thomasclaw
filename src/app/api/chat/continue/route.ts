@@ -74,8 +74,9 @@ export async function POST(request: Request) {
   const { conversationId, instanceId, segment } = body.data;
   const previousClaimedAt = new Date(body.data.claimedAt);
 
+  // Deleting an agent ends its long run at the next segment.
   const owned = await db.conversation.findFirst({
-    where: { id: conversationId, instanceId },
+    where: { id: conversationId, instanceId, deletedAt: null },
     select: { id: true, kind: true, instance: { select: { userId: true } } },
   });
   if (!owned) {

@@ -39,6 +39,7 @@ vi.mock("~/components/core/toast-notifications", () => ({
 vi.mock("./needs-you-sheet", () => ({ NeedsYouSheet: () => null }));
 vi.mock("./agent-form-dialog", () => ({ AgentFormDialog: () => null }));
 vi.mock("../new-group-dialog", () => ({ NewGroupDialog: () => null }));
+vi.mock("./deleted-agents-sheet", () => ({ DeletedAgentsSheet: () => null }));
 
 function agent(
   id: string,
@@ -64,6 +65,7 @@ function agent(
     openFlags: 0,
     preview: "",
     heartbeat: false,
+    heartbeatExpression: null,
   };
 }
 
@@ -80,6 +82,7 @@ function renderRoster(conversations: Conversation[]) {
     <AgentRoster
       conversations={conversations}
       activeId={null}
+      deletedAgents={0}
       isRunning={() => false}
       onOpen={onOpen}
     />,

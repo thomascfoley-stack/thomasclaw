@@ -16,8 +16,9 @@ const client = {
 const base = {
   instanceId: "inst_1",
   conversationId: "c1",
+  schedule: { everyHours: 1, workHours: true },
   timezone: "America/Los_Angeles",
-};
+} as const;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -48,7 +49,7 @@ describe("setAgentHeartbeat", () => {
     findFirst.mockResolvedValue({
       id: "hb",
       expression: "0 8-17 * * 1-5",
-      timezone: "UTC",
+      timezone: "America/Los_Angeles",
       enabled: true,
     });
     expect(
@@ -69,6 +70,61 @@ describe("setAgentHeartbeat", () => {
     expect(update.mock.calls[0]?.[0]).toMatchObject({
       where: { id: "hb" },
       data: { enabled: false, nextRunAt: null },
+    });
+  });
+
+  it("rewrites an existing heartbeat's expression, timezone and next run", async () => {
+    findFirst.mockResolvedValue({
+      id: "hb",
+      expression: "0 8-17 * * 1-5",
+      timezone: "UTC",
+      enabled: true,
+    });
+    update.mockResolvedValue({ id: "hb", enabled: true, nextRunAt: new Date() });
+    const job = await setAgentHeartbeat(client, {
+      ...base,
+      enabled: true,
+      schedule: { everyHours: 6, workHours: false },
+    });
+    expect(job).not.toBeNull();
+    const data = (
+      update.mock.calls[0]?.[0] as {
+        data: { expression: string; timezone: string; nextRunAt: Date };
+      }
+    ).data;
+    expect(data).toMatchObject({
+      expression: "0 */6 * * *",
+      timezone: "America/Los_Angeles",
+      enabled: true,
+    });
+    expect(data.nextRunAt).toBeInstanceOf(Date);
+    // Still on: the failure streak and lock are left alone.
+    expect(data).not.toHaveProperty("consecutiveFailures");
+    expect(data).not.toHaveProperty("lockedBy");
+  });
+
+  it("creates the job with the chosen schedule", async () => {
+    findFirst.mockResolvedValue(null);
+    await setAgentHeartbeat(client, {
+      ...base,
+      enabled: true,
+      schedule: { everyHours: 3, workHours: true },
+    });
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      data: { expression: "0 8-17/3 * * 1-5" },
+    });
+  });
+
+  it("turning it back on clears the failure streak and pending retries", async () => {
+    findFirst.mockResolvedValue({
+      id: "hb",
+      expression: "0 8-17 * * 1-5",
+      timezone: "America/Los_Angeles",
+      enabled: false,
+    });
+    await setAgentHeartbeat(client, { ...base, enabled: true });
+    expect(update.mock.calls[0]?.[0]).toMatchObject({
+      data: { enabled: true, consecutiveFailures: 0, retryAttempt: 0 },
     });
   });
 });

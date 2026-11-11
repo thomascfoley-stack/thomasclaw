@@ -148,6 +148,8 @@ export function officeAgentWhere(instanceId: string) {
     isAgent: true,
     isQuick: false,
     memberIds: { isEmpty: true },
+    // A deleted agent leaves the floor until it is restored.
+    deletedAt: null,
   } satisfies Prisma.ConversationWhereInput;
 }
 
