@@ -16,6 +16,7 @@ import { AgentsCard } from "./agents-card";
 import { BotDetail } from "./bot-detail";
 import { LatestActivity } from "./latest-activity";
 import { OfficeFilters } from "./office-filters";
+import { OfficeShell } from "./office-shell";
 import { OfficeStats } from "./office-stats";
 import { OfficeWorld } from "./office-world";
 import { FreeTimeButton } from "./free-time-button";
@@ -35,6 +36,8 @@ import {
 const SEEN_KEY = "office:inbox-seen";
 
 const FREE_TIME_HOURS = { from: 4, until: 6 };
+// The map keeps this much clear at the top for the header floating on it.
+const HEADER_INSET = 100;
 
 export function OfficeScene({
   data,
@@ -44,7 +47,7 @@ export function OfficeScene({
   // Sample data for a page that renders the scene without tRPC.
   smokeBreaksPreview?: SmokeBreaksData;
 }) {
-  // Below lg the side column sits under the map, so a bot opens in a sheet.
+  // Below lg the panel sits under the map, so a bot opens in a sheet.
   const inSheet = useBelowLg();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [team, setTeam] = useState("all");
@@ -159,28 +162,41 @@ export function OfficeScene({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-3 md:p-5">
+    <>
       <title>
         {waitingCount ? `(${waitingCount}) Bot Office` : "Bot Office"}
       </title>
-      {!smokeBreaksPreview && <SpaceSwitcher current={null} />}
-      <OfficeStats
-        data={data}
-        nowMs={nowMs}
-        status={status}
-        onStatus={setStatus}
-      />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-        <div className="min-w-0">
-          {bots.length === 0 && (
-            <p className="text-muted-foreground mb-2 text-sm">
-              Nobody is in the office yet. Make an{" "}
-              <Link href="/dashboard" className="underline">
-                agent
-              </Link>
-              , add a scheduled task, or connect Grok Bot.
-            </p>
-          )}
+      <OfficeShell
+        badge={waitingCount}
+        openFor={inSheet ? null : selectedId}
+        header={
+          <>
+            {!smokeBreaksPreview && <SpaceSwitcher current={null} />}
+            <OfficeStats
+              data={data}
+              nowMs={nowMs}
+              status={status}
+              onStatus={setStatus}
+            />
+            <OfficeFilters
+              bots={bots}
+              teams={teams}
+              team={team}
+              status={status}
+              onTeam={setTeam}
+            />
+            {bots.length === 0 && (
+              <p className="bg-card/95 text-muted-foreground rounded-xl border px-3 py-2 text-sm shadow-lg backdrop-blur">
+                Nobody is in the office yet. Make an{" "}
+                <Link href="/dashboard" className="underline">
+                  agent
+                </Link>
+                , add a scheduled task, or connect Grok Bot.
+              </p>
+            )}
+          </>
+        }
+        map={
           <OfficeWorld
             bots={bots}
             places={places}
@@ -189,6 +205,7 @@ export function OfficeScene({
             onDeselect={() => setSelectedId(null)}
             isHidden={isHidden}
             onPlaces={setPlaces}
+            insetTop={inSheet ? 0 : HEADER_INSET}
             freeTime={freeTime}
             plaques={plaques}
             freshIds={freshWaitingIds(bots, seenAt)}
@@ -206,61 +223,53 @@ export function OfficeScene({
                 <FreeTimeButton live={liveNight !== null} />
               )
             }
-            toolbarStart={
-              <OfficeFilters
-                bots={bots}
-                teams={teams}
-                team={team}
-                status={status}
-                onTeam={setTeam}
-              />
-            }
           />
-        </div>
-
-        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          {!inSheet && selected && (
-            <Card ref={detailRef} className="py-4" aria-label="Selected bot">
-              <CardContent className="px-4">
-                <BotDetail
-                  bot={selected}
-                  place={placeOf(selected.id)}
-                  nowMs={nowMs}
-                  feedName={feedName}
-                  hiddenByFilter={isHidden(selected)}
-                  onClose={() => setSelectedId(null)}
-                  seatedIn={seatedIn(selected.id)}
-                />
-              </CardContent>
-            </Card>
-          )}
-          <WaitingInbox
-            bots={bots}
-            nowMs={nowMs}
-            seenAt={seenAt}
-            feedName={feedName}
-            selectedId={selectedId}
-            onSelect={select}
-          />
-          <SmokeBreakCard
-            data={smokeBreaks}
-            isLoading={smokeQuery.isLoading}
-            error={smokeQuery.error?.message ?? null}
-            nowMs={nowMs}
-            replaying={replayNight !== null}
-            onReplay={(night) => setReplayId(night.id)}
-            onStopReplay={() => setReplayId(null)}
-            preview={!!smokeBreaksPreview}
-          />
-          <LatestActivity
-            bots={bots}
-            nowMs={nowMs}
-            selectedId={selectedId}
-            onSelect={select}
-          />
-          <AgentsCard nowMs={nowMs} />
-        </aside>
-      </div>
+        }
+        panel={
+          <>
+            {!inSheet && selected && (
+              <Card ref={detailRef} className="py-4" aria-label="Selected bot">
+                <CardContent className="px-4">
+                  <BotDetail
+                    bot={selected}
+                    place={placeOf(selected.id)}
+                    nowMs={nowMs}
+                    feedName={feedName}
+                    hiddenByFilter={isHidden(selected)}
+                    onClose={() => setSelectedId(null)}
+                    seatedIn={seatedIn(selected.id)}
+                  />
+                </CardContent>
+              </Card>
+            )}
+            <WaitingInbox
+              bots={bots}
+              nowMs={nowMs}
+              seenAt={seenAt}
+              feedName={feedName}
+              selectedId={selectedId}
+              onSelect={select}
+            />
+            <SmokeBreakCard
+              data={smokeBreaks}
+              isLoading={smokeQuery.isLoading}
+              error={smokeQuery.error?.message ?? null}
+              nowMs={nowMs}
+              replaying={replayNight !== null}
+              onReplay={(night) => setReplayId(night.id)}
+              onStopReplay={() => setReplayId(null)}
+              preview={!!smokeBreaksPreview}
+            />
+            <LatestActivity
+              bots={bots}
+              nowMs={nowMs}
+              selectedId={selectedId}
+              onSelect={select}
+            />
+            <AgentsCard nowMs={nowMs} />
+          </>
+        }
+      />
 
       {inSheet && (
         <Sheet
@@ -290,6 +299,6 @@ export function OfficeScene({
           </SheetContent>
         </Sheet>
       )}
-    </div>
+    </>
   );
 }

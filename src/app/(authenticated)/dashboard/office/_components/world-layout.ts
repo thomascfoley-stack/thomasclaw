@@ -1,13 +1,23 @@
 import { roomTheme } from "./office-model";
+import { CELL_FENCE, CELL_FLOOR, CELL_WALL, TILE } from "./world-cells";
+import { decorate } from "./world-decor";
+import { GROUNDS, withGrounds } from "./world-grounds";
 
 // The office as a top-down tile map, Gather style: a lobby, one carpeted
 // room per team, and the kitchen, lounge, bathroom and nap room, packed
 // into rows of a wide building with a hallway down the left and corridors
-// between the rows, and a backyard with a tennis court below. The width is
-// chosen so the whole office fits a wide frame. Built from the team list
+// between the rows, and a backyard with a tennis court below, all of it set
+// in grounds with trees and a path around it. The width is chosen so the
+// whole office fits the frame it is shown in. Built from the team list
 // alone, so it only changes when a team or a bot comes or goes.
 
-export const TILE = 16;
+export {
+  CELL_FENCE,
+  CELL_FLOOR,
+  CELL_OUT,
+  CELL_WALL,
+  TILE,
+} from "./world-cells";
 
 export type Pt = { x: number; y: number };
 export type Dir = "down" | "up" | "left" | "right";
@@ -20,7 +30,8 @@ export type FloorStyle =
   | "bath"
   | "nap"
   | "grass"
-  | "court";
+  | "court"
+  | "path";
 export type RoomKind =
   | "team"
   | "hall"
@@ -70,7 +81,26 @@ export type FurnitureKind =
   | "dumpster"
   | "butts"
   | "cabinet"
-  | "rack";
+  | "rack"
+  | "bush"
+  | "rock"
+  | "lamp"
+  | "painting"
+  | "board"
+  | "clock"
+  | "armchair"
+  | "sidetable"
+  | "shelf"
+  | "printer"
+  | "vending"
+  | "microwave"
+  | "bin"
+  | "lamppost"
+  | "pond"
+  | "picnic"
+  | "planter"
+  | "runner"
+  | "gametable";
 
 export type Furniture = {
   kind: FurnitureKind;
@@ -80,6 +110,8 @@ export type Furniture = {
   h: number;
   solid: boolean;
   accent?: string;
+  // Which of a kind's looks to draw (a painting's picture, a chair's side).
+  variant?: number;
 };
 
 export type SpotPose = "sit" | "stand" | "sleep" | "tennis" | "smoke";
@@ -115,13 +147,11 @@ export type TeamGroup = {
   members: Member[];
 };
 
-export const CELL_WALL = 1;
-export const CELL_FLOOR = 2;
-export const CELL_FENCE = 3;
-
 export type World = {
   cols: number;
   rows: number;
+  // The building itself, without the yard and the grounds around it.
+  building: { x: number; y: number; w: number; h: number };
   cell: Uint8Array;
   floor: (FloorStyle | null)[];
   roomOf: Int16Array;
@@ -383,7 +413,7 @@ function pack(plans: Plan[], cols: number): Packed {
   return { cols, rows: placedRows, waste };
 }
 
-function choosePacking(plans: Plan[]): Packed {
+function choosePacking(plans: Plan[], targetAspect: number): Packed {
   const widest = Math.max(...plans.map((p) => p.w));
   const minCols = Math.max(40, widest + ROOM_X0 + 1);
   let best: { packed: Packed; score: number } | null = null;
@@ -393,15 +423,22 @@ function choosePacking(plans: Plan[]): Packed {
       2 +
       packed.rows.reduce((n, r) => n + (r[0]?.h ?? 0) + 1 + CORRIDOR_H + 1, 0) +
       YARD_H;
-    const aspect = cols / rowsTall;
+    const aspect =
+      (cols + GROUNDS.left + GROUNDS.right) /
+      (rowsTall + GROUNDS.top + GROUNDS.bottom);
     const score =
-      Math.abs(aspect - TARGET_ASPECT) + (6 * packed.waste) / (cols * rowsTall);
+      Math.abs(aspect - targetAspect) + (6 * packed.waste) / (cols * rowsTall);
     if (!best || score < best.score) best = { packed, score };
   }
   return best!.packed;
 }
 
-export function buildWorld(groups: TeamGroup[]): World {
+// `aspect` is the shape of the frame the map is shown in (width over
+// height): the rooms are packed into the building closest to it.
+export function buildWorld(
+  groups: TeamGroup[],
+  aspect: number = TARGET_ASPECT,
+): World {
   const agents = groups.reduce(
     (n, g) => n + g.members.filter((m) => m.kind === "desk").length,
     0,
@@ -415,7 +452,7 @@ export function buildWorld(groups: TeamGroup[]): World {
     shared("nap", "Nap room", wantBeds * 2 + 1),
     shared("bath", "Bathroom", 6),
   ];
-  const packed = choosePacking(plans);
+  const packed = choosePacking(plans, aspect);
   const cols = packed.cols;
 
   let y = 1;
@@ -474,10 +511,12 @@ export function buildWorld(groups: TeamGroup[]): World {
     }
     return index;
   };
+  const doors: Pt[] = [];
   const door = (cx: number, cy: number, style: FloorStyle, width = 2) => {
     for (let i = 0; i < width; i++) {
       cell[at(cx + i, cy)] = CELL_FLOOR;
       floor[at(cx + i, cy)] = style;
+      doors.push({ x: cx + i, y: cy });
     }
   };
   const put = (f: Furniture) => furniture.push(f);
@@ -821,7 +860,7 @@ export function buildWorld(groups: TeamGroup[]): World {
     [12, 1],
     [14, 6],
     [17, 2],
-    [court.x - 4, 4],
+    [court.x - 4, 5],
   ];
   for (const [fx, fy] of flowerAt) {
     if (fx > 10 && fx < court.x - 1) {
@@ -878,9 +917,10 @@ export function buildWorld(groups: TeamGroup[]): World {
     }
   }
 
-  return {
+  const world: World = {
     cols,
     rows,
+    building: { x: 0, y: 0, w: cols, h: yardTop },
     cell,
     floor,
     roomOf,
@@ -891,6 +931,8 @@ export function buildWorld(groups: TeamGroup[]): World {
     spots,
     spawn: spawn ?? spot("spawn", ROOM_X0 + 2, 2, "up", "stand"),
   };
+  decorate(world, doors);
+  return withGrounds(world);
 }
 
 export function walkableAt(world: World, x: number, y: number): boolean {

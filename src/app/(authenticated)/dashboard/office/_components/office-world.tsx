@@ -28,7 +28,7 @@ import {
 import { ReplayBar, type ReplayView } from "./replay-bar";
 import { StatusDot } from "./status-dot";
 import { renderWorld, type ReplayLine } from "./world-render";
-import { drawStaticWorld } from "./world-tiles";
+import { drawLawn, drawStaticWorld } from "./world-tiles";
 import {
   buildWorld,
   groupsOfKey,
@@ -65,6 +65,17 @@ const TIP_H = 132;
 const ZOOM_GAP_MS = 160;
 const IDLE_FRAME_MS = 66;
 const STILL_FRAME_MS = 500;
+const LAWN_TILES = 8;
+// Room left clear under the floating controls at the foot of the map.
+const INSET_BOTTOM = 60;
+// The shapes a building can be packed to, by the frame it is shown in.
+const ASPECTS = [1.25, 1.7, 2.3] as const;
+
+function aspectFor(w: number, h: number): number {
+  if (!w || h <= 0 || w < 640) return ASPECTS[1];
+  const ratio = w / h;
+  return ratio < 1.45 ? ASPECTS[0] : ratio < 2 ? ASPECTS[1] : ASPECTS[2];
+}
 
 function uiFont(): string {
   const value = getComputedStyle(document.documentElement)
@@ -93,7 +104,8 @@ function touchSpan(touches: TouchList) {
 // avatar in its team's room or out on a break (the user's own agents as
 // their owls), scheduled tasks are file cabinets, sources are data racks,
 // and "You" can walk up to anything.
-// The whole office fits the frame; zoom in to walk around.
+// The map fills whatever frame it is given, with its controls floating over
+// it; the whole office fits the frame, zoom in to walk around.
 export function OfficeWorld({
   bots,
   places,
@@ -102,8 +114,8 @@ export function OfficeWorld({
   onDeselect,
   isHidden,
   onPlaces,
-  toolbarStart,
   toolbarEnd,
+  insetTop = 0,
   freeTime,
   replay,
   onStopReplay,
@@ -118,8 +130,9 @@ export function OfficeWorld({
   onDeselect?: () => void;
   isHidden: (bot: OfficeBot) => boolean;
   onPlaces: (places: Map<string, Place>) => void;
-  toolbarStart?: ReactNode;
   toolbarEnd?: ReactNode;
+  // Height kept clear at the top for a header floating over the map.
+  insetTop?: number;
   // 4 to 6 AM, a night running now, or a replay: idle bots are out back.
   freeTime: boolean;
   // Lines to play over the speakers; live plays the newest as they land.
@@ -135,6 +148,7 @@ export function OfficeWorld({
   const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const groundRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const view = useRef<{
     s: number;
@@ -154,7 +168,7 @@ export function OfficeWorld({
   const gesture = useRef({ carried: 0, zoomedAt: 0, pinch: 0, pinchedAt: 0 });
   const prevSim = useRef<WorldSim | null>(null);
   const lastTeam = useRef(focusTeam);
-  const [frame, setFrame] = useState({ w: 0, h: 0, max: 0 });
+  const [frame, setFrame] = useState({ w: 0, h: 0 });
   const [zoomIndex, setZoomIndex] = useState(0);
   const [font, setFont] = useState("system-ui, sans-serif");
   const [night, setNight] = useState(false);
@@ -176,7 +190,12 @@ export function OfficeWorld({
   });
 
   const layoutKey = layoutKeyOf(groupBots(bots));
-  const world = useMemo(() => buildWorld(groupsOfKey(layoutKey)), [layoutKey]);
+  const roomH = Math.max(0, frame.h - insetTop - INSET_BOTTOM);
+  const aspect = aspectFor(frame.w, roomH);
+  const world = useMemo(
+    () => buildWorld(groupsOfKey(layoutKey), aspect),
+    [layoutKey, aspect],
+  );
   // A rebuilt map keeps "You" and every bot where they were standing.
   const sim = useMemo(() => {
     const next = new WorldSim(world);
@@ -189,7 +208,7 @@ export function OfficeWorld({
   const fitScale = frame.w
     ? frame.w < 640
       ? Math.max(frame.w / mapW, PHONE_MIN_SCALE)
-      : Math.min(frame.w / mapW, frame.h / mapH)
+      : Math.min(frame.w / mapW, roomH / mapH)
     : 0;
   const zoom = ZOOMS[zoomIndex] ?? 1;
   const cssScale = fitScale * zoom;
@@ -229,9 +248,10 @@ export function OfficeWorld({
     const scroller = scrollRef.current;
     const v = view.current;
     if (!scroller || !v) return;
+    const canvas = canvasRef.current;
     scroller.scrollTo({
-      left: x * v.css - scroller.clientWidth / 2,
-      top: y * v.css - scroller.clientHeight / 2,
+      left: (canvas?.offsetLeft ?? 0) + x * v.css - scroller.clientWidth / 2,
+      top: (canvas?.offsetTop ?? 0) + y * v.css - scroller.clientHeight / 2,
       behavior: smooth && !prefersReducedMotion() ? "smooth" : "auto",
     });
   }, []);
@@ -277,26 +297,16 @@ export function OfficeWorld({
     return () => window.clearInterval(id);
   }, []);
 
-  // The frame is as tall as the window allows, or shorter when the map
-  // fits its width first, so no dead band shows under the office.
+  // The frame is whatever its parent gives it.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const measure = () => {
-      const max = Math.max(460, Math.min(880, window.innerHeight - 330));
-      const w = el.clientWidth;
-      const fitH = w >= 640 ? Math.min(max, (w / mapW) * mapH) : 0;
-      setFrame({ w, h: fitH || max, max });
-    };
+    const measure = () => setFrame({ w: el.clientWidth, h: el.clientHeight });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [mapW, mapH]);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -319,6 +329,16 @@ export function OfficeWorld({
     ctx.imageSmoothingEnabled = false;
     drawStaticWorld(ctx, world, s, night);
     view.current = { s, dpr, css: cssScale, layer };
+    // The lawn carries on past the edge of the map, to the frame's own.
+    const ground = groundRef.current;
+    const lawn = document.createElement("canvas");
+    lawn.width = lawn.height = Math.round(LAWN_TILES * TILE * s);
+    const lawnCtx = lawn.getContext("2d");
+    if (ground && lawnCtx) {
+      drawLawn(lawnCtx, LAWN_TILES, s, night);
+      ground.style.backgroundImage = `url(${lawn.toDataURL()})`;
+      ground.style.backgroundSize = `${LAWN_TILES * TILE * cssScale}px`;
+    }
     const scroller = scrollRef.current;
     if (!scroller) return;
     // A zoom keeps the point under the cursor (or the middle of the frame)
@@ -326,8 +346,9 @@ export function OfficeWorld({
     const anchor = zoomAnchor.current;
     zoomAnchor.current = null;
     if (anchor) {
-      scroller.scrollLeft = anchor.wx * cssScale - anchor.vx;
-      scroller.scrollTop = anchor.wy * cssScale - anchor.vy;
+      scroller.scrollLeft =
+        canvas.offsetLeft + anchor.wx * cssScale - anchor.vx;
+      scroller.scrollTop = canvas.offsetTop + anchor.wy * cssScale - anchor.vy;
       return;
     }
     // A frame the map overflows opens on "You" in the lobby.
@@ -459,8 +480,8 @@ export function OfficeWorld({
         if (!player.path.length || drag.current) return;
         const scroller = scrollRef.current;
         if (!scroller) return;
-        const px = player.x * v.css;
-        const py = player.y * v.css;
+        const px = canvas.offsetLeft + player.x * v.css;
+        const py = canvas.offsetTop + player.y * v.css;
         if (scroller.scrollWidth > scroller.clientWidth) {
           if (px < scroller.scrollLeft + EDGE) scroller.scrollLeft = px - EDGE;
           else if (px > scroller.scrollLeft + scroller.clientWidth - EDGE) {
@@ -484,8 +505,9 @@ export function OfficeWorld({
     const scroller = scrollRef.current;
     const v = view.current;
     if (!target || !scroller || !v) return;
-    const px = target.x * v.css;
-    const py = target.y * v.css;
+    const canvas = canvasRef.current;
+    const px = (canvas?.offsetLeft ?? 0) + target.x * v.css;
+    const py = (canvas?.offsetTop ?? 0) + target.y * v.css;
     const offX =
       scroller.scrollWidth > scroller.clientWidth &&
       (px < scroller.scrollLeft ||
@@ -613,114 +635,23 @@ export function OfficeWorld({
   const tipBot = tipId ? latest.current.bots.get(tipId) : undefined;
 
   return (
-    <div className="bg-card flex flex-col overflow-hidden rounded-2xl border">
-      <div className="flex flex-wrap items-center gap-2 border-b py-2 pr-2 pl-3">
-        <div className="min-w-0 basis-full md:flex-1 md:basis-0">
-          {toolbarStart}
-        </div>
-        <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-1 md:w-auto md:flex-nowrap md:justify-end">
-          <div className="flex items-center gap-1">
-            {toolbarEnd}
-            <FindBot bots={bots} onPick={findBot} />
-            <OfficeLegend onShowTips={() => setHint(true)} />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-10 gap-1.5 px-2.5 md:h-8 md:px-2"
-              aria-label="Find me on the map"
-              onClick={() => centerOn(sim.player.x, sim.player.y, true)}
-            >
-              <Crosshair className="size-4" />
-              <span className="hidden sm:inline">Find me</span>
-            </Button>
-          </div>
-          <div className="bg-muted flex shrink-0 items-center rounded-lg p-0.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-10 md:size-7"
-              aria-label="Zoom out"
-              disabled={zoomIndex === 0}
-              onClick={() => zoomTo(zoomIndex - 1)}
-            >
-              <Minus className="size-4" />
-            </Button>
-            <span className="w-9 text-center text-xs tabular-nums">
-              {zoomed ? `${zoom}×` : "Fit"}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-10 md:size-7"
-              aria-label="Zoom in"
-              disabled={zoomIndex === ZOOMS.length - 1}
-              onClick={() => zoomTo(zoomIndex + 1)}
-            >
-              <Plus className="size-4" />
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {hint && (
-        <div className="bg-primary/10 flex items-start gap-3 border-b px-3 py-2 text-xs">
-          <ul className="text-muted-foreground min-w-0 flex-1 list-disc space-y-0.5 pl-4">
-            <li>
-              <span className="text-foreground font-medium">
-                Walk up to anyone and they tell you what they&apos;re on.
-              </span>{" "}
-              {isMobile
-                ? "Tap the floor to walk, tap a bot to open it, pinch to zoom."
-                : "Click the map, then arrow keys or WASD to walk. Enter opens whoever is next to you, Esc closes them."}
-            </li>
-            <li className="hidden md:list-item">
-              Find jumps straight to a bot, and a room chip pans to that room.
-            </li>
-            <li className="hidden md:list-item">
-              The status tiles above filter the floor. Anything a bot needs from
-              you lands in Waiting on you, and that bot pulses blue here.
-            </li>
-          </ul>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-10 shrink-0 px-2.5 md:h-7 md:px-2"
-            onClick={dismissHint}
-          >
-            Got it
-          </Button>
-        </div>
-      )}
-      {replayView && (
-        <ReplayBar
-          view={replayView}
-          onStop={onStopReplay}
-          onAgain={() => {
-            const r = replayRef.current;
-            if (!r) return;
-            r.startedAt = performance.now();
-            const smoke = world.spots.smoke[0];
-            if (smoke) centerOn(smoke.px.x, smoke.px.y, true);
-          }}
-        />
-      )}
+    <div
+      className="relative h-full w-full overflow-hidden"
+      style={{ background: night ? "#35634a" : "#58a548" }}
+    >
       <div
         ref={scrollRef}
-        className="relative overflow-auto md:overscroll-contain"
-        style={{
-          background: night ? "#2a2444" : "#4d4570",
-          height: isMobile
-            ? zoomed || !cssScale
-              ? "62dvh"
-              : `min(62dvh, ${Math.ceil(mapH * cssScale)}px)`
-            : zoomed
-              ? frame.max || undefined
-              : frame.h || undefined,
-        }}
+        className="absolute inset-0 overflow-auto [scrollbar-width:none] md:overscroll-contain [&::-webkit-scrollbar]:hidden"
       >
         <div
-          className="flex min-h-full min-w-full"
-          style={{ alignItems: "safe center", justifyContent: "safe center" }}
+          ref={groundRef}
+          className="flex min-h-full min-w-full [image-rendering:pixelated]"
+          style={{
+            alignItems: "safe center",
+            justifyContent: "safe center",
+            paddingTop: insetTop,
+            paddingBottom: INSET_BOTTOM,
+          }}
         >
           <canvas
             ref={canvasRef}
@@ -847,7 +778,93 @@ export function OfficeWorld({
         )}
       </div>
 
-      <ul className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-1.5 focus-within:border-t focus-within:p-2">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 p-2 md:p-3">
+        {hint && (
+          <div className="bg-card/95 pointer-events-auto flex w-full max-w-xl items-start gap-3 rounded-xl border px-3 py-2.5 text-xs shadow-lg backdrop-blur">
+            <ul className="text-muted-foreground min-w-0 flex-1 list-disc space-y-0.5 pl-4">
+              <li>
+                <span className="text-foreground font-medium">
+                  Walk up to anyone and they tell you what they&apos;re on.
+                </span>{" "}
+                {isMobile
+                  ? "Tap the floor to walk, tap a bot to open it, pinch to zoom."
+                  : "Click the map, then arrow keys or WASD to walk. Enter opens whoever is next to you, Esc closes them."}
+              </li>
+              <li className="hidden md:list-item">
+                Find jumps straight to a bot, and a room chip pans to that room.
+              </li>
+              <li className="hidden md:list-item">
+                The status chips filter the floor. Anything a bot needs from you
+                lands in Waiting on you, and that bot pulses blue here.
+              </li>
+            </ul>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-10 shrink-0 px-2.5 md:h-7 md:px-2"
+              onClick={dismissHint}
+            >
+              Got it
+            </Button>
+          </div>
+        )}
+        {replayView && (
+          <ReplayBar
+            view={replayView}
+            onStop={onStopReplay}
+            onAgain={() => {
+              const r = replayRef.current;
+              if (!r) return;
+              r.startedAt = performance.now();
+              const smoke = world.spots.smoke[0];
+              if (smoke) centerOn(smoke.px.x, smoke.px.y, true);
+            }}
+          />
+        )}
+        <div className="bg-card/95 pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border p-1 shadow-lg backdrop-blur [scrollbar-width:none]">
+          {toolbarEnd}
+          <FindBot bots={bots} onPick={findBot} />
+          <OfficeLegend onShowTips={() => setHint(true)} />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-10 gap-1.5 px-2.5 md:h-8 md:px-2"
+            aria-label="Find me on the map"
+            onClick={() => centerOn(sim.player.x, sim.player.y, true)}
+          >
+            <Crosshair className="size-4" />
+            <span className="hidden sm:inline">Find me</span>
+          </Button>
+        </div>
+      </div>
+
+      <div className="bg-card/95 absolute top-1/2 right-2 z-20 flex -translate-y-1/2 flex-col items-center rounded-xl border p-0.5 shadow-lg backdrop-blur md:right-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-10 md:size-8"
+          aria-label="Zoom in"
+          disabled={zoomIndex === ZOOMS.length - 1}
+          onClick={() => zoomTo(zoomIndex + 1)}
+        >
+          <Plus className="size-4" />
+        </Button>
+        <span className="py-0.5 text-center text-[11px] tabular-nums">
+          {zoomed ? `${zoom}×` : "Fit"}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-10 md:size-8"
+          aria-label="Zoom out"
+          disabled={zoomIndex === 0}
+          onClick={() => zoomTo(zoomIndex - 1)}
+        >
+          <Minus className="size-4" />
+        </Button>
+      </div>
+
+      <ul className="bg-card sr-only focus-within:not-sr-only focus-within:absolute focus-within:inset-x-0 focus-within:bottom-0 focus-within:z-30 focus-within:flex focus-within:flex-wrap focus-within:gap-1.5 focus-within:border-t focus-within:p-2">
         {bots.map((bot) => (
           <li key={bot.id}>
             <button
