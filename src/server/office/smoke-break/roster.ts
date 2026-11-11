@@ -1,12 +1,14 @@
-import { OFFICE_TEAMS } from "../app-bots";
+import { agentBotId, houseModelsStay, OFFICE_TEAMS } from "../app-bots";
 import type { OfficeBot } from "../office-bot.schema";
 import type { SmokeBreakParticipant } from "./schema";
 
-// Who comes out to the dumpster tonight: the house models as themselves
-// (DeepSeek and Kimi, Claude when the user has a key), plus up to six of
-// the office's own agents, voiced by the house models and rotated by day
-// so everyone gets a turn across the week. Chat threads stay in: they are
-// conversations, not characters.
+// Who comes out to the dumpster tonight. The owner's night
+// (buildAgentRoster): the user's own agents, up to six, most recently
+// active first, each voiced by a house model but speaking as itself; the
+// house models (DeepSeek and Kimi, Claude when the user has a key) join as
+// themselves only while the user has fewer than three agents. A space's
+// night (buildRoster): the house models plus up to six of the seated bots,
+// rotated by day so everyone gets a turn across the week.
 
 export const MODEL_PARTICIPANTS = {
   deepseek: {
@@ -33,6 +35,7 @@ export const MODEL_PARTICIPANTS = {
 
 export const DEFAULT_CLAUDE_VOICE = "claude-sonnet-5-5";
 const MAX_BOTS = 6;
+const INSTRUCTIONS_MAX = 1_500;
 export const BOT_VOICE_CANDIDATES = [
   "house/deepseek",
   "house/kimi-k3",
@@ -57,24 +60,14 @@ export function buildRoster(params: {
   const voices = params.botVoices?.length
     ? params.botVoices
     : BOT_VOICE_CANDIDATES;
-  const models: SmokeBreakParticipant[] = [
-    { ...MODEL_PARTICIPANTS.deepseek, self: true },
-    { ...MODEL_PARTICIPANTS.kimi, self: true },
-  ];
-  if (params.claudeVoice) {
-    models.push({
-      ...MODEL_PARTICIPANTS.claude,
-      voice: params.claudeVoice,
-      self: true,
-    });
-  }
+  const models = houseModels(params.claudeVoice);
   const bots = params.bots
     .filter(
       (b) =>
         b.kind === "agent" &&
         b.status !== "offline" &&
         b.status !== "unknown" &&
-        b.team !== OFFICE_TEAMS.chats &&
+        !b.id.startsWith("app:chat:") &&
         !b.id.startsWith("app:model:"),
     )
     .sort(
@@ -91,4 +84,67 @@ export function buildRoster(params: {
       self: false,
     }));
   return [...models, ...bots];
+}
+
+export type AgentSpeaker = {
+  id: string;
+  title: string;
+  agentRole: string | null;
+  agentInstructions: string | null;
+};
+
+function houseModels(claudeVoice: string | null): SmokeBreakParticipant[] {
+  const models: SmokeBreakParticipant[] = [
+    { ...MODEL_PARTICIPANTS.deepseek, self: true },
+    { ...MODEL_PARTICIPANTS.kimi, self: true },
+  ];
+  if (claudeVoice) {
+    models.push({
+      ...MODEL_PARTICIPANTS.claude,
+      voice: claudeVoice,
+      self: true,
+    });
+  }
+  return models;
+}
+
+// The owner's night. `agents` arrive most recently active first. Standing
+// instructions are returned beside the participants, keyed by participant
+// id: they shape the persona but are not stored with the night.
+export function buildAgentRoster(params: {
+  agents: AgentSpeaker[];
+  claudeVoice: string | null;
+  // House models available to voice the agents; defaults to all candidates.
+  botVoices?: readonly string[];
+}): {
+  participants: SmokeBreakParticipant[];
+  instructions: Map<string, string>;
+} {
+  const voices = params.botVoices?.length
+    ? params.botVoices
+    : BOT_VOICE_CANDIDATES;
+  const instructions = new Map<string, string>();
+  const speakers = params.agents.slice(0, MAX_BOTS).map((agent, i) => {
+    const id = agentBotId(agent.id);
+    const standing = agent.agentInstructions?.trim();
+    if (standing) instructions.set(id, standing.slice(0, INSTRUCTIONS_MAX));
+    const role = agent.agentRole?.trim();
+    return {
+      id,
+      name: agent.title,
+      team: OFFICE_TEAMS.agents,
+      role: role === undefined || role === "" ? null : role,
+      voice: voices[i % voices.length]!,
+      self: false,
+    };
+  });
+  return {
+    participants: [
+      ...speakers,
+      ...(houseModelsStay(params.agents.length)
+        ? houseModels(params.claudeVoice)
+        : []),
+    ],
+    instructions,
+  };
 }

@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
-  chatBot,
+  agentBot,
+  assistantThreadBot,
   cronBot,
-  isChatDesk,
+  houseModelsStay,
   messageText,
+  modelBots,
+  officeAgentWhere,
   radarDrafterBot,
   radarScannerBot,
   sourceBot,
+  type OfficeAgentRow,
   type OfficeConversationRow,
   type OfficeCronJobRow,
   type OfficeMessageRow,
@@ -30,6 +34,17 @@ function conversation(
   };
 }
 
+function agent(overrides: Partial<OfficeAgentRow> = {}): OfficeAgentRow {
+  return {
+    ...conversation({ title: "Lena" }),
+    agentRole: "Executive Assistant",
+    agentColor: "pink",
+    agentShape: "tophat,monocle",
+    flags: [],
+    ...overrides,
+  };
+}
+
 function message(
   role: "user" | "assistant",
   text: string,
@@ -48,6 +63,7 @@ function job(overrides: Partial<OfficeCronJobRow> = {}): OfficeCronJobRow {
   return {
     id: "j1",
     kind: "agent",
+    conversationId: null,
     expression: "0 9 * * 1-5",
     prompt: "Summarize my inbox\nand flag anything urgent",
     timezone: "America/Los_Angeles",
@@ -84,25 +100,48 @@ describe("messageText", () => {
   });
 });
 
-describe("chatBot", () => {
+describe("agentBot", () => {
+  it("is a resident of the Agents room with its role, look and chat action", () => {
+    const bot = agentBot(agent(), { messages: [] }, now);
+    expect(bot.id).toBe("app:chat:c1");
+    expect(bot.name).toBe("Lena");
+    expect(bot.team).toBe("Agents");
+    expect(bot.role).toBe("Executive Assistant");
+    expect(bot.status).toBe("idle");
+    expect(bot.look).toEqual({ color: "#D4537E", look: "tophat,monocle" });
+    expect(bot.action).toEqual({ kind: "chat", conversationId: "c1" });
+  });
+
   it("is working while its run claim is fresh, on the latest user ask", () => {
-    const bot = chatBot(
-      conversation({ activeRunStartedAt: minutesAgo(1) }),
-      [message("user", "Compare Acme and Globex pricing", 1)],
+    const bot = agentBot(
+      agent({
+        activeRunStartedAt: minutesAgo(1),
+        flags: [
+          {
+            id: "f1",
+            title: "Approve",
+            detail: null,
+            createdAt: minutesAgo(9),
+          },
+        ],
+      }),
+      { messages: [message("user", "Compare Acme and Globex pricing", 1)] },
       now,
     );
     expect(bot.status).toBe("working");
     expect(bot.currentTask).toBe("Working on: Compare Acme and Globex pricing");
-    expect(bot.action).toEqual({ kind: "chat", conversationId: "c1" });
+    expect(bot.waitingOn).toHaveLength(1);
   });
 
   it("treats a stale claim as idle and shows the last reply", () => {
-    const bot = chatBot(
-      conversation({ activeRunStartedAt: minutesAgo(30) }),
-      [
-        message("user", "Compare pricing", 32),
-        message("assistant", "Acme is cheaper", 31),
-      ],
+    const bot = agentBot(
+      agent({ activeRunStartedAt: minutesAgo(30) }),
+      {
+        messages: [
+          message("user", "Compare pricing", 32),
+          message("assistant", "Acme is cheaper", 31),
+        ],
+      },
       now,
     );
     expect(bot.status).toBe("idle");
@@ -113,11 +152,117 @@ describe("chatBot", () => {
     ]);
   });
 
-  it("files the Assistant thread under the Assistant room", () => {
-    const bot = chatBot(conversation({ kind: "assistant" }), [], now, {
-      assistantThread: true,
+  it("waits on the user while it has open flags, each one an inbox item", () => {
+    const bot = agentBot(
+      agent({
+        flags: [
+          {
+            id: "f2",
+            title: "Sign the Acme renewal",
+            detail: "They need it by Friday.",
+            createdAt: minutesAgo(5),
+          },
+          {
+            id: "f1",
+            title: "Pick a slot for Globex",
+            detail: null,
+            createdAt: minutesAgo(50),
+          },
+        ],
+      }),
+      { messages: [] },
+      now,
+    );
+    expect(bot.status).toBe("waiting");
+    expect(bot.waitingOn).toEqual([
+      {
+        item: "Sign the Acme renewal",
+        detail: "They need it by Friday.",
+        since: minutesAgo(5).toISOString(),
+        flagId: "f2",
+      },
+      {
+        item: "Pick a slot for Globex",
+        detail: null,
+        since: minutesAgo(50).toISOString(),
+        flagId: "f1",
+      },
+    ]);
+  });
+
+  it("falls back to its latest older reply for the headline", () => {
+    const bot = agentBot(
+      agent(),
+      {
+        messages: [],
+        latestReply: [
+          { type: "tool-call", toolName: "x" },
+          { type: "text", text: "**Inbox** is clear." },
+        ],
+      },
+      now,
+    );
+    expect(bot.currentTask).toBe("Inbox is clear.");
+  });
+
+  it("says whether its heartbeat is on, and null when it has none", () => {
+    expect(agentBot(agent(), { messages: [] }, now).heartbeat).toBeNull();
+    const bot = agentBot(
+      agent(),
+      {
+        messages: [],
+        heartbeat: {
+          conversationId: "c1",
+          enabled: true,
+          lastRunAt: minutesAgo(20),
+          nextRunAt: new Date("2026-10-27T21:00:00Z"),
+          lastError: null,
+        },
+      },
+      now,
+    );
+    expect(bot.heartbeat).toEqual({
+      enabled: true,
+      lastRunAt: minutesAgo(20).toISOString(),
+      nextRunAt: "2026-10-27T21:00:00.000Z",
+      lastError: null,
     });
+  });
+
+  it("has no role and a plain grey owl when nothing is set", () => {
+    const bot = agentBot(
+      agent({ agentRole: "  ", agentColor: null, agentShape: null }),
+      { messages: [] },
+      now,
+    );
+    expect(bot.role).toBeNull();
+    expect(bot.look).toEqual({ color: "#888780", look: "" });
+  });
+});
+
+describe("officeAgentWhere", () => {
+  it("keeps History chats, the quick chat and rooms off the floor", () => {
+    expect(officeAgentWhere("inst_1")).toEqual({
+      instanceId: "inst_1",
+      kind: "chat",
+      isAgent: true,
+      isQuick: false,
+      memberIds: { isEmpty: true },
+      deletedAt: null,
+    });
+  });
+});
+
+describe("assistantThreadBot", () => {
+  it("files the Assistant thread under the Assistant room", () => {
+    const bot = assistantThreadBot(
+      conversation({ kind: "assistant" }),
+      [],
+      now,
+    );
+    expect(bot.name).toBe("Assistant");
     expect(bot.team).toBe("Assistant");
+    expect(bot.look).toBeUndefined();
     expect(bot.action).toEqual({
       kind: "link",
       href: "/dashboard/assistant",
@@ -126,12 +271,18 @@ describe("chatBot", () => {
   });
 });
 
-describe("isChatDesk", () => {
-  it("leaves the schedule and Radar threads out of Chats", () => {
-    expect(isChatDesk(conversation())).toBe(true);
-    expect(isChatDesk(conversation({ title: "Scheduled tasks" }))).toBe(false);
-    expect(isChatDesk(conversation({ title: "Radar · Acme" }))).toBe(false);
-    expect(isChatDesk(conversation({ kind: "assistant" }))).toBe(false);
+describe("house models", () => {
+  it("stay as guests only while the user has fewer than three agents", () => {
+    expect(houseModelsStay(0)).toBe(true);
+    expect(houseModelsStay(2)).toBe(true);
+    expect(houseModelsStay(3)).toBe(false);
+    expect(houseModelsStay(8)).toBe(false);
+  });
+
+  it("are DeepSeek, Kimi and Claude, Claude asleep without a key", () => {
+    const bots = modelBots({ selectedModel: "house/kimi-k3", claudeKey: null });
+    expect(bots.map((b) => b.name)).toEqual(["DeepSeek", "Kimi", "Claude"]);
+    expect(bots.map((b) => b.status)).toEqual(["idle", "working", "offline"]);
   });
 });
 
@@ -148,6 +299,20 @@ describe("cronBot", () => {
       jobId: "j1",
       enabled: true,
     });
+  });
+
+  it("sits with the agent it belongs to and names it", () => {
+    const bot = cronBot(job({ conversationId: "c1" }), now, {
+      id: "app:chat:c1",
+      name: "Lena",
+    });
+    expect(bot.team).toBe("Agents");
+    expect(bot.role).toBe(
+      "Lena's task · Next run Wed Oct 28, 9:00 AM PDT · runs on 0 9 * * 1-5",
+    );
+    expect(bot.belongsTo).toEqual({ id: "app:chat:c1", name: "Lena" });
+    expect(cronBot(job(), now).belongsTo).toBeUndefined();
+    expect(cronBot(job(), now).team).toBe("Scheduled tasks");
   });
 
   it("is working while a fresh run is open", () => {

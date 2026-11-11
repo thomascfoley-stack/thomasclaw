@@ -42,6 +42,9 @@ interface ChatInputProps {
   // A server-side background run is executing for this session (no local
   // stream). Input is blocked and the stop button targets the server run.
   backgroundBusy?: boolean;
+  // Adds a message to the run in flight. Resolves false when no run took it,
+  // and the message is held to send when the run ends instead.
+  onSteer?: (text: string) => Promise<boolean>;
   // Text to place in the composer (a starter prompt); a new nonce applies it.
   prefill?: { text: string; nonce: number };
   // Voice mode: speak assistant replies aloud (Smallest.ai TTS).
@@ -137,6 +140,7 @@ export function ChatInput({
   status,
   conversationId,
   backgroundBusy = false,
+  onSteer,
   prefill,
   voiceEnabled,
   voiceSpeaking,
@@ -304,9 +308,9 @@ export function ChatInput({
       filename: a.name,
     }));
     const text = input.trim();
-    if (isStreaming) {
-      // A reply is still running: hold the message and send it the moment
-      // the run ends, instead of swallowing the keypress.
+    // Hold a message until the run ends: for attachments (a running task
+    // takes text only) and when the run couldn't take the addition.
+    const hold = () =>
       setQueued((prev) =>
         prev
           ? {
@@ -315,6 +319,16 @@ export function ChatInput({
             }
           : { text, files: fileParts },
       );
+    if (isStreaming) {
+      // A task is running: add this to it, so it is folded in at the next
+      // step instead of waiting for the reply to finish.
+      if (onSteer && text && fileParts.length === 0) {
+        void onSteer(text).then((taken) => {
+          if (!taken) hold();
+        });
+      } else {
+        hold();
+      }
     } else {
       onSend(text, fileParts);
       rememberSent(text);
@@ -328,6 +342,7 @@ export function ChatInput({
     input,
     attachments,
     onSend,
+    onSteer,
     rememberSent,
   ]);
 
@@ -597,7 +612,7 @@ export function ChatInput({
             onPaste={handlePaste}
             placeholder={
               isStreaming
-                ? "Type your next message, it sends when this reply finishes"
+                ? "Add to this task, or type what's next"
                 : "Ask anything, or type / for shortcuts"
             }
             rows={1}
@@ -729,7 +744,7 @@ export function ChatInput({
           </div>
           <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
             {isStreaming
-              ? "Esc to stop"
+              ? "Enter adds to the running task, Esc stops it"
               : "Enter to send, Shift+Enter for a new line"}
           </p>
         </div>

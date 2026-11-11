@@ -137,8 +137,7 @@ export function useVoiceConversation({
           : "";
         consumedFinal = finalFull;
         if (chunk) {
-          transcriptRef.current +=
-            (transcriptRef.current ? " " : "") + chunk;
+          transcriptRef.current += (transcriptRef.current ? " " : "") + chunk;
           sawSpeech = true;
         }
       }
@@ -225,7 +224,8 @@ export function useVoiceConversation({
     // commit later) re-asserts busy and cancels this before the mic opens. The
     // genuine resume paths (tool-only reply, TTS failure, muted voice) have no
     // such follow-up, so the timer fires and they resume within a tick.
-    if (phaseRef.current === "listening" || phaseRef.current === "muted") return;
+    if (phaseRef.current === "listening" || phaseRef.current === "muted")
+      return;
     if (turnRanRef.current && !resumeTimer.current) {
       resumeTimer.current = setTimeout(() => {
         resumeTimer.current = null;
@@ -243,7 +243,14 @@ export function useVoiceConversation({
         startRecognition();
       }, 0);
     }
-  }, [busy, isSpeaking, startRecognition, stopRecognition, setPhaseSafe, clearResume]);
+  }, [
+    busy,
+    isSpeaking,
+    startRecognition,
+    stopRecognition,
+    setPhaseSafe,
+    clearResume,
+  ]);
 
   // Coarse backstop for anomalies only (e.g. a send that never starts streaming
   // so the loop never goes busy): if we sit in "thinking" while fully idle,

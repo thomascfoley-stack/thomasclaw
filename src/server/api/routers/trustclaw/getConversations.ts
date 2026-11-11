@@ -34,6 +34,7 @@ export const getConversations = protectedProcedure.query(async ({ ctx }) => {
       agentColor: true,
       agentShape: true,
       agentInstructions: true,
+      agentOrder: true,
       _count: { select: { flags: { where: { resolvedAt: null } } } },
     },
     orderBy: { lastMessageAt: "desc" },

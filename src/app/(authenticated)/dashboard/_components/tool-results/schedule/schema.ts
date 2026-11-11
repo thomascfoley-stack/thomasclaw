@@ -28,7 +28,12 @@ export type ScheduleCardJob = {
 };
 
 export type ScheduleCardAction =
-  "created" | "updated" | "paused" | "resumed" | "deleted" | "list";
+  | "created"
+  | "updated"
+  | "paused"
+  | "resumed"
+  | "deleted"
+  | "list";
 
 export type ScheduleCardData = {
   action: ScheduleCardAction;

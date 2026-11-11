@@ -44,6 +44,8 @@ export async function runRounds(params: {
   earlierIdeas: string[];
   // Replaces the default "4 AM behind the office" framing (a space's night).
   setting?: string;
+  // Standing instructions of the user's own agents, by participant id.
+  instructions?: ReadonlyMap<string, string>;
   // Epoch ms by which the rounds must leave this much room for the judge.
   deadlineAt: number;
   reserveMs: number;
@@ -89,6 +91,7 @@ export async function runRounds(params: {
                 briefing: params.briefing,
                 earlierIdeas: params.earlierIdeas,
                 setting: params.setting,
+                instructions: params.instructions?.get(p.id),
               }),
               messages: [
                 { role: "user", content: roundInstruction(current, p, heard) },
