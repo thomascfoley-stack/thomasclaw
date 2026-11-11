@@ -37,6 +37,7 @@ vi.mock("~/components/core/toast-notifications", () => ({
   trpcToastOnError: vi.fn(),
 }));
 vi.mock("./needs-you-sheet", () => ({ NeedsYouSheet: () => null }));
+vi.mock("./team-sheet", () => ({ TeamSheet: () => null }));
 vi.mock("./agent-form-dialog", () => ({ AgentFormDialog: () => null }));
 vi.mock("../new-group-dialog", () => ({ NewGroupDialog: () => null }));
 vi.mock("./deleted-agents-sheet", () => ({ DeletedAgentsSheet: () => null }));

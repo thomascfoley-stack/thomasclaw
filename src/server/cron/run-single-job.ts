@@ -37,6 +37,9 @@ import {
 } from "~/server/office/smoke-break/run";
 import { runSpaceSmokeBreak } from "~/server/office/spaces/smoke-break";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "~/server/office/spaces/smoke-break-job";
+import { isTeamJobKind, STANDUP_JOB_KIND } from "~/server/agents/schedule";
+import { runStandup, type TeamJobResult } from "~/server/agents/standup/run";
+import { runWeeklyReview } from "~/server/agents/review/run";
 import {
   HEARTBEAT_JOB_KIND,
   buildHeartbeatPrompt,
@@ -353,6 +356,17 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
             deadlineAt: s.invocationStartedAt + SMOKE_BREAK_BUDGET_MS,
           })
         : Promise.reject(new Error("This job has no space")),
+    );
+    return "ended";
+  }
+  // The standup and the weekly review drive their own bounded per-agent
+  // runs (src/server/agents/) inside one segment, like the smoke break.
+  if (isTeamJobKind(job.kind)) {
+    const deadlineAt = s.invocationStartedAt + TEAM_JOB_BUDGET_MS;
+    await runTeamJob(ctx, () =>
+      job.kind === STANDUP_JOB_KIND
+        ? runStandup({ instanceId: job.instanceId, deadlineAt })
+        : runWeeklyReview({ instanceId: job.instanceId, deadlineAt }),
     );
     return "ended";
   }
@@ -680,6 +694,31 @@ async function runSmokeBreakJob(
     });
   } catch (error) {
     console.error(`[cron/run] smoke break ${ctx.job.id} failed:`, error);
+    await settleFailure(
+      ctx,
+      error instanceof Error ? error.message : String(error),
+      noTokens,
+    );
+  }
+}
+
+// Same room under the hard deadline as the smoke break.
+const TEAM_JOB_BUDGET_MS = 230_000;
+
+async function runTeamJob(
+  ctx: FinalizeContext,
+  run: () => Promise<TeamJobResult>,
+): Promise<void> {
+  try {
+    const result = await run();
+    await finalizeSuccess({
+      ...ctx,
+      resultText: result.summary,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
+    });
+  } catch (error) {
+    console.error(`[cron/run] team job ${ctx.job.id} failed:`, error);
     await settleFailure(
       ctx,
       error instanceof Error ? error.message : String(error),

@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("~/env", () => ({ env: {} }));
 vi.mock("~/server/auth", () => ({ auth: {} }));
 vi.mock("./activity-memory", () => ({ recordActivity: vi.fn() }));
+vi.mock("~/server/agents/standup/room", () => ({
+  syncStandupRoomMembers: vi.fn(),
+}));
 vi.mock("~/server/clients/qstash", () => ({
   cancelScheduledFire: mocks.cancelScheduledFire,
 }));

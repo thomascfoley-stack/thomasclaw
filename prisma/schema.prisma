@@ -275,6 +275,14 @@ model ComposioClawInstance {
   smokeBreakEnabled Boolean @default(true)
   smokeBreakEmail   Boolean @default(true)
 
+  // The agents' team rituals (src/server/agents/): the weekday morning
+  // standup and the Friday scorecards + instruction proposals. On by
+  // default; the jobs are created the first time the user has an agent.
+  // standupConversationId is the "Standup" room the standup posts into.
+  standupEnabled        Boolean @default(true)
+  agentReviewEnabled    Boolean @default(true)
+  standupConversationId String?
+
   // Assistant inbox sorting: consent to send each brief message's sender,
   // recipients, subject and Gmail snippet to the provider behind this model
   // id. The brief sorts with rules only while the selected model differs.
@@ -743,12 +751,14 @@ model Conversation {
   updatedAt     DateTime @updatedAt
   lastMessageAt DateTime @default(now())
 
-  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-  messages Message[]
-  flags    AgentFlag[]
-  profile  AgentProfile?
-  handoffsGiven    AgentHandoff[] @relation("AgentHandoffFrom")
-  handoffsReceived AgentHandoff[] @relation("AgentHandoffTo")
+  instance         ComposioClawInstance       @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  messages         Message[]
+  flags            AgentFlag[]
+  scorecards       AgentScorecard[]
+  proposals        AgentInstructionProposal[]
+  profile          AgentProfile?
+  handoffsGiven    AgentHandoff[]             @relation("AgentHandoffFrom")
+  handoffsReceived AgentHandoff[]             @relation("AgentHandoffTo")
 
   @@index([instanceId, lastMessageAt])
   @@index([deletedAt])
@@ -826,6 +836,67 @@ model AgentFlag {
   @@map("agent_flag")
 }
 
+// One agent's week (src/server/agents/review/): numbers computed from
+// CronRun, AgentFlag and the agent's thread, plus a short review its own
+// model wrote from them. One row per agent per ISO week in the user's
+// timezone; a re-run recomputes the numbers and keeps the review.
+model AgentScorecard {
+  id             String   @id @default(cuid())
+  instanceId     String
+  conversationId String
+  // "2026-W46"
+  weekKey        String
+  periodStart    DateTime
+  periodEnd      DateTime
+  // ScorecardStats (scorecard.ts)
+  stats          Json
+  // 0-100 from reliability and acceptance; null when there was nothing to score.
+  score          Int?
+  // AgentReview (review-prompt.ts): performance, collaboration, toUser, toAgent.
+  review         Json?
+  reviewError    String?
+  inputTokens    Int      @default(0)
+  outputTokens   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, weekKey])
+  @@index([instanceId, weekKey])
+  @@map("agent_scorecard")
+}
+
+// An edit an agent proposed to its own standing instructions in a weekly
+// review. Applied only when the user accepts it (updateAgent with
+// proposalId); a rejected one stays so the same edit is never proposed
+// again (fingerprint is unique per agent).
+model AgentInstructionProposal {
+  id             String    @id @default(cuid())
+  instanceId     String
+  conversationId String
+  weekKey        String
+  // "add" | "replace" | "remove"
+  kind           String
+  // The exact current text a replace or remove changes.
+  before         String?
+  // The new text an add or replace writes.
+  after          String?
+  reason         String
+  evidence       String
+  fingerprint    String
+  // "pending" | "accepted" | "rejected"
+  status         String    @default("pending")
+  createdAt      DateTime  @default(now())
+  decidedAt      DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, fingerprint])
+  @@index([conversationId, status])
+  @@map("agent_instruction_proposal")
+}
+
 model Personality {
   id         String   @id @default(cuid())
   instanceId String
@@ -858,6 +929,10 @@ model Message {
   cacheReadTokens  Int?
   cacheWriteTokens Int?
 
+  // An assistant reply the user asked for again (regenerate): the reply it
+  // replaced is deleted, so this is what the weekly scorecard counts.
+  regenerated Boolean @default(false)
+
   createdAt    DateTime             @default(now())
   instance     ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   conversation Conversation?        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -888,8 +963,10 @@ model CronJob {
   instanceId String
   // "agent" (a prompt the agent runs in "Scheduled tasks"),
   // "assistant_brief" (the daily brief, run in the Assistant thread),
-  // "office_smoke_break" (the owner's nightly free time) or
-  // "office_space_smoke_break" (a space's, on the space owner's instance).
+  // "office_smoke_break" (the owner's nightly free time),
+  // "office_space_smoke_break" (a space's, on the space owner's instance),
+  // "agent_standup" (the agents' weekday standup) or "agent_weekly_review"
+  // (Friday scorecards and instruction proposals).
   kind       String    @default("agent")
   // The space a space smoke break belongs to (docs/bot-office.md, Spaces).
   spaceId    String?
