@@ -29,7 +29,7 @@ type DelegateResult =
   | { delegated: false; error: string };
 
 // Who work can be handed to: the user's live named agents, never this chat,
-// a room, the quick chat, the Assistant thread or a deleted agent.
+// a room, the quick chat or a deleted agent.
 export async function listDelegableAgents(
   instanceId: string,
   selfConversationId: string,
@@ -54,8 +54,8 @@ export async function listDelegableAgents(
 // Hands work to another agent. Unlike ask_agent the other agent acts: it
 // does the work in its own thread with its normal tools, in the background,
 // and the result is posted back here. The run setup decides where this tool
-// exists at all (never in a consult, heartbeat, delegated or incognito run,
-// nor the Assistant thread), and the send check holds it like any write.
+// exists at all (never in a consult, heartbeat, delegated or incognito
+// run), and the send check holds it like any write.
 export function createDelegateToAgentTool(
   instanceId: string,
   self: AskAgentContext,

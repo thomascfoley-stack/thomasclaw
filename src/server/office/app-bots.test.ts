@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   agentBot,
-  assistantThreadBot,
   cronBot,
   houseModelsStay,
   messageText,
@@ -253,24 +252,6 @@ describe("officeAgentWhere", () => {
   });
 });
 
-describe("assistantThreadBot", () => {
-  it("files the Assistant thread under the Assistant room", () => {
-    const bot = assistantThreadBot(
-      conversation({ kind: "assistant" }),
-      [],
-      now,
-    );
-    expect(bot.name).toBe("Assistant");
-    expect(bot.team).toBe("Assistant");
-    expect(bot.look).toBeUndefined();
-    expect(bot.action).toEqual({
-      kind: "link",
-      href: "/dashboard/assistant",
-      label: "Open Assistant",
-    });
-  });
-});
-
 describe("house models", () => {
   it("stay as guests only while the user has fewer than three agents", () => {
     expect(houseModelsStay(0)).toBe(true);
@@ -360,11 +341,8 @@ describe("cronBot", () => {
     );
   });
 
-  it("is offline when paused by hand, and the daily brief joins the Assistant", () => {
+  it("is offline when paused by hand", () => {
     expect(cronBot(job({ enabled: false }), now).status).toBe("offline");
-    const brief = cronBot(job({ kind: "assistant_brief" }), now);
-    expect(brief.name).toBe("Daily brief");
-    expect(brief.team).toBe("Assistant");
   });
 });
 
@@ -400,7 +378,7 @@ describe("sourceBot", () => {
     const bot = sourceBot({ ...source, status: "revoked" }, now);
     expect(bot.status).toBe("blocked");
     expect(bot.waitingOn[0]?.item).toBe(
-      "Reconnect Gmail mail in Assistant > Sources",
+      "Reconnect Gmail mail in Settings > Memory and knowledge",
     );
   });
 

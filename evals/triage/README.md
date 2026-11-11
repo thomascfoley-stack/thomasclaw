@@ -1,6 +1,6 @@
 # Triage eval
 
-Measures how well the Assistant brief sorts incoming mail into **needs you** and **can wait**. It runs the same code the brief runs (`src/server/assistant/brief/triage.ts`) against a labelled set. The set and the method come from [CopilotKit/OpenDuet](https://github.com/CopilotKit/OpenDuet/tree/main/evals/triage) (MIT; see `THIRD_PARTY_NOTICES.md`).
+Measures how well the brief's triage sorts incoming mail into **needs you** and **can wait**. It runs the triage code in `src/server/brief/triage.ts` (the app's `daily_brief` tool uses its rules; the model step is run only here) against a labelled set. The set and the method come from [CopilotKit/OpenDuet](https://github.com/CopilotKit/OpenDuet/tree/main/evals/triage) (MIT; see `THIRD_PARTY_NOTICES.md`).
 
 ## The set
 
@@ -17,7 +17,7 @@ TRIAGE_EVAL_PROVIDER=anthropic TRIAGE_EVAL_MODEL=claude-sonnet-5-5 ANTHROPIC_API
 TRIAGE_EVAL_PROVIDER=openai OPENAI_BASE_URL=https://api.moonshot.ai/v1 OPENAI_API_KEY=... TRIAGE_EVAL_MODEL=kimi-k3 pnpm exec tsx evals/triage/run.ts
 ```
 
-`TRIAGE_EVAL_PROVIDER` is `gateway` (default: the Vercel AI Gateway with `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`), `anthropic` or `openai` (any OpenAI-compatible endpoint through `OPENAI_BASE_URL`). Results go to `results-<model>.md` (or `results-rules-only.md`), with every verdict and its reason. The rules part also runs in `pnpm test` (`src/server/assistant/brief/triage.test.ts`): the rules settle 12 of the 62 and must never settle one that needs her.
+`TRIAGE_EVAL_PROVIDER` is `gateway` (default: the Vercel AI Gateway with `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`), `anthropic` or `openai` (any OpenAI-compatible endpoint through `OPENAI_BASE_URL`). Results go to `results-<model>.md` (or `results-rules-only.md`), with every verdict and its reason. The rules part also runs in `pnpm test` (`src/server/brief/triage.test.ts`): the rules settle 12 of the 62 and must never settle one that needs her.
 
 ## What the numbers mean, and what they don't
 

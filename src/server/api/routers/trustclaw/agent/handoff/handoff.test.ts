@@ -17,7 +17,6 @@ const ordinary = {
   consult: false,
   heartbeat: false,
   handoff: false,
-  assistantThread: false,
   incognito: false,
 };
 
@@ -26,7 +25,7 @@ describe("runCanDelegate", () => {
     expect(runCanDelegate(ordinary)).toBe(true);
   });
 
-  it.each(["consult", "heartbeat", "handoff", "assistantThread", "incognito"])(
+  it.each(["consult", "heartbeat", "handoff", "incognito"])(
     "never in a %s run",
     (kind) => {
       expect(runCanDelegate({ ...ordinary, [kind]: true })).toBe(false);

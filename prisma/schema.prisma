@@ -224,8 +224,8 @@ model ComposioClawInstance {
   activeConversationId String?
 
   // Telegram linking
-  // Route linked Telegram messages into the Assistant thread instead of the
-  // plain "Telegram" conversation. Set only through the gated Assistant UI.
+  // Unused since the Assistant thread was folded into the main chat; kept
+  // so removing it needs no migration against live rows.
   assistantTelegram Boolean @default(false)
 
   telegramChatId             String?   @unique
