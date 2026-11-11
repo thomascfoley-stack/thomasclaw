@@ -2,10 +2,11 @@ import type { OfficeBot } from "./office-model";
 import type { TeamGroup } from "./world-layout";
 
 // Teams in the order they first appear, members by id: the server lists
-// chats by last message and tasks by next run, and the map must not be
-// rebuilt every time that order shuffles.
+// agents by last message and tasks by next run, and the map must not be
+// rebuilt every time that order shuffles. A task that belongs to an agent
+// names it as its owner, so its cabinet stands beside that agent's desk.
 export function groupBots(
-  bots: Pick<OfficeBot, "id" | "team" | "source" | "kind">[],
+  bots: Pick<OfficeBot, "id" | "team" | "source" | "kind" | "belongsTo">[],
 ): TeamGroup[] {
   const groups = new Map<string, TeamGroup>();
   for (const bot of bots) {
@@ -22,6 +23,7 @@ export function groupBots(
           : bot.kind === "source"
             ? "rack"
             : "desk",
+      ...(bot.belongsTo ? { owner: bot.belongsTo.id } : {}),
     });
     groups.set(bot.team, group);
   }

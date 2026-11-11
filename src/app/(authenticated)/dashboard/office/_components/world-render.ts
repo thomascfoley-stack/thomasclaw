@@ -1,4 +1,5 @@
 import { STATUS_LED, type OfficeBot } from "./office-model";
+import { characterLimb, characterOf, drawCharacter } from "./agent-sprites";
 import {
   avatarSpec,
   drawAvatar,
@@ -61,8 +62,8 @@ export type ReplayLine = { speakerId: string; speaker: string; text: string };
 const GREET_RANGE = 46;
 const CONFETTI = ["#ffd166", "#5ee0a0", "#8ebfff", "#ff8f6b", "#d9a3ff"];
 
-// Smoke break participant ids map onto office bots: the house models are
-// "app:model:*" residents, everyone else is their own id.
+// Smoke break participant ids map onto office bots: an agent speaks under
+// its own bot id, and the house models are the "app:model:*" guests.
 function actorForSpeaker(sim: WorldSim, speakerId: string): Actor | undefined {
   return (
     sim.actors.get(speakerId) ??
@@ -665,28 +666,39 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       ctx.globalAlpha = 1;
     }
     ctx.globalAlpha = faded ? 0.3 : 1;
-    drawAvatar(
-      ctx,
-      s,
-      isPlayer ? PLAYER_SPEC : avatarSpec(bot?.name ?? a.id),
-      ax,
-      a.y,
-      {
-        dir: greets ? dirToward(a, you) : a.dir,
-        frame: a.path.length ? (Math.floor(a.stride / 5) % 2) + 1 : 0,
-        pose,
-        status: bot?.status ?? "player",
-        t: t + ((a.id.length * 97) % 400),
-        back: greets ? undefined : a.spot?.back,
-      },
-    );
+    const state = {
+      dir: greets ? dirToward(a, you) : a.dir,
+      frame: a.path.length ? (Math.floor(a.stride / 5) % 2) + 1 : 0,
+      pose,
+      status: bot?.status ?? ("player" as const),
+      t: t + ((a.id.length * 97) % 400),
+      back: greets ? undefined : a.spot?.back,
+    };
+    // An agent is drawn as its own character (an owl in its outfit, or a
+    // round creature); everyone else gets a person seeded from their name.
+    const character = characterOf(bot?.look);
+    if (character) {
+      drawCharacter(ctx, s, character, ax, a.y, state);
+    } else {
+      drawAvatar(
+        ctx,
+        s,
+        isPlayer ? PLAYER_SPEC : avatarSpec(bot?.name ?? a.id),
+        ax,
+        a.y,
+        state,
+      );
+    }
     if (greets && bot && pose !== "smoke" && !you.path.length) {
       const spec = avatarSpec(bot.name);
+      const limb = character
+        ? characterLimb(character)
+        : { sleeve: spec.shirt, hand: spec.skin };
       const lift = Math.floor((t + a.id.length * 90) / 220) % 2;
       p(ax + 6, a.y - 13, 1, 4, "#1d1626");
-      p(ax + 5, a.y - 12, 1, 3, spec.shirt);
+      p(ax + 5, a.y - 12, 1, 3, limb.sleeve);
       p(ax + 5 + lift, a.y - 16, 3, 3, "#1d1626");
-      p(ax + 6 + lift, a.y - 15, 1, 1, spec.skin);
+      p(ax + 6 + lift, a.y - 15, 1, 1, limb.hand);
     }
     ctx.globalAlpha = 1;
   }
