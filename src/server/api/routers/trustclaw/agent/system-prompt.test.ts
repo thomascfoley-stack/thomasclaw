@@ -236,6 +236,7 @@ describe("the voice check", () => {
     expect(check).toBeLessThan(prompt.indexOf("## Current Time"));
     expect(prompt.slice(check)).not.toContain("## Composio Tool Router");
     expect(prompt).toContain("leaves this chat under the user's name");
+    expect(prompt).toContain("give exactly that with nothing added");
   });
 
   it("holds the house default voice too", () => {
