@@ -39,5 +39,5 @@
     ".next/types/**/*.ts",
     "src/app/.well-known/**/*.ts"
   ],
-  "exclude": ["node_modules", "generated", "eslint-rules", "cli", "mobile"]
+  "exclude": ["node_modules", "generated", "eslint-rules", "cli", "mobile", "office-art"]
 }

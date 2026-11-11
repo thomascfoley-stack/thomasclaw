@@ -165,8 +165,7 @@ describe("refreshAgentProfile", () => {
         refreshedAt: now,
       },
     });
-    const row = (mocks.profileCreate.mock.calls[0]?.[0] as { data: object })
-      .data;
+    const row = (mocks.profileCreate.mock.calls[0]?.[0] as { data: object }).data;
     expect(Object.keys(row).sort()).toEqual([
       "conversationId",
       "inputsHash",
@@ -227,10 +226,7 @@ describe("refreshAgentProfile", () => {
         .text,
     ).toContain("Finance, Bookkeeper. Own invoices.");
 
-    mocks.resolveHouseModel.mockReturnValue({
-      model: {},
-      providerModelId: "k",
-    });
+    mocks.resolveHouseModel.mockReturnValue({ model: {}, providerModelId: "k" });
     mocks.generateText.mockRejectedValue(new Error("rate limited"));
     await expect(refresh()).resolves.toBe("refreshed");
   });

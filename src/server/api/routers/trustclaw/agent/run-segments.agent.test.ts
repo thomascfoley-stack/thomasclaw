@@ -22,12 +22,7 @@ function toolCallStep(n: number) {
           type: "finish" as const,
           finishReason: { unified: "tool-calls" as const, raw: "tool_use" },
           usage: {
-            inputTokens: {
-              total: 10,
-              noCache: 10,
-              cacheRead: 0,
-              cacheWrite: 0,
-            },
+            inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
             outputTokens: { total: 5, text: 5, reasoning: 0 },
           },
         },

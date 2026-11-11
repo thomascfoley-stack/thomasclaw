@@ -34,11 +34,8 @@ describe("decideSegmentEnd", () => {
 
   it("never continues past a stop or an error", () => {
     expect(
-      decideSegmentEnd({
-        ...base,
-        userStopped: true,
-        finishReason: "tool-calls",
-      }).kind,
+      decideSegmentEnd({ ...base, userStopped: true, finishReason: "tool-calls" })
+        .kind,
     ).toBe("done");
     expect(
       decideSegmentEnd({ ...base, hadError: true, budgetExpired: true }).kind,
@@ -54,11 +51,8 @@ describe("decideSegmentEnd", () => {
 
   it("pauses instead of resuming blind in a chat with no history", () => {
     expect(
-      decideSegmentEnd({
-        ...base,
-        finishReason: "tool-calls",
-        canResume: false,
-      }).kind,
+      decideSegmentEnd({ ...base, finishReason: "tool-calls", canResume: false })
+        .kind,
     ).toBe("noHistory");
   });
 

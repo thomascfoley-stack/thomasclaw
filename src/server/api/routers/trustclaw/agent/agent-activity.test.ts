@@ -3,10 +3,7 @@ import { HEARTBEAT_JOB_KIND, HEARTBEAT_OK } from "./agent-identity";
 import { describeAgentRun } from "./agent-activity";
 
 const heartbeatJob = { kind: HEARTBEAT_JOB_KIND, prompt: "Heartbeat" };
-const taskJob = {
-  kind: "agent",
-  prompt: "Every weekday at 7,\nsend me a briefing",
-};
+const taskJob = { kind: "agent", prompt: "Every weekday at 7,\nsend me a briefing" };
 
 describe("describeAgentRun", () => {
   it("shows a quiet heartbeat as checked, nothing needed", () => {

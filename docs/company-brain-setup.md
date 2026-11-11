@@ -1,6 +1,6 @@
-# ThomasClaw at HydraDB: setup
+# HydraBot at HydraDB: setup
 
-ThomasClaw is HydraDB's internal assistant and company brain. Everyone gets their own assistant on their own accounts, and everyone can add to a shared company brain that every employee's agent reads.
+HydraBot is HydraDB's internal assistant and company brain. Everyone gets their own assistant on their own accounts, and everyone can add to a shared company brain that every employee's agent reads.
 
 ## For the owner (once)
 

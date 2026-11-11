@@ -52,7 +52,7 @@ export interface VoiceCockpitEvent {
   args?: Record<string, unknown>;
 }
 
-// One line of the live call transcript (your speech or Claw's reply).
+// One line of the live call transcript (your speech or HydraBot's reply).
 export interface VoiceTranscriptEntry {
   id: string;
   role: "user" | "assistant";
@@ -447,7 +447,7 @@ function AgentStateBridge({
 
 // Reads LiveKit transcription text streams (agent STT/TTS) and hands them up as
 // {role, text} lines so the chat can render the live conversation. Identity ===
-// the local participant means it's the user speaking; anything else is Claw.
+// the local participant means it's the user speaking; anything else is HydraBot.
 function TranscriptBridge({
   onTranscript,
 }: {

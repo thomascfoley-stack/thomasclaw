@@ -86,7 +86,7 @@ export async function loadSpaceOffice(
       const via =
         bot.source === "feed"
           ? (office?.feed?.name ?? "an outside platform")
-          : "ThomasClaw";
+          : "HydraBot";
       bots.push({
         ...bot,
         id: `space:${m.userId}:${bot.id}`,

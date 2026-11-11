@@ -44,17 +44,10 @@ describe("profileInputsHash", () => {
   it("changes with the name, role, instructions or bucket, and only then", () => {
     const base = profileInputsHash(inputs);
     expect(profileInputsHash({ ...inputs })).toBe(base);
-    expect(
-      profileInputsHash({
-        ...inputs,
-        instructions: " Own invoices and the Stripe inbox. ",
-      }),
-    ).toBe(base);
+    expect(profileInputsHash({ ...inputs, instructions: " Own invoices and the Stripe inbox. " })).toBe(base);
     expect(profileInputsHash({ ...inputs, name: "Finance 2" })).not.toBe(base);
     expect(profileInputsHash({ ...inputs, role: null })).not.toBe(base);
-    expect(
-      profileInputsHash({ ...inputs, instructions: "Own payroll." }),
-    ).not.toBe(base);
+    expect(profileInputsHash({ ...inputs, instructions: "Own payroll." })).not.toBe(base);
     expect(profileInputsHash({ ...inputs, bucket: "general" })).not.toBe(base);
   });
 });
@@ -69,11 +62,7 @@ describe("profileRefreshDue", () => {
 
   it("rewrites at once when the instructions changed", () => {
     expect(
-      profileRefreshDue(
-        { inputsHash: "old", refreshedAt: at(1000) },
-        hash,
-        now,
-      ),
+      profileRefreshDue({ inputsHash: "old", refreshedAt: at(1000) }, hash, now),
     ).toBe("changed");
   });
 
@@ -170,9 +159,7 @@ describe("the profile document", () => {
     expect(profileTextFromChunk(doc.text)).toBe(
       "Finance owns invoices and the Stripe inbox.",
     );
-    expect(
-      profileTextFromChunk("Agent profile for Finance, updated 2026-11-10."),
-    ).toBe("");
+    expect(profileTextFromChunk("Agent profile for Finance, updated 2026-11-10.")).toBe("");
     expect(profileTextFromChunk("  A chunk without the header.  ")).toBe(
       "A chunk without the header.",
     );
@@ -182,30 +169,11 @@ describe("the profile document", () => {
 describe("profilesFromHits", () => {
   it("keeps one profile per agent, from profile documents only", () => {
     const profiles = profilesFromHits([
-      {
-        content: "Finance owns invoices.",
-        sourceId: "agentprofile_c1",
-        relevance: 0.9,
-      },
-      {
-        content: "A later chunk.",
-        sourceId: "agentprofile_c1",
-        relevance: 0.4,
-      },
-      {
-        content: "Scout answered Atlas.",
-        sourceId: "agx_c2_1",
-        relevance: 0.99,
-      },
-      {
-        content:
-          "Agent profile for Legal, updated 2026-11-10.\nLegal reviews contracts.",
-        sourceId: "agentprofile_c3",
-      },
-      {
-        content: "Agent profile for Empty, updated 2026-11-10.",
-        sourceId: "agentprofile_c4",
-      },
+      { content: "Finance owns invoices.", sourceId: "agentprofile_c1", relevance: 0.9 },
+      { content: "A later chunk.", sourceId: "agentprofile_c1", relevance: 0.4 },
+      { content: "Scout answered Atlas.", sourceId: "agx_c2_1", relevance: 0.99 },
+      { content: "Agent profile for Legal, updated 2026-11-10.\nLegal reviews contracts.", sourceId: "agentprofile_c3" },
+      { content: "Agent profile for Empty, updated 2026-11-10.", sourceId: "agentprofile_c4" },
     ]);
     expect([...profiles.keys()]).toEqual(["c1", "c3"]);
     expect(profiles.get("c1")).toEqual({

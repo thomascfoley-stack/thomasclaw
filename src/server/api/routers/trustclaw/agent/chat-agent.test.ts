@@ -5,10 +5,7 @@ import {
   stampFromDefaults,
 } from "./chat-agent";
 
-const defaults = {
-  activePersonalityId: "p-default",
-  activeMemoryBucket: "general",
-};
+const defaults = { activePersonalityId: "p-default", activeMemoryBucket: "general" };
 
 describe("resolveChatAgent", () => {
   it("follows the instance defaults when the chat sets nothing", () => {
@@ -39,10 +36,7 @@ describe("resolveChatAgent", () => {
 describe("stampFromDefaults", () => {
   it("records no personality explicitly, so a later default can't leak in", () => {
     expect(
-      stampFromDefaults({
-        activePersonalityId: null,
-        activeMemoryBucket: "sales",
-      }),
+      stampFromDefaults({ activePersonalityId: null, activeMemoryBucket: "sales" }),
     ).toEqual({ personalityId: NO_PERSONALITY, memoryBucket: "sales" });
   });
 });

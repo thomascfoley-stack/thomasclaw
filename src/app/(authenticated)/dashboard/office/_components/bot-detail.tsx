@@ -12,7 +12,7 @@ import { FlagDoneButton } from "./flag-done-button";
 import { HeartbeatLine } from "./heartbeat-line";
 import { SeatControls } from "./seat-controls";
 import { PixelCanvas } from "./pixel-canvas";
-import { avatarSpec, drawPortrait } from "./sprites";
+import { drawStaffPortrait, staffLook } from "./staff-sprites";
 import { StatusDot } from "./status-dot";
 import {
   byNewest,
@@ -128,11 +128,10 @@ export function BotDetail({
                     t,
                   );
                 } else {
-                  drawPortrait(
+                  drawStaffPortrait(
                     ctx,
-                    avatarSpec(bot.name),
+                    staffLook(bot.name),
                     t,
-                    place === "nap",
                     place === "away",
                   );
                 }

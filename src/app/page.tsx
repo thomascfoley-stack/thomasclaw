@@ -9,7 +9,7 @@ import { TrustClawBrand } from "./_components/trustclaw-brand";
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  name: "TrustClaw",
+  name: "HydraBot",
   description:
     "Self-hostable personal AI agent with vector memory, 500+ tool integrations, scheduled tasks, and a Telegram bot. Your keys, your data, your infrastructure.",
   applicationCategory: "Productivity",

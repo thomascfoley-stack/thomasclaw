@@ -122,8 +122,10 @@ interface PrepareAgentRunParams {
   source: MessageSource;
   userMessageType?: "hidden";
   // Another of the user's agents is asking this one (ask_agent). The run
-  // answers only: every write tool is held and it can't ask onward.
-  consult?: { from: string };
+  // answers only: every write tool is held and it can't ask onward. `hidden`
+  // keeps the exchange out of this thread (a room's asks stay in the room):
+  // both rows are stored hidden, so neither the chat nor later turns see it.
+  consult?: { from: string; hidden?: boolean };
   // The agent's own periodic check (kind "agent_heartbeat"): it may read,
   // draft and flag, but every write is held.
   heartbeat?: boolean;
@@ -621,10 +623,8 @@ export async function prepareAgentRun(
 
   // Incognito messages are stored as `hidden` so they never re-enter
   // context loading or chat history on subsequent turns.
-  // An agent asked by another agent (or by a room) answers there, not in
-  // its own thread with the user: the exchange is stored hidden.
-  const effectiveMessageType =
-    incognito || consult ? "hidden" : userMessageType;
+  const offThread = incognito || Boolean(consult?.hidden);
+  const effectiveMessageType = offThread ? "hidden" : userMessageType;
 
   if (!regenerate) {
     await db.message.create({
@@ -699,6 +699,7 @@ export async function prepareAgentRun(
           conversationId: conversation.id,
           name: conversation.title,
           remember: !memoryOptedOut,
+          room: conversation.memberIds.length > 0,
         },
     delegate: canDelegate,
     agentThread:
@@ -758,7 +759,7 @@ export async function prepareAgentRun(
       role: "assistant",
       content: toPrismaJson([]),
       source,
-      ...((incognito || consult) && { messageType: "hidden" as const }),
+      ...(offThread && { messageType: "hidden" as const }),
       // What the weekly scorecard counts as "asked for again".
       ...(regenerate && { regenerated: true }),
       inputTokens: 0,
