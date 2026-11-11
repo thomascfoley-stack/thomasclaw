@@ -9,10 +9,6 @@ import { auth } from "~/server/auth";
 import { db } from "~/server/clients/db";
 import { TRPCError } from "@trpc/server";
 import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
-import {
-  ASSISTANT_NOT_ENABLED_MESSAGE,
-  isAssistantThreadRefused,
-} from "~/server/assistant/access";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
 import {
   tryClaimRun,
@@ -121,7 +117,7 @@ export async function POST(request: Request) {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const { instanceId, userId } = authResult;
+  const { instanceId } = authResult;
 
   if (!(await checkRateLimit(instanceId))) {
     return new Response("Too many requests - slow down a little", {
@@ -140,15 +136,10 @@ export async function POST(request: Request) {
   // A deleted agent can't run until it is restored.
   const owned = await db.conversation.findFirst({
     where: { id: body.data.conversationId, instanceId, deletedAt: null },
-    select: { id: true, kind: true },
+    select: { id: true },
   });
   if (!owned) {
     return new Response("Conversation not found", { status: 404 });
-  }
-  // The Assistant thread (web page and phone app) re-checks the gate on
-  // every send, before any run claim; ordinary chats are unaffected.
-  if (await isAssistantThreadRefused(owned.kind, userId)) {
-    return new Response(ASSISTANT_NOT_ENABLED_MESSAGE, { status: 403 });
   }
   const runningCount = await db.conversation.count({
     where: {

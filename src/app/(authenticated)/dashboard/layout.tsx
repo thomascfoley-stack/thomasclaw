@@ -6,7 +6,6 @@ import { ComposioKeyBanner } from "./_components/composio-key-banner";
 import { AnthropicKeyBanner } from "./_components/anthropic-key-banner";
 import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
-import { canUseAssistantBrief } from "~/server/assistant/access";
 import { isSdrUser } from "~/server/sdr/access";
 
 const SDR_IN_NAV = false;
@@ -23,7 +22,6 @@ export default async function DashboardLayout({
     .getSession({ headers: await headers() })
     .catch(() => null);
   const canSeeRadar = isRadarUser(session?.user ?? null);
-  const canSeeAssistant = canUseAssistantBrief(session?.user ?? null);
   // The SDR isn't live yet, so the top bar doesn't show it. The page is
   // still reachable at /dashboard/sdr for the accounts allowed to use it.
   const canSeeSdr = SDR_IN_NAV && isSdrUser(session?.user ?? null);
@@ -41,11 +39,7 @@ export default async function DashboardLayout({
           Skip to content
         </a>
         <ErrorBoundary>
-          <DashboardNavbar
-            canSeeRadar={canSeeRadar}
-            canSeeAssistant={canSeeAssistant}
-            canSeeSdr={canSeeSdr}
-          />
+          <DashboardNavbar canSeeRadar={canSeeRadar} canSeeSdr={canSeeSdr} />
         </ErrorBoundary>
         <ErrorBoundary>
           <AnthropicKeyBanner />

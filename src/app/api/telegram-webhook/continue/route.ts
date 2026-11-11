@@ -5,11 +5,6 @@ import { db } from "~/server/clients/db";
 import { sendTelegramMessage } from "~/server/clients/telegram";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
 import {
-  ASSISTANT_NOT_ENABLED_MESSAGE,
-  canUserIdUseAssistant,
-} from "~/server/assistant/access";
-import { ASSISTANT_CONVERSATION_KIND } from "~/server/assistant/thread/conversation";
-import {
   claimTelegramContinuation,
   getTelegramActive,
 } from "~/server/clients/redis";
@@ -48,12 +43,12 @@ export async function POST(request: Request) {
   if (!body.success) {
     return new Response("Invalid request body", { status: 400 });
   }
-  const { instanceId, chatId, updateId, segment, conversationId } = body.data;
+  const { instanceId, chatId, updateId, segment } = body.data;
 
   // Still linked to the same chat - an unlink mid-run ends the chain.
   const instance = await db.composioClawInstance.findFirst({
     where: { id: instanceId, telegramChatId: chatId },
-    select: { id: true, userId: true, assistantTelegram: true },
+    select: { id: true },
   });
   if (!instance) {
     return new Response("Chat not linked", { status: 404 });
@@ -68,28 +63,9 @@ export async function POST(request: Request) {
     return new Response("Segment already started", { status: 409 });
   }
 
-  // A run in the Assistant thread ends here once the gate no longer lets the
-  // user in. The segment is pinned to its conversation; the routing flag only
-  // matters when that conversation is gone.
-  const conversation = await db.conversation.findFirst({
-    where: { id: conversationId, instanceId },
-    select: { kind: true },
-  });
-  const assistantThread = conversation
-    ? conversation.kind === ASSISTANT_CONVERSATION_KIND
-    : instance.assistantTelegram;
-  if (assistantThread && !(await canUserIdUseAssistant(instance.userId))) {
-    await sendTelegramMessage(chatId, ASSISTANT_NOT_ENABLED_MESSAGE).catch(
-      () => undefined,
-    );
-    return Response.json({ continued: false });
-  }
-
   after(() =>
     runTelegramSegment({
       ...body.data,
-      // Only a fallback: the segment is pinned to the run's conversation.
-      assistantThread,
       invocationStartedAt,
     }).catch(
       async (err: unknown) => {
