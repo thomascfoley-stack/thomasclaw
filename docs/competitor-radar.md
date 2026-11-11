@@ -2966,4 +2966,4 @@ Run `pnpm test` and `pnpm check`. UI components need no unit tests in v1. Verify
 - **Who reads it.** The agent's `radar_search` tool (Radar users, HydraDB configured) runs a hybrid query on the collection with an optional `entity` filter; the draft request tells the agent to use it for an account's history. The actor's own instance also gets an `app_activity` line per Radar action (`recordActivityForUser`), so "what did I do in Radar" is answerable from personal memory too.
 - **CRM.** `RadarCompany.icpFit`, `icpFitSource` and `domain` are the integration points. A CRM sync sets `icpFitSource="crm"`. Tiering does not change.
 - **Slack threads.** `publishSlackTs` makes it possible to thread later updates about the same company under the original message.
-- **thomasclaw.** The agent can later read Radar through new tRPC procedures or HydraDB search. Nothing in v1 assumes an agent consumer.
+- **HydraBot.** The agent can later read Radar through new tRPC procedures or HydraDB search. Nothing in v1 assumes an agent consumer.

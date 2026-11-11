@@ -60,6 +60,14 @@ import {
   type SteerInjection,
 } from "./steer";
 import { isQuietHeartbeat } from "./agent-identity";
+import { refreshAgentProfile } from "./agent-profile-service";
+import { runCanDelegate } from "./handoff/handoff";
+import { saveRoomDecision } from "./room-decision";
+import {
+  recallFromOtherAgents,
+  withoutRecalled,
+  type SharedRecallHit,
+} from "./shared-recall";
 
 const HEARTBEAT_HELD_MESSAGE =
   "Held: this is your own heartbeat, and the user isn't here, so you can't send, post, schedule, save or change anything. Prepare a draft if that helps, then call flag_for_user so the user can decide.";
@@ -119,6 +127,9 @@ interface PrepareAgentRunParams {
   // The agent's own periodic check (kind "agent_heartbeat"): it may read,
   // draft and flag, but every write is held.
   heartbeat?: boolean;
+  // Another of the user's agents handed this one work (delegate_to_agent).
+  // The run acts with its normal tools but cannot hand the work onward.
+  handoff?: { id: string; from: string };
   // Pins the run to a specific session (validated against the instance). The
   // web client sends this so a sidebar switch in another tab can't reroute an
   // in-flight message to the wrong conversation.
@@ -174,6 +185,7 @@ export async function prepareAgentRun(
     userMessageType,
     consult,
     heartbeat = false,
+    handoff,
     conversationId: pinnedConversationId,
     dedicatedConversationTitle,
     attachments = [],
@@ -398,28 +410,46 @@ export async function prepareAgentRun(
   // independent reads that all feed buildSystemPrompt() - fetch them
   // concurrently instead of serially. Incognito chats skip all recall; a
   // request that opted out of memory still gets its skills.
-  const [recall, productKnowledge, skills, companyRecall] = await Promise.all([
-    memoryOff
-      ? Promise.resolve<TurnRecall>({ memories: [], failed: false })
-      : searchMemoriesForContext(instanceId, recallQuery, activeBucket),
-    memoryOff
-      ? Promise.resolve<string[]>([])
-      : getAlwaysInjectBucketSlugs(instanceId).then((buckets) =>
-          Promise.all(
-            buckets.map((bucket) =>
-              getBucketMemories(instanceId, bucket, recallQuery),
-            ),
-          ).then((lists) => lists.flat()),
-        ),
-    incognito
-      ? Promise.resolve([])
-      : getEnabledSkills(instanceId).then((enabled) =>
-          selectSkillsForTurn(enabled, instanceId, recallQuery),
-        ),
-    memoryOff || !companySpace
-      ? Promise.resolve<CompanyRecall | null>(null)
-      : recallCompanyBrain(instance.userId, recallQuery),
-  ]);
+  const [recall, productKnowledge, skills, companyRecall, otherAgents] =
+    await Promise.all([
+      memoryOff
+        ? Promise.resolve<TurnRecall>({ memories: [], failed: false })
+        : searchMemoriesForContext(instanceId, recallQuery, activeBucket),
+      memoryOff
+        ? Promise.resolve<string[]>([])
+        : getAlwaysInjectBucketSlugs(instanceId).then((buckets) =>
+            Promise.all(
+              buckets.map((bucket) =>
+                getBucketMemories(instanceId, bucket, recallQuery),
+              ),
+            ).then((lists) => lists.flat()),
+          ),
+      incognito
+        ? Promise.resolve([])
+        : getEnabledSkills(instanceId).then((enabled) =>
+            selectSkillsForTurn(enabled, instanceId, recallQuery),
+          ),
+      memoryOff || !companySpace
+        ? Promise.resolve<CompanyRecall | null>(null)
+        : recallCompanyBrain(instance.userId, recallQuery),
+      // What the user's other agents already concluded on this (answers to
+      // each other, handoff results, room decisions). Never throws.
+      memoryOff
+        ? Promise.resolve<SharedRecallHit[]>([])
+        : recallFromOtherAgents({
+            instanceId,
+            selfConversationId: conversationId,
+            query: recallQuery,
+          }),
+    ]);
+  const sharedRecall = withoutRecalled(otherAgents, recall.memories);
+  // Handing work to another agent is for an ordinary run only.
+  const canDelegate = runCanDelegate({
+    consult: Boolean(consult),
+    heartbeat,
+    handoff: Boolean(handoff),
+    incognito,
+  });
 
   const systemPrompt = sanitizeString(
     buildSystemPrompt({
@@ -447,6 +477,9 @@ export async function prepareAgentRun(
       companyBrain: companySpace ? companySpace.name : null,
       companyRecall,
       consultFrom: consult?.from ?? null,
+      handoffFrom: handoff?.from ?? null,
+      sharedRecall,
+      canDelegate,
       agent: conversation.isAgent
         ? {
             name: conversation.title,
@@ -659,7 +692,12 @@ export async function prepareAgentRun(
     // A consulted agent answers; it doesn't ask onward (no chains or loops).
     agents: consult
       ? null
-      : { conversationId: conversation.id, name: conversation.title },
+      : {
+          conversationId: conversation.id,
+          name: conversation.title,
+          remember: !memoryOptedOut,
+        },
+    delegate: canDelegate,
     agentThread:
       conversation.isAgent && !consult
         ? { conversationId: conversation.id }
@@ -718,6 +756,8 @@ export async function prepareAgentRun(
       content: toPrismaJson([]),
       source,
       ...(incognito && { messageType: "hidden" as const }),
+      // What the weekly scorecard counts as "asked for again".
+      ...(regenerate && { regenerated: true }),
       inputTokens: 0,
       outputTokens: 0,
       cacheReadTokens: 0,
@@ -848,6 +888,22 @@ export async function prepareAgentRun(
             userText: userMessage,
             parts: assistantParts.filter(isTurnPart),
           });
+          // A room turn in which members answered leaves its wrap-up in
+          // memory as the room's decision.
+          if (conversation.memberIds.length > 0 && !consult) {
+            void saveRoomDecision({
+              instanceId,
+              roomId: conversationId,
+              roomName: conversation.title,
+              assistantMessageId: assistantMessageRow.id,
+              userText: recallQuery,
+              parts: assistantParts.filter(isTurnPart),
+            });
+          }
+          // The agent worked: its profile is rewritten if it is a day old.
+          if (conversation.isAgent) {
+            void refreshAgentProfile({ instanceId, conversationId });
+          }
         }
 
         const flushSafeMessages = prunedMessages.map((m) =>

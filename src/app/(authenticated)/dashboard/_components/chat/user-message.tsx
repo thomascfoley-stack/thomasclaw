@@ -3,7 +3,10 @@
 import { memo, useState, useRef, useEffect, useMemo } from "react";
 import dayjs from "~/lib/dayjs";
 import { Bot, Copy, Check, FileText, Pencil } from "lucide-react";
-import { parseAgentMessage } from "~/server/api/routers/trustclaw/agent/agent-directory";
+import {
+  parseAgentMessage,
+  parseHandoffMessage,
+} from "~/server/api/routers/trustclaw/agent/agent-directory";
 import type { UIMessage } from "@ai-sdk/react";
 import { messageMeta } from "./message-metadata";
 
@@ -68,7 +71,9 @@ export const UserMessage = memo(function UserMessage({
   // A question another agent put to this one (ask_agent) is shown with who
   // asked instead of its wrapper tags.
   const fromAgent = parseAgentMessage(rawText);
-  const textContent = fromAgent?.text ?? rawText;
+  // Work another agent handed to this one (delegate_to_agent).
+  const handedOver = fromAgent ? null : parseHandoffMessage(rawText);
+  const textContent = fromAgent?.text ?? handedOver?.text ?? rawText;
 
   const fileAttachments = useMemo(() => extractAttachments(message), [message]);
   const { createdAt } = messageMeta(message);
@@ -114,6 +119,12 @@ export const UserMessage = memo(function UserMessage({
         <span className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs">
           <Bot className="size-3.5" />
           Asked by {fromAgent.from}
+        </span>
+      )}
+      {handedOver && (
+        <span className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs">
+          <Bot className="size-3.5" />
+          Handed over by {handedOver.from}
         </span>
       )}
       {textContent && (

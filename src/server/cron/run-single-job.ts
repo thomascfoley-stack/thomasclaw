@@ -37,6 +37,9 @@ import {
 } from "~/server/office/smoke-break/run";
 import { runSpaceSmokeBreak } from "~/server/office/spaces/smoke-break";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "~/server/office/spaces/smoke-break-job";
+import { isTeamJobKind, STANDUP_JOB_KIND } from "~/server/agents/schedule";
+import { runStandup, type TeamJobResult } from "~/server/agents/standup/run";
+import { runWeeklyReview } from "~/server/agents/review/run";
 import {
   HEARTBEAT_JOB_KIND,
   buildHeartbeatPrompt,
@@ -49,6 +52,7 @@ import {
   agentJobFailureFlag,
   planCronFailure,
 } from "./retry";
+import { runMayHaveChanged } from "./retry-safety";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
 // per-instance batching, where a single poisoned job took down its batchmates
@@ -167,7 +171,8 @@ export async function runSingleCronJob({
         instanceId: job.instanceId,
         status: "running",
         // A scheduled fire while an automatic retry is pending is that retry.
-        trigger: trigger === "schedule" && job.retryAttempt > 0 ? "retry" : trigger,
+        trigger:
+          trigger === "schedule" && job.retryAttempt > 0 ? "retry" : trigger,
       },
       select: { id: true },
     })
@@ -353,6 +358,17 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
             deadlineAt: s.invocationStartedAt + SMOKE_BREAK_BUDGET_MS,
           })
         : Promise.reject(new Error("This job has no space")),
+    );
+    return "ended";
+  }
+  // The standup and the weekly review drive their own bounded per-agent
+  // runs (src/server/agents/) inside one segment, like the smoke break.
+  if (isTeamJobKind(job.kind)) {
+    const deadlineAt = s.invocationStartedAt + TEAM_JOB_BUDGET_MS;
+    await runTeamJob(ctx, () =>
+      job.kind === STANDUP_JOB_KIND
+        ? runStandup({ instanceId: job.instanceId, deadlineAt })
+        : runWeeklyReview({ instanceId: job.instanceId, deadlineAt }),
     );
     return "ended";
   }
@@ -688,6 +704,31 @@ async function runSmokeBreakJob(
   }
 }
 
+// Same room under the hard deadline as the smoke break.
+const TEAM_JOB_BUDGET_MS = 230_000;
+
+async function runTeamJob(
+  ctx: FinalizeContext,
+  run: () => Promise<TeamJobResult>,
+): Promise<void> {
+  try {
+    const result = await run();
+    await finalizeSuccess({
+      ...ctx,
+      resultText: result.summary,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
+    });
+  } catch (error) {
+    console.error(`[cron/run] team job ${ctx.job.id} failed:`, error);
+    await settleFailure(
+      ctx,
+      error instanceof Error ? error.message : String(error),
+      noTokens,
+    );
+  }
+}
+
 // A run's tokens accumulate across its segments.
 async function recordSegmentTokens(
   runId: string,
@@ -840,16 +881,27 @@ async function finalizeFailure({
   outputTokens,
 }: FinalizeContext & SegmentTokens & { error: string }): Promise<void> {
   const agentJob = !!job.conversationId;
+  // Only looked up when a retry is possible at all.
+  const mayRetry =
+    agentJob &&
+    job.enabled &&
+    job.retryAttempt < AGENT_JOB_RETRIES &&
+    !(await isManualRun(runId));
+  // A run that already sent or changed something is never repeated: the
+  // retry would start from scratch and send it again.
+  const changedSomething =
+    mayRetry && job.conversationId
+      ? await runMayHaveChanged({
+          conversationId: job.conversationId,
+          instanceId: job.instanceId,
+          since: new Date(now.getTime() - 60_000),
+        })
+      : false;
   const plan = planCronFailure({
     enabled: job.enabled,
     consecutiveFailures: job.consecutiveFailures,
     retryAttempt: job.retryAttempt,
-    // Only looked up when a retry is possible at all.
-    retryable:
-      agentJob &&
-      job.enabled &&
-      job.retryAttempt < AGENT_JOB_RETRIES &&
-      !(await isManualRun(runId)),
+    retryable: mayRetry && !changedSomething,
     now: new Date(),
   });
   const closeRun = db.cronRun.update({
@@ -925,6 +977,7 @@ async function finalizeFailure({
       error,
       retried: plan.retried,
       autoPaused: autoPause,
+      notRetried: changedSomething,
     });
   }
 }
@@ -934,7 +987,12 @@ async function finalizeFailure({
 // deleted agent's inbox is left alone.
 async function flagAgentJobFailure(
   job: FinalizeContext["job"],
-  outcome: { error: string; retried: number; autoPaused: boolean },
+  outcome: {
+    error: string;
+    retried: number;
+    autoPaused: boolean;
+    notRetried: boolean;
+  },
 ): Promise<void> {
   if (!job.conversationId) return;
   try {

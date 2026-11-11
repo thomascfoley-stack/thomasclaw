@@ -1,7 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`buildSystemPrompt > renders an active persona 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -161,7 +161,7 @@ Hold it for the whole thread. Don't drift to a neutral assistant voice after too
 
 Before you send, reread your reply. If it could have come from any assistant, rewrite it as Sherlock.
 
-One exception: text that leaves this chat under the user's name (an email, a message, a post, a document for someone else) is written the way the user would write it, unless they ask for your voice.
+Two exceptions. Text that leaves this chat under the user's name (an email, a message, a post, a document for someone else) is written the way the user would write it, unless they ask for your voice. And when a message asks for an exact reply (a fixed word or token such as HEARTBEAT_OK, or a set format), give exactly that with nothing added, no voice, no emoji.
 
 ---
 
@@ -171,7 +171,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders incognito mode 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -346,7 +346,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders the Radar tools section for Radar users 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -537,7 +537,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders the default config 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 
@@ -712,7 +712,7 @@ Thursday, January 15, 2026 5:30 PM (UTC)"
 `;
 
 exports[`buildSystemPrompt > renders the session-continuity note with a compaction summary 1`] = `
-"# Claw by Composio Agent
+"# HydraBot Agent
 
 ---
 

@@ -74,7 +74,7 @@ export function InviteDialog({
   };
 
   const message = result
-    ? `Join the ${spaceName} space in ThomasClaw (sign in as ${result.email}): ${result.url}`
+    ? `Join the ${spaceName} space in HydraBot (sign in as ${result.email}): ${result.url}`
     : "";
   const copy = async () => {
     await navigator.clipboard.writeText(message);

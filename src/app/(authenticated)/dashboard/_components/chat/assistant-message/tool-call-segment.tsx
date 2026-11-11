@@ -13,6 +13,8 @@ import { parseScheduleResult } from "../../tool-results/schedule/schema";
 import { ScheduleCard } from "./schedule-card";
 import { AgentReplyCard } from "./agent-reply-card";
 import { parseAgentReply } from "../../tool-results/agent-reply/schema";
+import { HandoffCard } from "./handoff-card";
+import { parseHandoff } from "../../tool-results/handoff/schema";
 
 interface InlineConnectionAction {
   toolkit: string;
@@ -64,6 +66,7 @@ export function ToolCallSegment({
   const createdDraftIds = getCreatedDraftIds(toolCall);
   const schedule = parseScheduleResult(toolCall);
   const agentReply = parseAgentReply(toolCall);
+  const handoff = parseHandoff(toolCall);
 
   const allToolkits = connectionActions.map((a) => a.toolkit);
 
@@ -99,6 +102,8 @@ export function ToolCallSegment({
     <div className="my-2 space-y-2">
       {agentReply ? (
         <AgentReplyCard data={agentReply} onOpenDetails={handleClick} />
+      ) : handoff ? (
+        <HandoffCard data={handoff} onOpenDetails={handleClick} />
       ) : schedule ? (
         <ScheduleCard data={schedule} onOpenDetails={handleClick} />
       ) : (

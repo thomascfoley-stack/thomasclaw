@@ -106,7 +106,7 @@ export function HeroSection() {
           </span>
 
           <h1 className="text-foreground text-4xl font-bold leading-tight tracking-tight text-balance md:text-5xl lg:text-6xl">
-            <span className="text-gradient">Claw</span> ships while you sleep.
+            <span className="text-gradient">HydraBot</span> ships while you sleep.
           </h1>
 
           <p className="text-muted-foreground max-w-[65ch] text-base text-pretty md:text-lg">

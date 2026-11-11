@@ -21,6 +21,8 @@ const WRITE_TOOLS = new Set([
   "knowledge_ingest",
   "knowledge_add_url",
   "generate_image",
+  // Hands work to another agent, which then acts with its own tools.
+  "delegate_to_agent",
   "radar_propose_action",
   "radar_note",
   "radar_add_competitor",
