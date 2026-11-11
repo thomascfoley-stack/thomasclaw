@@ -146,6 +146,9 @@ export type World = {
 const HALL_W = 2;
 const ROOM_X0 = HALL_W + 2;
 const CORRIDOR_H = 2;
+// The wall behind every room is three tiles deep: its top, then a face two
+// tiles tall, the way the art draws a back wall.
+export const WALL_BACK = 3;
 const SHARED_H = 6;
 const YARD_H = 9;
 const PER_ROW = 4;
@@ -390,8 +393,12 @@ function choosePacking(plans: Plan[]): Packed {
   for (let cols = minCols; cols <= 112; cols += 4) {
     const packed = pack(plans, cols);
     const rowsTall =
-      2 +
-      packed.rows.reduce((n, r) => n + (r[0]?.h ?? 0) + 1 + CORRIDOR_H + 1, 0) +
+      WALL_BACK +
+      1 +
+      packed.rows.reduce(
+        (n, r) => n + (r[0]?.h ?? 0) + 1 + CORRIDOR_H + WALL_BACK,
+        0,
+      ) +
       YARD_H;
     const aspect = cols / rowsTall;
     const score =
@@ -418,13 +425,13 @@ export function buildWorld(groups: TeamGroup[]): World {
   const packed = choosePacking(plans);
   const cols = packed.cols;
 
-  let y = 1;
+  let y = WALL_BACK;
   const corridors: number[] = [];
   for (const row of packed.rows) {
     for (const p of row) p.y = y;
     const h = row[0]?.h ?? 0;
     corridors.push(y + h + 1);
-    y += h + 1 + CORRIDOR_H + 1;
+    y += h + 1 + CORRIDOR_H + WALL_BACK;
   }
   const buildingBottom = y - 1;
   const yardTop = buildingBottom + 1;
@@ -488,19 +495,19 @@ export function buildWorld(groups: TeamGroup[]): World {
     name: "Hallway",
     subtitle: null,
     x: 1,
-    y: 1,
+    y: WALL_BACK,
     w: HALL_W,
-    h: lastCorridor + CORRIDOR_H - 1,
+    h: lastCorridor + CORRIDOR_H - WALL_BACK,
     floor: "hall",
     accent: "#9aa7c7",
   });
   const corridorRows = new Set(
     corridors.flatMap((cy) => [cy - 1, cy, cy + 1, cy + 2]),
   );
-  for (let cy = 2; cy < lastCorridor; cy += 4) {
+  for (let cy = WALL_BACK + 1; cy < lastCorridor; cy += 4) {
     if (corridorRows.has(cy)) continue;
     put({
-      kind: cy % 8 === 2 ? "plant" : "cooler",
+      kind: (cy - WALL_BACK) % 8 === 1 ? "plant" : "cooler",
       x: 1,
       y: cy,
       w: 1,
@@ -577,7 +584,7 @@ export function buildWorld(groups: TeamGroup[]): World {
               dy + 1,
               "up",
               "sit",
-              { x: (dx + 1) * TILE, y: (dy + 1) * TILE + 12 },
+              { x: (dx + 1) * TILE + 8, y: (dy + 1) * TILE + 12 },
               "#4a3f63",
             ),
             stand: { x: dx + 1, y: dy + 1 },
@@ -756,7 +763,9 @@ export function buildWorld(groups: TeamGroup[]): World {
     floor: "grass",
     accent: "#7ed348",
   });
-  door(Math.floor(cols / 2) - 1, buildingBottom, "hall");
+  for (let i = 0; i < WALL_BACK; i++) {
+    door(Math.floor(cols / 2) - 1, buildingBottom - i, "hall");
+  }
   put({ kind: "tree", x: 2, y: yardTop + 1, w: 2, h: 2, solid: true });
   put({ kind: "bench", x: 6, y: yardTop + 3, w: 2, h: 1, solid: false });
   spots.bench.push(

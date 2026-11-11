@@ -74,7 +74,7 @@ export async function registerForPush(): Promise<PushRegistration> {
   if (status !== Notifications.PermissionStatus.GRANTED) {
     return {
       kind: "unavailable",
-      message: "Notifications are off for ThomasClaw in system settings.",
+      message: "Notifications are off for HydraBot in system settings.",
     };
   }
   const { data } = await Notifications.getExpoPushTokenAsync({ projectId });

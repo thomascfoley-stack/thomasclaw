@@ -1,4 +1,4 @@
-# ThomasClaw mobile (Expo)
+# HydraBot mobile (Expo)
 
 The native app for Assistant mode: sign in, chat in the one Assistant thread (shared with the web app, Telegram and WhatsApp), read the daily brief, and get a push notification when the scheduled brief is ready. It talks to the same server as the web app; nothing here runs server code.
 

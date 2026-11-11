@@ -24,7 +24,7 @@ export function BottomCtaSection() {
         </h2>
         <p className="text-muted-foreground max-w-[65ch] text-base md:text-lg">
           Sign up, add your own key or start on the free house models, and
-          hand Claw its first job tonight.
+          hand HydraBot its first job tonight.
         </p>
         <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
           <Button

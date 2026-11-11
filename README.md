@@ -1,4 +1,4 @@
-# TrustClaw
+# HydraBot
 
 **Your AI that does things while you sleep. _Securely._**
 
@@ -38,7 +38,7 @@ Chat defaults to the **free house model** (`house/kimi-k3`, owner-funded via `MO
 
 ---
 
-## ✨ Why TrustClaw
+## ✨ Why HydraBot
 
 | | |
 |---|---|
@@ -60,9 +60,9 @@ Chat defaults to the **free house model** (`house/kimi-k3`, owner-funded via `MO
 
 ## 🛡 Security model
 
-TrustClaw is a deliberate response to the security problems with running AI agents locally:
+HydraBot is a deliberate response to the security problems with running AI agents locally:
 
-| | TrustClaw | Vanilla local agents |
+| | HydraBot | Vanilla local agents |
 |---|---|---|
 | **Setup** | Seconds | Hours of config |
 | **Credentials** | Encrypted, managed by Composio | Plaintext in local config |
@@ -114,7 +114,7 @@ The design choices:
 
 ### Heads-up about the Vercel free (Hobby) plan
 
-TrustClaw runs fine on the free Hobby plan, but Vercel applies two limits that affect the agent:
+HydraBot runs fine on the free Hobby plan, but Vercel applies two limits that affect the agent:
 
 - **Cron jobs can only run once per day**, and even then they fire anywhere within a 60-minute window of the scheduled hour. Any cron expression more frequent than daily (e.g. hourly, every-30-min) **fails at deploy time** on Hobby. The CLI auto-adjusts `vercel.json` to a daily schedule when it detects you're on Hobby.
 - **Functions are capped at 300s (5 min)** - long-running agent turns may time out.
@@ -123,7 +123,7 @@ To get **per-minute cron precision** and **up to 800s (~13 min) per function**, 
 
 ### No rate-limiting or billing out of the box
 
-TrustClaw ships **without** rate limiting, per-user usage caps, or billing logic. If you put a TrustClaw instance on the public internet for strangers to sign up to, **any user can drain your Composio + AI Gateway credits indefinitely**. Before opening signups to anyone but yourself / a trusted handful of people, add at least:
+HydraBot ships **without** rate limiting, per-user usage caps, or billing logic. If you put a HydraBot instance on the public internet for strangers to sign up to, **any user can drain your Composio + AI Gateway credits indefinitely**. Before opening signups to anyone but yourself / a trusted handful of people, add at least:
 
 - A rate limiter on the chat + cron endpoints (e.g. [Upstash Rate Limit](https://upstash.com/docs/oss/sdks/ts/ratelimit/overview), [Vercel WAF Rate Limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting))
 - A monthly per-user message / tool-call cap enforced server-side
@@ -133,7 +133,7 @@ TrustClaw ships **without** rate limiting, per-user usage caps, or billing logic
 
 ## 🧰 Manual setup (local dev)
 
-If you'd rather skip the deploy CLI and run TrustClaw locally:
+If you'd rather skip the deploy CLI and run HydraBot locally:
 
 ```bash
 pnpm install

@@ -257,7 +257,7 @@ export function WhatsAppLinkCard() {
                         />
                       </FormControl>
                       <FormLabel className="text-sm leading-snug font-normal">
-                        I agree to receive messages from my ThomasClaw Assistant
+                        I agree to receive messages from my HydraBot Assistant
                         on WhatsApp. Messages pass through Meta’s WhatsApp Cloud
                         API.
                       </FormLabel>

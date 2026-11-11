@@ -26,11 +26,11 @@ const EVENT_RETENTION_MS = 30 * DAY_MS;
 
 export const WHATSAPP_REPLIES = {
   linkPending: (hint: string) =>
-    `Got it. To finish, open the Assistant page in ThomasClaw on the web and confirm ${hint}.`,
+    `Got it. To finish, open the Assistant page in HydraBot on the web and confirm ${hint}.`,
   linkInvalid:
     "That link code is wrong or expired. Get a new one from the Assistant page on the web.",
   linkConflict:
-    "This number is already linked to another ThomasClaw account. Unlink it there first.",
+    "This number is already linked to another HydraBot account. Unlink it there first.",
   alreadyLinked: "This number is already linked to your Assistant.",
   notLinked:
     "This number isn't linked yet. On the web, open Assistant → WhatsApp to get a link code.",

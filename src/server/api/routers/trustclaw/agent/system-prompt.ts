@@ -335,7 +335,7 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
     Boolean(params.hydra) && !params.incognito && !params.memoryOptOut;
   const soul = (text: string) => (memoryTools ? text : withoutContinuity(text));
 
-  sections.push("# Claw by Composio Agent");
+  sections.push("# HydraBot Agent");
 
   if (params.uncensored) {
     // House uncensored model: pure unhinged persona - no onboarding identity or
