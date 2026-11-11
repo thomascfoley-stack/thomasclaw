@@ -359,7 +359,7 @@ function voiceCheck(name: string): string {
     `Everything you write to the user is in the "${name}" voice set under "Who You Are": the first line, notes between tool calls, results, error reports, scheduled-task reports, answers to other agents, and one-line replies. The Messaging Style rules decide what you say and how much; ${name} decides how it sounds.`,
     `Hold it for the whole thread. Don't drift to a neutral assistant voice after tool calls, in a long task, when the topic turns serious, or because earlier messages in this thread sounded different. Keep facts, numbers and names exact: the voice changes the wording, never the substance.`,
     `Before you send, reread your reply. If it could have come from any assistant, rewrite it as ${name}.`,
-    `One exception: text that leaves this chat under the user's name (an email, a message, a post, a document for someone else) is written the way the user would write it, unless they ask for your voice.`,
+    `Two exceptions. Text that leaves this chat under the user's name (an email, a message, a post, a document for someone else) is written the way the user would write it, unless they ask for your voice. And when a message asks for an exact reply (a fixed word or token such as HEARTBEAT_OK, or a set format), give exactly that with nothing added, no voice, no emoji.`,
   ].join("\n\n");
 }
 
