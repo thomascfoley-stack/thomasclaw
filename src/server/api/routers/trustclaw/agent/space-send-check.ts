@@ -32,6 +32,8 @@ const WRITE_TOOLS = new Set([
 const READ_TOOLS = new Set([
   "memory_search",
   "list_agents",
+  // An in-app note to the user, not an outward write.
+  "flag_for_user",
   "hydra_search",
   "hydra_relations",
   "office_status",

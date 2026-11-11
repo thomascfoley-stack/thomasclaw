@@ -55,6 +55,7 @@ describe("ask_agent", () => {
         kind: "chat",
         id: { not: "self" },
         memberIds: { isEmpty: true },
+        isQuick: false,
       },
     });
   });

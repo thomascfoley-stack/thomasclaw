@@ -2,7 +2,6 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
-  Plus,
   Trash2,
   MessageSquare,
   Pencil,
@@ -11,16 +10,17 @@ import {
   Clock,
   BookmarkPlus,
   Users,
+  Archive,
+  ChevronDown,
 } from "lucide-react";
 import { trpc } from "~/clients/trpc";
-import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
 import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 import { PersonalityAvatar } from "~/app/_components/personality-avatar";
 import { conversationGroup } from "./conversation-groups";
-import { NewGroupDialog } from "./new-group-dialog";
+import { AgentRoster } from "./agents/agent-roster";
 import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
 import {
   showInfoToast,
@@ -162,9 +162,19 @@ export function ConversationSidebarContent({
   const busy = createConversation.isPending || deleteConversation.isPending;
   const [filter, setFilter] = useState("");
   const needle = filter.trim().toLowerCase();
+  // Everything that isn't an agent, a room or the quick chat is History.
+  const history = conversations.filter(
+    (c) => !c.isAgent && !c.isQuick && c.memberIds.length === 0,
+  );
   const shown = needle
-    ? conversations.filter((c) => c.title.toLowerCase().includes(needle))
-    : conversations;
+    ? history.filter((c) => c.title.toLowerCase().includes(needle))
+    : history;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const openChat = (id: string) => {
+    warnIfCallEnds();
+    if (id !== activeId) void setActive.mutateAsync({ id });
+    onNavigate?.();
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -180,7 +190,7 @@ export function ConversationSidebarContent({
               : "text-muted-foreground hover:bg-accent/50",
           )}
         >
-          Chats
+          Agents
         </button>
         <button
           type="button"
@@ -197,30 +207,36 @@ export function ConversationSidebarContent({
       </div>
 
       {view === "chats" ? (
-        <>
-          <div className="flex items-center gap-1.5 px-2 pb-2">
-            <Button
-              variant="brand"
-              className="min-w-0 flex-1 justify-start gap-2 shadow-md"
-              onClick={() => {
-                warnIfCallEnds();
-                setFilter("");
-                void createConversation.mutateAsync().catch(() => undefined);
-                onNavigate?.();
-              }}
-              disabled={createConversation.isPending}
-            >
-              <Plus className="h-4 w-4" /> New chat
-            </Button>
-            <NewGroupDialog
-              agents={conversations
-                .filter((c) => c.memberIds.length === 0 && c.kind === "chat")
-                .map((c) => ({ id: c.id, title: c.title }))}
-              onCreated={onNavigate}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="px-2 pb-2">
+            <AgentRoster
+              conversations={conversations}
+              activeId={activeId}
+              isRunning={(c) => runningNow(c.activeRunStartedAt)}
+              onOpen={openChat}
+              onNavigate={onNavigate}
             />
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((open) => !open)}
+              aria-expanded={historyOpen}
+              className="text-muted-foreground hover:bg-accent/60 focus-visible:ring-ring/50 mt-1 flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-2"
+            >
+              <span className="flex size-[34px] shrink-0 items-center justify-center">
+                <Archive className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1 truncate">History</span>
+              <span className="text-xs tabular-nums">{history.length}</span>
+              <ChevronDown
+                className={cn(
+                  "size-3.5 transition-transform",
+                  historyOpen && "rotate-180",
+                )}
+              />
+            </button>
           </div>
 
-          {conversations.length > 6 && (
+          {historyOpen && history.length > 6 && (
             <div className="px-2 pb-2">
               <Input
                 type="search"
@@ -233,7 +249,7 @@ export function ConversationSidebarContent({
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <div className={cn("px-2 pb-2", !historyOpen && "hidden")}>
             {error ? (
               <div className="px-2 py-4">
                 <p className="text-muted-foreground text-xs">
@@ -255,9 +271,9 @@ export function ConversationSidebarContent({
                   </li>
                 ))}
               </ul>
-            ) : conversations.length === 0 ? (
+            ) : history.length === 0 ? (
               <p className="text-muted-foreground px-2 py-4 text-xs">
-                No chats yet.
+                Nothing in History.
               </p>
             ) : shown.length === 0 ? (
               <p className="text-muted-foreground px-2 py-4 text-xs">
@@ -435,7 +451,7 @@ export function ConversationSidebarContent({
               </ul>
             )}
           </div>
-        </>
+        </div>
       ) : (
         <CronList />
       )}

@@ -58,6 +58,10 @@ import {
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import { resolveChatAgent } from "./chat-agent";
+import { isQuietHeartbeat } from "./agent-identity";
+
+const HEARTBEAT_HELD_MESSAGE =
+  "Held: this is your own heartbeat, and the user isn't here, so you can't send, post, schedule, save or change anything. Prepare a draft if that helps, then call flag_for_user so the user can decide.";
 
 const CONSULT_HELD_MESSAGE =
   "Held: another agent asked you this, not the user, so you can't send, schedule, save or change anything in this turn. Answer from what you know and can read, and say what you would do so the asking agent can put it to the user.";
@@ -111,6 +115,9 @@ interface PrepareAgentRunParams {
   // Another of the user's agents is asking this one (ask_agent). The run
   // answers only: every write tool is held and it can't ask onward.
   consult?: { from: string };
+  // The agent's own periodic check (kind "agent_heartbeat"): it may read,
+  // draft and flag, but every write is held.
+  heartbeat?: boolean;
   // Pins the run to a specific session (validated against the instance). The
   // web client sends this so a sidebar switch in another tab can't reroute an
   // in-flight message to the wrong conversation.
@@ -168,6 +175,7 @@ export async function prepareAgentRun(
     source,
     userMessageType,
     consult,
+    heartbeat = false,
     conversationId: pinnedConversationId,
     dedicatedConversationTitle,
     dedicatedConversationKind,
@@ -247,6 +255,9 @@ export async function prepareAgentRun(
     personalityId: true,
     memoryBucket: true,
     memberIds: true,
+    isAgent: true,
+    agentRole: true,
+    agentInstructions: true,
     compactionCount: true,
     memoryFlushCount: true,
     lastCompactionSummary: true,
@@ -455,6 +466,13 @@ export async function prepareAgentRun(
       companyBrain: companySpace ? companySpace.name : null,
       companyRecall,
       consultFrom: consult?.from ?? null,
+      agent: conversation.isAgent
+        ? {
+            name: conversation.title,
+            role: conversation.agentRole,
+            instructions: conversation.agentInstructions,
+          }
+        : null,
       canAskAgents: !consult && !assistantThread && !incognito,
       groupMembers,
     }),
@@ -664,15 +682,23 @@ export async function prepareAgentRun(
   // Spaces the user is in give the run space_search; the first read arms
   // the send check, which then holds every write until the user says yes.
   const sendCheck = createSpaceSendCheck(
-    consult ? CONSULT_HELD_MESSAGE : undefined,
+    consult
+      ? CONSULT_HELD_MESSAGE
+      : heartbeat
+        ? HEARTBEAT_HELD_MESSAGE
+        : undefined,
   );
-  if (consult) sendCheck.arm();
+  if (consult || heartbeat) sendCheck.arm();
   const customTools = createCustomTools(instanceId, userTimezone, {
     // A consulted agent answers; it doesn't ask onward (no chains or loops).
     agents:
       consult || assistantThread
         ? null
         : { conversationId: conversation.id, name: conversation.title },
+    agentThread:
+      conversation.isAgent && !consult
+        ? { conversationId: conversation.id }
+        : null,
     activeBucket,
     incognito,
     memory: !memoryOptedOut,
@@ -821,7 +847,16 @@ export async function prepareAgentRun(
         // Remember the whole turn (what was said, which tools ran and what
         // they touched) in HydraDB, next to the user's knowledge - unless
         // the user told this request not to use memory.
-        if (!memoryOptedOut) {
+        // A heartbeat that found nothing is not worth remembering: hourly
+        // all-clears would bury the real turns in the knowledge layer.
+        const quietHeartbeat =
+          heartbeat &&
+          isQuietHeartbeat(
+            assistantParts
+              .flatMap((part) => (part.type === "text" ? [part.text] : []))
+              .join(""),
+          );
+        if (!memoryOptedOut && !quietHeartbeat) {
           void recordTurn({
             instanceId,
             conversationId,
