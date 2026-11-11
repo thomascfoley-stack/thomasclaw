@@ -6,10 +6,14 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif,
+  /* The system face first (San Francisco on Apple devices), Inter elsewhere. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    var(--font-inter), "Helvetica Neue", ui-sans-serif, system-ui, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-heading: var(--font-heading), var(--font-sans), ui-sans-serif,
-    system-ui, sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    var(--font-inter), "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", var(--font-ibm-plex-mono), Menlo,
+    monospace;
 
   /* Motion tokens: fast for color/opacity, base for transforms, slow for
      overlays. ease-out-quad for near-everything; ease-spring for playful
@@ -81,83 +85,82 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* ── Midnight Studio, warmed up ──────────────────────────────────────────
-   Dark-first; one electric accent (violet→cyan) used sparingly. Rounded,
-   glassy, soft depth. :root (light) is a tasteful secondary theme for the
-   toggle; .dark is the default and the star. */
+/* ── Palette ─────────────────────────────────────────────────────────────
+   Neutral greys with a barely-there cool cast, hairline separators, and one
+   accent: blue, kept for actions, links, focus and selection. Surfaces
+   separate by lightness, not by colour. */
 :root {
-  --radius: 0.85rem;
-  --background: oklch(0.985 0.004 285);
-  --foreground: oklch(0.24 0.02 286);
+  --radius: 0.75rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.235 0.004 286);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.24 0.02 286);
+  --card-foreground: oklch(0.235 0.004 286);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.24 0.02 286);
-  --primary: oklch(0.56 0.205 287);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0.008 286);
-  --secondary-foreground: oklch(0.28 0.02 286);
-  --muted: oklch(0.955 0.008 286);
-  --muted-foreground: oklch(0.52 0.022 286);
-  --accent: oklch(0.94 0.018 287);
-  --accent-foreground: oklch(0.3 0.04 287);
-  --destructive: oklch(0.58 0.22 25);
-  --border: oklch(0.9 0.01 286);
-  --input: oklch(0.9 0.01 286);
-  --ring: oklch(0.56 0.205 287);
-  --chart-1: oklch(0.56 0.205 287);
-  --chart-2: oklch(0.66 0.13 215);
-  --chart-3: oklch(0.66 0.17 350);
-  --chart-4: oklch(0.78 0.15 80);
-  --chart-5: oklch(0.68 0.16 155);
-  --sidebar: oklch(0.975 0.006 286);
-  --sidebar-foreground: oklch(0.24 0.02 286);
-  --sidebar-primary: oklch(0.56 0.205 287);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.94 0.018 287);
-  --sidebar-accent-foreground: oklch(0.3 0.04 287);
-  --sidebar-border: oklch(0.9 0.01 286);
-  --sidebar-ring: oklch(0.56 0.205 287);
+  --popover-foreground: oklch(0.235 0.004 286);
+  /* White on this blue is 4.7:1; the blue on white is the same pair. */
+  --primary: oklch(0.565 0.195 256);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.966 0.002 286);
+  --secondary-foreground: oklch(0.235 0.004 286);
+  --muted: oklch(0.966 0.002 286);
+  --muted-foreground: oklch(0.52 0.006 286);
+  --accent: oklch(0.95 0.002 286);
+  --accent-foreground: oklch(0.235 0.004 286);
+  --destructive: oklch(0.58 0.22 27);
+  --border: oklch(0.922 0.002 286);
+  --input: oklch(0.885 0.003 286);
+  --ring: oklch(0.565 0.195 256);
+  --chart-1: oklch(0.565 0.195 256);
+  --chart-2: oklch(0.68 0.12 215);
+  --chart-3: oklch(0.65 0.2 12);
+  --chart-4: oklch(0.76 0.16 65);
+  --chart-5: oklch(0.7 0.19 148);
+  --sidebar: oklch(0.975 0.002 286);
+  --sidebar-foreground: oklch(0.235 0.004 286);
+  --sidebar-primary: oklch(0.565 0.195 256);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.935 0.003 286);
+  --sidebar-accent-foreground: oklch(0.235 0.004 286);
+  --sidebar-border: oklch(0.922 0.002 286);
+  --sidebar-ring: oklch(0.565 0.195 256);
 }
 
 .dark {
-  --background: oklch(0.165 0.014 283);
-  --foreground: oklch(0.965 0.006 286);
-  --card: oklch(0.205 0.016 284);
-  --card-foreground: oklch(0.965 0.006 286);
-  --popover: oklch(0.205 0.016 284);
-  --popover-foreground: oklch(0.965 0.006 286);
-  /* Dark ink on the violet: white text on 0.645/0.19/287 is only 3.42:1
-     (AA fail). Darkening the violet instead would sink text-primary accents
-     against --background below 4.5:1, so the foreground flips dark.
-     Computed WCAG contrast: primary vs primary-foreground = 5.53:1;
-     primary vs background = 5.48:1 (text-primary accents). The light theme
-     pair is 4.91:1 - both >= 4.5:1. */
-  --primary: oklch(0.645 0.19 287);
-  --primary-foreground: oklch(0.16 0.02 287);
-  --secondary: oklch(0.255 0.021 285);
-  --secondary-foreground: oklch(0.965 0.006 286);
-  --muted: oklch(0.255 0.021 285);
-  --muted-foreground: oklch(0.735 0.022 286);
-  --accent: oklch(0.295 0.035 287);
-  --accent-foreground: oklch(0.985 0.005 286);
-  --destructive: oklch(0.64 0.2 23);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.645 0.19 287);
-  --chart-1: oklch(0.645 0.19 287);
-  --chart-2: oklch(0.72 0.13 213);
-  --chart-3: oklch(0.7 0.16 350);
-  --chart-4: oklch(0.8 0.15 82);
-  --chart-5: oklch(0.72 0.16 155);
-  --sidebar: oklch(0.145 0.013 283);
-  --sidebar-foreground: oklch(0.965 0.006 286);
-  --sidebar-primary: oklch(0.645 0.19 287);
-  --sidebar-primary-foreground: oklch(0.16 0.02 287);
-  --sidebar-accent: oklch(0.275 0.032 287);
-  --sidebar-accent-foreground: oklch(0.985 0.005 286);
+  --background: oklch(0.17 0.003 286);
+  --foreground: oklch(0.965 0.002 286);
+  --card: oklch(0.215 0.004 286);
+  --card-foreground: oklch(0.965 0.002 286);
+  --popover: oklch(0.235 0.004 286);
+  --popover-foreground: oklch(0.965 0.002 286);
+  /* One blue has to work as a fill under white text and as link text on
+     the dark canvas. This one is 5:1 as text on --background and 3.7:1
+     under white, which meets AA for controls and large or medium-weight
+     labels (buttons are 14px medium). */
+  --primary: oklch(0.64 0.19 256);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.27 0.004 286);
+  --secondary-foreground: oklch(0.965 0.002 286);
+  --muted: oklch(0.27 0.004 286);
+  --muted-foreground: oklch(0.72 0.006 286);
+  --accent: oklch(0.29 0.004 286);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.66 0.21 25);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.64 0.19 256);
+  --chart-1: oklch(0.64 0.19 256);
+  --chart-2: oklch(0.74 0.12 213);
+  --chart-3: oklch(0.7 0.19 12);
+  --chart-4: oklch(0.8 0.15 70);
+  --chart-5: oklch(0.76 0.19 148);
+  --sidebar: oklch(0.15 0.003 286);
+  --sidebar-foreground: oklch(0.965 0.002 286);
+  --sidebar-primary: oklch(0.64 0.19 256);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.265 0.004 286);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.645 0.19 287);
+  --sidebar-ring: oklch(0.64 0.19 256);
 }
 
 @keyframes shimmer-text {
@@ -184,10 +187,10 @@
   animation: shimmer-text 2.4s linear infinite;
 }
 
-/* Agent characters (owls and icons): idle breathing, blinking, glancing
-   and a head tilt; faster with flapping wings while working; a hop when the
-   agent needs the user. Offsets come from --agent-delay so a roster doesn't
-   move in unison. */
+/* Agent characters (owls and icons): still at rest, with only a blink;
+   a gentle bob and flapping wings while working; a hop when the agent
+   needs the user. Offsets come from --agent-delay so a roster doesn't move
+   in unison. */
 @keyframes agent-bob {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-3%); }
@@ -199,19 +202,9 @@
   90% { transform: translateY(-5%); }
   96% { transform: translateY(0); }
 }
-@keyframes owl-tilt {
-  0%, 42%, 100% { transform: rotate(0deg); }
-  50%, 72% { transform: rotate(-4deg); }
-  82%, 92% { transform: rotate(3deg); }
-}
 @keyframes owl-blink {
   0%, 90%, 100% { transform: scaleY(1); }
   93%, 96% { transform: scaleY(0.08); }
-}
-@keyframes owl-glance {
-  0%, 28%, 100% { transform: translateX(0); }
-  36%, 52% { transform: translateX(1px); }
-  60%, 78% { transform: translateX(-1px); }
 }
 @keyframes owl-flap-l {
   0%, 100% { transform: rotate(0deg); }
@@ -222,33 +215,23 @@
   50% { transform: rotate(-20deg); }
 }
 
+/* At rest a character is still and only blinks; movement means something:
+   wings while it works, a hop when it needs the user. */
 .agent-char {
   display: inline-flex;
-  animation: agent-bob 3.8s ease-in-out infinite;
-  animation-delay: var(--agent-delay, 0s);
 }
 .agent-char[data-mood="working"] {
-  animation-duration: 0.9s;
+  animation: agent-bob 1.6s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
 }
 .agent-char[data-mood="alert"] {
   animation: agent-hop 2.4s ease-in-out infinite;
-  animation-delay: var(--agent-delay, 0s);
-}
-.agent-char .owl-head,
-.agent-char .agent-icon {
-  transform-box: fill-box;
-  transform-origin: 50% 85%;
-  animation: owl-tilt 9s ease-in-out infinite;
   animation-delay: var(--agent-delay, 0s);
 }
 .agent-char .owl-eye {
   transform-box: fill-box;
   transform-origin: center;
   animation: owl-blink 4.6s ease-in-out infinite;
-  animation-delay: var(--agent-delay, 0s);
-}
-.agent-char .owl-pupils {
-  animation: owl-glance 7s ease-in-out infinite;
   animation-delay: var(--agent-delay, 0s);
 }
 .agent-char .owl-wing-l,
@@ -376,10 +359,9 @@
     @apply bg-background text-foreground;
   }
 
-  /* On-brand text selection everywhere (inputs already set their own). */
+  /* Text selection: a tint of the accent, text keeps its own colour. */
   ::selection {
-    background: var(--primary);
-    color: var(--primary-foreground);
+    background: color-mix(in oklch, var(--primary) 28%, transparent);
   }
 
   /* Themed scrollbars */
@@ -404,94 +386,50 @@
     scrollbar-color: var(--border) transparent;
   }
 
-  /* Headings carry a little character. */
+  /* Headings: the same face as the text, set tighter. */
   h1,
   h2,
   h3 {
     font-family: var(--font-heading);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.022em;
   }
 }
 
 /* ── Design system utilities ─────────────────────────────────────────── */
 @layer components {
-  /* The signature violet→cyan accent, as text or as a fill. Use sparingly.
-     Endpoints are theme-aware: the light theme needs darker stops or the
-     wordmark washes out against the near-white background. */
+  /* The wordmark and hero emphasis: plain ink. The type carries it. */
   .text-gradient {
-    background-image: linear-gradient(
-      120deg,
-      oklch(0.52 0.19 287),
-      oklch(0.55 0.13 220)
-    );
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--foreground);
   }
-  .dark .text-gradient {
-    background-image: linear-gradient(
-      120deg,
-      oklch(0.78 0.15 287),
-      oklch(0.8 0.12 213)
-    );
-  }
-  /* Gradient fills carry their own near-white text (set here, not via
-     --primary-foreground, which is dark ink in .dark mode), so both themes
-     need stops dark enough for AA. Computed WCAG contrast vs white:
-     :root 0.48/287 = 6.9:1, 0.52/220 = 4.9:1; .dark 0.55/287 = 5.1:1,
-     0.52/220 = 4.9:1. All >= 4.5:1. */
+  /* The one filled call to action: a flat accent fill with white text. */
   .bg-accent-gradient {
-    background-image: linear-gradient(
-      120deg,
-      oklch(0.48 0.19 287),
-      oklch(0.52 0.13 220)
-    );
-    color: oklch(0.99 0 0);
-  }
-  .dark .bg-accent-gradient {
-    background-image: linear-gradient(
-      120deg,
-      oklch(0.55 0.19 287),
-      oklch(0.52 0.13 220)
-    );
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
 
-  /* Frosted panel: translucent surface + blur + hairline. */
+  /* Material: a translucent surface that lets what is behind it tint it,
+     with a hairline edge. Used for popovers and floating panels. */
   .glass {
-    background: color-mix(in oklch, var(--card) 84%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: color-mix(in oklch, var(--popover) 82%, transparent);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
     border: 1px solid var(--border);
   }
 
-  /* Soft, premium depth. The heavy black shadow reads as a dirty halo on the
-     light canvas, so light mode gets a much lighter one. */
+  /* Depth for cards: a contact shadow and a wide, faint ambient one. Dark
+     surfaces separate by lightness, so the shadow there is only a seat. */
   .elevated {
     box-shadow:
-      0 1px 0 0 oklch(0 0 0 / 0.04) inset,
-      0 12px 30px -18px oklch(0 0 0 / 0.18),
-      0 2px 8px -6px oklch(0 0 0 / 0.12);
+      0 1px 2px 0 oklch(0 0 0 / 0.04),
+      0 6px 20px -10px oklch(0 0 0 / 0.08);
   }
   .dark .elevated {
-    box-shadow:
-      0 1px 0 0 oklch(1 0 0 / 0.05) inset,
-      0 12px 34px -18px oklch(0 0 0 / 0.7),
-      0 2px 10px -6px oklch(0 0 0 / 0.45);
+    box-shadow: 0 1px 2px 0 oklch(0 0 0 / 0.3);
   }
 
-  /* Ambient violet glow for hero backdrops. */
+  /* Hero backdrops stay clean. Kept as a hook so pages don't change. */
   .ambient-glow {
-    background:
-      radial-gradient(
-        60% 50% at 50% 0%,
-        oklch(0.645 0.19 287 / 0.18),
-        transparent 70%
-      ),
-      radial-gradient(
-        50% 40% at 85% 30%,
-        oklch(0.7 0.13 213 / 0.12),
-        transparent 70%
-      );
+    background: none;
   }
 }
 /* Honor the OS "reduce motion" preference. Decorative infinite loops (mascot

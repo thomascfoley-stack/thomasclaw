@@ -121,7 +121,7 @@ export function DashboardNavbar({
   ];
 
   return (
-    <header className="border-sidebar-border bg-background/70 supports-[backdrop-filter]:bg-background/60 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-xl">
+    <header className="border-border bg-background/80 supports-[backdrop-filter]:bg-background/70 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-xl backdrop-saturate-150">
       <div className="flex min-w-0 items-center gap-1">
         {isChat && drawerExists && (
           <Button
@@ -151,8 +151,8 @@ export function DashboardNavbar({
                 variant="ghost"
                 aria-label={label}
                 className={cn(
-                  "h-10 w-10 gap-2 px-0 xl:w-auto xl:px-3",
-                  active && "bg-primary/15 text-primary",
+                  "text-muted-foreground h-10 w-10 gap-2 px-0 xl:w-auto xl:px-3",
+                  active && "bg-accent text-foreground",
                 )}
               >
                 <Link href={href} aria-current={active ? "page" : undefined}>
@@ -178,7 +178,7 @@ export function DashboardNavbar({
                 aria-label={
                   activityOpen ? "Hide activity panel" : "Show activity panel"
                 }
-                className={`h-10 w-10 ${activityOpen ? "bg-primary/15 text-primary" : ""}`}
+                className={`h-10 w-10 ${activityOpen ? "bg-accent text-foreground" : ""}`}
                 onClick={handleToggleTerminal}
               >
                 <PanelRight className="h-4 w-4" />

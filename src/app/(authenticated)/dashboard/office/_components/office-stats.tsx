@@ -60,7 +60,7 @@ export function OfficeStats({
               className="border-chart-2/40 bg-chart-2/10 gap-1.5 pl-1.5"
             >
               <span className="relative flex size-2">
-                <span className="bg-chart-2 absolute inline-flex size-full animate-ping rounded-full opacity-60" />
+                <span className="bg-chart-2 absolute inline-flex size-full rounded-full opacity-60" />
                 <span className="bg-chart-2 relative inline-flex size-2 rounded-full" />
               </span>
               Live

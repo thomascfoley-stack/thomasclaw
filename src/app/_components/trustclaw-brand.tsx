@@ -24,7 +24,7 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
       {logoLink ? (
         <Link
           href={logoLink}
-          className="transition-transform duration-base ease-out-quad hover:-translate-y-px"
+          className="duration-fast ease-out-quad transition-opacity hover:opacity-80"
         >
           {logo}
         </Link>
@@ -33,7 +33,7 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
       )}
       <div className="flex min-w-0 flex-col leading-tight">
         <span
-          className={`${s.text} text-gradient font-heading truncate font-bold`}
+          className={`${s.text} text-gradient font-heading truncate font-semibold tracking-tight`}
         >
           Claw
         </span>

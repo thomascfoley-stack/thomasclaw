@@ -53,7 +53,7 @@ export function BrandLanding({ brand }: { brand: Brand }) {
         >
           AI that can do things
         </span>
-        <h1 className="font-heading text-4xl leading-[1.04] font-bold tracking-tight text-balance sm:text-6xl md:text-[5rem]">
+        <h1 className="font-heading text-4xl leading-[1.04] font-semibold tracking-tight text-balance sm:text-6xl md:text-[5rem]">
           The only AI driving
           <br className="hidden sm:block" /> experience worth your time.
         </h1>
@@ -65,7 +65,7 @@ export function BrandLanding({ brand }: { brand: Brand }) {
         <div className="mt-11 flex flex-col items-center gap-4 sm:flex-row">
           <Link
             href="/login?tab=register"
-            className="rounded-full px-8 py-3.5 text-base font-semibold transition-all duration-base ease-out-quad hover:-translate-y-px hover:shadow-md active:translate-y-0 active:brightness-95"
+            className="rounded-full px-8 py-3.5 text-base font-semibold transition-opacity duration-fast ease-out-quad hover:opacity-90"
             style={{ backgroundColor: accent, color: brand.onAccent }}
           >
             Take the wheel
