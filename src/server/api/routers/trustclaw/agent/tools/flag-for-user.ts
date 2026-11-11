@@ -1,7 +1,7 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
 import { z } from "zod";
-import { db } from "~/server/clients/db";
+import { raiseAgentFlag } from "../agent-flags";
 
 const flagForUserSchema = z.object({
   title: z
@@ -32,24 +32,13 @@ export function createFlagForUserTool(
       "Put something in the user's 'Needs you' inbox: a decision, approval or reply only they can give, or something that broke. Not for routine status.",
     inputSchema: zodSchema(flagForUserSchema),
     execute: async ({ title, detail }) => {
-      const clean = title.trim();
-      const open = await db.agentFlag.findFirst({
-        where: { conversationId, resolvedAt: null, title: clean },
-        select: { id: true },
+      const flag = await raiseAgentFlag({
+        instanceId,
+        conversationId,
+        title,
+        detail,
       });
-      if (open) {
-        return { flagged: true, id: open.id, title: clean, alreadyOpen: true };
-      }
-      const flag = await db.agentFlag.create({
-        data: {
-          instanceId,
-          conversationId,
-          title: clean,
-          detail: detail?.trim() ? detail.trim() : null,
-        },
-        select: { id: true },
-      });
-      return { flagged: true, id: flag.id, title: clean, alreadyOpen: false };
+      return { flagged: true, ...flag };
     },
   };
 }

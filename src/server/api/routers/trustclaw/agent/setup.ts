@@ -360,7 +360,12 @@ export async function prepareAgentRun(
     conversation.memberIds.length > 0 && !consult
       ? (
           await db.conversation.findMany({
-            where: { instanceId, id: { in: conversation.memberIds } },
+            // A deleted agent leaves the room until it is restored.
+            where: {
+              instanceId,
+              id: { in: conversation.memberIds },
+              deletedAt: null,
+            },
             select: { title: true },
           })
         ).map((member) => member.title)

@@ -4,6 +4,10 @@ import { db } from "~/server/clients/db";
 import { canUseAssistantBrief } from "~/server/assistant/access";
 import { isRadarUser } from "~/server/radar/access";
 import { claudeKeySourceFor } from "~/server/api/routers/trustclaw/agent/resolve-model";
+import {
+  deletedAgentIds,
+  notOnDeletedAgents,
+} from "~/server/api/routers/trustclaw/deleted-agent-jobs";
 import { syncSmokeBreakJob } from "./smoke-break/job";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "./spaces/smoke-break-job";
 import {
@@ -63,11 +67,18 @@ async function loadAppBots(params: {
 }): Promise<OfficeBot[]> {
   const { instanceId, now } = params;
   const since = new Date(now.getTime() - CHAT_WINDOW_MS);
+  // A deleted agent and its paused jobs leave the floor until restored.
+  const deletedAgents = await deletedAgentIds(instanceId);
 
   const [conversations, assistantThread, cronJobs, sources, radar] =
     await Promise.all([
       db.conversation.findMany({
-        where: { instanceId, kind: "chat", lastMessageAt: { gte: since } },
+        where: {
+          instanceId,
+          kind: "chat",
+          lastMessageAt: { gte: since },
+          deletedAt: null,
+        },
         orderBy: { lastMessageAt: "desc" },
         take: CHAT_DESKS * 3,
         select: officeConversationSelect,
@@ -82,7 +93,11 @@ async function loadAppBots(params: {
       db.cronJob.findMany({
         // A space's smoke break job lives on its owner's instance but
         // belongs to the space's floor, not this one.
-        where: { instanceId, kind: { not: SPACE_SMOKE_BREAK_JOB_KIND } },
+        where: {
+          instanceId,
+          kind: { not: SPACE_SMOKE_BREAK_JOB_KIND },
+          ...notOnDeletedAgents(deletedAgents),
+        },
         orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }, { id: "asc" }],
         take: CRON_DESKS,
         select: officeCronJobSelect,

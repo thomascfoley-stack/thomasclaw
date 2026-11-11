@@ -27,8 +27,8 @@ type AskAgentResult =
   | { asked: false; error: string };
 
 // Chats another agent may be asked: the user's ordinary chats, never this
-// one, a group, the quick chat, or the Assistant thread. Named agents come
-// first.
+// one, a group, the quick chat, the Assistant thread or a deleted agent.
+// Named agents come first.
 export async function listAskableAgents(
   instanceId: string,
   selfConversationId: string,
@@ -40,6 +40,7 @@ export async function listAskableAgents(
       id: { not: selfConversationId },
       memberIds: { isEmpty: true },
       isQuick: false,
+      deletedAt: null,
     },
     select: {
       id: true,

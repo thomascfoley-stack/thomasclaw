@@ -102,6 +102,11 @@ export function CronRunHistory({ jobId }: { jobId: string }) {
                     Manual
                   </Badge>
                 )}
+                {run.trigger === "retry" && (
+                  <Badge variant="outline" className="h-4 px-1.5 text-2xs">
+                    Retry
+                  </Badge>
+                )}
               </div>
               {run.error ? (
                 <p className="line-clamp-2 break-words text-xs text-destructive">
