@@ -36,20 +36,17 @@ function clip(text: string, max: number): string {
 
 // Where delegate_to_agent exists at all: an ordinary run. Not an agent that
 // is answering another agent, checking on its own or doing handed-over work
-// (no chains), never the Assistant thread, and not in incognito (a handoff
-// writes into another thread).
+// (no chains), and not in incognito (a handoff writes into another thread).
 export function runCanDelegate(run: {
   consult: boolean;
   heartbeat: boolean;
   handoff: boolean;
-  assistantThread: boolean;
   incognito: boolean;
 }): boolean {
   return (
     !run.consult &&
     !run.heartbeat &&
     !run.handoff &&
-    !run.assistantThread &&
     !run.incognito
   );
 }

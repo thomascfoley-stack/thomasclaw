@@ -65,13 +65,6 @@ vi.mock("~/server/clients/mcp", () => ({
     .fn()
     .mockResolvedValue({ tools: {}, close: () => Promise.resolve() }),
 }));
-vi.mock("~/server/assistant/thread/conversation", () => ({
-  ASSISTANT_CONVERSATION_KIND: "assistant",
-  ASSISTANT_CONVERSATION_TITLE: "Assistant",
-}));
-vi.mock("~/server/assistant/thread/tools", () => ({
-  createAssistantTools: () => ({}),
-}));
 vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
 vi.mock("~/server/company/access", () => ({ isCompanyMember: () => false }));
 vi.mock("~/server/office/spaces/access", () => ({
@@ -242,18 +235,6 @@ describe("prepareAgentRun: delegation", () => {
     expect(tools.agents).toMatchObject({ conversationId: "c1" });
     expect(prompt.canDelegate).toBe(false);
     expect(prompt.handoffFrom).toBe("Chief of staff");
-  });
-
-  it("never offers delegation in the Assistant thread", async () => {
-    mocks.conversationFindFirst.mockResolvedValue({
-      ...conversation,
-      kind: "assistant",
-      isAgent: false,
-    });
-    const { tools, prompt } = await prepare();
-    expect(tools.delegate).toBe(false);
-    expect(tools.agents).toBeNull();
-    expect(prompt.canDelegate).toBe(false);
   });
 
   it("never offers delegation in incognito", async () => {

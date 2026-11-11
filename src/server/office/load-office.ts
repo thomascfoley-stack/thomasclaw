@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import { canUseAssistantBrief } from "~/server/assistant/access";
+import { canUseSources } from "~/server/knowledge/sources/access";
 import { isRadarUser } from "~/server/radar/access";
 import { claudeKeySourceFor } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { HEARTBEAT_JOB_KIND } from "~/server/api/routers/trustclaw/agent/agent-identity";
@@ -14,7 +14,6 @@ import { SPACE_SMOKE_BREAK_JOB_KIND } from "./spaces/smoke-break-job";
 import {
   agentBot,
   agentBotId,
-  assistantThreadBot,
   cronBot,
   houseModelsStay,
   messageText,
@@ -69,7 +68,7 @@ export function parseFeedSnapshot(
 async function loadAppBots(params: {
   userId: string;
   instanceId: string;
-  assistant: boolean;
+  sources: boolean;
   radar: boolean;
   now: Date;
 }): Promise<{ bots: OfficeBot[]; agentCount: number }> {
@@ -78,77 +77,66 @@ async function loadAppBots(params: {
   // A deleted agent and its paused jobs leave the floor until restored.
   const deletedAgents = await deletedAgentIds(instanceId);
 
-  const [agents, assistantThread, cronJobs, heartbeats, sources, radar] =
-    await Promise.all([
-      db.conversation.findMany({
-        where: officeAgentWhere(instanceId),
-        orderBy: { lastMessageAt: "desc" },
-        take: AGENT_DESKS,
-        select: officeAgentSelect,
-      }),
-      params.assistant
-        ? db.conversation.findFirst({
-            where: { instanceId, kind: "assistant" },
-            orderBy: { createdAt: "asc" },
+  const [agents, cronJobs, heartbeats, sources, radar] = await Promise.all([
+    db.conversation.findMany({
+      where: officeAgentWhere(instanceId),
+      orderBy: { lastMessageAt: "desc" },
+      take: AGENT_DESKS,
+      select: officeAgentSelect,
+    }),
+    db.cronJob.findMany({
+      // A space's smoke break job lives on its owner's instance but
+      // belongs to the space's floor, not this one. An agent's heartbeat
+      // is part of the agent, not a task of its own.
+      where: {
+        instanceId,
+        kind: { notIn: [SPACE_SMOKE_BREAK_JOB_KIND, HEARTBEAT_JOB_KIND] },
+        ...notOnDeletedAgents(deletedAgents),
+      },
+      orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }, { id: "asc" }],
+      take: CRON_DESKS,
+      select: officeCronJobSelect,
+    }),
+    db.cronJob.findMany({
+      where: { instanceId, kind: HEARTBEAT_JOB_KIND },
+      select: officeHeartbeatSelect,
+    }),
+    params.sources
+      ? db.assistantSource.findMany({
+          where: { instanceId },
+          orderBy: { createdAt: "asc" },
+          select: officeSourceSelect,
+        })
+      : [],
+    params.radar
+      ? Promise.all([
+          db.radarScan.findMany({
+            orderBy: { startedAt: "desc" },
+            take: 5,
+            select: officeScanSelect,
+          }),
+          db.radarAction.findMany({
+            where: { actorUserId: params.userId },
+            orderBy: { updatedAt: "desc" },
+            take: RADAR_ACTIONS,
+            select: officeRadarActionSelect,
+          }),
+          db.conversation.findMany({
+            where: {
+              instanceId,
+              kind: "chat",
+              title: { startsWith: RADAR_CONVERSATION_PREFIX },
+              lastMessageAt: { gte: since },
+            },
+            orderBy: { lastMessageAt: "desc" },
+            take: RADAR_THREADS,
             select: officeConversationSelect,
-          })
-        : null,
-      db.cronJob.findMany({
-        // A space's smoke break job lives on its owner's instance but
-        // belongs to the space's floor, not this one. An agent's heartbeat
-        // is part of the agent, not a task of its own.
-        where: {
-          instanceId,
-          kind: { notIn: [SPACE_SMOKE_BREAK_JOB_KIND, HEARTBEAT_JOB_KIND] },
-          ...notOnDeletedAgents(deletedAgents),
-        },
-        orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }, { id: "asc" }],
-        take: CRON_DESKS,
-        select: officeCronJobSelect,
-      }),
-      db.cronJob.findMany({
-        where: { instanceId, kind: HEARTBEAT_JOB_KIND },
-        select: officeHeartbeatSelect,
-      }),
-      params.assistant
-        ? db.assistantSource.findMany({
-            where: { instanceId },
-            orderBy: { createdAt: "asc" },
-            select: officeSourceSelect,
-          })
-        : [],
-      params.radar
-        ? Promise.all([
-            db.radarScan.findMany({
-              orderBy: { startedAt: "desc" },
-              take: 5,
-              select: officeScanSelect,
-            }),
-            db.radarAction.findMany({
-              where: { actorUserId: params.userId },
-              orderBy: { updatedAt: "desc" },
-              take: RADAR_ACTIONS,
-              select: officeRadarActionSelect,
-            }),
-            db.conversation.findMany({
-              where: {
-                instanceId,
-                kind: "chat",
-                title: { startsWith: RADAR_CONVERSATION_PREFIX },
-                lastMessageAt: { gte: since },
-              },
-              orderBy: { lastMessageAt: "desc" },
-              take: RADAR_THREADS,
-              select: officeConversationSelect,
-            }),
-          ])
-        : null,
-    ]);
+          }),
+        ])
+      : null,
+  ]);
 
-  const threadIds = [
-    ...agents.map((a) => a.id),
-    ...(assistantThread ? [assistantThread.id] : []),
-  ];
+  const threadIds = agents.map((a) => a.id);
   const messages = threadIds.length
     ? await db.message.findMany({
         where: {
@@ -210,17 +198,9 @@ async function loadAppBots(params: {
         now,
       ),
     ),
-    ...cronJobs.filter((j) => j.kind !== "assistant_brief").map(taskBot),
+    ...cronJobs.map(taskBot),
+    ...sources.map((s) => sourceBot(s, now)),
   ];
-  if (params.assistant) {
-    if (assistantThread) {
-      bots.push(assistantThreadBot(assistantThread, messages, now));
-    }
-    bots.push(
-      ...cronJobs.filter((j) => j.kind === "assistant_brief").map(taskBot),
-      ...sources.map((s) => sourceBot(s, now)),
-    );
-  }
   if (radar) {
     const [scans, actions, radarConversations] = radar;
     bots.push(
@@ -283,7 +263,7 @@ export async function loadOffice(
     ? await loadAppBots({
         userId,
         instanceId: instance.id,
-        assistant: canUseAssistantBrief(user),
+        sources: canUseSources(user),
         radar: isRadarUser(user),
         now,
       })

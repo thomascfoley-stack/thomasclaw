@@ -12,7 +12,7 @@ import { env } from "~/env";
 import { createAgentWorker } from "~/server/clients/job-queue";
 import { runAgent } from "~/server/workers/agent-runner";
 import { runSingleCronJob } from "~/server/cron/run-single-job";
-import { syncDueAssistantSources } from "~/server/assistant/sources/sync-due";
+import { syncDueAssistantSources } from "~/server/knowledge/sources/sync-due";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
 import { purgeDeletedAgents } from "~/server/api/routers/trustclaw/purge-deleted-agents";
 import { isSdrEnabled } from "~/server/sdr/access";

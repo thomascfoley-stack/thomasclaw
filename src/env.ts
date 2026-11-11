@@ -32,39 +32,14 @@ export const env = createEnv({
     // running worker. Unset/"false" = inline execution (current behavior), so
     // prod is unchanged until the worker is deployed and this is set to "true".
     WORKER_QUEUE_ENABLED: z.enum(["true", "false"]).optional(),
-    // The standalone worker re-syncs due Assistant sources and knowledge links
+    // The standalone worker re-syncs due connected sources and knowledge links
     // on this interval (minutes). Vercel Hobby crons run once a day, so this
     // timer is what makes hourly source kinds hourly. "0" turns it off.
     SOURCES_SWEEP_MINUTES: z.coerce.number().int().min(0).max(1440).optional(),
-    ASSISTANT_BRIEF_ENABLED: z.enum(["true", "false"]).optional(),
-    ASSISTANT_BRIEF_ALLOWED_EMAILS: z.string().optional(),
-    // The Assistant's only write (Gmail reply drafts). Off by default so a
-    // merge never enables a write; the owner turns it on explicitly.
-    ASSISTANT_DRAFTS_ENABLED: z.enum(["true", "false"]).optional(),
-    // The Send button on Assistant drafts (src/server/assistant/send/). Off
-    // by default and needs the drafts gate too; the user previews the draft
-    // and sends it once with a tap. The agent itself can never send.
+    // The Send button on Gmail drafts in the chat (src/server/gmail-send/).
+    // Off by default; company accounts only. The user previews the draft and
+    // sends it once with a tap.
     ASSISTANT_SENDS_ENABLED: z.enum(["true", "false"]).optional(),
-
-    // WhatsApp Cloud API as an Assistant channel. Off unless "true", and even
-    // then only senders in WHATSAPP_ALLOWED_NUMBERS (comma-separated, digits
-    // with country code) are answered: Meta's Business terms bar general-
-    // purpose AI assistants, so this is the owner's own number on the owner's
-    // own Meta app. The app secret checks X-Hub-Signature-256; the verify
-    // token answers Meta's webhook handshake.
-    WHATSAPP_ENABLED: z.enum(["true", "false"]).optional(),
-    WHATSAPP_ACCESS_TOKEN: z.string().optional(),
-    WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
-    WHATSAPP_APP_SECRET: z.string().min(16).optional(),
-    WHATSAPP_VERIFY_TOKEN: z.string().min(16).optional(),
-    WHATSAPP_ALLOWED_NUMBERS: z.string().optional(),
-    // The business number users message (digits), for the wa.me link button.
-    WHATSAPP_BUSINESS_NUMBER: z.string().optional(),
-    WHATSAPP_GRAPH_VERSION: z.string().optional(),
-
-    // Expo push. Optional: needed only when "enhanced push security" is on for
-    // the Expo project.
-    EXPO_ACCESS_TOKEN: z.string().optional(),
 
     // QStash push scheduling (optional). When set, each cron job's next fire
     // is a precise QStash one-shot message instead of waiting for the daily
@@ -217,19 +192,7 @@ export const env = createEnv({
     REDIS_URL: process.env.REDIS_URL,
     WORKER_QUEUE_ENABLED: process.env.WORKER_QUEUE_ENABLED,
     SOURCES_SWEEP_MINUTES: process.env.SOURCES_SWEEP_MINUTES,
-    ASSISTANT_BRIEF_ENABLED: process.env.ASSISTANT_BRIEF_ENABLED,
-    ASSISTANT_BRIEF_ALLOWED_EMAILS: process.env.ASSISTANT_BRIEF_ALLOWED_EMAILS,
-    ASSISTANT_DRAFTS_ENABLED: process.env.ASSISTANT_DRAFTS_ENABLED,
     ASSISTANT_SENDS_ENABLED: process.env.ASSISTANT_SENDS_ENABLED,
-    WHATSAPP_ENABLED: process.env.WHATSAPP_ENABLED,
-    WHATSAPP_ACCESS_TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
-    WHATSAPP_PHONE_NUMBER_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
-    WHATSAPP_APP_SECRET: process.env.WHATSAPP_APP_SECRET,
-    WHATSAPP_VERIFY_TOKEN: process.env.WHATSAPP_VERIFY_TOKEN,
-    WHATSAPP_ALLOWED_NUMBERS: process.env.WHATSAPP_ALLOWED_NUMBERS,
-    WHATSAPP_BUSINESS_NUMBER: process.env.WHATSAPP_BUSINESS_NUMBER,
-    WHATSAPP_GRAPH_VERSION: process.env.WHATSAPP_GRAPH_VERSION,
-    EXPO_ACCESS_TOKEN: process.env.EXPO_ACCESS_TOKEN,
     QSTASH_URL: process.env.QSTASH_URL,
     QSTASH_TOKEN: process.env.QSTASH_TOKEN,
     QSTASH_CURRENT_SIGNING_KEY: process.env.QSTASH_CURRENT_SIGNING_KEY,

@@ -136,7 +136,7 @@ describe("createCustomTools", () => {
 
     it("adds delegate_to_agent only where the run setup allows handing work over", () => {
       // The setup passes delegate: false for consult, heartbeat and
-      // delegated runs and the Assistant thread (runCanDelegate).
+      // delegated runs (runCanDelegate).
       const asking = createCustomTools("instance-1", "UTC", {
         hydra: false,
         agents,
