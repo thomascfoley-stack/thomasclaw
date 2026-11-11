@@ -38,7 +38,8 @@ export function SaveToKnowledgeDialog({
   const { data, error, refetch } = trpc.trustclaw.getBuckets.useQuery();
   const buckets = data?.buckets ?? [];
   const [bucketSlug, setBucketSlug] = useState("");
-  const effectiveSlug = bucketSlug !== "" ? bucketSlug : (buckets[0]?.slug ?? "");
+  const effectiveSlug =
+    bucketSlug !== "" ? bucketSlug : (buckets[0]?.slug ?? "");
 
   const save = trpc.trustclaw.saveConversationToBucket.useMutation({
     onSuccess: (res) => {
@@ -106,7 +107,10 @@ export function SaveToKnowledgeDialog({
           <Button
             disabled={!effectiveSlug || save.isPending}
             onClick={() =>
-              void save.mutateAsync({ conversationId, bucketSlug: effectiveSlug })
+              void save.mutateAsync({
+                conversationId,
+                bucketSlug: effectiveSlug,
+              })
             }
           >
             {save.isPending ? (

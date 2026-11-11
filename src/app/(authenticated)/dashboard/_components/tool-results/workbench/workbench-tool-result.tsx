@@ -37,17 +37,17 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
 
   return (
     <div className="font-mono text-xs">
-      <div className="space-y-4 overflow-hidden border border-border py-3 pr-3">
+      <div className="border-border space-y-4 overflow-hidden border py-3 pr-3">
         {hasStep && (
           <div className="-ml-3 flex">
-            <span className="w-6 shrink-0 text-center text-muted-foreground">
+            <span className="text-muted-foreground w-6 shrink-0 text-center">
               {isLast("step") ? "└" : "├"}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="mb-0.5 text-2xs text-muted-foreground/60">
+              <div className="text-2xs text-muted-foreground/60 mb-0.5">
                 STEP
               </div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground/90">
+              <div className="text-foreground/90 flex items-center gap-2 text-sm font-semibold">
                 {data.currentStep && (
                   <span className="uppercase">
                     {data.currentStep.replace(/_/g, " ")}
@@ -56,7 +56,7 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
                 {data.stepMetric && (
                   <>
                     <span className="text-muted-foreground/60">•</span>
-                    <span className="text-xs font-normal text-muted-foreground">
+                    <span className="text-muted-foreground text-xs font-normal">
                       {data.stepMetric}
                     </span>
                   </>
@@ -68,14 +68,14 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
 
         {data.thought && (
           <div className="-ml-3 flex">
-            <span className="w-6 shrink-0 text-center text-muted-foreground">
+            <span className="text-muted-foreground w-6 shrink-0 text-center">
               {isLast("thought") ? "└" : "├"}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="mb-0.5 text-2xs text-muted-foreground/60">
+              <div className="text-2xs text-muted-foreground/60 mb-0.5">
                 THOUGHT
               </div>
-              <p className="text-2xs leading-relaxed text-muted-foreground">
+              <p className="text-2xs text-muted-foreground leading-relaxed">
                 {data.thought}
               </p>
             </div>
@@ -84,23 +84,23 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
 
         {hasCode && (
           <div className="-ml-3 flex">
-            <span className="w-6 shrink-0 text-center text-muted-foreground">
+            <span className="text-muted-foreground w-6 shrink-0 text-center">
               {isLast("code") ? "└" : "├"}
             </span>
             <div className="min-w-0 flex-1">
               <Collapsible open={codeOpen} onOpenChange={setCodeOpen}>
                 <CollapsibleTrigger asChild>
-                  <button className="group flex items-center gap-2 text-2xs text-muted-foreground/60 transition-colors duration-fast ease-out-quad hover:text-muted-foreground">
-                    <span className="transition-transform duration-base ease-out-quad group-data-[state=open]:rotate-90">
+                  <button className="group text-2xs text-muted-foreground/60 duration-fast ease-out-quad hover:text-muted-foreground flex items-center gap-2 transition-colors">
+                    <span className="duration-base ease-out-quad transition-transform group-data-[state=open]:rotate-90">
                       ▸
                     </span>
-                    <span className="uppercase tracking-wider">
+                    <span className="tracking-wider uppercase">
                       {data.type === "bash" ? "COMMAND" : "CODE"}
                     </span>
                   </button>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
-                  <pre className="mt-1.5 max-h-60 overflow-auto rounded border border-border p-3 text-2xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
+                  <pre className="border-border text-2xs text-muted-foreground mt-1.5 max-h-60 overflow-auto rounded border p-3 leading-relaxed whitespace-pre-wrap">
                     {data.code}
                   </pre>
                 </CollapsibleContent>
@@ -111,19 +111,19 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
 
         {(hasOutput || hasStderr || hasError) && (
           <div className="-ml-3 flex">
-            <span className="w-6 shrink-0 text-center text-muted-foreground">
+            <span className="text-muted-foreground w-6 shrink-0 text-center">
               └
             </span>
             <div className="min-w-0 flex-1">
               <Collapsible open={outputOpen} onOpenChange={setOutputOpen}>
                 <CollapsibleTrigger asChild>
-                  <button className="group flex items-center gap-2 text-2xs text-muted-foreground/60 transition-colors duration-fast ease-out-quad hover:text-muted-foreground">
-                    <span className="transition-transform duration-base ease-out-quad group-data-[state=open]:rotate-90">
+                  <button className="group text-2xs text-muted-foreground/60 duration-fast ease-out-quad hover:text-muted-foreground flex items-center gap-2 transition-colors">
+                    <span className="duration-base ease-out-quad transition-transform group-data-[state=open]:rotate-90">
                       ▸
                     </span>
                     <span
                       className={cn(
-                        "uppercase tracking-wider",
+                        "tracking-wider uppercase",
                         hasError || hasStderr
                           ? "text-destructive"
                           : "text-chart-2",
@@ -136,20 +136,20 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
                 <CollapsibleContent>
                   <div className="mt-1.5 space-y-3">
                     {hasOutput && (
-                      <pre className="max-h-80 overflow-auto rounded border border-border p-3 text-2xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
+                      <pre className="border-border text-2xs text-muted-foreground max-h-80 overflow-auto rounded border p-3 leading-relaxed whitespace-pre-wrap">
                         {data.stdout}
                       </pre>
                     )}
 
                     {hasStderr && (
                       <div>
-                        <div className="mb-1 flex items-center gap-1.5 text-2xs uppercase tracking-wider text-destructive">
+                        <div className="text-2xs text-destructive mb-1 flex items-center gap-1.5 tracking-wider uppercase">
                           <span>!</span>
                           <span>Stderr</span>
                         </div>
                         <pre
                           className={cn(
-                            "max-h-40 overflow-auto rounded border p-3 text-2xs leading-relaxed whitespace-pre-wrap",
+                            "text-2xs max-h-40 overflow-auto rounded border p-3 leading-relaxed whitespace-pre-wrap",
                             "border-destructive/30 text-destructive/70",
                           )}
                         >
@@ -160,13 +160,13 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
 
                     {hasError && (
                       <div>
-                        <div className="mb-1 flex items-center gap-1.5 text-2xs uppercase tracking-wider text-destructive">
+                        <div className="text-2xs text-destructive mb-1 flex items-center gap-1.5 tracking-wider uppercase">
                           <X className="size-3" aria-hidden />
                           <span>Error</span>
                         </div>
                         <pre
                           className={cn(
-                            "max-h-40 overflow-auto rounded border p-3 text-2xs leading-relaxed whitespace-pre-wrap",
+                            "text-2xs max-h-40 overflow-auto rounded border p-3 leading-relaxed whitespace-pre-wrap",
                             "border-destructive/30 text-destructive/70",
                           )}
                         >

@@ -140,7 +140,7 @@ export function ToolInvocation({ toolCall, onClick }: ToolInvocationProps) {
     <button
       onClick={onClick}
       className={cn(
-        "inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition-colors duration-fast ease-out-quad",
+        "duration-fast ease-out-quad inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition-colors",
         "border-border bg-card hover:bg-accent",
         hasError && "border-destructive/30",
       )}
@@ -155,7 +155,9 @@ export function ToolInvocation({ toolCall, onClick }: ToolInvocationProps) {
         <CheckCircle2 className="text-chart-2 size-3.5" />
       )}
 
-      <span className="text-foreground shrink-0 font-medium">{displayName}</span>
+      <span className="text-foreground shrink-0 font-medium">
+        {displayName}
+      </span>
 
       {description && (
         <span className="text-muted-foreground min-w-0 truncate">
