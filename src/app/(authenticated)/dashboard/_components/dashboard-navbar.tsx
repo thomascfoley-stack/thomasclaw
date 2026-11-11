@@ -12,7 +12,6 @@ import {
   Puzzle,
   Radar,
   Settings,
-  NotebookTabs,
 } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import Link from "next/link";
@@ -32,11 +31,9 @@ import { useChatDrawerStore } from "./chat-drawer-store";
 
 export function DashboardNavbar({
   canSeeRadar,
-  canSeeAssistant = false,
   canSeeSdr = false,
 }: {
   canSeeRadar: boolean;
-  canSeeAssistant?: boolean;
   canSeeSdr?: boolean;
 }) {
   const pathname = usePathname();
@@ -44,7 +41,6 @@ export function DashboardNavbar({
   const isSettings = pathname.startsWith("/dashboard/settings");
   const isToolkits = pathname.startsWith("/dashboard/toolkits");
   const isRadar = pathname.startsWith("/dashboard/radar");
-  const isAssistant = pathname.startsWith("/dashboard/assistant");
   const isOffice = pathname.startsWith("/dashboard/office");
   const isSdr = pathname.startsWith("/dashboard/sdr");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
@@ -96,16 +92,6 @@ export function DashboardNavbar({
       icon: Building2,
       active: isOffice,
     },
-    ...(canSeeAssistant
-      ? [
-          {
-            href: "/dashboard/assistant",
-            label: "Assistant",
-            icon: NotebookTabs,
-            active: isAssistant,
-          },
-        ]
-      : []),
     ...(canSeeRadar
       ? [
           {
@@ -169,11 +155,7 @@ export function DashboardNavbar({
                   active && "bg-primary/15 text-primary",
                 )}
               >
-                <Link
-                  href={href}
-                  prefetch={href === "/dashboard/assistant" ? false : undefined}
-                  aria-current={active ? "page" : undefined}
-                >
+                <Link href={href} aria-current={active ? "page" : undefined}>
                   <Icon className="h-4 w-4" />
                   <span className="hidden text-sm font-medium xl:inline">
                     {label}
