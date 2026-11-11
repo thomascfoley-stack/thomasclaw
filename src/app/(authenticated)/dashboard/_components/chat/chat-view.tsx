@@ -202,6 +202,12 @@ export function ChatView({
   // Starter prompts derived from what's actually connected; a user with no
   // integrations gets prompts that work without any. A failed fetch (e.g. no
   // Composio key yet) just means the fallback list.
+  const { data: conversationsData } =
+    trpc.trustclaw.getConversations.useQuery();
+  const isRoom = Boolean(
+    conversationsData?.conversations.find((c) => c.id === conversationId)
+      ?.memberIds.length,
+  );
   const toolkitsQuery = trpc.toolkits.getToolkits.useQuery(
     { isConnected: true, limit: 50 },
     { enabled: isEmpty, retry: false, staleTime: 5 * 60 * 1000 },
@@ -735,6 +741,7 @@ export function ChatView({
                             message.id === lastMessage?.id ? status : "ready"
                           }
                           onOpenTerminal={handleOpenTerminal}
+                          room={isRoom}
                           onRegenerate={
                             message.id === lastMessage?.id && !isStreaming
                               ? regenerate

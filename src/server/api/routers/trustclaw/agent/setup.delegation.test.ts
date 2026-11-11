@@ -6,6 +6,7 @@ import type * as Ai from "ai";
 // shared recall feeds the prompt without ever failing a run.
 
 const mocks = vi.hoisted(() => ({
+  messageCreate: vi.fn(),
   instanceFindUnique: vi.fn(),
   userFindUnique: vi.fn(),
   conversationFindFirst: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock("~/server/clients/db", () => ({
     },
     personality: { findUnique: vi.fn().mockResolvedValue(null) },
     message: {
-      create: vi.fn().mockResolvedValue({ id: "m1" }),
+      create: mocks.messageCreate,
       update: vi.fn().mockResolvedValue({}),
     },
   },
@@ -178,6 +179,9 @@ async function prepare(
 }
 
 beforeEach(() => {
+  mocks.messageCreate
+    .mockReset()
+    .mockResolvedValue({ id: "m1", createdAt: new Date() });
   mocks.instanceFindUnique.mockReset().mockResolvedValue(instance);
   mocks.userFindUnique.mockReset().mockResolvedValue({
     timezone: "UTC",
@@ -219,6 +223,25 @@ describe("prepareAgentRun: delegation", () => {
     expect(tools.delegate).toBe(false);
     expect(tools.agents).toBeNull();
     expect(prompt.canDelegate).toBe(false);
+  });
+
+  it("stores a consult out of sight of the asked agent's own thread", async () => {
+    await prepare({ consult: { from: "Atlas" } });
+    const rows = mocks.messageCreate.mock.calls.map(
+      (call) => call[0] as { data: { role: string; messageType?: string } },
+    );
+    expect(rows.map((row) => [row.data.role, row.data.messageType])).toEqual([
+      ["user", "hidden"],
+      ["assistant", "hidden"],
+    ]);
+  });
+
+  it("keeps an ordinary turn visible", async () => {
+    await prepare({});
+    const rows = mocks.messageCreate.mock.calls.map(
+      (call) => call[0] as { data: { messageType?: string } },
+    );
+    expect(rows.every((row) => row.data.messageType === undefined)).toBe(true);
   });
 
   it("keeps a heartbeat from handing work over", async () => {

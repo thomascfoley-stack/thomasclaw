@@ -67,7 +67,7 @@ export function createAskAgentTool(
 ): Tool<AskAgentInput, AskAgentResult> {
   return {
     description:
-      "Ask another of the user's agents (their other chats) a question and get its answer. It answers from its own memory and tools, and the exchange is kept in its thread.",
+      "Ask another of the user's agents (their other chats) a question and get its answer. It answers from its own memory and tools. The answer is shown here under its name; it does not appear in that agent's own thread.",
     inputSchema: zodSchema(askAgentSchema),
     execute: async ({ agent, message }) => {
       const agents = await listAskableAgents(instanceId, self.conversationId);

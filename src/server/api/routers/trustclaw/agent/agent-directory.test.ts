@@ -55,7 +55,10 @@ describe("agent messages", () => {
 
 describe("handoff messages", () => {
   it("round-trips who handed the work over and the brief", () => {
-    const wrapped = wrapHandoffMessage("Chief of staff", "Chase Acme.\nReport back.");
+    const wrapped = wrapHandoffMessage(
+      "Chief of staff",
+      "Chase Acme.\nReport back.",
+    );
     expect(parseHandoffMessage(wrapped)).toEqual({
       from: "Chief of staff",
       text: "Chase Acme.\nReport back.",

@@ -60,7 +60,9 @@ describe("renderAgentExchange", () => {
     expect(doc.type).toBe("agent_exchange");
     expect(doc.text).toContain("Scout, one of the user's agents, answered");
     expect(doc.text).toContain("Question: Who owns Acme?");
-    expect(doc.text).toContain("Answer from Scout: Dana owns Acme since March.");
+    expect(doc.text).toContain(
+      "Answer from Scout: Dana owns Acme since March.",
+    );
     expect(doc.additionalMetadata).toMatchObject({
       entity: AGENT_EXCHANGE_ENTITY,
       kind: "consult",
@@ -71,9 +73,15 @@ describe("renderAgentExchange", () => {
   });
 
   it("writes a handoff's result under a stable id", () => {
-    const doc = renderAgentExchange({ ...consult, kind: "handoff", key: "hh1" });
+    const doc = renderAgentExchange({
+      ...consult,
+      kind: "handoff",
+      key: "hh1",
+    });
     expect(doc.id).toBe("agx_cscout_hh1");
-    expect(doc.title).toBe("Scout finished work for Atlas (2026-11-10 14:02 UTC)");
+    expect(doc.title).toBe(
+      "Scout finished work for Atlas (2026-11-10 14:02 UTC)",
+    );
     expect(doc.text).toContain("Result from Scout:");
   });
 
@@ -104,6 +112,8 @@ describe("recordAgentExchange", () => {
 
   it("never throws when HydraDB does", async () => {
     hydra.ingest.mockRejectedValue(new Error("503"));
-    await expect(recordAgentExchange("inst_1", consult)).resolves.toBeUndefined();
+    await expect(
+      recordAgentExchange("inst_1", consult),
+    ).resolves.toBeUndefined();
   });
 });

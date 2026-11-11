@@ -7,7 +7,11 @@ import {
 } from "./space-send-check";
 
 function tool(fn: () => unknown): Tool {
-  return { description: "", inputSchema: { type: "object" }, execute: fn } as unknown as Tool;
+  return {
+    description: "",
+    inputSchema: { type: "object" },
+    execute: fn,
+  } as unknown as Tool;
 }
 
 const options = { toolCallId: "c1", messages: [] };

@@ -21,6 +21,7 @@ import {
 } from "../../tool-results/memory/schema";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolCallSegment } from "./tool-call-segment";
+import { isAgentReplyPart } from "../../tool-results/agent-reply/schema";
 import { CodeBlock } from "./code-block";
 import { messageMeta } from "../message-metadata";
 import { stripToolResultEchoes } from "~/server/api/routers/trustclaw/agent/strip-tool-echoes";
@@ -95,6 +96,8 @@ interface AssistantMessageProps {
   onOpenTerminal: () => void;
   // Set only on the last assistant message while idle - re-runs the turn.
   onRegenerate?: () => void;
+  // A group chat: once members answered, only their cards show.
+  room?: boolean;
 }
 
 // Memoized: message objects are referentially stable per row (useChat only
@@ -107,6 +110,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   status,
   onOpenTerminal,
   onRegenerate,
+  room = false,
 }: AssistantMessageProps) {
   const [copied, setCopied] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
@@ -119,7 +123,19 @@ export const AssistantMessage = memo(function AssistantMessage({
 
   // Re-segmenting on every parent re-render (frequent during streaming + voice
   // transcript updates) is wasted work when this message's parts are unchanged.
-  const segments = useMemo(() => segmentParts(message.parts), [message.parts]);
+  const allSegments = useMemo(
+    () => segmentParts(message.parts),
+    [message.parts],
+  );
+  // In a room the members speak; the room's own text (if the model wrote
+  // any) is hidden once at least one member answered.
+  const segments = useMemo(
+    () =>
+      room && message.parts.some(isAgentReplyPart)
+        ? allSegments.filter((s) => s.kind !== "text")
+        : allSegments,
+    [room, message.parts, allSegments],
+  );
 
   const meta = messageMeta(message);
   const tokenTotal = (meta.inputTokens ?? 0) + (meta.outputTokens ?? 0);

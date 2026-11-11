@@ -39,7 +39,11 @@ const wrapUp: TurnPart = {
 const turn = {
   roomName: "Launch",
   userText: "Can we ship Friday?",
-  parts: [answer("Scout", "QA is green."), answer("Atlas", "Docs are ready."), wrapUp],
+  parts: [
+    answer("Scout", "QA is green."),
+    answer("Atlas", "Docs are ready."),
+    wrapUp,
+  ],
   at,
 };
 
@@ -83,9 +87,19 @@ describe("roomDecisionFromTurn", () => {
     ).toBeNull();
   });
 
-  it("decides nothing without a wrap-up of the room's own", () => {
+  it("keeps the members' answers when the room added nothing of its own", () => {
+    const decision = roomDecisionFromTurn({
+      ...turn,
+      parts: [answer("Scout", "QA is green.")],
+    });
+    expect(decision?.text).toContain("Discussion in the room");
+    expect(decision?.text).toContain("Scout said: QA is green.");
+    expect(decision?.members).toEqual(["Scout"]);
+  });
+
+  it("decides nothing when no member answered", () => {
     expect(
-      roomDecisionFromTurn({ ...turn, parts: [answer("Scout", "QA is green.")] }),
+      roomDecisionFromTurn({ ...turn, parts: [{ type: "text", text: "Hi." }] }),
     ).toBeNull();
   });
 
@@ -96,14 +110,18 @@ describe("roomDecisionFromTurn", () => {
       input: {},
       output: { asked: true, agent: "Scout", reply: "x" },
     };
-    expect(roomDecisionFromTurn({ ...turn, parts: [other, wrapUp] })).toBeNull();
+    expect(
+      roomDecisionFromTurn({ ...turn, parts: [other, wrapUp] }),
+    ).toBeNull();
   });
 
   it("stays inside a memory's size however long the answers are", () => {
     const decision = roomDecisionFromTurn({
       ...turn,
       parts: [
-        ...Array.from({ length: 6 }, (_, i) => answer(`A${i}`, "x".repeat(5000))),
+        ...Array.from({ length: 6 }, (_, i) =>
+          answer(`A${i}`, "x".repeat(5000)),
+        ),
         { type: "text", text: "y".repeat(9000) },
       ],
     });

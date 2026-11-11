@@ -1,4 +1,10 @@
-import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
+import {
+  getToolName,
+  isToolUIPart,
+  type DynamicToolUIPart,
+  type ToolUIPart,
+  type UIMessage,
+} from "ai";
 import { z } from "zod";
 
 const reply = z
@@ -17,6 +23,12 @@ export type AgentReplyData = {
   personalityId: string | null;
   reply: string;
 };
+
+// Whether a message part is a member's answer that renders as a card.
+export function isAgentReplyPart(part: UIMessage["parts"][number]): boolean {
+  if (!isToolUIPart(part)) return false;
+  return parseAgentReply(part) !== null;
+}
 
 // Another agent's answer to ask_agent, read from the tool's persisted
 // output. A failed call yields null, so the plain chip shows its error.

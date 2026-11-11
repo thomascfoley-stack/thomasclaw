@@ -63,7 +63,9 @@ describe("parseHeartbeatSchedule", () => {
     for (const workHours of [true, false]) {
       for (const everyHours of HEARTBEAT_INTERVALS) {
         expect(
-          parseHeartbeatSchedule(heartbeatExpression({ everyHours, workHours })),
+          parseHeartbeatSchedule(
+            heartbeatExpression({ everyHours, workHours }),
+          ),
         ).toEqual({ everyHours, workHours });
       }
     }

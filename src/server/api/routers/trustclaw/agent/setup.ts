@@ -621,7 +621,10 @@ export async function prepareAgentRun(
 
   // Incognito messages are stored as `hidden` so they never re-enter
   // context loading or chat history on subsequent turns.
-  const effectiveMessageType = incognito ? "hidden" : userMessageType;
+  // An agent asked by another agent (or by a room) answers there, not in
+  // its own thread with the user: the exchange is stored hidden.
+  const effectiveMessageType =
+    incognito || consult ? "hidden" : userMessageType;
 
   if (!regenerate) {
     await db.message.create({
@@ -755,7 +758,7 @@ export async function prepareAgentRun(
       role: "assistant",
       content: toPrismaJson([]),
       source,
-      ...(incognito && { messageType: "hidden" as const }),
+      ...((incognito || consult) && { messageType: "hidden" as const }),
       // What the weekly scorecard counts as "asked for again".
       ...(regenerate && { regenerated: true }),
       inputTokens: 0,

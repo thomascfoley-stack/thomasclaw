@@ -15,7 +15,9 @@ describe("parseAgentError", () => {
       code: "PRECONDITION_FAILED",
       message: "Set your Composio API key in Settings",
     });
-    expect(parseAgentError(error)).toBe("Set your Composio API key in Settings");
+    expect(parseAgentError(error)).toBe(
+      "Set your Composio API key in Settings",
+    );
   });
 
   describe("out of credits", () => {
@@ -26,14 +28,17 @@ describe("parseAgentError", () => {
       "out of credits",
       "Your credit balance is too low",
       "insufficient_funds",
-    ])("maps %s (no response body) to the Anthropic credits message", (text) => {
-      expect(parseAgentError(new Error(text))).toContain(
-        "out of API credits",
-      );
-      expect(parseAgentError(new Error(text))).toContain(
-        "console.anthropic.com",
-      );
-    });
+    ])(
+      "maps %s (no response body) to the Anthropic credits message",
+      (text) => {
+        expect(parseAgentError(new Error(text))).toContain(
+          "out of API credits",
+        );
+        expect(parseAgentError(new Error(text))).toContain(
+          "console.anthropic.com",
+        );
+      },
+    );
 
     it("maps a provider response body to the house/BYO model message", () => {
       const error = apiCallError(
@@ -47,14 +52,16 @@ describe("parseAgentError", () => {
   });
 
   describe("rate limits", () => {
-    it.each(["rate limit exceeded", "rate-limit hit", "HTTP 429", "Too Many Requests"])(
-      "maps %s to the rate limit message",
-      (text) => {
-        expect(parseAgentError(new Error(text))).toBe(
-          "Rate limit exceeded. Please wait a moment and try again.",
-        );
-      },
-    );
+    it.each([
+      "rate limit exceeded",
+      "rate-limit hit",
+      "HTTP 429",
+      "Too Many Requests",
+    ])("maps %s to the rate limit message", (text) => {
+      expect(parseAgentError(new Error(text))).toBe(
+        "Rate limit exceeded. Please wait a moment and try again.",
+      );
+    });
   });
 
   describe("Composio embedded JSON errors", () => {

@@ -67,7 +67,8 @@ const ownAnswer: Hit = {
   relevance: 0.95,
 };
 const decision: Hit = {
-  content: 'Decision in the room "Launch" on 2026-11-10, with Scout: ship Friday.',
+  content:
+    'Decision in the room "Launch" on 2026-11-10, with Scout: ship Friday.',
   sourceId: "roomdec_croom_m1",
   relevance: 0.8,
   metadata: { origin: "room_decision" },
@@ -151,7 +152,12 @@ describe("pickSharedRecall", () => {
       ),
     ).toEqual(["agent"]);
 
-    const weak = { ...scoutAnswer, sourceId: "agx_cscout_9", relevance: 0.2, content: "weak" };
+    const weak = {
+      ...scoutAnswer,
+      sourceId: "agx_cscout_9",
+      relevance: 0.2,
+      content: "weak",
+    };
     expect(
       pick({ exchanges: [scoutAnswer, weak], decisions: [] }).map(
         (hit) => hit.text,
@@ -163,7 +169,9 @@ describe("pickSharedRecall", () => {
 
   it("bounds each line", () => {
     const long = { ...scoutAnswer, content: "w".repeat(5000) };
-    expect(pick({ exchanges: [long], decisions: [] })[0]?.text.length).toBe(700);
+    expect(pick({ exchanges: [long], decisions: [] })[0]?.text.length).toBe(
+      700,
+    );
   });
 });
 
@@ -178,7 +186,11 @@ describe("withoutRecalled", () => {
   it("drops a room decision memory recall already injected, clipped or not", () => {
     const memory = `Decision in the room "Launch": ${"d".repeat(2000)}`;
     const hits = [
-      { kind: "room" as const, from: "Launch", text: `${memory.slice(0, 699)}…` },
+      {
+        kind: "room" as const,
+        from: "Launch",
+        text: `${memory.slice(0, 699)}…`,
+      },
       { kind: "agent" as const, from: "Scout", text: "Dana owns Acme." },
     ];
     expect(withoutRecalled(hits, [memory])).toEqual([hits[1]]);
@@ -245,8 +257,17 @@ describe("recallFromOtherAgents", () => {
       return {
         hits:
           args.type === "knowledge"
-            ? [scoutAnswer, { content: "a chat turn", sourceId: "turn_m9", relevance: 1 }]
-            : [{ content: "a private memory", sourceId: "mem_1", relevance: 1 }],
+            ? [
+                scoutAnswer,
+                { content: "a chat turn", sourceId: "turn_m9", relevance: 1 },
+              ]
+            : [
+                {
+                  content: "a private memory",
+                  sourceId: "mem_1",
+                  relevance: 1,
+                },
+              ],
       };
     });
 

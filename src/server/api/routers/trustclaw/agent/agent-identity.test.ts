@@ -40,7 +40,10 @@ describe("agent look", () => {
   });
 
   it("reads a simple character, including the bare shape an early version stored", () => {
-    expect(parseAgentLook("blob:drop")).toEqual({ kind: "blob", shape: "drop" });
+    expect(parseAgentLook("blob:drop")).toEqual({
+      kind: "blob",
+      shape: "drop",
+    });
     expect(parseAgentLook("hex")).toEqual({ kind: "blob", shape: "hex" });
   });
 

@@ -4,10 +4,10 @@ import { DEFAULT_MEMORY_BUCKET } from "../memory-buckets";
 import type { TurnPart } from "../activity-memory";
 import { MAX_MEMORY_CHARS, storeMemory } from "./tools/hydra-memory";
 
-// A room (a chat with memberIds) asks its members and adds a wrap-up. When a
-// turn ends with members having answered, that wrap-up is the room's
-// decision: one memory in General, which every agent's recall covers, with
-// where it came from (the room, who said what, the date). HydraDB only.
+// A room (a chat with memberIds) passes the user's message to its members.
+// When members answered, the turn is kept as one memory in General, which
+// every agent's recall covers: the room, the question, who said what, the
+// date, and the room's own note if it added one. HydraDB only.
 
 export const ROOM_DECISION_ORIGIN = "room_decision";
 const ID_PREFIX = "roomdec_";
@@ -53,8 +53,7 @@ function memberAnswers(parts: TurnPart[]): MemberAnswer[] {
   return answers;
 }
 
-// Null when the turn decided nothing: no member answered, or the room added
-// no wrap-up of its own.
+// Null when no member answered.
 export function roomDecisionFromTurn(turn: {
   roomName: string;
   userText: string;
@@ -67,14 +66,15 @@ export function roomDecisionFromTurn(turn: {
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n")
     .trim();
-  if (!wrapUp) return null;
 
   const members = [...new Set(answers.map((answer) => answer.agent))];
   const room = turn.roomName.trim() || "Room";
   const date = moment.utc(turn.at).format("YYYY-MM-DD");
   const question = clip(turn.userText, QUESTION_MAX);
   const lines = [
-    `Decision in the room "${room}" on ${date}, with ${members.join(", ")}: ${clip(wrapUp, WRAP_UP_MAX)}`,
+    wrapUp
+      ? `Decision in the room "${room}" on ${date}, with ${members.join(", ")}: ${clip(wrapUp, WRAP_UP_MAX)}`
+      : `Discussion in the room "${room}" on ${date}, with ${members.join(", ")}.`,
     question ? `The user asked: ${question}` : null,
     ...answers.map(
       (answer) => `${answer.agent} said: ${clip(answer.said, SAID_MAX)}`,
