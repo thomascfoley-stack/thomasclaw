@@ -56,7 +56,7 @@ export function AgentAvatar({
       aria-hidden="true"
       data-mood={mood}
       className={cn(
-        "agent-char shrink-0 items-center justify-center",
+        "agent-char shrink-0 items-center justify-center overflow-visible",
         className,
       )}
       style={style}
@@ -68,7 +68,13 @@ export function AgentAvatar({
       ) : parsed.kind === "blob" ? (
         <Blob color={agentColor(color)} shape={parsed.shape} size={size} />
       ) : (
-        <Owl color={agentColor(color)} outfit={parsed.outfit} size={size} />
+        // Drawn a little larger than its box: the owl's hat and cane need
+        // headroom in the artwork, which would otherwise shrink the bird.
+        <Owl
+          color={agentColor(color)}
+          outfit={parsed.outfit}
+          size={Math.round(size * 1.2)}
+        />
       )}
     </span>
   );
