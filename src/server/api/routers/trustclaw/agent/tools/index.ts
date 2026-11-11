@@ -3,6 +3,7 @@ import { createMemorySaveTool } from "./memory-save";
 import { createMemoryDeleteTool } from "./memory-delete";
 import { createAskAgentTool, type AskAgentContext } from "./ask-agent";
 import { createListAgentsTool } from "./list-agents";
+import { createDelegateToAgentTool } from "./delegate-to-agent";
 import { createFlagForUserTool } from "./flag-for-user";
 import { createMemorySearchTool } from "./memory-search";
 import { createScheduleTool } from "./schedule";
@@ -58,6 +59,10 @@ interface CustomToolOptions {
   // The chat this run is in: adds ask_agent and list_agents, so it can
   // consult the user's other chats. Null where that isn't allowed.
   agents?: AskAgentContext | null;
+  // Adds delegate_to_agent next to ask_agent: handing work to another agent,
+  // which then acts on its own. The run setup turns it off for consult,
+  // heartbeat and delegated runs.
+  delegate?: boolean;
   // Set when the run is in an agent's own thread: adds flag_for_user, and
   // schedules created there belong to that agent.
   agentThread?: { conversationId: string } | null;
@@ -76,6 +81,7 @@ export function createCustomTools(
     spaces = null,
     companyMember = null,
     agents = null,
+    delegate = false,
     agentThread = null,
   } = options;
   const hydra = options.hydra ?? isHydraConfigured();
@@ -104,7 +110,12 @@ export function createCustomTools(
   // the incognito rule for writes.
   if (agents) {
     tools.list_agents = createListAgentsTool(instanceId, agents);
-    if (!incognito) tools.ask_agent = createAskAgentTool(instanceId, agents);
+    if (!incognito) {
+      tools.ask_agent = createAskAgentTool(instanceId, agents);
+      if (delegate) {
+        tools.delegate_to_agent = createDelegateToAgentTool(instanceId, agents);
+      }
+    }
   }
 
   // Memory lives in HydraDB, so without it there is no memory to offer -

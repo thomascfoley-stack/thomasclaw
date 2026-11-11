@@ -37,6 +37,8 @@ import { createAgent } from "./createAgent";
 import { updateAgent } from "./updateAgent";
 import { reorderAgents } from "./reorderAgents";
 import { getAgentWork } from "./getAgentWork";
+import { getAgentProfile } from "./getAgentProfile";
+import { getHandoff } from "./getHandoff";
 import { getNeedsYou } from "./getNeedsYou";
 import { resolveAgentFlag } from "./resolveAgentFlag";
 import { openQuickChat } from "./openQuickChat";
@@ -122,6 +124,8 @@ export const trustclawRouter = router({
   updateAgent,
   reorderAgents,
   getAgentWork,
+  getAgentProfile,
+  getHandoff,
   getNeedsYou,
   resolveAgentFlag,
   openQuickChat,
