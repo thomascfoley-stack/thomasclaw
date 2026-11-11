@@ -225,6 +225,44 @@ describe("buildSystemPrompt", () => {
   });
 });
 
+describe("the voice check", () => {
+  it("restates the active personality last, after the tool and style rules", () => {
+    const prompt = buildSystemPrompt({
+      ...baseParams,
+      activePersonalityName: "Sherlock",
+    });
+    const check = prompt.indexOf("## Voice check: you write as Sherlock");
+    expect(check).toBeGreaterThan(prompt.indexOf("## Messaging Style"));
+    expect(check).toBeLessThan(prompt.indexOf("## Current Time"));
+    expect(prompt.slice(check)).not.toContain("## Composio Tool Router");
+    expect(prompt).toContain("leaves this chat under the user's name");
+  });
+
+  it("holds the house default voice too", () => {
+    const prompt = buildSystemPrompt({ ...baseParams, uncensored: true });
+    expect(prompt).toContain("## Voice check: you write as Unhinged");
+  });
+
+  it("is absent when no personality is active", () => {
+    expect(buildSystemPrompt(baseParams)).not.toContain("Voice check");
+  });
+
+  it("tells a named agent its voice comes from its personality", () => {
+    const named = buildSystemPrompt({
+      ...baseParams,
+      activePersonalityName: "Deadpan",
+      agent: { name: "Lena", role: "EA", instructions: "Watch my inbox." },
+    });
+    expect(named).toContain('How you sound is "Deadpan"');
+
+    const plain = buildSystemPrompt({
+      ...baseParams,
+      agent: { name: "Lena", role: "EA", instructions: "Watch my inbox." },
+    });
+    expect(plain).not.toContain("How you sound is");
+  });
+});
+
 describe("the company brain", () => {
   const companyRecall = {
     space: "HydraDB",
