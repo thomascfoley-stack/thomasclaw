@@ -2,7 +2,12 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 
-type AnimationState = "idle" | "happy" | "thinking" | "celebrating" | "listening";
+type AnimationState =
+  | "idle"
+  | "happy"
+  | "thinking"
+  | "celebrating"
+  | "listening";
 
 interface OnboardingClawLogoProps {
   name: string | null;
@@ -32,33 +37,85 @@ function getPupilRadius(state: AnimationState): number {
   return state === "happy" ? 3 : 2;
 }
 
-const accessoryTransition = { type: "spring" as const, stiffness: 300, damping: 20 };
+const accessoryTransition = {
+  type: "spring" as const,
+  stiffness: 300,
+  damping: 20,
+};
 const accessoryExit = { scale: 0, opacity: 0, transition: { duration: 0.2 } };
 
 function WritingStyleAccessory({ item }: { item: string }) {
   switch (item) {
     case "phone":
       return (
-        <motion.g key="phone" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/iphone.svg" x="78" y="40" width="35" height="35" />
+        <motion.g
+          key="phone"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/iphone.svg"
+            x="78"
+            y="40"
+            width="35"
+            height="35"
+          />
         </motion.g>
       );
     case "briefcase":
       return (
-        <motion.g key="briefcase" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/briefcase.svg" x="72" y="35" width="45" height="45" />
+        <motion.g
+          key="briefcase"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/briefcase.svg"
+            x="72"
+            y="35"
+            width="45"
+            height="45"
+          />
         </motion.g>
       );
     case "heart":
       return (
-        <motion.g key="heart" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/heart.svg" x="75" y="35" width="40" height="40" />
+        <motion.g
+          key="heart"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/heart.svg"
+            x="75"
+            y="35"
+            width="40"
+            height="40"
+          />
         </motion.g>
       );
     case "partyhat":
       return (
-        <motion.g key="partyhat" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/hat.svg" x="38" y="-5" width="45" height="45" />
+        <motion.g
+          key="partyhat"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/hat.svg"
+            x="38"
+            y="-5"
+            width="45"
+            height="45"
+          />
         </motion.g>
       );
     default:
@@ -70,27 +127,81 @@ function PersonalityOutfitAccessory({ outfit }: { outfit: string }) {
   switch (outfit) {
     case "pompoms":
       return (
-        <motion.g key="pompoms" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/pom-pom.svg" x="-10" y="30" width="35" height="35" />
-          <image href="/images/clawd_clothing/pom-pom.svg" x="95" y="30" width="35" height="35" />
+        <motion.g
+          key="pompoms"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/pom-pom.svg"
+            x="-10"
+            y="30"
+            width="35"
+            height="35"
+          />
+          <image
+            href="/images/clawd_clothing/pom-pom.svg"
+            x="95"
+            y="30"
+            width="35"
+            height="35"
+          />
         </motion.g>
       );
     case "sunglasses":
       return (
-        <motion.g key="sunglasses" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/sunglasses.svg" x="0" y="12" width="120" height="50" />
+        <motion.g
+          key="sunglasses"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/sunglasses.svg"
+            x="0"
+            y="12"
+            width="120"
+            height="50"
+          />
         </motion.g>
       );
     case "coffee":
       return (
-        <motion.g key="coffee" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/coffee.svg" x="-3" y="35" width="40" height="40" />
+        <motion.g
+          key="coffee"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/coffee.svg"
+            x="-3"
+            y="35"
+            width="40"
+            height="40"
+          />
         </motion.g>
       );
     case "nerdglasses":
       return (
-        <motion.g key="nerdglasses" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={accessoryExit} transition={accessoryTransition}>
-          <image href="/images/clawd_clothing/nerd-glasses.svg" x="-5" y="11" width="130" height="55" />
+        <motion.g
+          key="nerdglasses"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={accessoryExit}
+          transition={accessoryTransition}
+        >
+          <image
+            href="/images/clawd_clothing/nerd-glasses.svg"
+            x="-5"
+            y="11"
+            width="130"
+            height="55"
+          />
         </motion.g>
       );
     default:
@@ -165,7 +276,9 @@ export function OnboardingClawLogo({
           />
 
           <AnimatePresence>
-            {writingStyleItem && <WritingStyleAccessory item={writingStyleItem} />}
+            {writingStyleItem && (
+              <WritingStyleAccessory item={writingStyleItem} />
+            )}
           </AnimatePresence>
           <AnimatePresence>
             {personalityOutfit && (
@@ -201,7 +314,12 @@ export function OnboardingClawLogo({
               y2="100%"
             >
               <stop offset="0%" style={{ stopColor: "var(--primary)" }} />
-              <stop offset="100%" style={{ stopColor: "color-mix(in oklch, var(--primary), black 22%)" }} />
+              <stop
+                offset="100%"
+                style={{
+                  stopColor: "color-mix(in oklch, var(--primary), black 22%)",
+                }}
+              />
             </linearGradient>
           </defs>
         </svg>

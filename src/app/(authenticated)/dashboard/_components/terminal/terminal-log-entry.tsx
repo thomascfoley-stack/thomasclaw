@@ -64,16 +64,14 @@ export const TerminalLogEntry = memo(function TerminalLogEntry({
   return (
     <div
       id={`tool-log-${log.id}`}
-      className="border-b border-border/50 py-3 font-mono text-xs transition-all duration-fast ease-out-quad last:border-0"
+      className="border-border/50 duration-fast ease-out-quad border-b py-3 font-mono text-xs transition-all last:border-0"
     >
       <div className="flex w-full items-center gap-2 text-left">
         <span className="text-muted-foreground/60 shrink-0">{">"}</span>
         <span className="text-foreground/90 min-w-0 truncate text-sm font-semibold">
           {log.toolName}
         </span>
-        <span
-          className={cn("ml-auto shrink-0", statusColors[effectiveStatus])}
-        >
+        <span className={cn("ml-auto shrink-0", statusColors[effectiveStatus])}>
           {effectiveStatus === "executing" ? (
             <Spinner size="sm" />
           ) : effectiveStatus === "complete" ? (
@@ -82,7 +80,7 @@ export const TerminalLogEntry = memo(function TerminalLogEntry({
             "Error"
           )}
         </span>
-        <span className="shrink-0 text-muted-foreground/60">
+        <span className="text-muted-foreground/60 shrink-0">
           {formatTimestamp(log.timestamp)}
         </span>
       </div>
@@ -90,17 +88,17 @@ export const TerminalLogEntry = memo(function TerminalLogEntry({
       {multiExec && (
         <div className="mt-1.5 space-y-0 pl-5">
           {multiExec.thought && (
-            <div className="py-1 text-muted-foreground">
+            <div className="text-muted-foreground py-1">
               {multiExec.thought}
             </div>
           )}
           {multiExec.tools.map((tool, i) => (
             <div
               key={i}
-              className="border-b border-border/30 py-1 last:border-0"
+              className="border-border/30 border-b py-1 last:border-0"
             >
               <div className="flex items-center gap-2">
-                <span className="shrink-0 text-2xs text-muted-foreground/60">
+                <span className="text-2xs text-muted-foreground/60 shrink-0">
                   └
                 </span>
                 <span
@@ -131,7 +129,7 @@ export const TerminalLogEntry = memo(function TerminalLogEntry({
                 </span>
               </div>
               {tool.error && (
-                <div className="mt-0.5 pl-5 text-2xs text-destructive/70">
+                <div className="text-2xs text-destructive/70 mt-0.5 pl-5">
                   {tool.error}
                 </div>
               )}
@@ -141,11 +139,11 @@ export const TerminalLogEntry = memo(function TerminalLogEntry({
       )}
 
       {multiExec && (hasResult || log.status === "executing") && (
-        <div className="ml-5 mt-2 max-h-60 overflow-y-auto rounded border border-border p-3">
+        <div className="border-border mt-2 ml-5 max-h-60 overflow-y-auto rounded border p-3">
           {hasResult && (
             <div>
               <span className="text-chart-2">◂ Result:</span>
-              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-muted-foreground">
+              <pre className="text-muted-foreground mt-1 overflow-x-auto whitespace-pre-wrap">
                 {formatJson(log.result)}
               </pre>
             </div>
@@ -157,19 +155,19 @@ export const TerminalLogEntry = memo(function TerminalLogEntry({
       )}
 
       {!multiExec && searchToolData && (
-        <div className="ml-5 mt-3">
+        <div className="mt-3 ml-5">
           <SearchToolResult data={searchToolData} />
         </div>
       )}
 
       {!multiExec && !searchToolData && workbenchData && (
-        <div className="ml-5 mt-3">
+        <div className="mt-3 ml-5">
           <WorkbenchToolResult data={workbenchData} />
         </div>
       )}
 
       {!multiExec && !searchToolData && !workbenchData && connectionData && (
-        <div className="ml-5 mt-3">
+        <div className="mt-3 ml-5">
           <ConnectionToolResult data={connectionData} />
         </div>
       )}
@@ -179,32 +177,28 @@ export const TerminalLogEntry = memo(function TerminalLogEntry({
         !workbenchData &&
         !connectionData &&
         (hasArgs || hasResult || log.status === "executing") && (
-          <div className="ml-5 mt-2 max-h-60 overflow-y-auto rounded border border-border p-3">
+          <div className="border-border mt-2 ml-5 max-h-60 overflow-y-auto rounded border p-3">
             {hasArgs && (
               <div>
                 <span className="text-chart-4">▸ Args:</span>
-                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-muted-foreground">
+                <pre className="text-muted-foreground mt-1 overflow-x-auto whitespace-pre-wrap">
                   {formatJson(log.args)}
                 </pre>
               </div>
             )}
             {hasResult && (
               <div
-                className={cn(
-                  hasArgs && "mt-3 border-t border-border pt-3",
-                )}
+                className={cn(hasArgs && "border-border mt-3 border-t pt-3")}
               >
                 <span className="text-chart-2">◂ Result:</span>
-                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-muted-foreground">
+                <pre className="text-muted-foreground mt-1 overflow-x-auto whitespace-pre-wrap">
                   {formatJson(log.result)}
                 </pre>
               </div>
             )}
             {log.status === "executing" && !hasResult && (
               <div
-                className={cn(
-                  hasArgs && "mt-3 border-t border-border pt-3",
-                )}
+                className={cn(hasArgs && "border-border mt-3 border-t pt-3")}
               >
                 <span className="text-chart-4">◂ Awaiting response…</span>
               </div>

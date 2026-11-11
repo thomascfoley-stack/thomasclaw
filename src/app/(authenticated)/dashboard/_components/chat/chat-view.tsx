@@ -43,6 +43,8 @@ import { env } from "~/env";
 import { TerminalPane } from "../terminal/terminal-pane";
 import { cn } from "~/lib/utils";
 import { ChatGreeting } from "./chat-greeting";
+import { SteerNote } from "./steer-note";
+import { AgentHeader } from "../agents/agent-header";
 import { StarterCards } from "./starter-cards";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -123,6 +125,7 @@ export function ChatView({
     error,
     setMessages,
     isStopping,
+    steer,
   } = useChatHook({
     initialMessages,
     streamId,
@@ -228,6 +231,15 @@ export function ChatView({
     () => new Set(initialMessages.map((message) => message.id)),
   );
 
+  // Messages added to the task while it runs. They show at the foot of the
+  // transcript straight away; once the refreshed history carries them (the
+  // run stores each as a normal user message), the local copy steps aside.
+  const [steerNotes, setSteerNotes] = useState<{ id: string; text: string }[]>(
+    [],
+  );
+  const pendingNotes = steerNotes.filter(
+    (note) => !messages.some((message) => message.id === note.id),
+  );
   const handleReuse = useCallback((text: string) => {
     setPrefill((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
@@ -292,6 +304,18 @@ export function ChatView({
     const el = scrollRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior });
   }, []);
+
+  const handleSteer = useCallback(
+    async (text: string) => {
+      const id = await steer(text);
+      if (!id) return false;
+      setSteerNotes((notes) => [...notes, { id, text }]);
+      atBottomRef.current = true;
+      requestAnimationFrame(() => scrollToBottom("smooth"));
+      return true;
+    },
+    [steer, scrollToBottom],
+  );
 
   // Latest messages without making effects below re-run per streaming tick.
   const messagesRef = useRef(messages);
@@ -635,6 +659,7 @@ export function ChatView({
           <div aria-live="polite" role="status" className="sr-only">
             {liveAnnouncement}
           </div>
+          <AgentHeader conversationId={conversationId} />
           <div
             className={cn(
               "relative min-h-0",
@@ -644,7 +669,7 @@ export function ChatView({
             )}
           >
             {isEmpty ? (
-              <ChatGreeting />
+              <ChatGreeting conversationId={conversationId} />
             ) : (
               <div
                 ref={scrollRef}
@@ -720,6 +745,14 @@ export function ChatView({
                     </ErrorBoundary>
                   </div>
                 ))}
+                {pendingNotes.map((note) => (
+                  <div
+                    key={note.id}
+                    className="mx-auto w-full max-w-3xl px-4 pt-6 md:px-8"
+                  >
+                    <SteerNote text={note.text} />
+                  </div>
+                ))}
                 <div className="pb-4 md:pb-6">
                   {isWaitingForAssistant && (
                     <div className="mx-auto w-full max-w-3xl px-4 pt-6 md:px-8">
@@ -766,6 +799,7 @@ export function ChatView({
             conversationId={conversationId}
             backgroundBusy={backgroundBusy}
             prefill={prefill}
+            onSteer={handleSteer}
             voiceEnabled={voiceEnabled}
             voiceSpeaking={voiceSpeaking}
             onToggleVoice={toggleVoice}

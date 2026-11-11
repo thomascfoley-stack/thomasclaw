@@ -9,10 +9,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "~/components/ui/popover";
+import { BotFace } from "./bot-face";
 import { STATUS_SHORT, type OfficeBot } from "./office-model";
 import { StatusDot } from "./status-dot";
 
-type FindableBot = Pick<OfficeBot, "id" | "name" | "team" | "status">;
+type FindableBot = Pick<OfficeBot, "id" | "name" | "team" | "status" | "look">;
 
 // Search the floor by name or room; picking a bot selects it and the map
 // pans to where it is.
@@ -86,6 +87,7 @@ export function FindBot({
                   className="hover:bg-accent focus-visible:bg-accent flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none md:min-h-9"
                 >
                   <StatusDot status={bot.status} />
+                  <BotFace bot={bot} size={22} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">
                       {bot.name}

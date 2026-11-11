@@ -30,6 +30,6 @@ Tables keep their names (`assistant_source`, `assistant_source_record`, `assista
 
 ## Data
 
-Migration `20261110150000_fold_assistant` only updates rows: Assistant conversations become ordinary chats (`kind = 'chat'`), and `assistant_brief` jobs become ordinary scheduled tasks with a prompt that calls `daily_brief`.
+Migration `20261111090000_fold_assistant` only updates rows: Assistant conversations become ordinary chats (`kind = 'chat'`), and `assistant_brief` jobs become ordinary scheduled tasks with a prompt that calls `daily_brief`.
 
 Left in the database, unused: `ComposioClawInstance.assistantTelegram`, and the tables `assistant_channel_identity`, `assistant_channel_link_code`, `assistant_inbound_event`, `assistant_push_device`. The device-authorization sign-in (`/device`, Better Auth `deviceAuthorization` + `bearer`) that the phone app used is also still there. Dropping them is a separate change.

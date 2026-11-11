@@ -8,9 +8,12 @@ import {
   isRunStopMarked,
   markRunEnded,
   releaseLocalController,
+  tryClaimRun,
 } from "~/server/api/routers/trustclaw/agent/run-registry";
+import { hasPendingSteers } from "~/server/api/routers/trustclaw/agent/steer";
 import {
   decideSegmentEnd,
+  MAX_RUN_SEGMENTS,
   SEGMENT_HARD_MS,
   SEGMENT_NOTICES,
 } from "~/server/api/routers/trustclaw/agent/run-segments";
@@ -221,11 +224,21 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
     segment: p.segment,
     canResume: p.canResume,
   });
+  // A reply that finished while the user was still adding to the task isn't
+  // the end of it: carry on for another segment so the addition is answered.
+  const mayCarryOn =
+    end.kind === "done" &&
+    !userStopped &&
+    runError === null &&
+    p.canResume &&
+    p.segment < MAX_RUN_SEGMENTS;
+  const steerPending =
+    mayCarryOn && (await hasPendingSteers(p.conversationId).catch(() => false));
   if (
-    end.kind === "continue" &&
+    (end.kind === "continue" || steerPending) &&
     !(await stopRequested(p.conversationId, watchedClaims).catch(() => false))
   ) {
-    const handoff = await requestContinuation(p);
+    const handoff = await requestContinuation(p, steerPending);
     if (handoff === "handed-off") {
       // The next segment owns the claim now.
       releaseLocalController(p.conversationId, p.runController);
@@ -246,6 +259,28 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
   }
   await clearRunAbortRequest(p.conversationId).catch(() => undefined);
   await markRunEnded(p.conversationId, p.claimedAt);
+
+  // An addition accepted in the instant between the check above and the
+  // claim's release would otherwise sit unanswered: the endpoint only
+  // accepts one while the claim is held, so anything pending now arrived in
+  // that gap. Take the run back and answer it.
+  if (
+    mayCarryOn &&
+    !steerPending &&
+    (await hasPendingSteers(p.conversationId).catch(() => false))
+  ) {
+    const claim = await tryClaimRun(p.conversationId).catch(() => null);
+    if (claim) {
+      const handoff = await requestContinuation(
+        { ...p, claimedAt: claim.claimedAt, runController: claim.controller },
+        true,
+      );
+      releaseLocalController(p.conversationId, claim.controller);
+      if (handoff !== "handed-off") {
+        await markRunEnded(p.conversationId, claim.claimedAt);
+      }
+    }
+  }
 }
 
 async function stopRequested(
@@ -260,12 +295,16 @@ async function stopRequested(
   return isRunStopMarked(conversationId, claims);
 }
 
-async function requestContinuation(p: DriveRunSegmentParams): Promise<Handoff> {
+async function requestContinuation(
+  p: DriveRunSegmentParams,
+  steer = false,
+): Promise<Handoff> {
   const body = {
     conversationId: p.conversationId,
     instanceId: p.instanceId,
     claimedAt: p.claimedAt.toISOString(),
     segment: p.segment + 1,
+    ...(steer ? { steer: true } : {}),
   };
   // Through QStash when it is on, so the segments don't form one chain of
   // self-invocations (Vercel ends those with 508 after a few hops). The

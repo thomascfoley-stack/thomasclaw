@@ -53,6 +53,9 @@ function getToolDescription(toolCall: AnyToolUIPart): string | undefined {
   ) {
     return args.query;
   }
+  if (name === "ask_agent" && typeof args.agent === "string") {
+    return args.agent;
+  }
   if (name === "memory_save" && typeof args.content === "string") {
     return args.content;
   }
@@ -62,6 +65,8 @@ function getToolDescription(toolCall: AnyToolUIPart): string | undefined {
 
 const OWN_TOOL_LABELS: Record<string, string> = {
   schedule: "Scheduled tasks",
+  ask_agent: "Ask an agent",
+  list_agents: "Look up agents",
   memory_save: "Save to memory",
   memory_search: "Search memory",
   memory_delete: "Forget a memory",
@@ -135,7 +140,7 @@ export function ToolInvocation({ toolCall, onClick }: ToolInvocationProps) {
     <button
       onClick={onClick}
       className={cn(
-        "inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition-colors duration-fast ease-out-quad",
+        "duration-fast ease-out-quad inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition-colors",
         "border-border bg-card hover:bg-accent",
         hasError && "border-destructive/30",
       )}
@@ -150,7 +155,9 @@ export function ToolInvocation({ toolCall, onClick }: ToolInvocationProps) {
         <CheckCircle2 className="text-chart-2 size-3.5" />
       )}
 
-      <span className="text-foreground shrink-0 font-medium">{displayName}</span>
+      <span className="text-foreground shrink-0 font-medium">
+        {displayName}
+      </span>
 
       {description && (
         <span className="text-muted-foreground min-w-0 truncate">

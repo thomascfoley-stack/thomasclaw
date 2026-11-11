@@ -4,6 +4,8 @@ import { Badge } from "~/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { cn } from "~/lib/utils";
 import { BotActions } from "./bot-actions";
+import { BotFace } from "./bot-face";
+import { FlagDoneButton } from "./flag-done-button";
 import {
   byNewest,
   msOf,
@@ -13,7 +15,8 @@ import {
 } from "./office-model";
 
 // Everything waiting on the user, newest first. Items that arrived since
-// the last visit are marked, and app bots can be acted on from the row.
+// the last visit are marked, and app bots can be acted on from the row;
+// something an agent flagged can be marked done right there.
 export function WaitingInbox({
   bots,
   nowMs,
@@ -42,6 +45,8 @@ export function WaitingInbox({
           key: twin ? `${base}:${twin}` : base,
           bot,
           item: w.item,
+          detail: w.detail ?? null,
+          flagId: w.flagId ?? null,
           since: w.since,
           fresh: seenAt !== null && (msOf(w.since) ?? 0) > seenAt,
         };
@@ -99,6 +104,7 @@ export function WaitingInbox({
                             className="bg-primary size-1.5 shrink-0 rounded-full motion-safe:animate-pulse"
                           />
                         )}
+                        <BotFace bot={it.bot} size={18} />
                         <strong className="text-foreground truncate">
                           {it.bot.name}
                         </strong>
@@ -111,11 +117,23 @@ export function WaitingInbox({
                         {relative(it.since, nowMs) || stamp(it.since)}
                       </span>
                     </div>
-                    <div className="mt-0.5 text-sm leading-snug">{it.item}</div>
+                    <div className="mt-0.5 text-sm leading-snug break-words">
+                      {it.item}
+                    </div>
+                    {it.detail && (
+                      <div className="text-muted-foreground mt-0.5 line-clamp-3 text-xs leading-snug break-words">
+                        {it.detail}
+                      </div>
+                    )}
                   </button>
-                  {it.bot.action && (
-                    <div className="flex justify-end px-2 pb-2">
-                      <BotActions bot={it.bot} feedName={feedName} compact />
+                  {(it.bot.action ?? it.flagId) && (
+                    <div className="flex flex-wrap justify-end gap-1.5 px-2 pb-2">
+                      {it.flagId && (
+                        <FlagDoneButton flagId={it.flagId} compact />
+                      )}
+                      {it.bot.action && (
+                        <BotActions bot={it.bot} feedName={feedName} compact />
+                      )}
                     </div>
                   )}
                 </li>

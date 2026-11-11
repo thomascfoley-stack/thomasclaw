@@ -15,14 +15,14 @@ import {
 } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { isRadarUser } from "~/server/radar/access";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
-import { loadOfficeForInstance } from "../load-office";
+import { loadAgentSpeakers, loadOfficeForInstance } from "../load-office";
 import { gatherContext, type ContextCounts } from "./context";
 import { renderSmokeBreakEmail } from "./email";
 import { judge, JUDGE_VOICES } from "./judge";
 import { describeOffice } from "./prompts";
 import {
   BOT_VOICE_CANDIDATES,
-  buildRoster,
+  buildAgentRoster,
   DEFAULT_CLAUDE_VOICE,
 } from "./roster";
 import { quietSummary, runRounds } from "./rounds";
@@ -33,7 +33,8 @@ import {
 } from "./schema";
 import { sendGmail } from "./send-email";
 
-// One smoke break, start to finish: pick who's out tonight, read the
+// One smoke break, start to finish: pick who's out tonight (the user's own
+// agents, and the house models while there are fewer than three), read the
 // briefing, run the three rounds (rounds.ts), have a judge choose the top
 // ideas (judge.ts), store it all, mirror it into HydraDB, and send the
 // morning email. The judge needs at least three lines to work with.
@@ -129,11 +130,18 @@ export async function runSmokeBreak(params: {
     firstName === undefined || firstName === "" ? "the owner" : firstName;
   const dayKey = dayKeyIn(timezone);
 
-  const office = await loadOfficeForInstance(params.instanceId);
+  const [office, agents] = await Promise.all([
+    loadOfficeForInstance(params.instanceId),
+    loadAgentSpeakers(params.instanceId),
+  ]);
   const bots = office?.bots ?? [];
   const claudeVoice = claudeVoiceFor(instance);
   const botVoices = await availableBotVoices(params.instanceId);
-  const participants = buildRoster({ bots, dayKey, claudeVoice, botVoices });
+  const { participants, instructions } = buildAgentRoster({
+    agents,
+    claudeVoice,
+    botVoices,
+  });
 
   const row = await db.officeSmokeBreak.create({
     data: {
@@ -198,6 +206,7 @@ export async function runSmokeBreak(params: {
       memory: context.memory,
       briefing: context.briefing,
       earlierIdeas,
+      instructions,
       deadlineAt: params.deadlineAt,
       reserveMs: JUDGE_RESERVE_MS,
       // Each round lands as it finishes, so the map plays it live.

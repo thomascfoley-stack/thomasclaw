@@ -37,6 +37,11 @@ import {
 } from "~/server/office/smoke-break/run";
 import { runSpaceSmokeBreak } from "~/server/office/spaces/smoke-break";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "~/server/office/spaces/smoke-break-job";
+import {
+  HEARTBEAT_JOB_KIND,
+  buildHeartbeatPrompt,
+  isQuietHeartbeat,
+} from "~/server/api/routers/trustclaw/agent/agent-identity";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
 // per-instance batching, where a single poisoned job took down its batchmates
@@ -87,6 +92,7 @@ const jobSelect = {
   instanceId: true,
   kind: true,
   spaceId: true,
+  conversationId: true,
   expression: true,
   prompt: true,
   timezone: true,
@@ -342,23 +348,72 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
   let assistantMessageId: string | null = null;
   let closeMcp: () => Promise<void> = () => Promise.resolve();
   try {
+    const heartbeat = job.kind === HEARTBEAT_JOB_KIND;
+    const agentThread = job.conversationId
+      ? await db.conversation.findFirst({
+          where: { id: job.conversationId, instanceId: job.instanceId },
+          select: {
+            id: true,
+            title: true,
+            agentRole: true,
+            agentInstructions: true,
+          },
+        })
+      : null;
+    if (job.conversationId && !agentThread) {
+      throw new Error("This task's agent no longer exists.");
+    }
+    // An agent's task runs in the agent's own thread; its heartbeat is a
+    // hidden prompt there, with every write held.
+    const openFlags =
+      heartbeat && agentThread
+        ? await db.agentFlag.findMany({
+            where: { conversationId: agentThread.id, resolvedAt: null },
+            select: { title: true },
+            orderBy: { createdAt: "desc" },
+            take: 20,
+          })
+        : [];
+    const taskPrompt =
+      heartbeat && agentThread
+        ? buildHeartbeatPrompt({
+            name: agentThread.title,
+            role: agentThread.agentRole,
+            instructions: agentThread.agentInstructions,
+            openFlags: openFlags.map((flag) => flag.title),
+          })
+        : `<scheduled-task>\n${job.prompt}\n</scheduled-task>`;
     const prepareResult = await prepareAgentRun({
       instanceId: job.instanceId,
       source: "cron",
+      heartbeat,
       // Only this run's own turns: the shared conversation holds every past
       // run, and loading it all cost about a million tokens per step.
       historySince: new Date(s.now.getTime() - 60_000),
-      dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE,
+      ...(agentThread
+        ? { conversationId: agentThread.id }
+        : { dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE }),
       stopWhen: segmentStopConditions(s.invocationStartedAt),
       ...(s.segment === 1
-        ? { userMessage: `<scheduled-task>\n${job.prompt}\n</scheduled-task>` }
+        ? {
+            userMessage: taskPrompt,
+            ...(heartbeat
+              ? {
+                  userMessageType: "hidden" as const,
+                  recallQuery:
+                    agentThread?.agentInstructions ?? agentThread?.title,
+                }
+              : {}),
+          }
         : {
             userMessage: cronContinuePrompt(job.prompt),
             userMessageType: "hidden" as const,
             // Recall and skill selection should match the task, not the
             // hidden continuation prompt.
             recallQuery: job.prompt,
-            ...(s.conversationId ? { conversationId: s.conversationId } : {}),
+            ...(s.conversationId && !agentThread
+              ? { conversationId: s.conversationId }
+              : {}),
           }),
     });
     const { agent, messages, canResume } = prepareResult.result;
@@ -409,6 +464,21 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
     } catch (error) {
       console.error(`[cron/run] job ${job.id} finalize failed:`, error);
       await settleFailure(ctx, parseAgentError(error), noTokens);
+      return "ended";
+    }
+    // A heartbeat that found nothing leaves no trace in the thread, and a
+    // heartbeat never goes to Telegram: it reaches the user through flags.
+    if (job.kind === HEARTBEAT_JOB_KIND) {
+      if (isQuietHeartbeat(text) && assistantMessageId) {
+        await db.message
+          .updateMany({
+            where: { id: assistantMessageId },
+            data: { messageType: "hidden" },
+          })
+          .catch((error) =>
+            console.error("[cron/run] hiding a quiet heartbeat failed:", error),
+          );
+      }
       return "ended";
     }
     if (job.instance.telegramChatId && text) {

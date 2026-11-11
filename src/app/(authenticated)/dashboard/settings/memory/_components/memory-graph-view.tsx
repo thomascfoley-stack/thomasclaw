@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Network, TriangleAlert } from "lucide-react";
+import { Spinner } from "~/components/ui/spinner";
 import { trpc } from "~/clients/trpc";
 import { EmptyState } from "~/components/core/empty-state";
 import { ErrorBoundary } from "~/components/core/error-boundary";
@@ -34,6 +35,8 @@ const MemoryGraphCanvas = dynamic(
   { ssr: false },
 );
 
+const FIRST_PASS = 400;
+const FULL_PASS = 4000;
 const DEFAULT_LIMIT = 150;
 const MOBILE_LIMIT = 75;
 const OVERVIEW_TOP = 12;
@@ -46,11 +49,27 @@ export function MemoryGraphView() {
   const palette = useGraphPalette();
   const canvasRef = useRef<GraphCanvasHandle>(null);
   const asideRef = useRef<HTMLElement>(null);
-  const { data, isLoading, error, refetch } =
-    trpc.trustclaw.getHydraGraph.useQuery(
-      { limit: 4000 },
-      { staleTime: 5 * 60_000 },
-    );
+  // Two passes. HydraDB takes about 15 s for a few hundred relation groups
+  // and most of a minute for a few thousand, so asking for everything at
+  // once left the page on a skeleton and then on an error. The first pass
+  // draws the newest part; the second swaps in the rest when it arrives.
+  const first = trpc.trustclaw.getHydraGraph.useQuery(
+    { limit: FIRST_PASS },
+    { staleTime: 5 * 60_000 },
+  );
+  const full = trpc.trustclaw.getHydraGraph.useQuery(
+    { limit: FULL_PASS },
+    {
+      staleTime: 5 * 60_000,
+      enabled: first.data?.status === "ok" && first.data.truncated,
+      retry: false,
+    },
+  );
+  const fullReady = full.data?.status === "ok";
+  const data = fullReady ? full.data : first.data;
+  const { isLoading, error, refetch } = first;
+  const fullFailed =
+    !fullReady && (full.isError || full.data?.status === "error");
   const { data: bucketData } = trpc.trustclaw.getBuckets.useQuery();
   const bucketLabels = useMemo(
     () => new Map((bucketData?.buckets ?? []).map((b) => [b.slug, b.label])),
@@ -275,6 +294,31 @@ export function MemoryGraphView() {
             />
           </div>
         </div>
+
+        {(full.isFetching || fullFailed) && (
+          <div
+            role="status"
+            className="border-border bg-popover text-muted-foreground absolute top-14 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs shadow-sm sm:top-3 sm:right-3 sm:left-auto"
+          >
+            {full.isFetching ? (
+              <>
+                <Spinner className="size-3" />
+                Showing the newest part. Loading the rest...
+              </>
+            ) : (
+              <>
+                Showing the newest part. The rest took too long to load.
+                <button
+                  type="button"
+                  onClick={() => void full.refetch()}
+                  className="text-primary font-medium hover:underline"
+                >
+                  Try again
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         <div className="pointer-events-none absolute bottom-3 left-3">
           <MemoryGraphLegend
