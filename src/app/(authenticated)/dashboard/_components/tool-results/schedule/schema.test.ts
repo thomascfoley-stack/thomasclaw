@@ -36,7 +36,9 @@ describe("parseScheduleResult", () => {
 
   it("leaves errors, old deletes, empty lists and other tools to the chip", () => {
     expect(parseScheduleResult(call({ error: "Job not found" }))).toBeNull();
-    expect(parseScheduleResult(call({ deleted: true, jobId: "j1" }))).toBeNull();
+    expect(
+      parseScheduleResult(call({ deleted: true, jobId: "j1" })),
+    ).toBeNull();
     expect(parseScheduleResult(call({ jobs: [] }))).toBeNull();
     expect(
       parseScheduleResult(call({ created: true, ...job }, "memory_save")),
