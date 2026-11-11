@@ -248,6 +248,7 @@ describe("officeAgentWhere", () => {
       isAgent: true,
       isQuick: false,
       memberIds: { isEmpty: true },
+      deletedAt: null,
     });
   });
 });

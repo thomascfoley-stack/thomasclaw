@@ -8,6 +8,10 @@ import {
   AGENT_COLOR_KEYS,
   type AgentColor,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
+import {
+  DEFAULT_HEARTBEAT_SCHEDULE,
+  parseHeartbeatSchedule,
+} from "~/server/api/routers/trustclaw/agent/heartbeat-schedule";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentFormDialog } from "./agent-form-dialog";
 import { AgentWorkSheet } from "./agent-work-sheet";
@@ -28,6 +32,9 @@ export function AgentHeader({ conversationId }: AgentHeaderProps) {
   if (!chat || chat.isQuick || chat.memberIds.length > 0) return null;
   if (chat.kind !== "chat") return null;
 
+  const schedule =
+    parseHeartbeatSchedule(chat.heartbeatExpression) ??
+    DEFAULT_HEARTBEAT_SCHEDULE;
   const form = {
     id: chat.id,
     name: chat.title,
@@ -36,6 +43,8 @@ export function AgentHeader({ conversationId }: AgentHeaderProps) {
     look: chat.agentShape ?? "",
     instructions: chat.agentInstructions ?? "",
     heartbeat: chat.isAgent ? chat.heartbeat : true,
+    heartbeatEveryHours: schedule.everyHours,
+    heartbeatWorkHours: schedule.workHours,
   };
 
   if (!chat.isAgent) {
@@ -91,6 +100,7 @@ export function AgentHeader({ conversationId }: AgentHeaderProps) {
       />
       <AgentFormDialog
         agent={form}
+        deletable
         trigger={
           <Button
             variant="ghost"
