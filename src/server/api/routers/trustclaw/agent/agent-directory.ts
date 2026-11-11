@@ -54,3 +54,24 @@ export function parseAgentMessage(
     text: text.slice(open[0].length).replace(CLOSE, ""),
   };
 }
+
+const HANDOFF_OPEN = /^<agent-handoff from="([^"]{1,120})">\n?/;
+const HANDOFF_CLOSE = /\n?<\/agent-handoff>\s*$/;
+
+// How work one agent hands to another (delegate_to_agent) is stored in the
+// receiving agent's thread, so the thread shows who handed it over.
+export function wrapHandoffMessage(from: string, brief: string): string {
+  const name = from.replace(/["<>\n]/g, " ").trim().slice(0, 120) || "Agent";
+  return `<agent-handoff from="${name}">\n${brief.trim()}\n</agent-handoff>`;
+}
+
+export function parseHandoffMessage(
+  text: string,
+): { from: string; text: string } | null {
+  const open = HANDOFF_OPEN.exec(text);
+  if (!open?.[1] || !HANDOFF_CLOSE.test(text)) return null;
+  return {
+    from: open[1],
+    text: text.slice(open[0].length).replace(HANDOFF_CLOSE, ""),
+  };
+}

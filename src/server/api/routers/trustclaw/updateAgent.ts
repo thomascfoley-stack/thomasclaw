@@ -7,6 +7,7 @@ import {
   formatAgentLook,
   parseAgentLook,
 } from "./agent/agent-identity";
+import { scheduleAgentProfileRefresh } from "./agent/agent-profile-service";
 import { setAgentHeartbeat, syncHeartbeatFire } from "./agent-heartbeat";
 import { updateAgentInput } from "./updateAgent.schema";
 
@@ -68,5 +69,8 @@ export const updateAgent = protectedProcedure
       title: `Updated the agent ${agentLabel(input.name, input.role)}`,
       text: input.instructions,
     });
+    // Its name, role or instructions may have changed: rewrite its profile
+    // (a no-op when none of them did).
+    scheduleAgentProfileRefresh(instance.id, conversation.id);
     return { id: conversation.id };
   });

@@ -2,6 +2,7 @@ import { zodSchema } from "ai";
 import type { Tool } from "ai";
 import { db } from "~/server/clients/db";
 import { matchAgent, wrapAgentMessage } from "../agent-directory";
+import { recordAgentExchange } from "../agent-exchange";
 import { markRunEnded, tryClaimRun } from "../run-registry";
 import { askAgentSchema, type AskAgentInput } from "./ask-agent.schema";
 
@@ -14,6 +15,9 @@ export type AskAgentContext = {
   // The chat doing the asking.
   conversationId: string;
   name: string;
+  // Whether answers are kept for the user's other agents to recall. False
+  // when this request turned memory off.
+  remember?: boolean;
 };
 
 type AskAgentResult =
@@ -44,6 +48,8 @@ export async function listAskableAgents(
     select: {
       id: true,
       title: true,
+      isAgent: true,
+      agentRole: true,
       personalityId: true,
       memoryBucket: true,
       lastMessageAt: true,
@@ -105,12 +111,25 @@ export function createAskAgentTool(
           abortSignal: claim.controller.signal,
           abortNotice: TIMEOUT_NOTICE,
         });
+        const reply = result.text.trim();
+        if (reply && self.remember !== false) {
+          // What this agent concluded, where the user's other agents'
+          // recall can find it (shared-recall.ts).
+          void recordAgentExchange(instanceId, {
+            kind: "consult",
+            agent: { id: target.id, name: target.title },
+            from: { id: self.conversationId, name: self.name },
+            question: message,
+            answer: reply,
+            at: new Date(),
+          });
+        }
         return {
           asked: true,
           agent: target.title,
           agentId: target.id,
           personalityId: target.personalityId,
-          reply: result.text.trim() || "(no answer)",
+          reply: reply || "(no answer)",
         };
       } catch (error) {
         const reason = claim.controller.signal.aborted
