@@ -45,6 +45,7 @@ import { cn } from "~/lib/utils";
 import { ChatGreeting } from "./chat-greeting";
 import { SteerNote } from "./steer-note";
 import { AgentHeader } from "../agents/agent-header";
+import { AgentSidePanel } from "../agents/agent-side-panel";
 import { StarterCards } from "./starter-cards";
 import { Spinner } from "~/components/ui/spinner";
 import { messageMeta } from "./message-metadata";
@@ -623,7 +624,11 @@ export function ChatView({
   );
   const { start: startThread, pending: startingThread } =
     useStartThread(conversationId);
-  const sidePanelOpen = !compact && (terminalOpen || !!threadHere);
+  const agentPanelFor = useTerminalStore((s) => s.agentPanelFor);
+  const setAgentPanelFor = useTerminalStore((s) => s.setAgentPanelFor);
+  const agentPanelHere = !compact && agentPanelFor === conversationId;
+  const sidePanelOpen =
+    !compact && (terminalOpen || !!threadHere || agentPanelHere);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
   const setMobileTerminalOpen = useTerminalStore(
     (s) => s.setMobileTerminalOpen,
@@ -637,8 +642,11 @@ export function ChatView({
     // mobile sheet flag on desktop makes it pop open uninvited when the
     // viewport later crosses below md (e.g. tablet rotation).
     if (isMobile) setMobileTerminalOpen(true);
-    else setTerminalOpen(true);
-  }, [isMobile, setTerminalOpen, setMobileTerminalOpen]);
+    else {
+      setAgentPanelFor(null);
+      setTerminalOpen(true);
+    }
+  }, [isMobile, setTerminalOpen, setMobileTerminalOpen, setAgentPanelFor]);
 
   // Reopening the cockpit remounts its panel with the DEFAULT width - the
   // mount-time layout apply ran while the panel was absent and its share was
@@ -934,6 +942,11 @@ export function ChatView({
                 parentId={threadHere.parentId}
                 threadId={threadHere.threadId}
                 onClose={closeThread}
+              />
+            ) : agentPanelHere ? (
+              <AgentSidePanel
+                conversationId={conversationId}
+                onClose={() => setAgentPanelFor(null)}
               />
             ) : (
               <TerminalPane
