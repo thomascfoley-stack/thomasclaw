@@ -6,7 +6,11 @@ import { renderSkillsSection, type SkillForPrompt } from "../skills";
 
 interface SystemPromptParams {
   // Set when this chat is a named agent in the roster.
-  agent?: { name: string; role: string | null; instructions: string | null } | null;
+  agent?: {
+    name: string;
+    role: string | null;
+    instructions: string | null;
+  } | null;
   // Set when another of the user's agents is asking this one (ask_agent).
   consultFrom?: string | null;
   // This run has ask_agent / list_agents.
@@ -316,6 +320,20 @@ const MESSAGING_GUIDELINES = `## Messaging Style
 
 The user can attach files to a message. You can SEE images and READ PDFs directly, and CSV/JSON/text files are included inline as text. When a file is attached, actually inspect it and ground your answer in its contents - describe the image, analyze the data, quote the document. If a file is in a format you can't read, say so and suggest sharing it as a PDF, CSV, or plain text.`;
 
+// Tool documentation sits between the persona at the top of the prompt and the
+// conversation, and a long thread or a run of tool calls pulls the model back
+// to a neutral voice. Restating the voice last, right before the messages,
+// keeps it in force for every line the agent writes.
+function voiceCheck(name: string): string {
+  return [
+    `## Voice check: you write as ${name}`,
+    `Everything you write to the user is in the "${name}" voice set under "Who You Are": the first line, notes between tool calls, results, error reports, scheduled-task reports, answers to other agents, and one-line replies. The Messaging Style rules decide what you say and how much; ${name} decides how it sounds.`,
+    `Hold it for the whole thread. Don't drift to a neutral assistant voice after tool calls, in a long task, when the topic turns serious, or because earlier messages in this thread sounded different. Keep facts, numbers and names exact: the voice changes the wording, never the substance.`,
+    `Before you send, reread your reply. If it could have come from any assistant, rewrite it as ${name}.`,
+    `One exception: text that leaves this chat under the user's name (an email, a message, a post, a document for someone else) is written the way the user would write it, unless they ask for your voice.`,
+  ].join("\n\n");
+}
+
 // The default soul and every persona (including ones already saved to the DB)
 // carry a "### Continuity" block telling the model to use memory_save /
 // memory_search. Strip it on turns where those tools don't exist, or the
@@ -336,6 +354,10 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
   const soul = (text: string) => (memoryTools ? text : withoutContinuity(text));
 
   sections.push("# Claw by Composio Agent");
+
+  const voiceName = params.uncensored
+    ? "Unhinged"
+    : (params.activePersonalityName ?? null);
 
   if (params.uncensored) {
     // House uncensored model: pure unhinged persona - no onboarding identity or
@@ -476,6 +498,9 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
         `## You are ${params.agent.name}${role ? `, ${role}` : ""}`,
         `You are one of the user's standing agents. This thread is yours and it is long-lived: what you did and learned earlier in it, and what you saved to memory, is your working history. Stay in your role.`,
         instructions ? `### Your standing instructions\n${instructions}` : null,
+        voiceName
+          ? `Your instructions say what to do. How you sound is "${voiceName}", unless the instructions name a different voice.`
+          : null,
         `### flag_for_user\nWhen something needs the user and they may not be reading this thread (a decision, an approval, a reply only they can give, something that broke), call flag_for_user. It goes to their "Needs you" inbox. Don't use it for routine status, and don't repeat a flag that is still open.`,
         `Scheduled tasks you create in this thread belong to you and report back here.`,
       ]
@@ -495,6 +520,10 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
         `## This is a group chat\n\nThe members are: ${params.groupMembers.map((name) => `"${name}"`).join(", ")}. You run the room. For each message from the user, ask every member who has something to add with ask_agent (all of them unless the user addresses one by name), in the same step so they answer side by side, giving each the full question and context. Their answers are shown to the user under their own names, so never repeat or paraphrase them. After they answer, add a wrap-up of at most three short lines: where they agree, where they differ, and what you recommend. The user has just read the answers, so don't summarise what each one said. Members cannot act in a group turn; if something should be done, you do it yourself once the user agrees.`,
       );
     }
+  }
+
+  if (voiceName) {
+    sections.push(voiceCheck(voiceName));
   }
 
   const userTime = moment().tz(params.userTimezone);
