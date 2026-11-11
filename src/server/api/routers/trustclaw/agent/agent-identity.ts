@@ -130,7 +130,7 @@ export function buildHeartbeatPrompt(agent: {
       ? `Already waiting on the user from you (don't flag these again):\n${open.map((title) => `- ${title}`).join("\n")}`
       : null,
     `For each thing that needs the user (a decision, an approval, a reply only they can give, something that broke), call flag_for_user once with a short title and the detail they need. Don't flag something you already flagged that is still open, and don't flag routine status.`,
-    `If nothing needs the user, reply with exactly ${HEARTBEAT_OK} and nothing else. If you flagged something, reply with one or two sentences saying what you found.`,
+    `If nothing needs the user, reply with exactly ${HEARTBEAT_OK} and nothing else: no greeting, no comment, no emoji, whatever your voice. If you flagged something, reply with one or two sentences saying what you found.`,
     `</agent-heartbeat>`,
   ]
     .filter(Boolean)
