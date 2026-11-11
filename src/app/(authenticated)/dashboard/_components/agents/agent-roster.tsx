@@ -80,7 +80,15 @@ export function AgentRoster({
               >
                 <AgentAvatar
                   color={agent.agentColor}
-                  shape={agent.agentShape}
+                  look={agent.agentShape}
+                  seed={agent.id}
+                  mood={
+                    isRunning(agent)
+                      ? "working"
+                      : agent.openFlags > 0
+                        ? "alert"
+                        : "idle"
+                  }
                 />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-1.5">
@@ -168,7 +176,8 @@ export function AgentRoster({
                             <AgentAvatar
                               key={member.id}
                               color={member.agentColor}
-                              shape={member.agentShape}
+                              look={member.agentShape}
+                              seed={member.id}
                               size={20}
                               className={cn(
                                 "absolute",
