@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import moment from "moment-timezone";
 import {
   hydraCollectionFor,
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   isHydraConfigured,
-  type HydraAppSource,
+  type HydraTextDocument,
 } from "~/server/clients/hydradb";
 
 // What one of the user's agents concluded for another: the answer to an
@@ -58,7 +58,7 @@ export function agentIdFromExchangeId(
   return agentId.length > 0 ? agentId : null;
 }
 
-export function renderAgentExchange(exchange: AgentExchange): HydraAppSource {
+export function renderAgentExchange(exchange: AgentExchange): HydraTextDocument {
   const { agent, from, kind, at } = exchange;
   const title = clip(
     kind === "handoff"
@@ -104,7 +104,7 @@ export async function recordAgentExchange(
   if (!isHydraConfigured()) return;
   if (!exchange.answer.trim()) return;
   try {
-    await hydraIngestAppKnowledge({
+    await hydraIngestTextDocument({
       collection: hydraCollectionFor(instanceId),
       source: renderAgentExchange(exchange),
     });

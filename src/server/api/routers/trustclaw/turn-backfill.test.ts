@@ -6,8 +6,8 @@ vi.mock("~/server/clients/qstash", () => ({ publishSelfPost: vi.fn() }));
 vi.mock("~/server/clients/hydradb", () => ({
   HYDRA_NO_RESULT_ERROR: "no result",
   hydraCollectionFor: (id: string) => id,
-  hydraIngestAppKnowledgeBatch: vi.fn(),
-  hydraIngestAppKnowledge: vi.fn(),
+  hydraIngestTextDocumentBatch: vi.fn(),
+  hydraIngestTextDocument: vi.fn(),
   isHydraConfigured: () => true,
 }));
 

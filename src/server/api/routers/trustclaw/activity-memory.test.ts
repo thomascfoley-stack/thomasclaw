@@ -17,7 +17,7 @@ const hydra = vi.hoisted(() => ({
 vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => hydra.configured,
   hydraCollectionFor: (id: string) => `col_${id}`,
-  hydraIngestAppKnowledge: hydra.ingest,
+  hydraIngestTextDocument: hydra.ingest,
 }));
 vi.mock("~/server/clients/db", () => ({ db: hydra.db }));
 
@@ -140,6 +140,29 @@ describe("recordTurn", () => {
         parts: [],
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it("logs a turn HydraDB accepted the request for but refused", async () => {
+    hydra.ingest.mockResolvedValueOnce({
+      id: "turn_m9",
+      status: "failed",
+      error: "no readable text",
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await recordTurn({
+      instanceId: "inst1",
+      conversationId: "c1",
+      conversationTitle: null,
+      assistantMessageId: "m9",
+      source: "web",
+      userText: "hi",
+      parts: [{ type: "text", text: "hello" }],
+      at,
+    });
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/refused turn m9 for inst1: no readable text/),
+    );
+    logged.mockRestore();
   });
 
   it("is a no-op without HydraDB", async () => {

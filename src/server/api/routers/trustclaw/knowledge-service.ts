@@ -6,7 +6,7 @@ import {
   HydraError,
   hydraCollectionFor,
   hydraDeleteKnowledge,
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   hydraIngestKnowledgeFile,
   hydraKnowledgeStatus,
   isHydraConfigured,
@@ -400,7 +400,7 @@ export async function ingestUrl(params: {
             file: page.file,
             fileName: page.fileName,
           })
-        : await hydraIngestAppKnowledge({
+        : await hydraIngestTextDocument({
             collection,
             source: {
               id: hydraId,
@@ -468,7 +468,7 @@ export async function ingestAppContent(params: {
 
   let result: HydraKnowledgeWriteResult;
   try {
-    result = await hydraIngestAppKnowledge({
+    result = await hydraIngestTextDocument({
       collection: hydraCollectionFor(instanceId),
       source: {
         id: hydraId,

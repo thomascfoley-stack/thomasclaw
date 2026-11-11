@@ -22,7 +22,7 @@ const PREFIX_KINDS: Array<[string, MemorySourceKind]> = [
   ["smoke_", "office"],
 ];
 
-// HydraDB document types we write (`HydraAppSource.type`): the toolkit slug
+// HydraDB document types we write (`HydraTextDocument.type`): the toolkit slug
 // for connected-app records, our own names for the rest.
 const DOCUMENT_TYPE_KINDS: Record<string, MemorySourceKind> = {
   gmail: "mail",

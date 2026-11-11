@@ -4,9 +4,9 @@ import { extractEmails, peopleTag } from "~/server/knowledge/people";
 import {
   HYDRA_NO_RESULT_ERROR,
   hydraCollectionFor,
-  hydraIngestAppKnowledgeBatch,
+  hydraIngestTextDocumentBatch,
   isHydraConfigured,
-  type HydraAppSource,
+  type HydraTextDocument,
 } from "~/server/clients/hydradb";
 import { publishSelfPost } from "~/server/clients/qstash";
 import { renderTurn, turnHydraId, type TurnPart } from "./activity-memory";
@@ -166,7 +166,7 @@ export async function backfillTurns(params: {
     for (let offset = 0; offset < replies.length; offset += HYDRA_BATCH) {
       if (!hasTime(params.deadlineAt)) return result;
       const batch = replies.slice(offset, offset + HYDRA_BATCH);
-      const sources: HydraAppSource[] = [];
+      const sources: HydraTextDocument[] = [];
       for (const reply of batch) {
         const parts = turnPartsOf(reply.content);
         if (parts.length === 0 || !reply.conversationId) {
@@ -218,9 +218,9 @@ export async function backfillTurns(params: {
       }
 
       if (sources.length > 0) {
-        let written: Awaited<ReturnType<typeof hydraIngestAppKnowledgeBatch>>;
+        let written: Awaited<ReturnType<typeof hydraIngestTextDocumentBatch>>;
         try {
-          written = await hydraIngestAppKnowledgeBatch({ collection, sources });
+          written = await hydraIngestTextDocumentBatch({ collection, sources });
         } catch (error) {
           // Nothing confirmed: the cursor stays before this batch.
           result.error = error instanceof Error ? error.message : "unknown";

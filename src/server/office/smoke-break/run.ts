@@ -4,7 +4,7 @@ import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import {
   hydraCollectionFor,
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   isHydraConfigured,
 } from "~/server/clients/hydradb";
 import { selfUrl } from "~/server/clients/self-url";
@@ -382,7 +382,7 @@ function mirrorIntoHydra(params: {
 }): void {
   if (!isHydraConfigured()) return;
   const record = renderSmokeBreakRecord(params);
-  void hydraIngestAppKnowledge({
+  void hydraIngestTextDocument({
     collection: hydraCollectionFor(params.instanceId),
     source: {
       id: `smoke_${params.breakId}`,
