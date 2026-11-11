@@ -18,6 +18,9 @@ export type AskAgentContext = {
   // Whether answers are kept for the user's other agents to recall. False
   // when this request turned memory off.
   remember?: boolean;
+  // The asking chat is a room: what its members say stays in the room, so
+  // the exchange is not shown in (or loaded by) the member's own thread.
+  room?: boolean;
 };
 
 type AskAgentResult =
@@ -66,8 +69,9 @@ export function createAskAgentTool(
   self: AskAgentContext,
 ): Tool<AskAgentInput, AskAgentResult> {
   return {
-    description:
-      "Ask another of the user's agents (their other chats) a question and get its answer. It answers from its own memory and tools, and the exchange is kept in its thread.",
+    description: self.room
+      ? "Ask one of the user's agents a question and get its answer. It answers from its own memory and tools, and sees only what you send it: the exchange stays in this room, not in its own thread."
+      : "Ask another of the user's agents (their other chats) a question and get its answer. It answers from its own memory and tools, and the exchange is kept in its thread.",
     inputSchema: zodSchema(askAgentSchema),
     execute: async ({ agent, message }) => {
       const agents = await listAskableAgents(instanceId, self.conversationId);
@@ -107,7 +111,9 @@ export function createAskAgentTool(
           conversationId: target.id,
           source: "web",
           userMessage: wrapAgentMessage(self.name, message),
-          consult: { from: self.name },
+          consult: self.room
+            ? { from: self.name, hidden: true }
+            : { from: self.name },
           abortSignal: claim.controller.signal,
           abortNotice: TIMEOUT_NOTICE,
         });
