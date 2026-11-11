@@ -3,6 +3,7 @@ import { mix, shade } from "./sprites";
 import {
   CELL_FENCE,
   CELL_FLOOR,
+  CELL_OUT,
   CELL_WALL,
   TILE,
   type FloorStyle,
@@ -36,9 +37,12 @@ export function penFor(ctx: CanvasRenderingContext2D, s: number): Pen {
   };
 }
 
-const WALL_TOP = "#4d4570";
-const WALL_TOP_EDGE = "#6d6396";
-const WALL_CAP = "#5e5585";
+const WALL_TOP = "#3a4152";
+const WALL_TOP_EDGE = "#59627a";
+const WALL_TOP_SEAM = "#333a4a";
+const WALL_CAP = "#4a5268";
+const SHADOW = "rgba(14,16,28,.2)";
+const SHADOW_SOFT = "rgba(14,16,28,.1)";
 
 const FACE: Partial<Record<Room["kind"], string>> = {
   nap: "#6a58a6",
@@ -46,8 +50,10 @@ const FACE: Partial<Record<Room["kind"], string>> = {
   kitchen: "#fdf3dc",
   lounge: "#f3d9c2",
   lobby: "#f6e8cc",
-  yard: "#e8d9bd",
+  hall: "#ece2cf",
 };
+
+const OAK = ["#c9a272", "#c29a69", "#cfab7c"];
 
 function floorTile(
   p: Pen,
@@ -55,71 +61,134 @@ function floorTile(
   accent: string,
   cx: number,
   cy: number,
+  variant = 0,
 ) {
   const x = cx * TILE;
   const y = cy * TILE;
   const h = hashString(`${cx},${cy}`);
   switch (style) {
     case "carpet": {
-      const base = mix(accent, "#ffffff", 0.62);
+      const base = mix(accent, "#f4f1ea", 0.42);
+      const dark = shade(base, -13);
+      const light = shade(base, 11);
       p(x, y, 16, 16, base);
-      p(x + ((h >> 2) % 12), y + ((h >> 6) % 12), 2, 1, shade(base, -14));
-      p(x + ((h >> 9) % 12), y + ((h >> 13) % 12), 1, 2, shade(base, 10));
-      if ((cx + cy) % 2 === 0) p(x, y, 16, 16, "rgba(255,255,255,.06)");
+      if (variant % 3 === 0) {
+        for (let i = 0; i < 8; i++) {
+          p(x + 7 - i, y + i, 1, 1, dark);
+          p(x + 8 + i, y + i, 1, 1, dark);
+          p(x + i, y + 8 + i, 1, 1, dark);
+          p(x + 15 - i, y + 8 + i, 1, 1, dark);
+        }
+        p(x + 7, y + 7, 2, 2, light);
+      } else if (variant % 3 === 1) {
+        for (let b = 0; b < 4; b++) {
+          const bx = x + (b % 2) * 8;
+          const by = y + (b >> 1) * 8;
+          if (((b % 2) + (b >> 1)) % 2 === 0) {
+            p(bx + 1, by + 2, 6, 1, dark);
+            p(bx + 1, by + 5, 6, 1, dark);
+          } else {
+            p(bx + 2, by + 1, 1, 6, light);
+            p(bx + 5, by + 1, 1, 6, light);
+          }
+        }
+      } else {
+        p(x, y + 3, 16, 1, dark);
+        p(x, y + 11, 16, 1, dark);
+        p(x + ((h >>> 2) % 13), y + 6, 3, 1, light);
+        p(x + ((h >>> 7) % 13), y + 14, 3, 1, light);
+      }
       break;
     }
     case "hall":
-      p(x, y, 16, 16, "#d6dce8");
-      p(x, y, 16, 1, "#c6cede");
-      p(x, y, 1, 16, "#c6cede");
+      for (let r = 0; r < 4; r++) {
+        const plank = hashString(`${(cx + (r % 2)) >> 1},${cy},${r}`);
+        p(x, y + r * 4, 16, 4, OAK[plank % 3] ?? "#c9a272");
+        p(x, y + r * 4 + 3, 16, 1, "#ab8558");
+        if ((cx + r) % 2 === 0) p(x, y + r * 4, 1, 3, "#ab8558");
+        if (plank % 5 === 0)
+          p(x + 4 + (plank % 7), y + r * 4 + 1, 4, 1, "#b8905f");
+      }
       break;
     case "lobby":
-      p(x, y, 16, 16, "#f1ebe0");
-      p(x, y, 16, 1, "#e3d9c9");
-      p(x, y, 1, 16, "#e3d9c9");
-      if (h % 3 === 0) {
-        for (let i = 0; i < 6; i++) p(x + 3 + i, y + 3 + i, 1, 1, "#e6dccb");
-      }
+      p(x, y, 16, 16, h % 4 === 0 ? "#ece5d6" : "#e7dfce");
+      p(x, y, 16, 1, "#d3c8b3");
+      p(x, y, 1, 16, "#d3c8b3");
+      p(x, y, 2, 2, "#a8987c");
+      if (h % 5 === 0) p(x + 5, y + 9, 5, 1, "#ded5c2");
       break;
     case "kitchen":
       for (let i = 0; i < 4; i++) {
         p(
           x + (i % 2) * 8,
-          y + Math.floor(i / 2) * 8,
+          y + (i >> 1) * 8,
           8,
           8,
-          (i + cx + cy) % 2 ? "#f6f2e8" : "#a9d6e5",
+          ((i % 2) + (i >> 1)) % 2 ? "#f3eee2" : "#a9cbbb",
         );
       }
+      p(x, y, 16, 1, "rgba(60,80,70,.08)");
+      p(x, y + 8, 16, 1, "rgba(60,80,70,.08)");
       break;
     case "lounge":
-      p(x, y, 16, 16, "#cf955f");
-      for (let row = 0; row < 4; row++) {
-        p(x, y + row * 4 + 3, 16, 1, "#b77d4b");
-        p(x + ((h >> (row * 3)) % 16), y + row * 4, 1, 3, "#a86f40");
+      for (let b = 0; b < 4; b++) {
+        const bx = x + (b % 2) * 8;
+        const by = y + (b >> 1) * 8;
+        const across = ((b % 2) + (b >> 1)) % 2 === 0;
+        p(bx, by, 8, 8, across ? "#96683f" : "#8b5e39");
+        if (across) {
+          p(bx, by + 3, 8, 1, "#77512f");
+          p(bx, by + 7, 8, 1, "#77512f");
+        } else {
+          p(bx + 3, by, 1, 8, "#77512f");
+          p(bx + 7, by, 1, 8, "#77512f");
+        }
       }
+      if (h % 3 === 0) p(x + 1 + (h % 5), y + 1, 2, 1, "#a87850");
       break;
     case "bath":
-      p(x, y, 16, 16, "#e4f4f7");
-      p(x + 7, y, 1, 16, "#c6e2e8");
-      p(x, y + 7, 16, 1, "#c6e2e8");
-      p(x, y, 16, 1, "#c6e2e8");
-      p(x, y, 1, 16, "#c6e2e8");
+      p(x, y, 16, 16, "#e4f1f4");
+      p(x + 7, y, 1, 16, "#c3dde3");
+      p(x, y + 7, 16, 1, "#c3dde3");
+      p(x, y, 16, 1, "#c3dde3");
+      p(x, y, 1, 16, "#c3dde3");
+      if (h % 6 === 0) p(x + 9, y + 9, 6, 6, "#d6ebf0");
       break;
     case "nap":
-      p(x, y, 16, 16, "#43356e");
-      p(x + ((h >> 3) % 14), y + ((h >> 7) % 14), 2, 1, "#4e3f7e");
-      p(x + ((h >> 11) % 14), y + ((h >> 15) % 14), 1, 1, "#5b4a8f");
+      p(x, y, 16, 16, "#40346a");
+      p(x, y + 7, 16, 1, "#3a2f61");
+      p(x, y + 15, 16, 1, "#3a2f61");
+      p(x + ((h >>> 3) % 14), y + ((h >>> 7) % 6), 2, 1, "#4e3f7e");
+      p(x + ((h >>> 11) % 14), y + 9 + ((h >>> 15) % 5), 1, 1, "#5b4a8f");
       break;
     case "court":
       p(x, y, 16, 16, cy % 2 ? "#3c7ec4" : "#3873b5");
       break;
+    case "path":
+      p(x, y, 16, 16, "#b8b1a3");
+      for (let r = 0; r < 2; r++) {
+        const yy = y + r * 8;
+        const joint = (r + cy) % 2 ? 8 : 0;
+        const tone = (h >>> (r * 3)) & 3;
+        if (tone === 0) p(x + joint, yy, 8, 7, "#c5beb0");
+        if (tone === 1) p(x + ((joint + 8) % 16), yy, 8, 7, "#aca596");
+        p(x, yy + 7, 16, 1, "#968f81");
+        p(x + joint, yy, 1, 7, "#968f81");
+      }
+      break;
     case "grass": {
-      p(x, y, 16, 16, "#6cc24a");
-      p(x + (h % 13), y + ((h >> 4) % 13), 1, 2, "#5aab3b");
-      p(x + ((h >> 8) % 13), y + ((h >> 12) % 13), 1, 2, "#5aab3b");
-      p(x + ((h >> 16) % 13), y + ((h >> 20) % 13), 1, 1, "#86d968");
+      p(x, y, 16, 16, "#62b24c");
+      p(x + (h % 13), y + ((h >>> 4) % 13), 1, 2, "#539c40");
+      p(x + ((h >>> 8) % 13), y + ((h >>> 12) % 13), 1, 2, "#539c40");
+      p(x + ((h >>> 16) % 13), y + ((h >>> 20) % 13), 1, 1, "#7cc864");
+      if (h % 7 === 0) {
+        p(x + 4, y + 9, 1, 3, "#4b8f3a");
+        p(x + 6, y + 8, 1, 4, "#4b8f3a");
+        p(x + 8, y + 9, 1, 3, "#4b8f3a");
+      }
+      if (h % 11 === 0) p(x + 2, y + 2, 5, 2, "#6cbd55");
       if (h % 23 === 0) p(x + 6, y + 6, 2, 2, "#fff27a");
+      if (h % 29 === 0) p(x + 11, y + 4, 2, 2, "#f4f1ea");
       break;
     }
   }
@@ -133,6 +202,18 @@ function wallTile(p: Pen, world: World, cx: number, cy: number) {
   if (belowFloor) {
     const roomIndex = world.roomOf[below] ?? -1;
     const room = roomIndex >= 0 ? world.rooms[roomIndex] : undefined;
+    if (room?.kind === "yard") {
+      p(x, y, 16, 16, "#b56a4d");
+      for (let r = 0; r < 3; r++) {
+        p(x, y + 3 + r * 4, 16, 1, "#96543b");
+        p(x + (r % 2 ? 4 : 12), y + 4 + r * 4, 1, 3, "#96543b");
+        if ((cx + r) % 3 === 0) p(x + 6, y + 4 + r * 4, 4, 3, "#c07a5c");
+      }
+      p(x, y, 16, 3, WALL_CAP);
+      p(x, y + 3, 16, 1, "#8a4c35");
+      p(x, y + 14, 16, 2, "#7d7468");
+      return;
+    }
     const face =
       room?.kind === "team"
         ? "#f3e6cf"
@@ -140,6 +221,7 @@ function wallTile(p: Pen, world: World, cx: number, cy: number) {
     p(x, y, 16, 16, face);
     p(x, y, 16, 3, WALL_CAP);
     p(x, y + 3, 16, 1, shade(face, -28));
+    p(x, y + 4, 16, 1, shade(face, 8));
     p(x, y + 13, 16, 3, "#9b7b5b");
     p(x, y + 13, 16, 1, "#b8946c");
     if (room?.kind === "team") {
@@ -149,16 +231,16 @@ function wallTile(p: Pen, world: World, cx: number, cy: number) {
     return;
   }
   p(x, y, 16, 16, WALL_TOP);
-  p(x, y + 7, 16, 1, "#463f66");
-  const floorAt = (ox: number, oy: number) => {
+  p(x, y + 7, 16, 1, WALL_TOP_SEAM);
+  const open = (ox: number, oy: number) => {
     const nx = cx + ox;
     const ny = cy + oy;
     if (nx < 0 || ny < 0 || nx >= world.cols || ny >= world.rows) return false;
-    return world.cell[ny * world.cols + nx] === CELL_FLOOR;
+    return world.cell[ny * world.cols + nx] !== CELL_WALL;
   };
-  if (floorAt(-1, 0)) p(x, y, 2, 16, WALL_TOP_EDGE);
-  if (floorAt(1, 0)) p(x + 14, y, 2, 16, WALL_TOP_EDGE);
-  if (floorAt(0, -1)) p(x, y, 16, 2, WALL_TOP_EDGE);
+  if (open(-1, 0)) p(x, y, 2, 16, WALL_TOP_EDGE);
+  if (open(1, 0)) p(x + 14, y, 2, 16, WALL_TOP_EDGE);
+  if (open(0, -1)) p(x, y, 16, 2, WALL_TOP_EDGE);
 }
 
 function fenceTile(p: Pen, world: World, cx: number, cy: number) {
@@ -209,11 +291,13 @@ function furnitureSprite(
       break;
     }
     case "plant":
+      p(x + 3, y + 14, 10, 2, SHADOW);
       p(x + 4, y + 9, 8, 6, "#c0643a");
       p(x + 3, y + 8, 10, 2, "#d9774a");
       p(x + 2, y + 2, 12, 7, "#3fa34d");
       p(x + 4, y - 2, 8, 6, "#58c35f");
       p(x + 6, y + 1, 2, 2, "#8be38f");
+      p(x + 2, y + 6, 3, 2, "#2f8a3d");
       break;
     case "bed":
       p(x, y, 16, 32, "#8a5a3c");
@@ -245,10 +329,21 @@ function furnitureSprite(
       p(x + 10, y + 1, 8, 2, "#7ed348");
       break;
     case "rug": {
-      const base = room?.kind === "nap" ? "#6d5ba8" : "#e9c46a";
-      p(x, y, w, h, shade(base, -30));
+      const base =
+        room?.kind === "nap"
+          ? "#6d5ba8"
+          : room?.kind === "team"
+            ? mix(room.accent, "#2f3542", 0.38)
+            : (f.accent ?? "#e9c46a");
+      const deep = shade(base, -34);
+      p(x + 1, y + 1, w - 2, h - 2, deep);
       p(x + 2, y + 2, w - 4, h - 4, base);
-      p(x + 5, y + 5, w - 10, h - 10, shade(base, 18));
+      p(x + 4, y + 4, w - 8, h - 8, shade(base, -16));
+      p(x + 5, y + 5, w - 10, h - 10, shade(base, 14));
+      for (let i = 2; i < w - 2; i += 3) {
+        p(x + i, y, 1, 1, deep);
+        p(x + i, y + h - 1, 1, 1, deep);
+      }
       break;
     }
     case "counter":
@@ -298,14 +393,18 @@ function furnitureSprite(
       p(x + 12, y + 6, 3, 2, "#9aa5b1");
       break;
     case "tree":
-      p(x + 12, y + 16, 8, 14, "#7a4a2a");
-      p(x + 13, y + 16, 2, 14, "#94603a");
-      p(x - 2, y - 2, 36, 20, "#2f8f46");
-      p(x + 2, y - 8, 28, 8, "#3fae58");
-      p(x + 6, y - 11, 18, 4, "#3fae58");
-      p(x + 6, y - 4, 10, 6, "#58c86c");
-      p(x + 20, y + 4, 8, 5, "#58c86c");
-      p(x - 2, y + 16, 36, 2, "#287a3c");
+      p(x + 3, y + 27, 26, 4, SHADOW);
+      p(x + 13, y + 16, 6, 14, "#7a4a2a");
+      p(x + 14, y + 16, 2, 14, "#94603a");
+      p(x, y, 32, 17, "#2f8f46");
+      p(x + 3, y - 7, 26, 26, "#2f8f46");
+      p(x + 8, y - 11, 16, 5, "#2f8f46");
+      p(x + 5, y - 7, 20, 8, "#3fae58");
+      p(x + 2, y + 1, 12, 6, "#3fae58");
+      p(x + 18, y + 9, 9, 5, "#3fae58");
+      p(x + 8, y - 5, 8, 4, "#58c86c");
+      p(x + 20, y + 2, 6, 3, "#58c86c");
+      p(x + 3, y + 17, 26, 2, "#287a3c");
       break;
     case "bench":
       p(x + 1, y, 30, 3, "#8a5a2c");
@@ -418,6 +517,229 @@ function furnitureSprite(
       p(x + 18, y + 8, 4, 3, "#c9ccd2");
       p(x + 19, y + 9, 2, 1, "#ef4444");
       break;
+    case "bush":
+      p(x + 2, y + 13, 12, 2, SHADOW);
+      p(x + 1, y + 5, 14, 9, "#2f8f46");
+      p(x + 3, y + 2, 10, 5, "#3fae58");
+      p(x + 4, y + 4, 3, 2, "#58c86c");
+      p(x + 10, y + 8, 2, 2, "#58c86c");
+      p(x + 1, y + 13, 14, 1, "#287a3c");
+      break;
+    case "rock":
+      p(x + 3, y + 12, 11, 2, SHADOW);
+      p(x + 3, y + 6, 10, 7, "#8d939e");
+      p(x + 5, y + 4, 6, 3, "#a3a9b4");
+      p(x + 4, y + 6, 4, 2, "#b9bec8");
+      p(x + 3, y + 12, 10, 1, "#6f7580");
+      break;
+    case "lamp":
+      p(x + 4, y + 13, 8, 2, SHADOW);
+      p(x + 7, y - 6, 2, 19, "#3a3f4a");
+      p(x + 5, y + 12, 6, 2, "#2b2f38");
+      p(x + 3, y - 12, 10, 7, "#f4d98a");
+      p(x + 3, y - 12, 10, 1, "#fff0b8");
+      p(x + 4, y - 5, 8, 1, "#d9b55e");
+      break;
+    case "painting": {
+      const v = (f.variant ?? 0) % 4;
+      p(x + 2, y + 4, 12, 9, v % 2 ? "#3a3f4a" : "#b98a3e");
+      if (v === 0) {
+        p(x + 3, y + 5, 10, 7, "#9fd3f5");
+        p(x + 5, y + 7, 5, 3, "#7a8a9a");
+        p(x + 3, y + 9, 10, 3, "#58a85c");
+        p(x + 10, y + 6, 2, 2, "#ffd166");
+      } else if (v === 1) {
+        p(x + 3, y + 5, 10, 7, "#f4efe4");
+        p(x + 4, y + 6, 4, 4, "#ff5719");
+        p(x + 8, y + 8, 4, 3, "#2f4b7c");
+        p(x + 9, y + 6, 2, 2, "#e2b15a");
+      } else if (v === 2) {
+        p(x + 3, y + 5, 10, 7, "#efe6d4");
+        p(x + 7, y + 7, 2, 5, "#3f8f3a");
+        p(x + 5, y + 6, 3, 2, "#58c35f");
+        p(x + 8, y + 6, 3, 2, "#58c35f");
+      } else {
+        p(x + 3, y + 5, 10, 7, "#1f2a3a");
+        p(x + 4, y + 9, 2, 3, "#5ee0a0");
+        p(x + 7, y + 7, 2, 5, "#8ebfff");
+        p(x + 10, y + 6, 2, 6, "#ff8f6b");
+      }
+      break;
+    }
+    case "board":
+      p(x + 2, y + 4, w - 4, 9, "#c9ced6");
+      p(x + 3, y + 5, w - 6, 7, "#f7f8fa");
+      p(x + 5, y + 6, 8, 1, "#3b82f6");
+      p(x + 5, y + 8, 5, 1, "#ef4444");
+      p(x + 5, y + 10, 7, 1, "#3b82f6");
+      p(x + w - 12, y + 6, 3, 3, "#ffd166");
+      p(x + w - 8, y + 8, 3, 3, "#5ee0a0");
+      p(x + 4, y + 12, w - 8, 1, "#8d939e");
+      break;
+    case "clock":
+      p(x + 4, y + 4, 8, 8, "#2b2f38");
+      p(x + 5, y + 5, 6, 6, "#f7f4ee");
+      p(x + 8, y + 6, 1, 3, "#2b2f38");
+      p(x + 8, y + 8, 2, 1, "#ff5719");
+      break;
+    case "armchair": {
+      const flip = (f.variant ?? 0) % 2 === 1;
+      p(x + 2, y + 14, 12, 2, SHADOW);
+      p(x + 1, y + 2, 14, 12, "#2f5670");
+      p(x + (flip ? 1 : 5), y + 4, 10, 8, "#5a8fb3");
+      p(x + (flip ? 1 : 5), y + 4, 10, 1, "#77a9cb");
+      p(x + (flip ? 11 : 1), y + 1, 4, 13, "#3f6f8f");
+      p(x + 1, y + 13, 14, 2, "#274a60");
+      break;
+    }
+    case "sidetable":
+      p(x + 3, y + 13, w - 6, 2, SHADOW);
+      p(x + 2, y + 4, w - 4, 8, "#b98148");
+      p(x + 2, y + 4, w - 4, 1, "#d39a5c");
+      p(x + 2, y + 12, w - 4, 2, "#8a5a2c");
+      p(x + 5, y + 6, 4, 3, "#f4f1ea");
+      p(x + 6, y + 7, 2, 1, "#ff5719");
+      if (f.w > 1) {
+        p(x + 18, y + 6, 7, 4, "#2f4b7c");
+        p(x + 18, y + 6, 7, 1, "#4a6a9f");
+      }
+      break;
+    case "shelf":
+      p(x + 2, y + 14, 12, 2, SHADOW);
+      p(x + 1, y - 6, 14, 20, "#7a5236");
+      p(x + 1, y - 6, 14, 1, "#9a6b48");
+      for (let row = 0; row < 2; row++) {
+        const sy = y - 4 + row * 9;
+        p(x + 2, sy, 12, 7, "#4e3420");
+        p(x + 3, sy + 1, 2, 6, row ? "#3b82f6" : "#ef4444");
+        p(x + 5, sy + 2, 2, 5, "#f59e0b");
+        p(x + 7, sy + 1, 3, 6, row ? "#22c55e" : "#8b5cf6");
+        p(x + 11, sy + 3, 2, 4, "#f4f1ea");
+      }
+      p(x + 1, y + 13, 14, 1, "#4e3420");
+      break;
+    case "printer":
+      p(x + 2, y + 14, 12, 2, SHADOW);
+      p(x + 2, y + 6, 12, 8, "#8d939e");
+      p(x + 2, y + 6, 12, 1, "#b9bec8");
+      p(x + 2, y + 13, 12, 1, "#6f7580");
+      p(x + 1, y - 3, 14, 10, "#e8edf2");
+      p(x + 1, y - 3, 14, 1, "#ffffff");
+      p(x + 3, y - 6, 10, 4, "#ffffff");
+      p(x + 3, y + 3, 10, 2, "#2b2f38");
+      p(x + 11, y - 1, 2, 1, "#5ee0a0");
+      break;
+    case "vending":
+      p(x + 2, y + 14, 12, 2, SHADOW);
+      p(x + 1, y - 12, 14, 26, "#c7402f");
+      p(x + 1, y - 12, 14, 1, "#e0604d");
+      p(x + 2, y - 10, 9, 17, "#1f2a3a");
+      for (let row = 0; row < 4; row++) {
+        p(x + 3, y - 9 + row * 4, 3, 2, row % 2 ? "#ffd166" : "#5ee0a0");
+        p(x + 7, y - 9 + row * 4, 3, 2, row % 2 ? "#8ebfff" : "#ff8f6b");
+        p(x + 2, y - 7 + row * 4, 9, 1, "#33425a");
+      }
+      p(x + 12, y - 9, 2, 6, "#2b2f38");
+      p(x + 12, y - 8, 1, 1, "#5ee0a0");
+      p(x + 3, y + 9, 8, 3, "#2b2f38");
+      p(x + 1, y + 13, 14, 1, "#8f2b1f");
+      break;
+    case "microwave":
+      p(x + 2, y - 4, 12, 8, "#2f2f38");
+      p(x + 3, y - 3, 7, 6, "#4a5a6a");
+      p(x + 3, y - 3, 7, 1, "#63768a");
+      p(x + 11, y - 3, 2, 2, "#9aa5b1");
+      p(x + 11, y + 1, 2, 1, "#5ee0a0");
+      break;
+    case "bin":
+      p(x + 5, y + 13, 7, 2, SHADOW);
+      p(x + 5, y + 5, 6, 9, "#6f7580");
+      p(x + 4, y + 4, 8, 2, "#8d939e");
+      p(x + 6, y + 7, 1, 5, "#585e69");
+      p(x + 9, y + 7, 1, 5, "#585e69");
+      break;
+    case "lamppost":
+      p(x + 5, y + 13, 6, 2, SHADOW);
+      p(x + 7, y - 8, 2, 22, "#2b2f38");
+      p(x + 6, y + 12, 4, 2, "#1d2026");
+      p(x + 4, y - 14, 8, 7, "#2b2f38");
+      p(x + 5, y - 13, 6, 5, night ? "#ffe9a8" : "#e8e2c8");
+      p(x + 3, y - 15, 10, 1, "#1d2026");
+      break;
+    case "pond":
+      p(x + 4, y + 3, 40, 27, "#9aa0ab");
+      p(x + 2, y + 6, 44, 21, "#9aa0ab");
+      p(x + 4, y + 3, 40, 1, "#b9bec8");
+      p(x + 6, y + 6, 36, 21, "#3f8fc4");
+      p(x + 4, y + 9, 40, 15, "#3f8fc4");
+      p(x + 6, y + 6, 36, 2, "#2f79ad");
+      p(x + 9, y + 10, 10, 1, "#8cc8ee");
+      p(x + 27, y + 21, 8, 1, "#8cc8ee");
+      p(x + 12, y + 17, 5, 3, "#4fae5a");
+      p(x + 13, y + 17, 2, 1, "#f7a8c8");
+      p(x + 31, y + 11, 4, 3, "#4fae5a");
+      p(x + 22, y + 14, 4, 2, "#ff8f3d");
+      p(x + 26, y + 14, 1, 2, "#ffb070");
+      p(x + 4, y + 29, 40, 1, "#6f7580");
+      break;
+    case "picnic":
+      p(x + 3, y + 28, 26, 3, SHADOW);
+      p(x + 2, y + 3, 28, 4, "#a8743f");
+      p(x + 2, y + 3, 28, 1, "#c98f55");
+      p(x + 4, y + 9, 24, 13, "#c98f55");
+      p(x + 4, y + 9, 24, 1, "#e0aa6e");
+      p(x + 4, y + 13, 24, 1, "#a8743f");
+      p(x + 4, y + 17, 24, 1, "#a8743f");
+      p(x + 4, y + 21, 24, 2, "#8a5a2c");
+      p(x + 2, y + 24, 28, 4, "#a8743f");
+      p(x + 2, y + 24, 28, 1, "#c98f55");
+      p(x + 13, y + 11, 6, 5, "#f4f1ea");
+      p(x + 14, y + 12, 2, 2, "#ff5719");
+      break;
+    case "planter":
+      p(x + 2, y + 14, w - 4, 2, SHADOW);
+      p(x + 1, y + 6, w - 2, 9, "#8a5a2c");
+      p(x + 1, y + 6, w - 2, 1, "#a8744e");
+      p(x + 2, y + 4, w - 4, 3, "#5a3a22");
+      for (let i = 0; i < 5; i++) {
+        p(x + 3 + i * 6, y, 4, 5, "#3fa34d");
+        p(x + 4 + i * 6, y - 2, 2, 3, "#58c35f");
+        p(x + 5 + i * 6, y + 2, 1, 1, i % 2 ? "#ff6b6b" : "#ffd166");
+      }
+      break;
+    case "runner": {
+      const top = y + 5;
+      const tall = h - 10;
+      p(x + 2, top, w - 4, tall, "#3f5878");
+      p(x + 2, top + 1, w - 4, 1, "#d9c08a");
+      p(x + 2, top + tall - 2, w - 4, 1, "#d9c08a");
+      p(x + 2, top + 3, w - 4, tall - 6, "#4a6a8f");
+      const mid = top + Math.floor(tall / 2) - 1;
+      for (let i = 10; i < w - 12; i += 16) {
+        p(x + i, mid, 4, 2, "#d9c08a");
+        p(x + i + 1, mid - 1, 2, 4, "#d9c08a");
+      }
+      for (let i = 2; i < tall - 1; i += 2) {
+        p(x + 1, top + i, 1, 1, "#d9c08a");
+        p(x + w - 2, top + i, 1, 1, "#d9c08a");
+      }
+      break;
+    }
+    case "gametable":
+      p(x + 3, y + 15, 26, 2, SHADOW);
+      p(x + 2, y, 28, 13, "#6b4a2e");
+      p(x + 2, y, 28, 1, "#8a6240");
+      p(x + 4, y + 2, 24, 9, "#3f9a5a");
+      p(x + 15, y + 2, 1, 9, "#e8f5e9");
+      p(x + 8, y - 2, 1, 16, "#c9ced6");
+      p(x + 23, y - 2, 1, 16, "#c9ced6");
+      p(x + 7, y + 3, 3, 2, "#ff5719");
+      p(x + 7, y + 8, 3, 2, "#ff5719");
+      p(x + 22, y + 4, 3, 2, "#3b82f6");
+      p(x + 22, y + 7, 3, 2, "#3b82f6");
+      p(x + 3, y + 13, 2, 3, "#4e3420");
+      p(x + 27, y + 13, 2, 3, "#4e3420");
+      break;
     case "cabinet":
     case "rack":
       break;
@@ -527,7 +849,7 @@ export function drawSigns(
     }
     const textW = ctx.measureText(label).width / s;
     const tw = textW + 10 + chipsW;
-    const bg = yard ? "#8a5a2c" : "#221a33";
+    const bg = yard ? "#8a5a2c" : "#15171c";
     const left = cx - tw / 2;
     p(left - 1, cy - half - 1, tw + 2, half * 2 + 2, "rgba(0,0,0,.25)");
     p(left, cy - half, tw, half * 2, bg);
@@ -550,6 +872,38 @@ export function drawSigns(
   ctx.textAlign = "start";
 }
 
+const FLAT_KINDS = new Set<Furniture["kind"]>(["rug", "runner", "mat"]);
+
+function nightFall(p: Pen, world: World) {
+  const w = world.cols * TILE;
+  const h = world.rows * TILE;
+  const b = world.building;
+  const dark = "rgba(12,14,52,.22)";
+  p(0, 0, w, h, "rgba(18,16,62,.3)");
+  p(0, 0, w, b.y * TILE, dark);
+  p(0, (b.y + b.h) * TILE, w, h - (b.y + b.h) * TILE, dark);
+  p(0, b.y * TILE, b.x * TILE, b.h * TILE, dark);
+  p((b.x + b.w) * TILE, b.y * TILE, w - (b.x + b.w) * TILE, b.h * TILE, dark);
+}
+
+// A square of plain lawn, lit like the grounds, for the frame around the
+// map: it tiles, so the office never ends at an edge.
+export function drawLawn(
+  ctx: CanvasRenderingContext2D,
+  tiles: number,
+  s: number,
+  night: boolean,
+) {
+  const p = penFor(ctx, s);
+  for (let cy = 0; cy < tiles; cy++) {
+    for (let cx = 0; cx < tiles; cx++) floorTile(p, "grass", "#000000", cx, cy);
+  }
+  if (night) {
+    p(0, 0, tiles * TILE, tiles * TILE, "rgba(18,16,62,.3)");
+    p(0, 0, tiles * TILE, tiles * TILE, "rgba(12,14,52,.22)");
+  }
+}
+
 export function drawStaticWorld(
   ctx: CanvasRenderingContext2D,
   world: World,
@@ -558,32 +912,57 @@ export function drawStaticWorld(
 ) {
   const p = penFor(ctx, s);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const variants = world.rooms.map((room) => hashString(room.name) % 3);
   for (let cy = 0; cy < world.rows; cy++) {
     for (let cx = 0; cx < world.cols; cx++) {
       const i = cy * world.cols + cx;
       const kind = world.cell[i];
+      if (kind === CELL_WALL) {
+        wallTile(p, world, cx, cy);
+        continue;
+      }
       if (kind === CELL_FLOOR) {
         const roomIndex = world.roomOf[i] ?? -1;
         const accent =
           roomIndex >= 0
             ? (world.rooms[roomIndex]?.accent ?? "#9aa7c7")
             : "#9aa7c7";
-        floorTile(p, world.floor[i] ?? "hall", accent, cx, cy);
-        const above = i - world.cols;
-        if (cy > 0 && world.cell[above] === CELL_WALL) {
-          p(cx * TILE, cy * TILE, TILE, 3, "rgba(30,20,50,.16)");
-        }
-      } else if (kind === CELL_WALL) {
-        wallTile(p, world, cx, cy);
+        floorTile(
+          p,
+          world.floor[i] ?? "hall",
+          accent,
+          cx,
+          cy,
+          roomIndex >= 0 ? (variants[roomIndex] ?? 0) : 0,
+        );
       } else if (kind === CELL_FENCE) {
         fenceTile(p, world, cx, cy);
+      } else if (kind === CELL_OUT) {
+        floorTile(p, world.floor[i] ?? "grass", "#000000", cx, cy);
+      }
+      if (cy > 0 && world.cell[i - world.cols] === CELL_WALL) {
+        p(cx * TILE, cy * TILE, TILE, 2, SHADOW);
+        p(cx * TILE, cy * TILE + 2, TILE, 3, SHADOW_SOFT);
+      }
+      if (cx > 0 && world.cell[i - 1] === CELL_WALL) {
+        p(cx * TILE, cy * TILE, 2, TILE, SHADOW_SOFT);
       }
     }
   }
   courtLines(p, world);
+  // Daylight falls through each window onto the floor under it.
+  if (!night) {
+    for (const f of world.furniture) {
+      if (f.kind !== "window") continue;
+      const x = f.x * TILE;
+      const y = (f.y + 1) * TILE;
+      p(x + 2, y, f.w * TILE - 4, 16, "rgba(255,246,214,.13)");
+      p(x, y + 16, f.w * TILE, 9, "rgba(255,246,214,.07)");
+    }
+  }
   const ordered = [...world.furniture].sort(
     (a, b) =>
-      (a.kind === "rug" ? -1 : 0) - (b.kind === "rug" ? -1 : 0) ||
+      (FLAT_KINDS.has(a.kind) ? -1 : 0) - (FLAT_KINDS.has(b.kind) ? -1 : 0) ||
       a.y + a.h - (b.y + b.h),
   );
   for (const f of ordered) {
@@ -595,19 +974,27 @@ export function drawStaticWorld(
       night,
     );
   }
-  // Night falls on the whole office, deeper out in the yard; the frame
-  // draws lit screens and desk lamps over it.
+  // Night falls on the whole office, deeper outside; lamps stay lit, and
+  // the frame draws lit screens and desk lamps over it.
   if (night) {
-    p(0, 0, world.cols * TILE, world.rows * TILE, "rgba(18,16,62,.3)");
-    const yard = world.rooms.find((r) => r.kind === "yard");
-    if (yard) {
-      p(
+    nightFall(p, world);
+    for (const f of world.furniture) {
+      if (f.kind !== "lamp" && f.kind !== "lamppost") continue;
+      const post = f.kind === "lamppost";
+      ctx.fillStyle = "rgba(255,214,140,.11)";
+      ctx.beginPath();
+      ctx.ellipse(
+        (f.x * TILE + 8) * s,
+        (f.y * TILE + (post ? 2 : 4)) * s,
+        (post ? 22 : 18) * s,
+        (post ? 17 : 13) * s,
         0,
-        yard.y * TILE,
-        world.cols * TILE,
-        (world.rows - yard.y) * TILE,
-        "rgba(12,14,52,.22)",
+        0,
+        Math.PI * 2,
       );
+      ctx.fill();
+      if (post) p(f.x * TILE + 5, f.y * TILE - 13, 6, 5, "#fff3c2");
+      else p(f.x * TILE + 3, f.y * TILE - 12, 10, 7, "#ffe9a8");
     }
   }
 }

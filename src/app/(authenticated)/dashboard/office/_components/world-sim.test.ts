@@ -4,6 +4,7 @@ import { clickHint, freshWaitingIds, type OfficeBot } from "./office-model";
 import {
   buildWorld,
   findPath,
+  walkableAt,
   layoutKeyOf,
   groupsOfKey,
   type TeamGroup,
@@ -110,6 +111,43 @@ describe("buildWorld", () => {
   it("round-trips the layout key", () => {
     const groups = groupsOf(teams);
     expect(groupsOfKey(layoutKeyOf(groups))).toEqual(groups);
+  });
+
+  it("keeps everything reachable in every frame shape, decor included", () => {
+    for (const aspect of [1.25, 1.7, 2.3]) {
+      const shaped = buildWorld(groupsOf(teams), aspect);
+      expect(shaped.stations.size).toBe(teams.length);
+      const targets = [
+        ...[...shaped.stations.values()].map((st) => st.stand),
+        ...Object.values(shaped.spots)
+          .flat()
+          .map((spot) => spot.tile),
+      ];
+      for (const tile of targets) {
+        expect(
+          findPath(shaped, shaped.spawn.tile, tile),
+          `${aspect}: ${tile.x},${tile.y}`,
+        ).not.toBeNull();
+      }
+    }
+  });
+
+  it("sets the building in grounds nobody can walk on", () => {
+    const { building, cols, rows } = world;
+    expect(building.x).toBeGreaterThan(0);
+    expect(building.y).toBeGreaterThan(0);
+    for (let x = 0; x < cols; x++) {
+      expect(walkableAt(world, x, 0)).toBe(false);
+      expect(walkableAt(world, x, rows - 1)).toBe(false);
+    }
+    for (const f of world.furniture) {
+      if (!f.solid) continue;
+      for (let y = f.y; y < f.y + f.h; y++) {
+        for (let x = f.x; x < f.x + f.w; x++) {
+          expect(walkableAt(world, x, y), `${f.kind} at ${x},${y}`).toBe(false);
+        }
+      }
+    }
   });
 });
 
