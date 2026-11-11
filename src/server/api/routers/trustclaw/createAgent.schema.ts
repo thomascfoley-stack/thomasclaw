@@ -1,12 +1,13 @@
 import { z } from "zod";
-import { AGENT_COLOR_KEYS, AGENT_SHAPES } from "./agent/agent-identity";
+import { AGENT_COLOR_KEYS } from "./agent/agent-identity";
 import { ianaTimezone } from "./updateSettings.schema";
 
 export const agentFields = {
   name: z.string().trim().min(1, "Give the agent a name").max(60),
   role: z.string().trim().max(60),
   color: z.enum(AGENT_COLOR_KEYS),
-  shape: z.enum(AGENT_SHAPES),
+  // An owl's outfit ("tophat,monocle") or "icon:<key>"; see parseAgentLook.
+  look: z.string().max(120),
   instructions: z.string().trim().max(8000),
   // Wakes hourly on weekdays to check its own work and flag what needs you.
   heartbeat: z.boolean(),

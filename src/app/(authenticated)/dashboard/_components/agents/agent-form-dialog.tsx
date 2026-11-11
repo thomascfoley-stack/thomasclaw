@@ -32,13 +32,9 @@ import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
-import { cn } from "~/lib/utils";
-import {
-  AGENT_COLOR_KEYS,
-  AGENT_SHAPES,
-} from "~/server/api/routers/trustclaw/agent/agent-identity";
 import { agentFields } from "~/server/api/routers/trustclaw/createAgent.schema";
 import { AgentAvatar } from "./agent-avatar";
+import { AgentLookPicker } from "./agent-look-picker";
 
 const agentForm = z.object(agentFields);
 type AgentForm = z.infer<typeof agentForm>;
@@ -47,7 +43,7 @@ const BLANK: AgentForm = {
   name: "",
   role: "",
   color: "pink",
-  shape: "blob",
+  look: "",
   instructions: "",
   heartbeat: true,
 };
@@ -108,7 +104,7 @@ export function AgentFormDialog({
   });
 
   const color = form.watch("color");
-  const shape = form.watch("shape");
+  const look = form.watch("look");
 
   return (
     <Dialog
@@ -130,7 +126,7 @@ export function AgentFormDialog({
         <Form {...form}>
           <form onSubmit={(event) => void submit(event)} className="space-y-4">
             <div className="flex items-start gap-3">
-              <AgentAvatar color={color} shape={shape} size={52} />
+              <AgentAvatar color={color} look={look} size={60} />
               <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                 <FormField
                   control={form.control}
@@ -161,61 +157,19 @@ export function AgentFormDialog({
               </div>
             </div>
 
-            <FormField
-              control={form.control}
-              name="color"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Look</FormLabel>
-                  <div className="flex flex-wrap gap-2">
-                    {AGENT_COLOR_KEYS.map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-label={`Colour: ${key}`}
-                        aria-pressed={field.value === key}
-                        onClick={() => field.onChange(key)}
-                        className={cn(
-                          "flex size-11 items-center justify-center rounded-xl border transition-colors md:size-10",
-                          field.value === key
-                            ? "border-primary bg-primary/10"
-                            : "hover:bg-accent border-transparent",
-                        )}
-                      >
-                        <AgentAvatar color={key} shape={shape} size={26} />
-                      </button>
-                    ))}
-                  </div>
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="shape"
-              render={({ field }) => (
-                <FormItem>
-                  <div className="flex flex-wrap gap-2">
-                    {AGENT_SHAPES.map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-label={`Shape: ${key}`}
-                        aria-pressed={field.value === key}
-                        onClick={() => field.onChange(key)}
-                        className={cn(
-                          "flex size-11 items-center justify-center rounded-xl border transition-colors md:size-10",
-                          field.value === key
-                            ? "border-primary bg-primary/10"
-                            : "hover:bg-accent border-transparent",
-                        )}
-                      >
-                        <AgentAvatar color={color} shape={key} size={26} />
-                      </button>
-                    ))}
-                  </div>
-                </FormItem>
-              )}
-            />
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Look</p>
+              <AgentLookPicker
+                color={color}
+                look={look}
+                onColor={(next) =>
+                  form.setValue("color", next, { shouldDirty: true })
+                }
+                onLook={(next) =>
+                  form.setValue("look", next, { shouldDirty: true })
+                }
+              />
+            </div>
 
             <FormField
               control={form.control}

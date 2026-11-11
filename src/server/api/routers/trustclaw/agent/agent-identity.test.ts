@@ -2,22 +2,66 @@ import { describe, expect, it } from "vitest";
 import {
   agentColor,
   agentLabel,
-  agentShape,
   buildHeartbeatPrompt,
+  formatAgentLook,
+  parseAgentLook,
+  toggleOutfit,
   isQuietHeartbeat,
 } from "./agent-identity";
 
 describe("agent identity", () => {
-  it("falls back to a neutral character for unknown keys", () => {
+  it("falls back to a neutral colour for unknown keys", () => {
     expect(agentColor("pink")).toBe("#D4537E");
     expect(agentColor("chartreuse")).toBe(agentColor("gray"));
-    expect(agentShape("hex")).toBe("hex");
-    expect(agentShape(null)).toBe("blob");
   });
 
   it("joins name and role, or shows the name alone", () => {
     expect(agentLabel("Lena", "EA")).toBe("Lena · EA");
     expect(agentLabel("Lena", "  ")).toBe("Lena");
+  });
+});
+
+describe("agent look", () => {
+  it("reads an owl's outfit, in a fixed order, ignoring unknown pieces", () => {
+    expect(parseAgentLook("chain,tophat,jetpack")).toEqual({
+      kind: "owl",
+      outfit: ["tophat", "chain"],
+    });
+  });
+
+  it("reads an icon, and treats anything else as a plain owl", () => {
+    expect(parseAgentLook("icon:mutant-01")).toEqual({
+      kind: "icon",
+      key: "mutant-01",
+    });
+    for (const value of [null, "", "jetpack", "icon:<script>"]) {
+      expect(parseAgentLook(value)).toEqual({ kind: "owl", outfit: [] });
+    }
+  });
+
+  it("reads a simple character, including the bare shape an early version stored", () => {
+    expect(parseAgentLook("blob:drop")).toEqual({ kind: "blob", shape: "drop" });
+    expect(parseAgentLook("hex")).toEqual({ kind: "blob", shape: "hex" });
+  });
+
+  it("round-trips through its stored form", () => {
+    for (const value of [
+      "tophat,monocle",
+      "icon:retro-powerup-09",
+      "blob:hex",
+      "",
+    ]) {
+      expect(formatAgentLook(parseAgentLook(value))).toBe(value);
+    }
+  });
+
+  it("wears one piece per group", () => {
+    expect(toggleOutfit(["cap", "chain"], "tophat")).toEqual([
+      "tophat",
+      "chain",
+    ]);
+    expect(toggleOutfit(["jacket"], "suit")).toEqual(["suit"]);
+    expect(toggleOutfit(["suit", "grill"], "grill")).toEqual(["suit"]);
   });
 });
 

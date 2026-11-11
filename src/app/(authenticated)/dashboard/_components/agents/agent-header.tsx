@@ -6,7 +6,6 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import {
   AGENT_COLOR_KEYS,
-  agentShape,
   type AgentColor,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
 import { AgentAvatar } from "./agent-avatar";
@@ -34,7 +33,7 @@ export function AgentHeader({ conversationId }: AgentHeaderProps) {
     name: chat.title,
     role: chat.agentRole ?? "",
     color: colorKey(chat.agentColor),
-    shape: agentShape(chat.agentShape),
+    look: chat.agentShape ?? "",
     instructions: chat.agentInstructions ?? "",
     heartbeat: chat.isAgent ? chat.heartbeat : true,
   };
@@ -60,7 +59,12 @@ export function AgentHeader({ conversationId }: AgentHeaderProps) {
 
   return (
     <div className="border-border flex items-center gap-3 border-b px-4 py-2.5 md:px-6">
-      <AgentAvatar color={chat.agentColor} shape={chat.agentShape} size={36} />
+      <AgentAvatar
+        color={chat.agentColor}
+        look={chat.agentShape}
+        seed={chat.id}
+        size={40}
+      />
       <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-2">
           <span className="truncate text-sm font-semibold">{chat.title}</span>
