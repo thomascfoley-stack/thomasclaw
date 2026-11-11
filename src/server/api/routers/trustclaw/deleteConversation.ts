@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { cancelScheduledFire } from "~/server/clients/qstash";
+import { syncStandupRoomMembers } from "~/server/agents/standup/room";
 
 export const deleteConversation = protectedProcedure
   .input(z.object({ id: z.string() }))
@@ -42,7 +43,7 @@ export const deleteConversation = protectedProcedure
       ),
     );
 
-    return db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       await tx.cronJob.deleteMany({
         where: { instanceId: instance.id, conversationId: conversation.id },
       });
@@ -75,4 +76,7 @@ export const deleteConversation = protectedProcedure
 
       return { id: conversation.id, activeConversationId };
     });
+    // A deleted agent leaves the Standup room.
+    syncStandupRoomMembers(instance.id);
+    return result;
   });
