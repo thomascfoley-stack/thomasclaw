@@ -17,15 +17,81 @@ export const AGENT_COLOR_KEYS = Object.keys(AGENT_COLORS) as [
   ...AgentColor[],
 ];
 
+// The simple characters: a coloured shape with eyes.
 export const AGENT_SHAPES = ["blob", "circle", "tile", "drop", "hex"] as const;
 export type AgentShape = (typeof AGENT_SHAPES)[number];
+
+// What an owl can wear. An agent's look is stored in one string
+// (Conversation.agentShape): a comma-separated outfit for an owl,
+// "blob:<shape>" for a simple character, or "icon:<key>" for one of the
+// app's existing avatar icons.
+export const AGENT_OUTFITS = [
+  { key: "tophat", label: "Top hat", group: "head" },
+  { key: "cap", label: "Cap", group: "head" },
+  { key: "monocle", label: "Monocle", group: "eye" },
+  { key: "jacket", label: "Jacket", group: "body" },
+  { key: "suit", label: "Suit and tie", group: "body" },
+  { key: "chain", label: "Gold chain", group: "neck" },
+  { key: "grill", label: "Gold teeth", group: "mouth" },
+  { key: "cane", label: "Cane", group: "hand" },
+] as const;
+export type AgentOutfit = (typeof AGENT_OUTFITS)[number]["key"];
+
+const ICON_PREFIX = "icon:";
+const BLOB_PREFIX = "blob:";
+const ICON_KEY = /^[a-z0-9-]{1,60}$/;
+
+export type AgentLook =
+  | { kind: "owl"; outfit: AgentOutfit[] }
+  | { kind: "blob"; shape: AgentShape }
+  | { kind: "icon"; key: string };
 
 export function agentColor(key: string | null | undefined): string {
   return AGENT_COLORS[(key ?? "") as AgentColor] ?? AGENT_COLORS.gray;
 }
 
-export function agentShape(key: string | null | undefined): AgentShape {
-  return AGENT_SHAPES.find((shape) => shape === key) ?? "blob";
+// A bare shape name is how an early version stored a simple character.
+// Anything unrecognised is a plain owl.
+export function parseAgentLook(value: string | null | undefined): AgentLook {
+  const raw = value?.trim() ?? "";
+  if (raw.startsWith(ICON_PREFIX)) {
+    const key = raw.slice(ICON_PREFIX.length);
+    if (ICON_KEY.test(key)) return { kind: "icon", key };
+  }
+  const shapeKey = raw.startsWith(BLOB_PREFIX)
+    ? raw.slice(BLOB_PREFIX.length)
+    : raw;
+  const shape = AGENT_SHAPES.find((item) => item === shapeKey);
+  if (shape) return { kind: "blob", shape };
+  const wanted = new Set(raw.split(","));
+  return {
+    kind: "owl",
+    outfit: AGENT_OUTFITS.filter((item) => wanted.has(item.key)).map(
+      (item) => item.key,
+    ),
+  };
+}
+
+export function formatAgentLook(look: AgentLook): string {
+  if (look.kind === "icon") return `${ICON_PREFIX}${look.key}`;
+  if (look.kind === "blob") return `${BLOB_PREFIX}${look.shape}`;
+  return look.outfit.join(",");
+}
+
+// Put a piece on or take it off. One piece per group: a top hat replaces a
+// cap, a suit replaces a jacket.
+export function toggleOutfit(
+  outfit: AgentOutfit[],
+  key: AgentOutfit,
+): AgentOutfit[] {
+  if (outfit.includes(key)) return outfit.filter((item) => item !== key);
+  const group = AGENT_OUTFITS.find((item) => item.key === key)?.group;
+  const kept = outfit.filter(
+    (item) => AGENT_OUTFITS.find((o) => o.key === item)?.group !== group,
+  );
+  return AGENT_OUTFITS.filter(
+    (item) => item.key === key || kept.includes(item.key),
+  ).map((item) => item.key);
 }
 
 // "Lena · EA" when there is a role, else the name alone.

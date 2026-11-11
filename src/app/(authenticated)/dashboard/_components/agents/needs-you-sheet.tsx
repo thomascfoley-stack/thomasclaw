@@ -96,7 +96,8 @@ export function NeedsYouSheet({ count, onOpenAgent }: NeedsYouSheetProps) {
                   <div className="flex items-center gap-2">
                     <AgentAvatar
                       color={flag.conversation.agentColor}
-                      shape={flag.conversation.agentShape}
+                      look={flag.conversation.agentShape}
+                      seed={flag.conversation.id}
                       size={22}
                     />
                     <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">

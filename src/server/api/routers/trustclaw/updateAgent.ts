@@ -2,7 +2,11 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { recordActivity } from "./activity-memory";
-import { agentLabel } from "./agent/agent-identity";
+import {
+  agentLabel,
+  formatAgentLook,
+  parseAgentLook,
+} from "./agent/agent-identity";
 import { setAgentHeartbeat, syncHeartbeatFire } from "./agent-heartbeat";
 import { updateAgentInput } from "./updateAgent.schema";
 
@@ -40,7 +44,7 @@ export const updateAgent = protectedProcedure
           isAgent: true,
           agentRole: input.role || null,
           agentColor: input.color,
-          agentShape: input.shape,
+          agentShape: formatAgentLook(parseAgentLook(input.look)),
           agentInstructions: input.instructions || null,
         },
       });
