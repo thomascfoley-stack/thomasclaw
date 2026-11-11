@@ -756,6 +756,8 @@ export async function prepareAgentRun(
       content: toPrismaJson([]),
       source,
       ...(incognito && { messageType: "hidden" as const }),
+      // What the weekly scorecard counts as "asked for again".
+      ...(regenerate && { regenerated: true }),
       inputTokens: 0,
       outputTokens: 0,
       cacheReadTokens: 0,

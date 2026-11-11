@@ -6,6 +6,7 @@ import { recordActivity } from "./activity-memory";
 import { agentLabel } from "./agent/agent-identity";
 import { agentPurgeAt, planAgentDelete } from "./agent/agent-lifecycle";
 import { deleteAgentInput } from "./deleteAgent.schema";
+import { syncStandupRoomMembers } from "~/server/agents/standup/room";
 
 // Soft delete: the agent is hidden and stopped, its heartbeat paused, and
 // its tasks paused with it, handed to another agent or left running in
@@ -119,6 +120,8 @@ export const deleteAgent = protectedProcedure
         cancelScheduledFire(jobId).catch(() => undefined),
       ),
     );
+    // A deleted agent leaves the Standup room.
+    syncStandupRoomMembers(instance.id);
     recordActivity(instance.id, {
       kind: "conversation",
       key: `agent_${agent.id}`,

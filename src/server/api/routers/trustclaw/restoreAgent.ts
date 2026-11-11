@@ -7,6 +7,7 @@ import { recordActivity } from "./activity-memory";
 import { agentLabel } from "./agent/agent-identity";
 import { planAgentRestore } from "./agent/agent-lifecycle";
 import { computeNextRunSafe } from "./agent/tools/cron-utils";
+import { syncStandupRoomMembers } from "~/server/agents/standup/room";
 
 // Brings a deleted agent back, opens it, and turns back on only the jobs
 // and heartbeat that were running when it was deleted.
@@ -94,6 +95,8 @@ export const restoreAgent = protectedProcedure
     await Promise.all(
       resumed.map((job) => scheduleNextFire(job.id, job.nextRunAt)),
     );
+    // A restored agent is back in the Standup room.
+    syncStandupRoomMembers(instance.id);
     recordActivity(instance.id, {
       kind: "conversation",
       key: `agent_${agent.id}`,

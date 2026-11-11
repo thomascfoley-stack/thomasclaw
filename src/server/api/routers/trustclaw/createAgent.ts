@@ -11,6 +11,8 @@ import {
 import { scheduleAgentProfileRefresh } from "./agent/agent-profile-service";
 import { setAgentHeartbeat, syncHeartbeatFire } from "./agent-heartbeat";
 import { createAgentInput } from "./createAgent.schema";
+import { ensureTeamJobs } from "~/server/agents/jobs";
+import { syncStandupRoomMembers } from "~/server/agents/standup/room";
 
 // A named, long-lived agent: a chat with an identity, standing
 // instructions and (by default) a heartbeat.
@@ -74,6 +76,9 @@ export const createAgent = protectedProcedure
       return { agent: created, heartbeat: job };
     });
     await syncHeartbeatFire(heartbeat);
+    // The standup and weekly review start with the first agent.
+    ensureTeamJobs(instance.id, { timezone: input.timezone });
+    syncStandupRoomMembers(instance.id);
     recordActivity(instance.id, {
       kind: "conversation",
       key: `agent_${agent.id}`,

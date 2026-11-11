@@ -24,6 +24,7 @@ import { ScheduleJobRow } from "../chat/assistant-message/schedule-job-row";
 import { AgentActivity } from "./agent-activity";
 import { AgentHandoffRow } from "./agent-handoff-row";
 import { AgentProfileSection } from "./agent-profile-section";
+import { AgentReviewSection } from "./agent-review-section";
 
 const HANDOFF_POLL_MS = 5000;
 
@@ -88,9 +89,9 @@ export function AgentWorkSheet({
         <SheetHeader>
           <SheetTitle>{name}&apos;s work</SheetTitle>
           <SheetDescription>
-            What it is for, its heartbeat, what it needs from you, the jobs it
-            runs, the work it shares with your other agents, and what it did
-            lately.
+            What it is for, its heartbeat, what it needs from you, its weekly
+            review, the jobs it runs, the work it shares with your other
+            agents, and what it did lately.
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-6">
@@ -205,6 +206,8 @@ export function AgentWorkSheet({
                   </ul>
                 )}
               </section>
+
+              <AgentReviewSection conversationId={conversationId} name={name} />
 
               <section className="space-y-1">
                 <h3 className="text-muted-foreground text-xs font-medium">

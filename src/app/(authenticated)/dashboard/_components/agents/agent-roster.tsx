@@ -16,6 +16,7 @@ import { AgentRosterRow } from "./agent-roster-row";
 import { DeletedAgentsSheet } from "./deleted-agents-sheet";
 import { NeedsYouSheet } from "./needs-you-sheet";
 import { ROSTER_ROW as ROW } from "./roster-row-class";
+import { TeamSheet } from "./team-sheet";
 
 type Conversation =
   RouterOutputs["trustclaw"]["getConversations"]["conversations"][number];
@@ -94,9 +95,12 @@ export function AgentRoster({
     <div className="space-y-1">
       <NeedsYouSheet count={needsYou} onOpenAgent={onOpen} />
 
-      <p className="text-muted-foreground/70 px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide uppercase">
-        Agents
-      </p>
+      <div className="flex items-center justify-between px-2.5 pt-3 pb-1">
+        <p className="text-muted-foreground/70 text-[11px] font-medium tracking-wide uppercase">
+          Agents
+        </p>
+        {agents.length > 0 && <TeamSheet onOpen={onOpen} />}
+      </div>
       {agents.length === 0 && (
         <p className="text-muted-foreground px-2.5 pb-1 text-xs">
           No agents yet. Create one for each job you want handled: an EA, an
