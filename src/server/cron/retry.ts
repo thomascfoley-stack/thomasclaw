@@ -61,6 +61,9 @@ export function agentJobFailureFlag(p: {
   error: string;
   retried: number;
   autoPaused: boolean;
+  // It failed after it had already sent or changed something, so it was not
+  // tried again.
+  notRetried?: boolean;
 }): { title: string; detail: string } {
   const task = oneLine(p.prompt, PROMPT_IN_TITLE) || "a scheduled task";
   const title = p.heartbeat
@@ -75,6 +78,9 @@ export function agentJobFailureFlag(p: {
     `Error: ${oneLine(p.error, ERROR_IN_DETAIL) || "unknown"}`,
     tries > 1
       ? `It ran ${tries} times a few minutes apart and failed each time.`
+      : null,
+    p.notRetried
+      ? "It was not tried again because it had already sent or changed something before it failed. Check what went out before running it by hand."
       : null,
     p.autoPaused
       ? "It is paused now. Fix the cause, then turn it back on from this agent's Work panel."
