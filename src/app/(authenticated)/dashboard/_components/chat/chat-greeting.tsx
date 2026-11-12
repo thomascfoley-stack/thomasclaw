@@ -2,7 +2,7 @@
 
 import dayjs from "~/lib/dayjs";
 import { authClient } from "~/clients/auth/react";
-import { OpenClawLogo } from "~/app/_components/openclaw-logo";
+import { HydraLogo } from "~/app/_components/hydra-logo";
 import { trpc } from "~/clients/trpc";
 import { AgentAvatar } from "../agents/agent-avatar";
 
@@ -34,7 +34,7 @@ export function ChatGreeting({ conversationId }: ChatGreetingProps) {
           size={84}
         />
         <div className="space-y-1.5">
-          <h2 className="font-heading text-2xl font-bold tracking-tight text-balance md:text-4xl">
+          <h2 className="font-heading text-xl font-semibold tracking-tight text-balance md:text-2xl">
             {chat.title}
           </h2>
           <p className="text-muted-foreground text-sm md:text-base">
@@ -49,13 +49,13 @@ export function ChatGreeting({ conversationId }: ChatGreetingProps) {
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-2 flex flex-col items-center gap-4 px-4 pb-6 text-center duration-500 md:pb-8">
-      <OpenClawLogo size={52} className="opacity-95" />
+      <HydraLogo size={28} />
       <div className="space-y-1.5">
-        <h2 className="font-heading text-2xl font-bold tracking-tight text-balance md:text-4xl">
+        <h2 className="font-heading text-xl font-semibold tracking-tight text-balance md:text-2xl">
           {partOfDay(dayjs().hour())}
           {firstName ? `, ${firstName}` : ""}
         </h2>
-        <p className="text-muted-foreground text-sm md:text-base">
+        <p className="text-muted-foreground text-sm">
           What should we get done?
         </p>
       </div>

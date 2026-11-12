@@ -58,14 +58,14 @@ export function WaitingInbox({
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="flex flex-row items-center justify-between px-4">
-        <CardTitle className="text-sm tracking-wide uppercase">
+        <CardTitle className="text-sm">
           Waiting on you
         </CardTitle>
         <div className="flex items-center gap-1.5">
           {freshCount > 0 && (
-            <Badge className="font-mono">{freshCount} new</Badge>
+            <Badge className="tabular-nums">{freshCount} new</Badge>
           )}
-          <Badge variant="secondary" className="font-mono">
+          <Badge variant="secondary" className="tabular-nums">
             {items.length}
           </Badge>
         </div>

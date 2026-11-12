@@ -46,12 +46,12 @@ export function FreeTimeButton({
     return (
       <span
         className={cn(
-          "bg-primary/15 text-primary inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium",
+          "bg-accent text-foreground inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium",
           className,
         )}
       >
         <span className="relative flex size-2">
-          <span className="bg-primary absolute inline-flex size-full animate-ping rounded-full opacity-60" />
+          <span className="bg-primary absolute inline-flex size-full rounded-full opacity-60" />
           <span className="bg-primary relative inline-flex size-2 rounded-full" />
         </span>
         Free time · live
@@ -61,6 +61,7 @@ export function FreeTimeButton({
   return (
     <Button
       size={size}
+      variant="outline"
       className={cn(size === "sm" ? "h-8" : "", className)}
       onClick={() => void handleStart()}
       disabled={disabled || start.isPending}

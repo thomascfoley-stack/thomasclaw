@@ -15,7 +15,7 @@ export default function NotFound() {
       <div className="relative flex flex-col items-center gap-6">
         <TrustClawBrand size="lg" logoLink="/" />
         <div className="space-y-1.5">
-          <h1 className="font-heading text-3xl font-bold tracking-tight">
+          <h1 className="font-heading text-3xl font-semibold tracking-tight">
             Page not found
           </h1>
           <p className="text-muted-foreground text-sm">

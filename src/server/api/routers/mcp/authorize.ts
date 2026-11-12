@@ -42,7 +42,7 @@ export const authorize = protectedProcedure
     if (!userPassesSignInGate(user)) {
       throw new TRPCError({
         code: "FORBIDDEN",
-        message: "This account can't sign in to HydraBot, so it can't connect apps.",
+        message: "This account can't sign in to HydraSpace, so it can't connect apps.",
       });
     }
     const instance = await db.composioClawInstance.findUnique({
@@ -52,7 +52,7 @@ export const authorize = protectedProcedure
     if (!instance) {
       throw new TRPCError({
         code: "PRECONDITION_FAILED",
-        message: "Finish setting up HydraBot first, then connect again.",
+        message: "Finish setting up HydraSpace first, then connect again.",
       });
     }
 

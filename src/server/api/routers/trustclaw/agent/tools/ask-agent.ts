@@ -47,6 +47,7 @@ export async function listAskableAgents(
       memberIds: { isEmpty: true },
       isQuick: false,
       deletedAt: null,
+      threadParentId: null,
     },
     select: {
       id: true,

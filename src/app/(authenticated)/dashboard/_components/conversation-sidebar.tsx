@@ -342,7 +342,7 @@ export function ConversationSidebarContent({
                       {startsGroup && (
                         <li
                           role="presentation"
-                          className="text-muted-foreground/70 px-2.5 pt-3 pb-1 text-[11px] font-medium tracking-wide uppercase first:pt-1"
+                          className="text-muted-foreground px-2.5 pt-3 pb-1 text-xs font-medium first:pt-1"
                         >
                           {group}
                         </li>
@@ -351,7 +351,7 @@ export function ConversationSidebarContent({
                         className={cn(
                           "group duration-fast ease-out-quad relative flex items-center rounded-lg transition-colors",
                           isActive
-                            ? "bg-primary/15 before:bg-primary before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full"
+                            ? "bg-accent before:bg-primary before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full"
                             : "hover:bg-accent/60",
                         )}
                       >

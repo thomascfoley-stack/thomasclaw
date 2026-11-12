@@ -124,7 +124,7 @@ export function ModelStep({
       nextDisabled={nextDisabled}
     >
       <motion.div variants={itemVariants} className="space-y-2 text-left">
-        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <p className="text-muted-foreground text-xs font-medium">
           Free - no key needed
         </p>
         {houseLoading ? (
@@ -173,7 +173,7 @@ export function ModelStep({
         </motion.div>
       ) : company && companyModels.length > 0 ? (
         <motion.div variants={itemVariants} className="space-y-2 text-left">
-          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <p className="text-muted-foreground text-xs font-medium">
             On the {company} key - no key needed
           </p>
           <ModelGrid
@@ -185,7 +185,7 @@ export function ModelStep({
       ) : null}
 
       <motion.div variants={itemVariants} className="space-y-2 text-left">
-        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <p className="text-muted-foreground text-xs font-medium">
           {claudeOnCompanyKey
             ? `Claude - on the ${claudeData?.keyLabel ?? "company key"}`
             : "Claude - bring your own key"}

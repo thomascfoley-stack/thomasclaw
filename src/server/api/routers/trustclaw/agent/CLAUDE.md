@@ -1,8 +1,8 @@
-# HydraBot Agent
+# HydraSpace Agent
 
 ## Overview
 
-This is the AI agent runtime for HydraBot. It orchestrates LLM calls (the owner-funded house models - default `house/kimi-k3` -, the members-only `company/` GPT and Gemini slots, or Anthropic Claude on the user's own key, else the company's for a member) with Composio tools (external service integrations) and custom tools (memory, scheduling), while managing the context window through a 3-layer system adapted from [pi-mono](https://github.com/nicholasgasior/pi-mono) and [OpenClaw](https://github.com/nicholasgasior/openclaw).
+This is the AI agent runtime for HydraSpace. It orchestrates LLM calls (the owner-funded house models - default `house/kimi-k3` -, the members-only `company/` GPT and Gemini slots, or Anthropic Claude on the user's own key, else the company's for a member) with Composio tools (external service integrations) and custom tools (memory, scheduling), while managing the context window through a 3-layer system adapted from [pi-mono](https://github.com/nicholasgasior/pi-mono) and [OpenClaw](https://github.com/nicholasgasior/openclaw).
 
 Entry point: `prepareAgentRun()` in `setup.ts`, consumed by `app/api/chat/route.ts` (web), `app/api/telegram-webhook/telegram-segment.ts`, and `server/cron/run-single-job.ts` (plus their `continue` routes for later segments of a long run).
 

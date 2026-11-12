@@ -1,6 +1,6 @@
 # The cabinet a scheduled task lives in: Oddboro's filing-cabinet with a
 # second frame, top drawer open and papers showing, for a task that is
-# running. Adapted for HydraBot.
+# running. Adapted for HydraSpace.
 sprite task-cabinet
 size 16 32
 layer object

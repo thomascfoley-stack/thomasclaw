@@ -1,4 +1,4 @@
-# Fly.io config for the HydraBot agent worker (Phase 2).
+# Fly.io config for the HydraSpace agent worker (Phase 2).
 #
 # First time:
 #   fly apps create thomasclaw-worker
