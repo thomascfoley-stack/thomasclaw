@@ -167,7 +167,7 @@ export function MemoryList() {
           {groups.map((group) => (
             <section key={group.label || "results"} className="space-y-2">
               {group.label && (
-                <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                <h3 className="text-muted-foreground text-xs font-medium">
                   {group.label}
                 </h3>
               )}

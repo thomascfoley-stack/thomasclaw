@@ -59,7 +59,7 @@ export const updateSettings = protectedProcedure
     if (!instance) {
       throw new TRPCError({
         code: "NOT_FOUND",
-        message: "HydraBot instance not found",
+        message: "HydraSpace instance not found",
       });
     }
 

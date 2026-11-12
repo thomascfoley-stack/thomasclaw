@@ -18,7 +18,9 @@ export const getConversations = protectedProcedure.query(async ({ ctx }) => {
   // A deleted agent is hidden everywhere until it is restored; rooms keep
   // its id in memberIds, so it comes back to them on restore.
   const rows = await db.conversation.findMany({
-    where: { instanceId: instance.id, deletedAt: null },
+    // Threads are reached through their parent chat (getThreads), never
+    // listed as chats of their own.
+    where: { instanceId: instance.id, deletedAt: null, threadParentId: null },
     select: {
       id: true,
       title: true,

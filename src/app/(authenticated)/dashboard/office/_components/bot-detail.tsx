@@ -50,7 +50,7 @@ function Section({
 }) {
   return (
     <section>
-      <h3 className="text-muted-foreground mb-1.5 text-[11px] font-medium tracking-wider uppercase">
+      <h3 className="text-muted-foreground mb-1.5 text-[11px] font-medium">
         {title}
       </h3>
       {children}

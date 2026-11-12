@@ -14,6 +14,7 @@ import {
 import { BotDetail } from "./bot-detail";
 import { FreeTimeButton } from "./free-time-button";
 import { OfficeFilters } from "./office-filters";
+import { OfficeShell } from "./office-shell";
 import { OfficeWorld } from "./office-world";
 import { useBelowLg } from "./use-below-lg";
 import { REFRESH_MS, type BotStatus, type Place } from "./office-model";
@@ -31,6 +32,8 @@ export type SpaceData = RouterOutputs["office"]["spaces"]["getOffice"];
 type SpaceBot = SpaceData["bots"][number];
 
 const FREE_TIME_HOURS = { from: 4, until: 6 };
+// The map keeps this much clear at the top for the header floating on it.
+const HEADER_INSET = 100;
 
 // A space's building: every member's seated bots in their owner's corner,
 // your own inbox, the shared memory, the members, the log and the graph.
@@ -125,22 +128,36 @@ export function SpaceScene({ data }: { data: SpaceData }) {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 p-3 md:p-5">
+    <>
       <title>
         {waitingCount
           ? `(${waitingCount}) ${space.name} · Bot Office`
           : `${space.name} · Bot Office`}
       </title>
-      <SpaceSwitcher current={space.id} />
-      <SpaceHeader name={space.name} members={members} bots={bots} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-        <div className="flex min-w-0 flex-col gap-4">
-          {bots.length === 0 && (
-            <p className="text-muted-foreground text-sm">
-              Nobody has seated a bot here yet. Open one of yours in My office
-              and flip Seat in {space.name}.
-            </p>
-          )}
+      <OfficeShell
+        badge={waitingCount}
+        openFor={inSheet ? null : selectedId}
+        onFold={() => setSelectedId(null)}
+        header={
+          <>
+            <SpaceSwitcher current={space.id} />
+            <SpaceHeader name={space.name} members={members} bots={bots} />
+            <OfficeFilters
+              bots={bots}
+              teams={teams}
+              team={team}
+              status={status}
+              onTeam={setTeam}
+            />
+            {bots.length === 0 && (
+              <p className="bg-card/95 text-muted-foreground rounded-xl border px-3 py-2 text-sm shadow-lg backdrop-blur">
+                Nobody has seated a bot here yet. Open one of yours in My office
+                and flip Seat in {space.name}.
+              </p>
+            )}
+          </>
+        }
+        map={
           <OfficeWorld
             bots={bots}
             places={places}
@@ -149,6 +166,7 @@ export function SpaceScene({ data }: { data: SpaceData }) {
             onDeselect={() => setSelectedId(null)}
             isHidden={isHidden}
             onPlaces={setPlaces}
+            insetTop={inSheet ? 0 : HEADER_INSET}
             freeTime={freeTime}
             focusTeam={team}
             onStopReplay={() => setReplayId(null)}
@@ -162,66 +180,58 @@ export function SpaceScene({ data }: { data: SpaceData }) {
             toolbarEnd={
               <FreeTimeButton live={liveNight !== null} spaceId={space.id} />
             }
-            toolbarStart={
-              <OfficeFilters
-                bots={bots}
-                teams={teams}
-                team={team}
-                status={status}
-                onTeam={setTeam}
-              />
-            }
           />
-          <SpaceRoster
-            members={members}
-            bots={bots}
-            nowMs={nowMs}
-            selectedId={selectedId}
-            onSelect={select}
-          />
-          <SpaceGraphCard spaceId={space.id} />
-        </div>
-
-        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          {!inSheet && selected && (
-            <Card ref={detailRef} className="py-4" aria-label="Selected bot">
-              <CardContent className="px-4">
-                {detail(selected, () => setSelectedId(null))}
-              </CardContent>
-            </Card>
-          )}
-          <WaitingInbox
-            bots={mine}
-            nowMs={nowMs}
-            seenAt={null}
-            feedName={null}
-            selectedId={selectedId}
-            onSelect={select}
-          />
-          <SpaceMemoryCard
-            spaceId={space.id}
-            spaceName={space.name}
-            role={space.role}
-            nowMs={nowMs}
-          />
-          <SmokeBreakCard
-            data={smokeBreaks}
-            isLoading={smokeQuery.isLoading}
-            error={smokeQuery.error?.message ?? null}
-            nowMs={nowMs}
-            replaying={replayNight !== null}
-            onReplay={(night) => setReplayId(night.id)}
-            onStopReplay={() => setReplayId(null)}
-            space={{ id: space.id, name: space.name, role: space.role }}
-          />
-          <SpaceMembersCard
-            spaceId={space.id}
-            spaceName={space.name}
-            nowMs={nowMs}
-          />
-          <SpaceLogCard spaceId={space.id} nowMs={nowMs} />
-        </aside>
-      </div>
+        }
+        panel={
+          <>
+            {!inSheet && selected && (
+              <Card ref={detailRef} className="py-4" aria-label="Selected bot">
+                <CardContent className="px-4">
+                  {detail(selected, () => setSelectedId(null))}
+                </CardContent>
+              </Card>
+            )}
+            <WaitingInbox
+              bots={mine}
+              nowMs={nowMs}
+              seenAt={null}
+              feedName={null}
+              selectedId={selectedId}
+              onSelect={select}
+            />
+            <SpaceRoster
+              members={members}
+              bots={bots}
+              nowMs={nowMs}
+              selectedId={selectedId}
+              onSelect={select}
+            />
+            <SpaceMemoryCard
+              spaceId={space.id}
+              spaceName={space.name}
+              role={space.role}
+              nowMs={nowMs}
+            />
+            <SmokeBreakCard
+              data={smokeBreaks}
+              isLoading={smokeQuery.isLoading}
+              error={smokeQuery.error?.message ?? null}
+              nowMs={nowMs}
+              replaying={replayNight !== null}
+              onReplay={(night) => setReplayId(night.id)}
+              onStopReplay={() => setReplayId(null)}
+              space={{ id: space.id, name: space.name, role: space.role }}
+            />
+            <SpaceMembersCard
+              spaceId={space.id}
+              spaceName={space.name}
+              nowMs={nowMs}
+            />
+            <SpaceGraphCard spaceId={space.id} />
+            <SpaceLogCard spaceId={space.id} nowMs={nowMs} />
+          </>
+        }
+      />
 
       {inSheet && (
         <Sheet
@@ -242,6 +252,6 @@ export function SpaceScene({ data }: { data: SpaceData }) {
           </SheetContent>
         </Sheet>
       )}
-    </div>
+    </>
   );
 }

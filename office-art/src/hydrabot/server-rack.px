@@ -1,5 +1,5 @@
 # A rack of servers for a connected source. The office lights the three
-# LEDs on each unit by the source's state. Drawn for HydraBot in the house
+# LEDs on each unit by the source's state. Drawn for HydraSpace in the house
 # palette.
 sprite server-rack
 size 16 32

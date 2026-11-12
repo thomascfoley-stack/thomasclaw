@@ -118,6 +118,40 @@ function seatCovers(world: World): Map<string, Cover> {
   return covers;
 }
 
+// Fixtures stand in rows, closer together than their names are long. Each
+// name gets the width up to its neighbour's far side, and every second one
+// in a row drops a line, so the names read in full instead of as initials.
+type FixtureTag = { drop: boolean; maxW: number };
+const fixtureTagCache = new WeakMap<World, Map<string, FixtureTag>>();
+
+function fixtureTags(world: World): Map<string, FixtureTag> {
+  const hit = fixtureTagCache.get(world);
+  if (hit) return hit;
+  const out = new Map<string, FixtureTag>();
+  const rows = new Map<number, { id: string; x: number }[]>();
+  for (const st of world.stations.values()) {
+    if (st.kind === "desk") continue;
+    const row = rows.get(st.y) ?? [];
+    row.push({ id: st.botId, x: st.x });
+    rows.set(st.y, row);
+  }
+  for (const row of rows.values()) {
+    row.sort((a, b) => a.x - b.x);
+    row.forEach((item, i) => {
+      const gaps = [row[i - 1], row[i + 1]].flatMap((n) =>
+        n ? [Math.abs(n.x - item.x)] : [],
+      );
+      const gap = gaps.length ? Math.min(...gaps) : 8;
+      out.set(item.id, {
+        drop: i % 2 === 1,
+        maxW: Math.min(8, gap * 2) * 16 - 8,
+      });
+    });
+  }
+  fixtureTagCache.set(world, out);
+  return out;
+}
+
 type Scene = { moving: Furniture[]; solid: Furniture[] };
 const sceneCache = new WeakMap<World, Scene>();
 
@@ -820,6 +854,9 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
   // marks above stay bright.
   if (f.shade) ctx.drawImage(f.shade, 0, 0);
 
+  const fixtureNames = fixtureTags(world);
+  // One name tag's height in world pixels: how far a dropped name sits.
+  const tagDrop = (labelPx(f.s, f.dpr) + 5 * f.dpr) / s;
   const tags: {
     a: Pick<Actor, "x" | "y">;
     id?: string;
@@ -827,6 +864,8 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     y: number;
     tone: "plain" | "selected" | "player";
     rank: number;
+    // The widest the label may be, in world pixels.
+    maxW?: number;
   }[] = [];
   for (const a of visible) {
     if (a.id === ROOMBA_ID) continue;
@@ -852,16 +891,28 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     const bot = f.bots.get(st.botId);
     if (!bot || f.dim(bot)) continue;
     const selected = st.botId === f.selectedId;
+    const fit = fixtureNames.get(st.botId);
     tags.push({
       a: { x: (st.x + st.w / 2) * 16, y: st.y * 16 + 14 },
       id: st.botId,
-      label: selected ? bot.name : shortName(bot.name),
-      y: st.y * 16 + 17,
+      label: bot.name,
+      y: st.y * 16 + 17 + (fit?.drop && !selected ? tagDrop : 0),
       tone: selected ? "selected" : "plain",
       rank: selected ? 1 : 3,
+      maxW: selected ? undefined : (fit?.maxW ?? 120),
     });
   }
   const drawn: Box[] = [];
+  ctx.font = `600 ${labelPx(f.s, f.dpr)}px ${f.font}`;
+  for (const tag of tags) {
+    if (tag.maxW === undefined) continue;
+    const room = tag.maxW * s - 14 * f.dpr;
+    let label = tag.label;
+    while (label.length > 2 && ctx.measureText(label).width > room) {
+      label = `${label.slice(0, -2).trimEnd()}…`;
+    }
+    tag.label = label;
+  }
   for (const tag of tags.sort((x, y) => x.rank - y.rank || x.a.y - y.a.y)) {
     const tagBot = tag.id ? f.bots.get(tag.id) : undefined;
     const full = nameTag(

@@ -68,10 +68,10 @@ export function AuthorizeConsent({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Plug aria-hidden="true" className="size-5" />
-          Connect {clientName} to HydraBot
+          Connect {clientName} to HydraSpace
         </CardTitle>
         <CardDescription>
-          {clientName} is asking to use your HydraBot memory as{" "}
+          {clientName} is asking to use your HydraSpace memory as{" "}
           <span className="text-foreground font-medium break-all">{email}</span>.
         </CardDescription>
       </CardHeader>

@@ -46,7 +46,17 @@ export function drawStaff(
   const flip = st.dir === "left";
   if (st.pose === "sleep") {
     // In bed: the head on the pillow, the rest under the blanket.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(
+      Math.round(x * s),
+      Math.round((fy - 24) * s),
+      Math.round(16 * s),
+      Math.round(13 * s),
+    );
+    ctx.clip();
     drawFrame(ctx, s, key(look, "idle-down-0"), x, fy - 24);
+    ctx.restore();
     return;
   }
   if (st.pose === "walk") {

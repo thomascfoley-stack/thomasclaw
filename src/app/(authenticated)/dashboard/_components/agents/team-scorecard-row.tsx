@@ -51,7 +51,7 @@ export function TeamScorecardRow({ agent, weekKeys, onOpen }: TeamScorecardRowPr
             </span>
           </span>
           <span
-            className="bg-primary/15 block h-2 overflow-hidden rounded-full"
+            className="bg-accent block h-2 overflow-hidden rounded-full"
             role="meter"
             aria-label={`${agent.title}'s score`}
             aria-valuemin={0}

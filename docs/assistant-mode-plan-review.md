@@ -1350,7 +1350,7 @@ Covers: from F-P2C-3
 - Plan location: C11 (8549), C12 (8550), "What the user brings" (8678), WP43, owner questions (9057).
 - What I checked: https://developers.facebook.com/terms/ (last updated 2026-02-03): §6.a.iv "You must protect and not transfer, share, or solicit Meta user IDs, access tokens, or app secrets", except "with a Service Provider who helps you build, run, or operate your App"; §5.a.i the Service Provider "first agrees in writing" to process Platform Data "solely for you and at your direction"; §5.a.iv Meta may demand "a list of your Service Providers" and "proof of written agreements". `grep -i "service provider"` on the plan: no hit.
 - Reasoning: on the hosted cloud the operator holds each user's app secret and token; without the written terms a Meta review of the user's app can restrict it. Self-hosters are their own operator.
-- Fix to apply: C12's acknowledgement adds "On the hosted cloud, HydraBot acts as your Service Provider under Meta's Platform Terms §5.a and uses your WhatsApp app only at your direction"; 11.5.7 adds "self-hosted instances need nothing"; 9057 adds the owner question below.
+- Fix to apply: C12's acknowledgement adds "On the hosted cloud, HydraSpace acts as your Service Provider under Meta's Platform Terms §5.a and uses your WhatsApp app only at your direction"; 11.5.7 adds "self-hosted instances need nothing"; 9057 adds the owner question below.
 
 
 #### JC-15: Account deletion leaves the user's email in nine Radar columns and in the shared Radar mirror

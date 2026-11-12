@@ -140,7 +140,7 @@ export function SettingsPageClient() {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-8">
       <div className="space-y-1">
-        <h1 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight md:text-3xl">
           Settings
         </h1>
         <p className="text-muted-foreground text-sm">
