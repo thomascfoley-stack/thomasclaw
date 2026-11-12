@@ -82,7 +82,7 @@ export function DeviceApproval({ initialCode }: { initialCode: string }) {
           </CardTitle>
           <CardDescription>
             {outcome === "approved"
-              ? "Go back to the HydraBot app; it finishes on its own in a few seconds."
+              ? "Go back to the HydraSpace app; it finishes on its own in a few seconds."
               : "The app was not signed in. You can close this page."}
           </CardDescription>
         </CardHeader>
@@ -95,7 +95,7 @@ export function DeviceApproval({ initialCode }: { initialCode: string }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Smartphone aria-hidden="true" className="size-5" />
-          Sign in the HydraBot app
+          Sign in the HydraSpace app
         </CardTitle>
         <CardDescription>
           Approve only if you just started sign-in on your own phone and the
@@ -124,7 +124,7 @@ export function DeviceApproval({ initialCode }: { initialCode: string }) {
                       autoComplete="off"
                       autoCapitalize="characters"
                       spellCheck={false}
-                      className="min-h-11 font-mono text-lg tracking-widest"
+                      className="min-h-11 font-mono text-lg"
                       {...field}
                     />
                   </FormControl>

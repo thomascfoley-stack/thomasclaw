@@ -1,8 +1,15 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+  type ReactNode,
+} from "react";
 import {
   ArrowUp,
+  MessageSquareReply,
   Square,
   Paperclip,
   X,
@@ -47,6 +54,13 @@ interface ChatInputProps {
   onSteer?: (text: string) => Promise<boolean>;
   // Text to place in the composer (a starter prompt); a new nonce applies it.
   prefill?: { text: string; nonce: number };
+  // A thread's composer: no model, personality or memory row under it.
+  compact?: boolean;
+  // Sends what is typed as the first message of a new thread instead.
+  // Resolves false when the thread couldn't be opened; the text then stays.
+  onStartThread?: (text: string) => Promise<boolean>;
+  // Shown at the end of the context row (the chat's threads menu).
+  contextSlot?: ReactNode;
   // Voice mode: speak assistant replies aloud (Smallest.ai TTS).
   voiceEnabled: boolean;
   voiceSpeaking: boolean;
@@ -152,6 +166,9 @@ export function ChatInput({
   onStartConversation,
   onStopConversation,
   onToggleMute,
+  compact = false,
+  onStartThread,
+  contextSlot,
 }: ChatInputProps) {
   const [input, setInput] = useState(() => loadDraft(conversationId));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -482,7 +499,7 @@ export function ChatInput({
         {conversationActive && conversationPhase !== "off" && (
           <div
             className={cn(
-              "mb-2 flex items-center justify-between gap-2 rounded-2xl border px-3 py-2",
+              "mb-2 flex items-center justify-between gap-2 rounded-lg border px-3 py-2",
               conversationMuted
                 ? "border-border bg-muted/40"
                 : "border-primary/30 bg-primary/10",
@@ -586,8 +603,8 @@ export function ChatInput({
 
         <div
           className={cn(
-            "border-border bg-card duration-base ease-out-quad relative rounded-3xl border shadow-sm transition-[border-color,box-shadow]",
-            "focus-within:border-primary/50 focus-within:shadow-[0_0_0_4px_color-mix(in_oklch,var(--primary)_14%,transparent),0_8px_30px_-12px_color-mix(in_oklch,var(--primary)_45%,transparent)]",
+            "border-border bg-card duration-fast ease-out-quad relative rounded-xl border transition-colors",
+            "focus-within:border-foreground/25",
             dragOver && "border-primary/60 bg-accent/40",
           )}
         >
@@ -641,7 +658,7 @@ export function ChatInput({
                 size="icon"
                 className={cn(
                   "shrink-0 rounded-xl",
-                  isListening && "bg-primary/15 text-primary",
+                  isListening && "bg-accent text-foreground",
                 )}
                 onClick={toggleDictation}
                 disabled={isStreaming || conversationActive}
@@ -660,7 +677,7 @@ export function ChatInput({
               size="icon"
               className={cn(
                 "shrink-0 rounded-xl",
-                voiceEnabled && "bg-primary/15 text-primary",
+                voiceEnabled && "bg-accent text-foreground",
               )}
               onClick={onToggleVoice}
               aria-label={
@@ -688,7 +705,7 @@ export function ChatInput({
                 size="icon"
                 className={cn(
                   "shrink-0 rounded-xl",
-                  conversationActive && "bg-primary/15 text-primary",
+                  conversationActive && "bg-accent text-foreground",
                 )}
                 onClick={
                   conversationActive ? onStopConversation : onStartConversation
@@ -708,12 +725,31 @@ export function ChatInput({
               </Button>
             )}
             <div className="min-w-0 flex-1" />
+            {onStartThread && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="shrink-0 rounded-xl"
+                aria-label="Send in a new thread"
+                title="Send in a new thread"
+                disabled={!input.trim() || isTooLong || attachments.length > 0}
+                onClick={() => {
+                  const text = input.trim();
+                  void onStartThread(text).then((opened) => {
+                    if (opened) setInput((current) => (current.trim() === text ? "" : current));
+                  });
+                }}
+              >
+                <MessageSquareReply className="size-4" />
+              </Button>
+            )}
             {isStreaming ? (
               <Button
                 variant="default"
                 size="icon"
                 aria-label="Stop response"
-                className="size-10 shrink-0 rounded-full md:size-9"
+                className="size-10 shrink-0 rounded-lg md:size-8"
                 onClick={handleStop}
               >
                 <Square className="size-4 fill-current" />
@@ -724,7 +760,7 @@ export function ChatInput({
                 size="icon"
                 aria-label="Send message"
                 className={cn(
-                  "size-10 shrink-0 rounded-full shadow-md md:size-9",
+                  "size-10 shrink-0 rounded-lg md:size-8",
                   !canSend && "opacity-50",
                 )}
                 onClick={handleSubmit}
@@ -736,11 +772,17 @@ export function ChatInput({
           </div>
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-3">
+        <div
+          className={cn(
+            "mt-1.5 flex items-center justify-between gap-3",
+            compact && "hidden",
+          )}
+        >
           <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
             <ModelPicker />
             <PersonalityControl compact conversationId={conversationId} />
             <MemoryBucketControl compact conversationId={conversationId} />
+            {contextSlot}
           </div>
           <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
             {isStreaming

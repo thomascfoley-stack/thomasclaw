@@ -1,6 +1,6 @@
-# HydraBot at HydraDB: setup
+# HydraSpace at HydraDB: setup
 
-HydraBot is HydraDB's internal assistant and company brain. Everyone gets their own assistant on their own accounts, and everyone can add to a shared company brain that every employee's agent reads.
+HydraSpace is HydraDB's internal assistant and company brain. Everyone gets their own assistant on their own accounts, and everyone can add to a shared company brain that every employee's agent reads.
 
 ## For the owner (once)
 

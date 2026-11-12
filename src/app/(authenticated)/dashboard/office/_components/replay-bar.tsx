@@ -26,7 +26,7 @@ export function ReplayBar({
   const line = Math.min(view.index + 1, view.total);
   return (
     <div
-      className="bg-muted/60 flex items-center gap-3 border-b px-3 py-2 text-xs"
+      className="bg-card/95 pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-xl border px-3 py-2 text-xs shadow-lg backdrop-blur"
       role="status"
       aria-live="off"
     >

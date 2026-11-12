@@ -121,7 +121,7 @@ export function protectedResourceMetadata(
     authorization_servers: [trimTrailingSlash(origin)],
     scopes_supported: [...MCP_SCOPES],
     bearer_methods_supported: ["header"],
-    resource_name: "HydraBot memory",
+    resource_name: "HydraSpace memory",
   };
 }
 

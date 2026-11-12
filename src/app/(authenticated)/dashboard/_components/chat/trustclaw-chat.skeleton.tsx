@@ -6,7 +6,7 @@ export function TrustClawChatSkeleton() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex-1 space-y-6 p-4">
           <div className="flex flex-col items-end">
-            <Skeleton className="h-12 w-48 rounded-2xl" />
+            <Skeleton className="h-12 w-48 rounded-lg" />
           </div>
 
           <div className="space-y-2">

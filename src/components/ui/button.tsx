@@ -5,19 +5,20 @@ import { Slot } from "radix-ui"
 import { cn } from "~/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all duration-fast ease-out-quad disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-[13px] font-medium transition-[color,background-color,border-color,box-shadow,opacity] duration-fast ease-out-quad active:opacity-80 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        // Text color comes from .bg-accent-gradient itself (always near-white;
-        // dark-mode --primary-foreground is dark ink and would fail AA here).
-        brand:
-          "bg-accent-gradient rounded-lg border-0 shadow-sm duration-base hover:-translate-y-px hover:shadow-md active:translate-y-0 active:shadow-sm active:brightness-95 disabled:hover:translate-y-0 disabled:hover:shadow-sm",
+        // The standard action is neutral: ink on the page colour. Orange is
+        // kept for `brand`, the one call to action a screen may have.
+        default: "bg-foreground text-background hover:bg-foreground/90",
+        // The one filled call to action on a screen; .bg-accent-gradient is
+        // a flat accent fill that carries its own text colour.
+        brand: "bg-accent-gradient border-0 hover:opacity-90",
         destructive:
           "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
         outline:
-          "border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50",
+          "border bg-transparent hover:bg-accent hover:text-accent-foreground dark:border-input",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:
@@ -29,14 +30,14 @@ const buttonVariants = cva(
       // deliberate dense-context escape hatches and keep their size.
       size: {
         default:
-          "h-9 px-4 py-2 has-[>svg]:px-3 [@media(pointer:coarse)]:min-h-11",
+          "h-8 px-3 has-[>svg]:px-2.5 [@media(pointer:coarse)]:min-h-11",
         xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5 [@media(pointer:coarse)]:min-h-11",
-        lg: "h-10 rounded-md px-6 has-[>svg]:px-4 [@media(pointer:coarse)]:min-h-11",
-        icon: "size-9 [@media(pointer:coarse)]:size-11",
+        sm: "h-7 rounded-md gap-1.5 px-2.5 text-xs has-[>svg]:px-2 [@media(pointer:coarse)]:min-h-11",
+        lg: "h-9 rounded-md px-4 has-[>svg]:px-3 [@media(pointer:coarse)]:min-h-11",
+        icon: "size-8 [@media(pointer:coarse)]:size-11",
         "icon-xs": "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-8 [@media(pointer:coarse)]:size-11",
-        "icon-lg": "size-10 [@media(pointer:coarse)]:size-11",
+        "icon-sm": "size-7 [@media(pointer:coarse)]:size-11",
+        "icon-lg": "size-9 [@media(pointer:coarse)]:size-11",
       },
     },
     defaultVariants: {

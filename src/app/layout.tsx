@@ -1,29 +1,24 @@
 import "~/styles/globals.css";
 
 import { type Metadata, type Viewport } from "next";
-import { Bricolage_Grotesque, IBM_Plex_Mono, Inter } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "~/components/ui/sonner";
 import { TRPCReactProvider } from "~/clients/trpc";
 import { ThemeProvider } from "~/components/core/theme-provider";
 
-const primary = Inter({
+const primary = Geist({
   subsets: ["latin"],
-  variable: "--font-sans",
+  variable: "--font-geist",
   display: "swap",
 });
-const code = IBM_Plex_Mono({
+const code = Geist_Mono({
   subsets: ["latin"],
-  variable: "--font-ibm-plex-mono",
-  weight: ["400", "500", "600", "700"],
-});
-const heading = Bricolage_Grotesque({
-  subsets: ["latin"],
-  variable: "--font-heading",
+  variable: "--font-geist-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "HydraBot",
+  title: "HydraSpace",
   description:
     "Your always-on AI agent that reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools - all from one chat.",
   // Neutral default favicon for the shared app. The per-prospect demo landings
@@ -51,7 +46,7 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${primary.variable} ${code.variable} ${heading.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${primary.variable} ${code.variable}`} suppressHydrationWarning>
       <body className="bg-background min-h-screen font-sans antialiased">
         <ThemeProvider>
           <TRPCReactProvider>

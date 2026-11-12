@@ -124,7 +124,7 @@ export function ToolkitCard({ toolkit }: ToolkitCardProps) {
             ) : (
               <Button
                 size="sm"
-                className="h-7 px-2.5 text-xs transition-all duration-base ease-out-quad group-hover:-translate-y-px group-hover:shadow-md active:translate-y-0 active:brightness-95"
+                className="h-7 px-2.5 text-xs transition-colors duration-fast ease-out-quad"
                 onClick={(e) => {
                   e.stopPropagation();
                   void connect();

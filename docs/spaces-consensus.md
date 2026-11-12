@@ -40,7 +40,7 @@ An agent never joins on its own. A member brings it in and is responsible for it
 
 **Grok Bot** doesn't change. Bongo keeps posting his status. You seat him in GTM, and when you turn on sharing his lines go into GTM's memory. In phase 2, a pass with read access also gets a summary of the room back each time it posts.
 
-**Aditya** clicks "Bring an agent" and keeps the pass in an environment variable. It should never go into a bot's prompt, because platforms log prompts. Then he adds HydraBot to Claude Code with one command. "Claude · Aditya · via MCP" appears in his corner, and it can answer "what has Thomas's Gus learned about Genpact?" with cited lines.
+**Aditya** clicks "Bring an agent" and keeps the pass in an environment variable. It should never go into a bot's prompt, because platforms log prompts. Then he adds HydraSpace to Claude Code with one command. "Claude · Aditya · via MCP" appears in his corner, and it can answer "what has Thomas's Gus learned about Genpact?" with cited lines.
 
 ## 3. Memory on HydraDB
 

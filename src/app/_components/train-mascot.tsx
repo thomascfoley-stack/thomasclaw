@@ -18,7 +18,7 @@ export function TrainMascot({
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       role="img"
-      aria-label="HydraBot train mascot"
+      aria-label="HydraSpace train mascot"
     >
       {/* steam puffs */}
       <g className="origin-center">
@@ -27,21 +27,18 @@ export function TrainMascot({
           cy="26"
           r="9"
           fill="#e8edf5" stroke="#cbd5e1" strokeWidth="1.5"
-          className="animate-[float_4s_ease-in-out_infinite]"
         />
         <circle
           cx="118"
           cy="16"
           r="6"
           fill="#e8edf5" stroke="#cbd5e1" strokeWidth="1.5"
-          className="animate-[float_3.4s_ease-in-out_infinite]"
         />
         <circle
           cx="84"
           cy="14"
           r="5"
           fill="#e8edf5" stroke="#cbd5e1" strokeWidth="1.5"
-          className="animate-[float_3.8s_ease-in-out_infinite]"
         />
       </g>
 

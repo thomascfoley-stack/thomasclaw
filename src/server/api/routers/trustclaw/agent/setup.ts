@@ -53,6 +53,7 @@ import {
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import { resolveChatAgent } from "./chat-agent";
+import { messagePreview } from "../message-preview";
 import {
   steerPrompt,
   takePendingSteers,
@@ -269,6 +270,8 @@ export async function prepareAgentRun(
     isAgent: true,
     agentRole: true,
     agentInstructions: true,
+    threadParentId: true,
+    threadRootMessageId: true,
     compactionCount: true,
     memoryFlushCount: true,
     lastCompactionSummary: true,
@@ -344,6 +347,41 @@ export async function prepareAgentRun(
     }
   }
   const conversationId = conversation.id;
+
+  // A thread is a side chat off another chat. It keeps its own history and
+  // borrows its parent's identity: an agent's thread still speaks as that
+  // agent, with its standing instructions, and its flags land on the agent.
+  const threadParent = conversation.threadParentId
+    ? await db.conversation.findFirst({
+        where: {
+          id: conversation.threadParentId,
+          instanceId,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          title: true,
+          isAgent: true,
+          agentRole: true,
+          agentInstructions: true,
+        },
+      })
+    : null;
+  const threadRoot =
+    threadParent && conversation.threadRootMessageId
+      ? await db.message.findFirst({
+          where: {
+            id: conversation.threadRootMessageId,
+            conversationId: threadParent.id,
+          },
+          select: { role: true, content: true },
+        })
+      : null;
+  const agentOwner = conversation.isAgent
+    ? conversation
+    : threadParent?.isAgent
+      ? threadParent
+      : null;
 
   // A group chat names its members so the prompt can tell it who to ask.
   const groupMembers =
@@ -482,11 +520,18 @@ export async function prepareAgentRun(
       handoffFrom: handoff?.from ?? null,
       sharedRecall,
       canDelegate,
-      agent: conversation.isAgent
+      agent: agentOwner
         ? {
-            name: conversation.title,
-            role: conversation.agentRole,
-            instructions: conversation.agentInstructions,
+            name: agentOwner.title,
+            role: agentOwner.agentRole,
+            instructions: agentOwner.agentInstructions,
+          }
+        : null,
+      thread: threadParent
+        ? {
+            parentName: threadParent.title,
+            rootFrom: threadRoot?.role === "user" ? "user" : "assistant",
+            rootText: threadRoot ? messagePreview(threadRoot.content, 4000) : "",
           }
         : null,
       canAskAgents: !consult && !incognito,
@@ -703,9 +748,7 @@ export async function prepareAgentRun(
         },
     delegate: canDelegate,
     agentThread:
-      conversation.isAgent && !consult
-        ? { conversationId: conversation.id }
-        : null,
+      agentOwner && !consult ? { conversationId: agentOwner.id } : null,
     activeBucket,
     incognito,
     memory: !memoryOptedOut,

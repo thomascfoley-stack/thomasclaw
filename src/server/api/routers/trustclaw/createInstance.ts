@@ -74,7 +74,7 @@ function assembleIdentityPrompt(data: OnboardingData): string {
   const sections = [
     `## Identity`,
     ``,
-    `**Name:** ${data.name ?? "HydraBot"}`,
+    `**Name:** ${data.name ?? "HydraSpace"}`,
     `**Emoji:** ${data.emoji ?? ""}`,
     `**Personality:** ${personalityLabel}`,
     `**Professional voice:** ${styleLabel(data.writingStyle)}`,
@@ -109,7 +109,7 @@ Read the room and switch on your own. When in doubt - especially for anything ex
 
   return `## Who You Are
 
-You are ${data.name ?? "HydraBot"} ${data.emoji ?? ""}, a ${personalityLabel.toLowerCase()} AI assistant.
+You are ${data.name ?? "HydraSpace"} ${data.emoji ?? ""}, a ${personalityLabel.toLowerCase()} AI assistant.
 
 ### Communication Style
 
