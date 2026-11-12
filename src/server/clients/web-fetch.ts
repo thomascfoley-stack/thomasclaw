@@ -21,7 +21,7 @@ const FETCH_TOTAL_MS = 25_000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 // Plenty for a long article; keeps one page from dominating the index.
 const MAX_TEXT_CHARS = 300_000;
-const USER_AGENT = "TrustClawBot/1.0 (knowledge ingestion)";
+const USER_AGENT = "HydraSpace/1.0 (knowledge ingestion)";
 
 export class WebFetchError extends Error {}
 

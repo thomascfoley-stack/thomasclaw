@@ -30,6 +30,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "lint": "next lint",
+    "office:art": "tsx office-art/scripts/build.ts",
     "lint:fix": "next lint --fix",
     "auth:generate": "npx @better-auth/cli generate",
     "cli:deploy": "cd cli && pnpm install --silent && pnpm exec tsx src/bin.ts deploy",

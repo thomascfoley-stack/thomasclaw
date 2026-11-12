@@ -1,23 +1,13 @@
 import { roomTheme } from "./office-model";
-import { CELL_FENCE, CELL_FLOOR, CELL_WALL, TILE } from "./world-cells";
-import { decorate } from "./world-decor";
-import { GROUNDS, withGrounds } from "./world-grounds";
 
 // The office as a top-down tile map, Gather style: a lobby, one carpeted
 // room per team, and the kitchen, lounge, bathroom and nap room, packed
 // into rows of a wide building with a hallway down the left and corridors
-// between the rows, and a backyard with a tennis court below, all of it set
-// in grounds with trees and a path around it. The width is chosen so the
-// whole office fits the frame it is shown in. Built from the team list
+// between the rows, and a backyard with a tennis court below. The width is
+// chosen so the whole office fits a wide frame. Built from the team list
 // alone, so it only changes when a team or a bot comes or goes.
 
-export {
-  CELL_FENCE,
-  CELL_FLOOR,
-  CELL_OUT,
-  CELL_WALL,
-  TILE,
-} from "./world-cells";
+export const TILE = 16;
 
 export type Pt = { x: number; y: number };
 export type Dir = "down" | "up" | "left" | "right";
@@ -30,8 +20,7 @@ export type FloorStyle =
   | "bath"
   | "nap"
   | "grass"
-  | "court"
-  | "path";
+  | "court";
 export type RoomKind =
   | "team"
   | "hall"
@@ -82,25 +71,10 @@ export type FurnitureKind =
   | "butts"
   | "cabinet"
   | "rack"
-  | "bush"
-  | "rock"
-  | "lamp"
-  | "painting"
-  | "board"
-  | "clock"
-  | "armchair"
-  | "sidetable"
-  | "shelf"
-  | "printer"
-  | "vending"
-  | "microwave"
-  | "bin"
-  | "lamppost"
-  | "pond"
-  | "picnic"
-  | "planter"
-  | "runner"
-  | "gametable";
+  // Any sprite from the atlas, named in `sprite`.
+  | "prop"
+  // Water in the backyard, with ducks on it.
+  | "pond";
 
 export type Furniture = {
   kind: FurnitureKind;
@@ -110,8 +84,11 @@ export type Furniture = {
   h: number;
   solid: boolean;
   accent?: string;
-  // Which of a kind's looks to draw (a painting's picture, a chair's side).
-  variant?: number;
+  // For a prop: the atlas sprite, its colour variant, and the animation it
+  // plays (frames `<anim>-0`, `<anim>-1`, ...).
+  sprite?: string;
+  variant?: string;
+  anim?: string;
 };
 
 export type SpotPose = "sit" | "stand" | "sleep" | "tennis" | "smoke";
@@ -147,11 +124,13 @@ export type TeamGroup = {
   members: Member[];
 };
 
+export const CELL_WALL = 1;
+export const CELL_FLOOR = 2;
+export const CELL_FENCE = 3;
+
 export type World = {
   cols: number;
   rows: number;
-  // The building itself, without the yard and the grounds around it.
-  building: { x: number; y: number; w: number; h: number };
   cell: Uint8Array;
   floor: (FloorStyle | null)[];
   roomOf: Int16Array;
@@ -176,11 +155,17 @@ export type World = {
 const HALL_W = 2;
 const ROOM_X0 = HALL_W + 2;
 const CORRIDOR_H = 2;
+// The wall behind every room is three tiles deep: its top, then a face two
+// tiles tall, the way the art draws a back wall.
+export const WALL_BACK = 3;
 const SHARED_H = 6;
 const YARD_H = 9;
 const PER_ROW = 4;
 const PITCH = 4;
-const FIXTURE_PITCH = 3;
+// Cabinets and racks stand four tiles apart and three rows apart, so each
+// one has room for its name underneath.
+const FIXTURE_PITCH = 4;
+const FIXTURE_ROW = 3;
 const MAX_STRETCH = 6;
 const STRETCHY = new Set<RoomKind>(["nap", "lounge", "kitchen"]);
 const MAX_BEDS = 8;
@@ -276,7 +261,7 @@ function teamPlan(g: TeamGroup): Plan {
     kind: "team",
     name: g.team,
     w,
-    h: Math.max(4, fr * 2 + r * 3 + 2),
+    h: Math.max(4, fr * FIXTURE_ROW + r * 3 + 2),
     group: g,
     c,
     fc,
@@ -413,32 +398,29 @@ function pack(plans: Plan[], cols: number): Packed {
   return { cols, rows: placedRows, waste };
 }
 
-function choosePacking(plans: Plan[], targetAspect: number): Packed {
+function choosePacking(plans: Plan[]): Packed {
   const widest = Math.max(...plans.map((p) => p.w));
   const minCols = Math.max(40, widest + ROOM_X0 + 1);
   let best: { packed: Packed; score: number } | null = null;
   for (let cols = minCols; cols <= 112; cols += 4) {
     const packed = pack(plans, cols);
     const rowsTall =
-      2 +
-      packed.rows.reduce((n, r) => n + (r[0]?.h ?? 0) + 1 + CORRIDOR_H + 1, 0) +
+      WALL_BACK +
+      1 +
+      packed.rows.reduce(
+        (n, r) => n + (r[0]?.h ?? 0) + 1 + CORRIDOR_H + WALL_BACK,
+        0,
+      ) +
       YARD_H;
-    const aspect =
-      (cols + GROUNDS.left + GROUNDS.right) /
-      (rowsTall + GROUNDS.top + GROUNDS.bottom);
+    const aspect = cols / rowsTall;
     const score =
-      Math.abs(aspect - targetAspect) + (6 * packed.waste) / (cols * rowsTall);
+      Math.abs(aspect - TARGET_ASPECT) + (6 * packed.waste) / (cols * rowsTall);
     if (!best || score < best.score) best = { packed, score };
   }
   return best!.packed;
 }
 
-// `aspect` is the shape of the frame the map is shown in (width over
-// height): the rooms are packed into the building closest to it.
-export function buildWorld(
-  groups: TeamGroup[],
-  aspect: number = TARGET_ASPECT,
-): World {
+export function buildWorld(groups: TeamGroup[]): World {
   const agents = groups.reduce(
     (n, g) => n + g.members.filter((m) => m.kind === "desk").length,
     0,
@@ -452,16 +434,16 @@ export function buildWorld(
     shared("nap", "Nap room", wantBeds * 2 + 1),
     shared("bath", "Bathroom", 6),
   ];
-  const packed = choosePacking(plans, aspect);
+  const packed = choosePacking(plans);
   const cols = packed.cols;
 
-  let y = 1;
+  let y = WALL_BACK;
   const corridors: number[] = [];
   for (const row of packed.rows) {
     for (const p of row) p.y = y;
     const h = row[0]?.h ?? 0;
     corridors.push(y + h + 1);
-    y += h + 1 + CORRIDOR_H + 1;
+    y += h + 1 + CORRIDOR_H + WALL_BACK;
   }
   const buildingBottom = y - 1;
   const yardTop = buildingBottom + 1;
@@ -511,15 +493,20 @@ export function buildWorld(
     }
     return index;
   };
-  const doors: Pt[] = [];
   const door = (cx: number, cy: number, style: FloorStyle, width = 2) => {
     for (let i = 0; i < width; i++) {
       cell[at(cx + i, cy)] = CELL_FLOOR;
       floor[at(cx + i, cy)] = style;
-      doors.push({ x: cx + i, y: cy });
     }
   };
   const put = (f: Furniture) => furniture.push(f);
+  const prop = (
+    sprite: string,
+    x: number,
+    yy: number,
+    w = 1,
+    more: Partial<Furniture> = {},
+  ) => put({ kind: "prop", sprite, x, y: yy, w, h: 1, solid: true, ...more });
 
   const lastCorridor = corridors[corridors.length - 1] ?? 1;
   addRoom({
@@ -527,19 +514,19 @@ export function buildWorld(
     name: "Hallway",
     subtitle: null,
     x: 1,
-    y: 1,
+    y: WALL_BACK,
     w: HALL_W,
-    h: lastCorridor + CORRIDOR_H - 1,
+    h: lastCorridor + CORRIDOR_H - WALL_BACK,
     floor: "hall",
     accent: "#9aa7c7",
   });
   const corridorRows = new Set(
     corridors.flatMap((cy) => [cy - 1, cy, cy + 1, cy + 2]),
   );
-  for (let cy = 2; cy < lastCorridor; cy += 4) {
+  for (let cy = WALL_BACK + 1; cy < lastCorridor; cy += 4) {
     if (corridorRows.has(cy)) continue;
     put({
-      kind: cy % 8 === 2 ? "plant" : "cooler",
+      kind: (cy - WALL_BACK) % 8 === 1 ? "plant" : "cooler",
       x: 1,
       y: cy,
       w: 1,
@@ -616,7 +603,7 @@ export function buildWorld(
               dy + 1,
               "up",
               "sit",
-              { x: (dx + 1) * TILE, y: (dy + 1) * TILE + 12 },
+              { x: (dx + 1) * TILE + 8, y: (dy + 1) * TILE + 12 },
               "#4a3f63",
             ),
             stand: { x: dx + 1, y: dy + 1 },
@@ -630,10 +617,11 @@ export function buildWorld(
           placeFixture(
             m,
             p.x + 1 + fixtureOffset + (i % fixtureCols) * FIXTURE_PITCH,
-            p.y + Math.floor(i / fixtureCols) * 2,
+            p.y + Math.floor(i / fixtureCols) * FIXTURE_ROW,
           );
         });
-        const deskTop = p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * 2;
+        const deskTop =
+          p.y + 1 + Math.ceil(fixtures.length / fixtureCols) * FIXTURE_ROW;
         if (plan.bayRows) {
           const rowW = Math.max(...plan.bayRows.map(bayRowWidth));
           const offset = Math.floor((p.w - (rowW + 3)) / 2);
@@ -667,6 +655,17 @@ export function buildWorld(
           h: 1,
           solid: true,
         });
+        // A lamp and a bookshelf in the corners by the door wall, where
+        // nobody sits or walks through.
+        const bottomRow = p.y + p.h - 1;
+        const free = (cx: number) =>
+          !furniture.some(
+            (f) => f.solid && f.y === bottomRow && cx >= f.x && cx < f.x + f.w,
+          );
+        if (p.h >= 5 && free(p.x)) prop("floor-lamp", p.x, bottomRow);
+        if (p.h >= 5 && free(p.x + p.w - 1)) {
+          prop("plant-tall", p.x + p.w - 1, bottomRow, 1, { variant: "teal" });
+        }
         continue;
       }
 
@@ -709,6 +708,11 @@ export function buildWorld(
         place("plant", room.x + room.w - 1, room.y);
         place("cooler", room.x + room.w - 1, room.y + 2);
         place("mat", midX - 1, bottom, 2, 1, false);
+        if (room.h >= 6) {
+          prop("lobby-couch", room.x, bottom - 2, 3, { variant: "sage" });
+          prop("lobby-coat-rack", room.x + room.w - 1, bottom - 1);
+          prop("floor-lamp", room.x, bottom);
+        }
         place("window", room.x + 2, room.y - 1, 2, 1, false);
         spawn = spot("spawn", midX, bottom - 1, "up", "stand");
       } else if (plan.kind === "kitchen") {
@@ -720,6 +724,15 @@ export function buildWorld(
         place("stool", room.x + 2, room.y + 2, 1, 1, false);
         place("stool", room.x + 5, room.y + 3, 1, 1, false);
         place("plant", room.x, bottom);
+        prop("kitchen-kettle", room.x + 2, room.y, 1, { solid: false });
+        prop("kitchen-pendant", room.x + 3, room.y + 2, 1, { solid: false });
+        prop("kitchen-pendant", room.x + 4, room.y + 2, 1, {
+          solid: false,
+          variant: "teal",
+        });
+        prop("kitchen-cooler", room.x + room.w - 1, bottom, 1, {
+          anim: "bubble",
+        });
         for (let i = 0; i < 3; i++) {
           spots.coffee.push(
             spot(`coffee:${i}`, room.x + i, room.y + 1, "up", "stand"),
@@ -735,6 +748,18 @@ export function buildWorld(
         place("bookshelf", room.x + 1, room.y, 2);
         place("plant", room.x + room.w - 1, room.y);
         place("rug", room.x + 2, room.y + 2, 7, room.h - 3, false);
+        prop("break-arcade", room.x, room.y, 1, { anim: "idle" });
+        if (room.w >= 11) prop("break-vending", room.x + room.w - 3, room.y, 2);
+        if (room.w >= 17) {
+          prop("lobby-aquarium", room.x + 8, room.y, 4, { anim: "swim" });
+        }
+        prop("break-beanbag", room.x + room.w - 1, room.y + 2, 1, {
+          variant: "teal",
+        });
+        prop("break-beanbag", room.x + room.w - 1, room.y + 3, 1, {
+          variant: "rust",
+        });
+        prop("floor-lamp", room.x, bottom);
         for (const cx of [room.x + 2, room.x + 6]) {
           place("couch", cx, bottom - 1, 3, 1, false);
           for (let i = 0; i < 3; i++) {
@@ -761,6 +786,7 @@ export function buildWorld(
         }
         place("sink", room.x + room.w - 1, room.y + 3);
         place("sink", room.x + room.w - 1, room.y + 4);
+        prop("plant-fern", room.x, room.y + room.h - 1, 1, { variant: "teal" });
         spots.bath.push(
           spot("bath:sink", room.x + room.w - 2, room.y + 3, "right", "stand"),
         );
@@ -779,6 +805,8 @@ export function buildWorld(
           );
         }
         place("rug", room.x + 1, room.y + 3, room.w - 2, room.h - 4, false);
+        prop("floor-lamp", room.x, bottom);
+        prop("plant-fern", room.x + room.w - 1, bottom);
       }
     }
   }
@@ -795,7 +823,9 @@ export function buildWorld(
     floor: "grass",
     accent: "#7ed348",
   });
-  door(Math.floor(cols / 2) - 1, buildingBottom, "hall");
+  for (let i = 0; i < WALL_BACK; i++) {
+    door(Math.floor(cols / 2) - 1, buildingBottom - i, "hall");
+  }
   put({ kind: "tree", x: 2, y: yardTop + 1, w: 2, h: 2, solid: true });
   put({ kind: "bench", x: 6, y: yardTop + 3, w: 2, h: 1, solid: false });
   spots.bench.push(
@@ -860,7 +890,7 @@ export function buildWorld(
     [12, 1],
     [14, 6],
     [17, 2],
-    [court.x - 4, 5],
+    [court.x - 4, 4],
   ];
   for (const [fx, fy] of flowerAt) {
     if (fx > 10 && fx < court.x - 1) {
@@ -883,6 +913,20 @@ export function buildWorld(
       h: 2,
       solid: true,
     });
+  }
+  // A pond with ducks between the bench and the court, where there is room.
+  if (court.x >= 34) {
+    put({ kind: "pond", x: 19, y: yardTop + 4, w: 6, h: 3, solid: true });
+    prop("park-reeds", 18, yardTop + 5, 1, { anim: "sway", solid: false });
+    prop("park-rock", 25, yardTop + 6, 1);
+    prop("park-picnic-table", 27, yardTop + 5, 2);
+  }
+  prop("street-lamp", 9, yardTop + 3);
+  prop("street-lamp", court.x - 2, yardTop + 3);
+  prop("park-bush-large", 13, yardTop + 7, 2);
+  if (court.x > 30) {
+    prop("park-pine", court.x - 4, yardTop + 1, 2);
+    prop("park-bush", court.x - 9, yardTop + 7, 1, { variant: "flower" });
   }
   for (let cy = court.y; cy < court.y + court.h; cy++) {
     for (let cx = court.x; cx < court.x + court.w; cx++) {
@@ -908,6 +952,27 @@ export function buildWorld(
     spot("stroll:yard:b", 17, yardTop + 7, "left", "stand"),
   );
 
+  // Planters and benches along the corridors' north wall, clear of every
+  // door and of the spots where bots stretch their legs.
+  const strolls = new Set(spots.stroll.map((sp) => at(sp.tile.x, sp.tile.y)));
+  for (const cy of corridors) {
+    let n = 0;
+    for (let cx = ROOM_X0 + 3; cx < cols - 4; cx += 7) {
+      const clear = [cx - 1, cx, cx + 1, cx + 2].every(
+        (x) =>
+          cell[at(x, cy - 1)] === CELL_WALL &&
+          cell[at(x, cy + CORRIDOR_H)] === CELL_WALL &&
+          !strolls.has(at(x, cy)) &&
+          !strolls.has(at(x, cy + 1)),
+      );
+      if (!clear) continue;
+      if (n % 3 === 1) prop("owner-bench", cx, cy, 2);
+      else if (n % 3 === 0) prop("street-planter", cx, cy);
+      else prop("plant-tall", cx, cy);
+      n += 1;
+    }
+  }
+
   const walk = new Uint8Array(size);
   for (let i = 0; i < size; i++) walk[i] = cell[i] === CELL_FLOOR ? 1 : 0;
   for (const f of furniture) {
@@ -917,10 +982,9 @@ export function buildWorld(
     }
   }
 
-  const world: World = {
+  return {
     cols,
     rows,
-    building: { x: 0, y: 0, w: cols, h: yardTop },
     cell,
     floor,
     roomOf,
@@ -931,8 +995,6 @@ export function buildWorld(
     spots,
     spawn: spawn ?? spot("spawn", ROOM_X0 + 2, 2, "up", "stand"),
   };
-  decorate(world, doors);
-  return withGrounds(world);
 }
 
 export function walkableAt(world: World, x: number, y: number): boolean {

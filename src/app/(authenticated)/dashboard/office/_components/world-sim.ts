@@ -447,7 +447,7 @@ export class WorldSim {
     let bestDist = HIT_RADIUS;
     for (const a of this.actors.values()) {
       if (a.hidden || a.id === PLAYER_ID || a.id === ROOMBA_ID) continue;
-      const cy = a.place === "nap" ? a.y - 12 : a.y - 9;
+      const cy = a.place === "nap" ? a.y - 12 : a.y - 11;
       const d = Math.hypot(a.x - x, cy - y);
       if (d < bestDist) {
         best = a.id;
@@ -456,7 +456,7 @@ export class WorldSim {
     }
     if (best) return best;
     for (const st of this.world.stations.values()) {
-      const top = st.kind === "desk" ? st.y * TILE - 6 : st.y * TILE - 14;
+      const top = st.y * TILE - 14;
       const bottom = st.kind === "desk" ? (st.y + 2) * TILE : (st.y + 1) * TILE;
       if (
         x >= st.x * TILE - 2 &&

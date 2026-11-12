@@ -1,0 +1,77 @@
+# The cabinet a scheduled task lives in: Oddboro's filing-cabinet with a
+# second frame, top drawer open and papers showing, for a task that is
+# running. Adapted for HydraSpace.
+sprite task-cabinet
+size 16 32
+layer object
+footprint 1 1
+origin 0 16
+tag cabinet storage clear-1
+
+frame default
+................
+................
+................
+................
+.kkkkkkkkkkkkkk.
+.kMMMMMMMMMMMMk.
+.kM55555555555k.
+.kM55555555555k.
+.kMmmmmmmmmm55k.
+.kMMMMMMMMMM55k.
+.kMMMMmkkkMM55k.
+.kMMMMMM=MMM55k.
+.kMMMMMMMMMM55k.
+.kM55555555555k.
+.kM55555555555k.
+.kMmmmmmmmmm55k.
+.kMMMMMMMMMM55k.
+.kMMMMmkkkMM55k.
+.kMMMMMM=MMM55k.
+.kMMMMMMMMMM55k.
+.kM55555555555k.
+.kM55555555555k.
+.kMmmmmmmmmm55k.
+.kMMMMMMMMMM55k.
+.kMMMMmkkkMM55k.
+.kMMMMMM=MMM55k.
+.kMMMMMMMMMM55k.
+.kM55555555555k.
+.kM55555555555k.
+.kM55555555555k.
+.kkkkkkkkkkkkkk.
+.kkkkkkkkkkkkkk.
+
+frame open
+................
+................
+................
+................
+.kkkkkkkkkkkkkk.
+.kMMMMMMMMMMMMk.
+.kK==5==5==555k.
+.kK==5==5==555k.
+.kK=P=P=P=P=55k.
+.kK55555555555k.
+.kMmmmmmmmmm55k.
+.kMMMMMMMMMM55k.
+.kMMMMmkkkMM55k.
+.kMMMMMM=MMM55k.
+.kMMMMMMMMMM55k.
+.kMmmmmmmmmm55k.
+.kMMMMMMMMMM55k.
+.kMMMMmkkkMM55k.
+.kMMMMMM=MMM55k.
+.kMMMMMMMMMM55k.
+.kM55555555555k.
+.kM55555555555k.
+.kMmmmmmmmmm55k.
+.kMMMMMMMMMM55k.
+.kMMMMmkkkMM55k.
+.kMMMMMM=MMM55k.
+.kMMMMMMMMMM55k.
+.kM55555555555k.
+.kM55555555555k.
+.kM55555555555k.
+.kkkkkkkkkkkkkk.
+.kkkkkkkkkkkkkk.

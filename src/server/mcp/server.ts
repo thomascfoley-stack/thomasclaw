@@ -8,7 +8,7 @@ import { registerSearchCompanyBrainTool } from "./tools/search-company-brain";
 import { registerSearchKnowledgeTool } from "./tools/search-knowledge";
 import { registerSearchMemoriesTool } from "./tools/search-memories";
 
-export const MCP_SERVER_NAME = "thomasclaw";
+export const MCP_SERVER_NAME = "hydrabot";
 export const MCP_SERVER_VERSION = "1.0.0";
 
 function instructions(principal: McpPrincipal): string {

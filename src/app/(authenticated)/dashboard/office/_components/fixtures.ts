@@ -1,26 +1,34 @@
+import { drawSprite, loadAtlas } from "./atlas";
 import type { OfficeBot } from "./office-model";
 import { penFor, type Pen } from "./world-tiles";
 
-// The office's fixtures: a file cabinet for every scheduled task and a data
-// rack for every Assistant source, lit by the bot's status. Drawn in world
-// pixels (32 wide, 29 tall from the given top-left), by the map and by the
-// detail panel's portrait.
-
-export const FIXTURE_W = 32;
-export const FIXTURE_H = 29;
+// The office's fixtures: a pair of file cabinets for every scheduled task
+// and a pair of server racks for every connected source, lit by the bot's
+// status. Drawn standing on the tile whose top-left is (x, y), by the map
+// and by the detail panel's portrait.
 
 const LED: Record<OfficeBot["status"], string> = {
   working: "#5ee0a0",
   idle: "#e2b15a",
   waiting: "#8ebfff",
   blocked: "#ff6d6d",
-  offline: "#3a3a44",
+  offline: "#3d3248",
   unknown: "#c3b1ff",
 };
 
-// Running = top drawer open with papers moving; paused = dark with a lock;
-// auto-paused (blocked) = red light blinking.
+const INK = "#1c1727";
+
+function statusLamp(p: Pen, x: number, y: number, color: string, lit: boolean) {
+  p(x - 1, y - 1, 6, 5, INK);
+  p(x, y, 4, 3, lit ? color : "#3d3248");
+  if (lit) p(x, y, 2, 1, "rgba(255,255,255,.55)");
+}
+
+// Running = a drawer open with papers showing; paused = dimmed with a
+// padlock; auto-paused (blocked) = the lamp blinking red.
 export function drawCabinet(
+  ctx: CanvasRenderingContext2D,
+  s: number,
   p: Pen,
   x: number,
   y: number,
@@ -29,47 +37,32 @@ export function drawCabinet(
 ) {
   const status = bot?.status ?? "unknown";
   const off = status === "offline";
-  const body = off ? "#5a5f6e" : "#8c94a8";
-  const face = off ? "#6a7083" : "#a6aec2";
-  const edge = off ? "#464a57" : "#6e768a";
-  p(x + 1, y + 28, 30, 2, "rgba(20,12,30,.28)");
-  p(x, y, 32, 29, "#1d1626");
-  p(x + 1, y + 1, 30, 27, body);
-  p(x + 1, y + 1, 30, 1, "#c9d0de");
-  const running = status === "working";
-  const pulse = Math.floor(t / 180) % 4;
-  for (let d = 0; d < 3; d++) {
-    const dy = y + 3 + d * 8;
-    const open = running && d === 0;
-    const out = open ? 3 + (pulse % 2) : 0;
-    if (open) {
-      p(x + 2, dy, 28, 7, "#2b2635");
-      p(x + 3, dy + 1, 26, 5, "#3a3447");
-      for (let i = 0; i < 4; i++) {
-        p(x + 5 + i * 6, dy + 1 - ((pulse + i) % 2), 4, 4, "#f4f1ea");
-        p(x + 6 + i * 6, dy + 2 - ((pulse + i) % 2), 2, 1, "#9aa3b5");
-      }
-    }
-    p(x + 2, dy + out, 28, 7, face);
-    p(x + 2, dy + out, 28, 1, "#d7dce8");
-    p(x + 2, dy + 6 + out, 28, 1, edge);
-    p(x + 13, dy + 3 + out, 6, 1, "#3b3252");
-    p(x + 4, dy + 2 + out, 8, 3, "#f4f1ea");
-  }
-  const led = LED[status];
-  const lit = status !== "blocked" || Math.floor(t / 400) % 2 === 0;
-  p(x + 26, y + 2, 4, 3, "#1d1626");
-  p(x + 27, y + 3, 2, 1, lit ? led : "#3a3a44");
+  const open = status === "working" && Math.floor(t / 900) % 2 === 0;
+  drawSprite(ctx, s, "task-cabinet", x, y, {
+    frame: open ? "open" : "default",
+  });
+  drawSprite(ctx, s, "task-cabinet", x + 16, y, {
+    frame: status === "working" && !open ? "open" : "default",
+  });
   if (off) {
-    p(x + 13, y + 20, 6, 5, "#e2b15a");
-    p(x + 14, y + 18, 4, 2, "#1d1626");
-    p(x + 15, y + 22, 2, 2, "#1d1626");
+    p(x + 1, y - 12, 30, 27, "rgba(28,23,39,.45)");
+    p(x + 12, y - 1, 8, 7, INK);
+    p(x + 13, y, 6, 5, "#f4c455");
+    p(x + 13, y - 4, 6, 4, INK);
+    p(x + 14, y - 3, 4, 3, "#8f95a3");
+    p(x + 15, y - 2, 2, 2, INK);
+    p(x + 15, y + 2, 2, 2, INK);
+    return;
   }
+  const lit = status !== "blocked" || Math.floor(t / 400) % 2 === 0;
+  statusLamp(p, x + 14, y - 15, LED[status], lit);
 }
 
 // LED rows chase quickly while a sync runs, blink red when it failed, and
 // go dark when the source is paused or disconnected.
 export function drawRack(
+  ctx: CanvasRenderingContext2D,
+  s: number,
   p: Pen,
   x: number,
   y: number,
@@ -78,29 +71,25 @@ export function drawRack(
 ) {
   const status = bot?.status ?? "unknown";
   const off = status === "offline";
-  p(x + 1, y + 28, 30, 2, "rgba(20,12,30,.28)");
-  p(x, y, 32, 29, "#1d1626");
-  p(x + 1, y + 1, 30, 27, off ? "#2a2a36" : "#30323f");
-  p(x + 1, y + 1, 30, 1, "#4a4d5e");
   const led = LED[status];
   const step = Math.floor(t / (status === "working" ? 90 : 700));
-  for (let r = 0; r < 4; r++) {
-    const ry = y + 3 + r * 6;
-    p(x + 3, ry, 26, 5, off ? "#20202a" : "#1b1c25");
-    p(x + 3, ry + 4, 26, 1, "#0f1016");
-    p(x + 20, ry + 1, 7, 3, off ? "#2a2a36" : "#3f4253");
-    for (let i = 0; i < 5; i++) {
-      const on = off
-        ? false
-        : status === "working"
-          ? (step + i + r) % 5 < 2
-          : status === "blocked"
-            ? Math.floor(t / 400) % 2 === 0
-            : (step + i * 3 + r) % 7 !== 0;
-      p(x + 5 + i * 3, ry + 2, 2, 1, on ? led : "#2a2b36");
+  for (let unit = 0; unit < 2; unit++) {
+    const rx = x + unit * 16;
+    drawSprite(ctx, s, "server-rack", rx, y);
+    for (let r = 0; r < 5; r++) {
+      for (let i = 0; i < 3; i++) {
+        const on = off
+          ? false
+          : status === "working"
+            ? (step + i + r + unit) % 5 < 2
+            : status === "blocked"
+              ? Math.floor(t / 400) % 2 === 0
+              : (step + i * 3 + r + unit) % 7 !== 0;
+        p(rx + 4 + i * 2, y - 8 + r * 5, 1, 1, on ? led : "#2c2636");
+      }
     }
   }
-  p(x + 12, y + 2, 8, 1, "#5c6072");
+  if (off) p(x + 1, y - 12, 30, 27, "rgba(28,23,39,.4)");
 }
 
 export function drawFixturePortrait(
@@ -109,9 +98,11 @@ export function drawFixturePortrait(
   bot: OfficeBot,
   t: number,
 ) {
+  void loadAtlas();
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.imageSmoothingEnabled = false;
   const s = ctx.canvas.width / 40;
   const p = penFor(ctx, s);
-  if (kind === "cabinet") drawCabinet(p, 4, 8, bot, t);
-  else drawRack(p, 4, 8, bot, t);
+  if (kind === "cabinet") drawCabinet(ctx, s, p, 4, 22, bot, t);
+  else drawRack(ctx, s, p, 4, 22, bot, t);
 }
