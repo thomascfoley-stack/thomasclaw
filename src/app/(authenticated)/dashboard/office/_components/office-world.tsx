@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import dayjs from "~/lib/dayjs";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { prefersReducedMotion, subscribeFrame } from "./animation-loop";
+import { loadAtlas } from "./atlas";
 import { BotFace } from "./bot-face";
 import { FindBot } from "./find-bot";
 import { groupBots } from "./group-bots";
@@ -28,7 +29,8 @@ import {
 import { ReplayBar, type ReplayView } from "./replay-bar";
 import { StatusDot } from "./status-dot";
 import { renderWorld, type ReplayLine } from "./world-render";
-import { drawLawn, drawStaticWorld } from "./world-tiles";
+import { buildShade, phaseAt, type Phase } from "./world-light";
+import { drawStaticWorld } from "./world-tiles";
 import {
   buildWorld,
   groupsOfKey,
@@ -65,18 +67,8 @@ const TIP_H = 132;
 const ZOOM_GAP_MS = 160;
 const IDLE_FRAME_MS = 66;
 const STILL_FRAME_MS = 500;
-const LAWN_TILES = 8;
 // Room left clear under the floating controls at the foot of the map.
 const INSET_BOTTOM = 60;
-// The shapes a building can be packed to, by the frame it is shown in.
-const ASPECTS = [1.25, 1.7, 2.3] as const;
-
-function aspectFor(w: number, h: number): number {
-  if (!w || h <= 0 || w < 640) return ASPECTS[1];
-  const ratio = w / h;
-  return ratio < 1.45 ? ASPECTS[0] : ratio < 2 ? ASPECTS[1] : ASPECTS[2];
-}
-
 function uiFont(): string {
   const value = getComputedStyle(document.documentElement)
     .getPropertyValue("--font-sans")
@@ -84,9 +76,8 @@ function uiFont(): string {
   return value ? `${value}, system-ui, sans-serif` : "system-ui, sans-serif";
 }
 
-function isNight(): boolean {
-  const hour = dayjs().hour();
-  return hour < 7 || hour >= 19;
+function phaseNow(): Phase {
+  return phaseAt(dayjs().hour());
 }
 
 function touchSpan(touches: TouchList) {
@@ -148,13 +139,14 @@ export function OfficeWorld({
   const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const groundRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const view = useRef<{
     s: number;
     dpr: number;
     css: number;
     layer: HTMLCanvasElement;
+    // The dark laid over the frame outside daytime, lamps cut out of it.
+    shade: HTMLCanvasElement | null;
   } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const openedOnPlayer = useRef(false);
@@ -171,8 +163,11 @@ export function OfficeWorld({
   const [frame, setFrame] = useState({ w: 0, h: 0 });
   const [zoomIndex, setZoomIndex] = useState(0);
   const [font, setFont] = useState("system-ui, sans-serif");
-  const [night, setNight] = useState(false);
+  const [phase, setPhase] = useState<Phase>("day");
+  const night = phase === "night";
   const [touch, setTouch] = useState(false);
+  // The pixel art atlas: nothing can be drawn until it has loaded.
+  const [art, setArt] = useState(false);
   const [tipId, setTipId] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
   const [replayView, setReplayView] = useState<ReplayView | null>(null);
@@ -185,16 +180,15 @@ export function OfficeWorld({
     tipId: null as string | null,
     plaques: new Set<string>(),
     fresh: new Set<string>(),
-    night: false,
+    phase: "day" as Phase,
     touch: false,
   });
 
   const layoutKey = layoutKeyOf(groupBots(bots));
   const roomH = Math.max(0, frame.h - insetTop - INSET_BOTTOM);
-  const aspect = aspectFor(frame.w, roomH);
   const world = useMemo(
-    () => buildWorld(groupsOfKey(layoutKey), aspect),
-    [layoutKey, aspect],
+    () => buildWorld(groupsOfKey(layoutKey)),
+    [layoutKey],
   );
   // A rebuilt map keeps "You" and every bot where they were standing.
   const sim = useMemo(() => {
@@ -222,7 +216,7 @@ export function OfficeWorld({
     latest.current.plaques = plaques ?? new Set();
     latest.current.fresh = freshIds ?? new Set();
     latest.current.tipId = tipId;
-    latest.current.night = night;
+    latest.current.phase = phase;
     latest.current.touch = touch;
   });
 
@@ -291,9 +285,13 @@ export function OfficeWorld({
       setHint(false);
     }
     setFont(uiFont());
-    setNight(isNight());
+    void loadAtlas().then(
+      () => setArt(true),
+      () => setArt(false),
+    );
+    setPhase(phaseNow());
     setTouch(window.matchMedia("(pointer: coarse)").matches);
-    const id = window.setInterval(() => setNight(isNight()), 10 * 60 * 1000);
+    const id = window.setInterval(() => setPhase(phaseNow()), 10 * 60 * 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -310,7 +308,7 @@ export function OfficeWorld({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !cssScale) return;
+    if (!canvas || !cssScale || !art) return;
     // Zoomed right in on a big office the canvas would run to tens of
     // megapixels (twice, with the cached layer): trade sharpness for it.
     const dpr = canvasDpr(mapW, mapH, cssScale, window.devicePixelRatio || 1);
@@ -327,18 +325,14 @@ export function OfficeWorld({
     const ctx = layer.getContext("2d");
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
-    drawStaticWorld(ctx, world, s, night);
-    view.current = { s, dpr, css: cssScale, layer };
-    // The lawn carries on past the edge of the map, to the frame's own.
-    const ground = groundRef.current;
-    const lawn = document.createElement("canvas");
-    lawn.width = lawn.height = Math.round(LAWN_TILES * TILE * s);
-    const lawnCtx = lawn.getContext("2d");
-    if (ground && lawnCtx) {
-      drawLawn(lawnCtx, LAWN_TILES, s, night);
-      ground.style.backgroundImage = `url(${lawn.toDataURL()})`;
-      ground.style.backgroundSize = `${LAWN_TILES * TILE * cssScale}px`;
-    }
+    drawStaticWorld(ctx, world, s, phase);
+    view.current = {
+      s,
+      dpr,
+      css: cssScale,
+      layer,
+      shade: buildShade(world, s, width, height, phase),
+    };
     const scroller = scrollRef.current;
     if (!scroller) return;
     // A zoom keeps the point under the cursor (or the middle of the frame)
@@ -360,7 +354,7 @@ export function OfficeWorld({
       openedOnPlayer.current = true;
       centerOn(sim.player.x, sim.player.y, false);
     }
-  }, [world, sim, cssScale, night, mapW, mapH, centerOn]);
+  }, [world, sim, cssScale, phase, mapW, mapH, centerOn, art]);
 
   // Where a bot is on the map right now: its avatar, else its station.
   const spotOf = useCallback(
@@ -457,12 +451,13 @@ export function OfficeWorld({
           world,
           sim,
           staticLayer: v.layer,
+          shade: v.shade,
           s: v.s,
           dpr: v.dpr,
           t,
           now,
           motion: sim.motion,
-          night: l.night,
+          phase: l.phase,
           touch: l.touch,
           fresh: l.fresh,
           bots: l.bots,
@@ -637,14 +632,13 @@ export function OfficeWorld({
   return (
     <div
       className="relative h-full w-full overflow-hidden"
-      style={{ background: night ? "#35634a" : "#58a548" }}
+      style={{ background: night ? "#2a2444" : "#4d4570" }}
     >
       <div
         ref={scrollRef}
         className="absolute inset-0 overflow-auto [scrollbar-width:none] md:overscroll-contain [&::-webkit-scrollbar]:hidden"
       >
         <div
-          ref={groundRef}
           className="flex min-h-full min-w-full [image-rendering:pixelated]"
           style={{
             alignItems: "safe center",

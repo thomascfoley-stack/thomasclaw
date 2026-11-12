@@ -1,8 +1,8 @@
-# Can thomasclaw replace Grok Bot? The panel's answer (15 reviewers)
+# Can HydraSpace replace Grok Bot? The panel's answer (15 reviewers)
 
 ## 1. The answer
 
-Yes. thomasclaw can be both the scheduler and the executor of the SDR routines, using its existing scheduled tasks and the rules already written in Linear, and Grok Bot is switched off Friday night (S-10). The one thing that makes the schedule reliable is turning on QStash, which thomasclaw already supports: three keys in Vercel Production and a redeploy. Today every task fires together once a day at 14:00 UTC, which is 7 AM PDT now and 6 AM PST from Nov 2 (F-01, S-02). The change needs no code and no new vendor, but the real approval gate is not in Grok Bot: it is Monaco's "supervised" mode plus the "waits on Thomas" wording in Monaco and Linear, which Thomas clears once over this weekend (F-02, S-03, S-04, N1-10).
+Yes. HydraSpace can be both the scheduler and the executor of the SDR routines, using its existing scheduled tasks and the rules already written in Linear, and Grok Bot is switched off Friday night (S-10). The one thing that makes the schedule reliable is turning on QStash, which HydraSpace already supports: three keys in Vercel Production and a redeploy. Today every task fires together once a day at 14:00 UTC, which is 7 AM PDT now and 6 AM PST from Nov 2 (F-01, S-02). The change needs no code and no new vendor, but the real approval gate is not in Grok Bot: it is Monaco's "supervised" mode plus the "waits on Thomas" wording in Monaco and Linear, which Thomas clears once over this weekend (F-02, S-03, S-04, N1-10).
 
 ## 2. The scheduled tasks
 
@@ -39,7 +39,7 @@ Steps marked **[Thomas login]** need Thomas's own login. Between creating, runni
 1. **Switch Grok Bot off.** **[Thomas login]** About 45 min (S-10). Delete every HydraDB routine and one-off in Grok Bot. Remove its Google/Gmail access to thomas@hydradb.app, plus any app password or SMTP/IMAP access on thomas@ and agent@hydradb.com. Sign out its Monaco connector and revoke its Linear key. Sign out its treg CLI and rotate the treg and Amplemarket keys. Tell Nishkarsh and Soham before stopping the agent@ email stream. Note the cutover time on both checkpoints. Must be done before Mon 5:15 AM PT.
 
 **Friday or Saturday**
-2. **Review thomasclaw's existing scheduled tasks.** **[Thomas login]** About 5 min, Thomas plus an engineer (N1-09). Delete any task that sends, enrolls or edits Monaco or GOT cards. The engineer finds the owner of job cmun7dxtn000404jnk9evbgzf.
+2. **Review HydraSpace's existing scheduled tasks.** **[Thomas login]** About 5 min, Thomas plus an engineer (N1-09). Delete any task that sends, enrolls or edits Monaco or GOT cards. The engineer finds the owner of job cmun7dxtn000404jnk9evbgzf.
 3. **Turn on QStash.** Thomas or an engineer, about 10 min, needs Upstash and Vercel access (S-02). Add QSTASH_TOKEN, QSTASH_CURRENT_SIGNING_KEY and QSTASH_NEXT_SIGNING_KEY to Vercel Production with `vercel env add`, then redeploy. Leave NEXT_PUBLIC_APP_URL, vercel.json and WORKER_QUEUE_ENABLED as they are (S-01, K-01).
 
 **Saturday, Thomas, about 2 hours**
@@ -51,7 +51,7 @@ Steps marked **[Thomas login]** need Thomas's own login. Between creating, runni
    - Write the follow-up copy into P-GOT-95 and settle the first-touch rule.
    - A Linear admin (Nishkarsh or Jitesh) turns on project update reminders, weekdays at 1 PM PT.
    - Ask the owner of the Loops Summary automation to stop posting status updates on these two projects.
-7. **thomasclaw Settings.** **[Thomas login]** About 30 min (S-05).
+7. **HydraSpace Settings.** **[Thomas login]** About 30 min (S-05).
    - Set the time zone to America/Los_Angeles and link Telegram.
    - Create a new "HydraDB SDR" Personality from the blank form (never a preset) carrying the standing authorization, and make it active.
    - Confirm his personal Composio key is saved.
@@ -88,11 +88,11 @@ Steps marked **[Thomas login]** need Thomas's own login. Between creating, runni
 
 ## 4. What stays exactly as it is
 
-- **Linear** stays the only rulebook, and its automations stay. Nothing is copied into thomasclaw memory (K-02).
+- **Linear** stays the only rulebook, and its automations stay. Nothing is copied into HydraSpace memory (K-02).
 - **Monaco** stays the only sender and system of record, with its rules of engagement and campaigns unchanged. Aditya's and Jitesh's campaigns are untouched (K-03).
 - **Outreach rules:** send from @hydradb.app only, subject "quick ask on graph db feedback", no dashes, treg up to $50 per run, and nothing more to Shubham, Lisa or Ludovico (K-04).
 - **Unchanged links and connections:** cal.com/foley, the repo link, the thomas@hydradb.com calendar in Monaco, and Monaco's read-only sync of thomas@ and agent@ (S-03, S-10).
-- **thomasclaw platform:** the 14:00 UTC sweep (now a backstop), segment limits, maxDuration 300 and CRON_SECRET stay; the worker stays off; NEXT_PUBLIC_APP_URL and the domains stay (K-01, S-01).
+- **HydraSpace platform:** the 14:00 UTC sweep (now a backstop), segment limits, maxDuration 300 and CRON_SECRET stay; the worker stays off; NEXT_PUBLIC_APP_URL and the domains stay (K-01, S-01).
 - **Memory and keys:** chat memory stays on, ENCRYPTION_KEY stays, Radar approvals stay, and the assistant-mode send modes stay off (K-05).
 - **Code:** no code change.
 
@@ -101,7 +101,7 @@ Steps marked **[Thomas login]** need Thomas's own login. Between creating, runni
 - **Every task fires in one burst at 14:00 UTC.** Fix: turn on QStash (F-01, S-02).
 - **Monaco "supervised" mode and "waits on Thomas" wording stall any executor.** Fix: Monaco setup and Linear edits by Thomas (F-02, S-03, S-04).
 - **Grok Bot sends straight through Gmail, outside Monaco.** Fix: revoke that access first, then make thomas@hydradb.app Monaco's sending mailbox (F-03, S-10).
-- **thomasclaw's own prompt says "ask before acting externally".** Fix: a blank-form Personality plus a scope line in each task (F-04, S-05, S-07).
+- **HydraSpace's own prompt says "ask before acting externally".** Fix: a blank-form Personality plus a scope line in each task (F-04, S-05, S-07).
 - **House Kimi fails in production, and with no Personality the bot uses a cursing "Unhinged" persona.** Fix: a working model plus the active Personality (N1-04).
 - **No personal Composio key means every run fails.** Fix: confirm the key in Settings (F-06, S-05).
 - **Monaco's own tool descriptions say "ask the user".** Fix: the task header pre-answers that, and enrollments go into new audiences only (N1-07).
@@ -122,7 +122,7 @@ Steps marked **[Thomas login]** need Thomas's own login. Between creating, runni
 ## 6. How Thomas will know it worked, with zero touch
 
 - **Telegram, each weekday morning:** T-04's reply leads with each project's health and names any task that is not OK. BLOCKED lines and auto-pause notices also arrive there (T-04, R-06).
-- **Linear, both projects:** a T-04 status update every weekday with health set. Checkpoint lines read "Last successful run ... run by thomasclaw" (F-13, V-03).
+- **Linear, both projects:** a T-04 status update every weekday with health set. Checkpoint lines read "Last successful run ... run by HydraSpace" (F-13, V-03).
 - **No 1 PM Linear reminder.** If one arrives, T-04 did not post, so something is down (S-04).
 - **Monaco:** new sequences each day (50 or fewer), emails going out from thomas@hydradb.app, and none to the 60 people already emailed (V-03).
 - **Meetings:** each new booking gets an Interested card within the hour (V-04).

@@ -1,0 +1,42 @@
+# A bathroom stall with its door shut. Drawn for HydraSpace in the house
+# palette.
+sprite bath-stall
+size 16 32
+layer object
+footprint 1 1
+origin 0 16
+tag stall clear-1
+
+frame default
+................
+................
+................
+................
+................
+................
+kkkkkkkkkkkkkkkk
+k==============k
+kmmmmmmmmmmmmmmk
+km555555555555mk
+km5mmmmmmmmmm5mk
+km5MMMMMMMMM55mk
+km5MMttttttM55mk
+km5MMTTTTTTM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMkk55mk
+km5MMMMMMMkk55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km5MMMMMMMMM55mk
+km555555555555mk
+k5kkkkkkkkkkkk5k
+kkk..........kkk
+................
+................
