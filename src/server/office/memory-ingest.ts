@@ -1,9 +1,9 @@
 import "server-only";
 import { db } from "~/server/clients/db";
 import {
-  HYDRA_MAX_APP_BATCH,
+  HYDRA_MAX_DOCUMENT_BATCH,
   hydraCollectionFor,
-  hydraIngestAppKnowledgeBatch,
+  hydraIngestTextDocumentBatch,
   isHydraConfigured,
 } from "~/server/clients/hydradb";
 import { authenticateAgentPass, touchAgentPass } from "./agent-pass";
@@ -115,10 +115,10 @@ export async function mirrorMemoryItems(params: {
     }),
   );
   let accepted = 0;
-  for (let i = 0; i < sources.length; i += HYDRA_MAX_APP_BATCH) {
-    const batch = sources.slice(i, i + HYDRA_MAX_APP_BATCH);
+  for (let i = 0; i < sources.length; i += HYDRA_MAX_DOCUMENT_BATCH) {
+    const batch = sources.slice(i, i + HYDRA_MAX_DOCUMENT_BATCH);
     try {
-      const results = await hydraIngestAppKnowledgeBatch({ collection, sources: batch });
+      const results = await hydraIngestTextDocumentBatch({ collection, sources: batch });
       const failed = results.filter((r) => r.status === "failed");
       accepted += results.length - failed.length;
       if (failed.length) {

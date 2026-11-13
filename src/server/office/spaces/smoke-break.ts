@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import {
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   hydraQuery,
   isHydraConfigured,
   type HydraSearchHit,
@@ -366,7 +366,7 @@ function mirrorIntoSpace(params: {
     heading: `${params.spaceName} smoke break`,
   });
   const hydraId = `space_smoke_${params.breakId}`;
-  void hydraIngestAppKnowledge({
+  void hydraIngestTextDocument({
     collection: spaceCollectionForJob({ id: params.spaceId }),
     source: renderSpaceDocument({
       id: hydraId,

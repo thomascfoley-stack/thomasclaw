@@ -1,10 +1,10 @@
 import "server-only";
 import { db } from "~/server/clients/db";
 import {
-  HYDRA_MAX_APP_BATCH,
-  hydraIngestAppKnowledgeBatch,
+  HYDRA_MAX_DOCUMENT_BATCH,
+  hydraIngestTextDocumentBatch,
   isHydraConfigured,
-  type HydraAppSource,
+  type HydraTextDocument,
 } from "~/server/clients/hydradb";
 import type { OfficeLine } from "../hydra-mirror";
 import { spaceCollectionForJob } from "./access";
@@ -44,12 +44,12 @@ export async function mirrorLinesIntoSpaces(params: {
 
   const bySpace = new Map<
     string,
-    { name: string; docs: HydraAppSource[]; labels: Map<string, string>; bots: Set<string> }
+    { name: string; docs: HydraTextDocument[]; labels: Map<string, string>; bots: Set<string> }
   >();
   for (const seat of seats) {
     const entry = bySpace.get(seat.space.id) ?? {
       name: seat.space.name,
-      docs: [] as HydraAppSource[],
+      docs: [] as HydraTextDocument[],
       labels: new Map<string, string>(),
       bots: new Set<string>(),
     };
@@ -76,10 +76,10 @@ export async function mirrorLinesIntoSpaces(params: {
     if (entry.docs.length === 0) continue;
     const collection = spaceCollectionForJob({ id: spaceId });
     const accepted: string[] = [];
-    for (let i = 0; i < entry.docs.length; i += HYDRA_MAX_APP_BATCH) {
-      const batch = entry.docs.slice(i, i + HYDRA_MAX_APP_BATCH);
+    for (let i = 0; i < entry.docs.length; i += HYDRA_MAX_DOCUMENT_BATCH) {
+      const batch = entry.docs.slice(i, i + HYDRA_MAX_DOCUMENT_BATCH);
       try {
-        const results = await hydraIngestAppKnowledgeBatch({
+        const results = await hydraIngestTextDocumentBatch({
           collection,
           sources: batch,
         });

@@ -8,7 +8,7 @@ const hydra = vi.hoisted(() => ({
 vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => hydra.configured,
   hydraCollectionFor: (instanceId: string) => `col_${instanceId}`,
-  hydraIngestAppKnowledge: hydra.ingest,
+  hydraIngestTextDocument: hydra.ingest,
 }));
 
 import {

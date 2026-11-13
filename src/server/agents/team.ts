@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "~/server/clients/db";
 import {
   hydraCollectionFor,
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   isHydraConfigured,
 } from "~/server/clients/hydradb";
 
@@ -55,7 +55,7 @@ export function mirrorTeamRecord(
   },
 ): void {
   if (!isHydraConfigured()) return;
-  void hydraIngestAppKnowledge({
+  void hydraIngestTextDocument({
     collection: hydraCollectionFor(instanceId),
     source: {
       id: record.id,

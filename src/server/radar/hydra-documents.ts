@@ -1,5 +1,5 @@
 import type { Prisma } from "~/generated/prisma/client";
-import type { HydraAppSource } from "~/server/clients/hydradb";
+import type { HydraTextDocument } from "~/server/clients/hydradb";
 import {
   emailPayloadSchema,
   linkedinTouchPayloadSchema,
@@ -36,7 +36,7 @@ import {
 } from "./types";
 
 // How each radar_* row reads once it is in HydraDB (docs/competitor-radar.md
-// 10): one app-knowledge document per row, id "radar_<table>_<id>" so a
+// 10): one knowledge document per row, id "radar_<table>_<id>" so a
 // re-sync replaces it in place, plain prose so hybrid search and the entity
 // graph (rep -> competitor, person -> company, action -> account) work on it,
 // and a few short metadata tags for exact filters. Pure: no DB, no env.
@@ -121,7 +121,7 @@ export type CompetitorRow = Prisma.RadarCompetitorGetPayload<{
 export function competitorDocument(
   r: CompetitorRow,
   categories: readonly string[] = [],
-): HydraAppSource {
+): HydraTextDocument {
   return {
     id: radarHydraId("competitor", r.id),
     type: "radar_competitor",
@@ -165,7 +165,7 @@ export type RepRow = Prisma.RadarRepGetPayload<{
   };
 }>;
 
-export function repDocument(r: RepRow, lookup: RadarLookup): HydraAppSource {
+export function repDocument(r: RepRow, lookup: RadarLookup): HydraTextDocument {
   const competitor = lookup.competitorName(r.competitorId) ?? "a competitor";
   const role = member(TRACKED_ROLES, r.role);
   const status = member(REP_STATUSES, r.status);
@@ -213,7 +213,7 @@ export type RepEventRow = Prisma.RadarRepEventGetPayload<{
 export function repEventDocument(
   r: RepEventRow,
   lookup: RadarLookup,
-): HydraAppSource {
+): HydraTextDocument {
   const rep = lookup.repName(r.repId) ?? "A rep";
   const competitor = lookup.competitorName(r.competitorId);
   const type = member(REP_EVENT_TYPES, r.type);
@@ -263,7 +263,7 @@ export type PersonRow = Prisma.RadarPersonGetPayload<{
 export function personDocument(
   r: PersonRow,
   lookup: RadarLookup,
-): HydraAppSource {
+): HydraTextDocument {
   const name = r.name ?? "Unknown person";
   const company = lookup.companyName(r.companyId) ?? r.companyName;
   const level = member(ICP_BUYER_LEVELS, r.icpLevel);
@@ -331,7 +331,7 @@ function markLabel(mark: string): string {
   return m ? ACCOUNT_MARK_LABELS[m].label : mark;
 }
 
-export function companyDocument(r: CompanyRow): HydraAppSource {
+export function companyDocument(r: CompanyRow): HydraTextDocument {
   const tier = member(TIERS, r.tier);
   const previous = member(TIERS, r.previousTier);
   const excluded =
@@ -416,7 +416,7 @@ export type SignalRow = Prisma.RadarSignalGetPayload<{
 export function signalDocument(
   r: SignalRow,
   lookup: RadarLookup,
-): HydraAppSource {
+): HydraTextDocument {
   const rep = lookup.repName(r.repId) ?? "A competitor rep";
   const competitor = lookup.competitorName(r.competitorId) ?? "a competitor";
   const author =
@@ -491,7 +491,7 @@ export type CeoLeadRow = Prisma.RadarCeoLeadGetPayload<{
 export function ceoLeadDocument(
   r: CeoLeadRow,
   lookup: RadarLookup,
-): HydraAppSource {
+): HydraTextDocument {
   const competitor = lookup.competitorName(r.competitorId) ?? "A competitor";
   const company = lookup.companyName(r.companyId) ?? "an account";
   const ceo = lookup.repName(r.ceoRepId);
@@ -577,7 +577,7 @@ function actionBody(kind: string, payload: Prisma.JsonValue): string | null {
 export function actionDocument(
   r: ActionRowForHydra,
   lookup: RadarLookup,
-): HydraAppSource {
+): HydraTextDocument {
   const company = lookup.companyName(r.companyId);
   const person = lookup.personName(r.personId);
   const kind = member(ACTION_KINDS, r.kind);
@@ -651,7 +651,7 @@ export type ScanRow = Prisma.RadarScanGetPayload<{
   };
 }>;
 
-export function scanDocument(r: ScanRow): HydraAppSource {
+export function scanDocument(r: ScanRow): HydraTextDocument {
   const what = r.kind === "roster" ? "roster refresh" : "activity scan";
   return {
     id: radarHydraId("scan", r.id),

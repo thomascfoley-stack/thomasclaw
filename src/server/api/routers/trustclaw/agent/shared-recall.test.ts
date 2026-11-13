@@ -37,7 +37,7 @@ vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => hydra.configured,
   hydraCollectionFor: (instanceId: string) => `col_${instanceId}`,
   hydraQuery: hydra.query,
-  hydraIngestAppKnowledge: vi.fn(),
+  hydraIngestTextDocument: vi.fn(),
 }));
 vi.mock("~/server/clients/db", () => ({
   db: { conversation: { findMany: hydra.conversationFindMany } },
