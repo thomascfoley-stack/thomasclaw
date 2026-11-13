@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, User, Users } from "lucide-react";
+import { Building2, User, Users, Zap } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import {
   Select,
@@ -13,11 +13,12 @@ import {
   graphScopeParam,
   MY_SCOPE,
   parseGraphScope,
+  ULTRA_SCOPE,
   type GraphScope,
 } from "./graph-scope";
 
-// Whose graph the explorer shows: the user's own, a shared space they are
-// in, or the company's. Listing the spaces is also what puts an employee in
+// Whose graph the explorer shows: the user's own, what their Ultra Agent
+// runs found, a shared space they are in, or the company's. Listing the spaces is also what puts an employee in
 // the company brain on a first visit.
 export function GraphScopePicker({
   scope,
@@ -35,7 +36,8 @@ export function GraphScopePicker({
   });
   const value = graphScopeParam(scope);
   const listed =
-    scope.kind === "me" || (spaces ?? []).some((s) => s.id === scope.spaceId);
+    scope.kind !== "space" ||
+    (spaces ?? []).some((s) => s.id === scope.spaceId);
 
   return (
     <Select
@@ -55,6 +57,10 @@ export function GraphScopePicker({
         <SelectItem value={MY_SCOPE}>
           <User />
           My graph
+        </SelectItem>
+        <SelectItem value={ULTRA_SCOPE}>
+          <Zap />
+          Ultra Agent
         </SelectItem>
         {(spaces ?? []).map((s) => (
           <SelectItem

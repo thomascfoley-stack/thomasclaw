@@ -11,6 +11,7 @@ import {
   type GraphIndex,
   type GraphNode,
 } from "./graph-model";
+import type { GraphScope } from "./graph-scope";
 import { MemoryEntityMentions } from "./memory-entity-mentions";
 import { SOURCE_META } from "./memory-sources";
 
@@ -23,7 +24,7 @@ export function MemoryEntityPanel({
   index,
   dotClassOf,
   bucketLabels,
-  spaceId,
+  scope,
   onPick,
   onClose,
 }: {
@@ -31,7 +32,7 @@ export function MemoryEntityPanel({
   index: GraphIndex;
   dotClassOf: (node: GraphNode) => string;
   bucketLabels: Map<string, string>;
-  spaceId?: string;
+  scope: GraphScope;
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
@@ -192,7 +193,7 @@ export function MemoryEntityPanel({
         <MemoryEntityMentions
           entity={node.label}
           bucketLabels={bucketLabels}
-          spaceId={spaceId}
+          scope={scope}
         />
       </section>
     </div>

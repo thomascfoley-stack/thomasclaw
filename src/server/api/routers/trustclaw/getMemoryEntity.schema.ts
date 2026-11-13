@@ -6,6 +6,9 @@ export const getMemoryEntityInput = z.object({
   entity: z.string().trim().min(1).max(200),
   // Search a shared space the caller is in, instead of their own collection.
   spaceId: z.string().min(1).max(100).optional(),
+  // Search the caller's Ultra Agent findings instead, with their own HydraDB
+  // key. Never together with spaceId.
+  ultra: z.literal(true).optional(),
 });
 
 export type GetMemoryEntityInput = z.infer<typeof getMemoryEntityInput>;

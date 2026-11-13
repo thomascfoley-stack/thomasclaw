@@ -1,10 +1,15 @@
 import moment from "moment-timezone";
 import type { HydraRelationDetail } from "~/server/clients/hydradb";
+import {
+  parseFindingChunkId,
+  ultraSessionKey,
+} from "~/server/ultra-agent/finding-id";
 import type {
   GetHydraGraphOutput,
   MemoryGraphEdge,
   MemoryGraphNode,
   MemorySourceKind,
+  UltraGraphRun,
 } from "./getHydraGraph.schema";
 
 // The explorer draws at most this much. It shows the top slice by default and
@@ -31,7 +36,15 @@ export interface GraphEvidence {
   kind: MemorySourceKind;
 }
 
-interface NodeAcc {
+// Which Ultra Agent runs and sessions the evidence came from, and its date
+// range. Only filled in the ultra scope.
+interface Provenance {
+  runs: Set<string>;
+  sessions: Set<string>;
+  firstSeenMs: number | null;
+}
+
+interface NodeAcc extends Provenance {
   labels: Map<string, number>;
   types: Map<string, number>;
   weight: number;
@@ -40,13 +53,20 @@ interface NodeAcc {
   lastSeenMs: number | null;
 }
 
+interface RunAcc {
+  sessions: Set<string>;
+  edges: Set<string>;
+  firstMs: number | null;
+  lastMs: number | null;
+}
+
 interface PredicateAcc {
   label: string;
   fromKey: string;
   count: number;
 }
 
-interface EdgeAcc {
+interface EdgeAcc extends Provenance {
   a: string;
   b: string;
   weight: number;
@@ -101,6 +121,27 @@ function maxMs(a: number | null, b: number | null): number | null {
   return Math.max(a, b);
 }
 
+function minMs(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.min(a, b);
+}
+
+function provenanceFields(
+  acc: Provenance & { lastSeenMs: number | null },
+): Pick<MemoryGraphNode, "runs" | "sessions" | "firstAt" | "lastAt"> {
+  return {
+    runs: [...acc.runs].sort(),
+    sessions: [...acc.sessions].sort(),
+    ...(acc.firstSeenMs === null
+      ? {}
+      : { firstAt: moment.utc(acc.firstSeenMs).toISOString() }),
+    ...(acc.lastSeenMs === null
+      ? {}
+      : { lastAt: moment.utc(acc.lastSeenMs).toISOString() }),
+  };
+}
+
 function isoOrNull(ms: number | null): string | null {
   return ms === null ? null : moment.utc(ms).toISOString();
 }
@@ -136,6 +177,9 @@ function touchNode(
       neighbours: new Set(),
       sources: new Map(),
       lastSeenMs: null,
+      runs: new Set(),
+      sessions: new Set(),
+      firstSeenMs: null,
     };
     nodes.set(key, node);
   }
@@ -155,10 +199,15 @@ function isDocumentLink(r: HydraRelationDetail): boolean {
 
 // Fold HydraDB's relation evidence into one node per entity (case and spacing
 // folded) and one edge per related pair, then keep the strongest slice.
+// `ultra` adds which Ultra Agent runs and sessions each entity and link came
+// from (read from the evidence's chunk id) and the list of runs; without it
+// the output has none of those fields.
 export function buildMemoryGraph(
   evidence: GraphEvidence[],
-  options: { maxNodes?: number; maxEdges?: number } = {},
+  options: { maxNodes?: number; maxEdges?: number; ultra?: boolean } = {},
 ): Omit<GetHydraGraphOutput, "status" | "message" | "truncated"> {
+  const ultra = options.ultra === true;
+  const runs = new Map<string, RunAcc>();
   const maxNodes = options.maxNodes ?? MAX_GRAPH_NODES;
   const maxEdges = options.maxEdges ?? MAX_GRAPH_EDGES;
   const nodes = new Map<string, NodeAcc>();
@@ -176,6 +225,8 @@ export function buildMemoryGraph(
 
     evidenceCount += 1;
     const ms = timestampMs(r.timestamp);
+    const finding = ultra ? parseFindingChunkId(r.chunkId) : null;
+    const session = finding ? ultraSessionKey(finding) : null;
     const subject = touchNode(nodes, subjectKey, r.subject, r.subjectType);
     const object = touchNode(nodes, objectKey, r.object, r.objectType);
     for (const [node, other] of [
@@ -186,6 +237,11 @@ export function buildMemoryGraph(
       node.neighbours.add(other);
       bump(node.sources, kind);
       node.lastSeenMs = maxMs(node.lastSeenMs, ms);
+      node.firstSeenMs = minMs(node.firstSeenMs, ms);
+      if (finding && session) {
+        node.runs.add(finding.run);
+        node.sessions.add(session);
+      }
     }
 
     const [a, b] =
@@ -204,12 +260,34 @@ export function buildMemoryGraph(
         best: null,
         confidence: null,
         lastSeenMs: null,
+        runs: new Set(),
+        sessions: new Set(),
+        firstSeenMs: null,
       };
       edges.set(edgeKey, edge);
     }
     edge.weight += 1;
     edge.sources.add(kind);
     edge.lastSeenMs = maxMs(edge.lastSeenMs, ms);
+    edge.firstSeenMs = minMs(edge.firstSeenMs, ms);
+    if (finding && session) {
+      edge.runs.add(finding.run);
+      edge.sessions.add(session);
+      let run = runs.get(finding.run);
+      if (!run) {
+        run = {
+          sessions: new Set(),
+          edges: new Set(),
+          firstMs: null,
+          lastMs: null,
+        };
+        runs.set(finding.run, run);
+      }
+      run.sessions.add(session);
+      run.edges.add(edgeKey);
+      run.firstMs = minMs(run.firstMs, ms);
+      run.lastMs = maxMs(run.lastMs, ms);
+    }
     if (r.confidence !== undefined) {
       edge.confidence = Math.max(edge.confidence ?? 0, r.confidence);
     }
@@ -285,6 +363,7 @@ export function buildMemoryGraph(
         .map(([kind, count]) => ({ kind, count }))
         .sort((x, y) => y.count - x.count),
       lastSeen: isoOrNull(n.acc.lastSeenMs),
+      ...(ultra ? provenanceFields(n.acc) : {}),
     }));
 
   const outEdges: MemoryGraphEdge[] = chosen.map((e) => {
@@ -301,6 +380,7 @@ export function buildMemoryGraph(
       snippet: e.best ? shortenSnippet(e.best.context) : null,
       confidence: e.confidence,
       lastSeen: isoOrNull(e.lastSeenMs),
+      ...(ultra ? provenanceFields(e) : {}),
     };
   });
 
@@ -325,5 +405,31 @@ export function buildMemoryGraph(
     sources: [...sourceCounts.entries()]
       .map(([kind, count]) => ({ kind, count }))
       .sort((x, y) => y.count - x.count),
+    ...(ultra ? { runs: sortUltraRuns(runList(runs)) } : {}),
   };
+}
+
+function runList(runs: Map<string, RunAcc>): UltraGraphRun[] {
+  return [...runs.entries()].map(([id, acc]) => ({
+    id,
+    topic: null,
+    status: null,
+    startedAt: null,
+    firstAt: isoOrNull(acc.firstMs),
+    lastAt: isoOrNull(acc.lastMs),
+    sessions: acc.sessions.size,
+    relations: acc.edges.size,
+  }));
+}
+
+// Newest first: by when the run started, else by its latest evidence. Runs
+// with no date at all go last, by id.
+export function sortUltraRuns(runs: UltraGraphRun[]): UltraGraphRun[] {
+  const when = (run: UltraGraphRun): number =>
+    timestampMs(run.startedAt ?? undefined) ??
+    timestampMs(run.lastAt ?? run.firstAt ?? undefined) ??
+    Number.NEGATIVE_INFINITY;
+  return [...runs].sort(
+    (x, y) => when(y) - when(x) || x.id.localeCompare(y.id),
+  );
 }

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Network, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { KeyRound, Network, TriangleAlert, Zap } from "lucide-react";
+import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { trpc } from "~/clients/trpc";
 import { EmptyState } from "~/components/core/empty-state";
@@ -16,8 +18,15 @@ import {
 } from "~/components/ui/sheet";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import type { MemorySourceKind } from "~/server/api/routers/trustclaw/getHydraGraph.schema";
+import { settingsHref } from "../../settings/_components/settings-tabs";
 import { typeColorIndex, typeDotClass, typeHex } from "./graph-colors";
-import { indexGraph, visibleSubgraph, type GraphNode } from "./graph-model";
+import {
+  formatCount,
+  indexGraph,
+  visibleSubgraph,
+  type GraphNode,
+} from "./graph-model";
+import { graphScopeInput, type GraphScope } from "./graph-scope";
 import type { GraphCanvasHandle } from "./memory-graph-canvas";
 import { MemoryEntityPanel } from "./memory-entity-panel";
 import { MemoryEntitySearch } from "./memory-entity-search";
@@ -27,6 +36,15 @@ import { MemoryGraphOverview } from "./memory-graph-overview";
 import { MemoryGraphTooltip } from "./memory-graph-tooltip";
 import { MemoryGraphViewSkeleton } from "./memory-graph-view.skeleton";
 import { MemoryGraphZoom } from "./memory-graph-zoom";
+import {
+  applyRunFilter,
+  withFilteredDegree,
+  NO_RUN_FILTER,
+  runFilterCount,
+  sessionsOfRun,
+  type UltraRunFilter,
+} from "./ultra-run-filter";
+import { UltraRunFilters } from "./ultra-run-filters";
 import { useGraphPalette } from "./use-graph-palette";
 
 // WebGL needs the browser; the canvas never renders on the server.
@@ -40,11 +58,14 @@ const FULL_PASS = 4000;
 const DEFAULT_LIMIT = 150;
 const MOBILE_LIMIT = 75;
 const OVERVIEW_TOP = 12;
+const HYDRA_KEY_HREF = settingsHref("models", "hydradb-key");
 
 // The memory explorer's graph tab: HydraDB's entities and links, drawn with
 // the strongest first, filterable, searchable, and explained in a side panel.
 // Unlike the agent's recall, a HydraDB failure here is shown, not swallowed.
-export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
+export function MemoryGraphView({ scope }: { scope: GraphScope }) {
+  const ultra = scope.kind === "ultra";
+  const scopeInput = graphScopeInput(scope);
   const isMobile = useIsMobile();
   const palette = useGraphPalette();
   const canvasRef = useRef<GraphCanvasHandle>(null);
@@ -54,11 +75,11 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
   // once left the page on a skeleton and then on an error. The first pass
   // draws the newest part; the second swaps in the rest when it arrives.
   const first = trpc.trustclaw.getHydraGraph.useQuery(
-    { limit: FIRST_PASS, ...(spaceId ? { spaceId } : {}) },
+    { limit: FIRST_PASS, ...scopeInput },
     { staleTime: 5 * 60_000 },
   );
   const full = trpc.trustclaw.getHydraGraph.useQuery(
-    { limit: FULL_PASS, ...(spaceId ? { spaceId } : {}) },
+    { limit: FULL_PASS, ...scopeInput },
     {
       staleTime: 5 * 60_000,
       enabled: first.data?.status === "ok" && first.data.truncated,
@@ -79,6 +100,7 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
   const [limit, setLimit] = useState<number | null | undefined>(undefined);
   const [types, setTypes] = useState<Set<string> | null>(null);
   const [sources, setSources] = useState<Set<MemorySourceKind> | null>(null);
+  const [runFilter, setRunFilter] = useState<UltraRunFilter>(NO_RUN_FILTER);
   const [selected, setSelected] = useState<string | null>(null);
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
   const [hover, setHover] = useState<{
@@ -93,8 +115,40 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
   const effectiveLimit =
     limit === undefined ? (isMobile ? MOBILE_LIMIT : DEFAULT_LIMIT) : limit;
 
-  const nodes = useMemo(() => data?.nodes ?? [], [data]);
-  const edges = useMemo(() => data?.edges ?? [], [data]);
+  const allNodes = useMemo(() => data?.nodes ?? [], [data]);
+  const allEdges = useMemo(() => data?.edges ?? [], [data]);
+  // The Ultra Agent scope's run, session and date filter narrows the graph
+  // first; kinds, sources, the limit and entity search then work on what is
+  // left.
+  const runFiltered = ultra && runFilterCount(runFilter) > 0;
+  const { nodes, edges } = useMemo(() => {
+    const kept = applyRunFilter(
+      allNodes,
+      allEdges,
+      ultra ? runFilter : NO_RUN_FILTER,
+    );
+    // Under a run filter an entity's link count is its links inside the
+    // filter, so the side panel ranks by what the chosen run found.
+    return runFiltered ? withFilteredDegree(kept.nodes, kept.edges) : kept;
+  }, [allNodes, allEdges, ultra, runFilter, runFiltered]);
+  const shownTotals = useMemo(
+    () =>
+      runFiltered && data
+        ? {
+            entities: nodes.length,
+            relations: edges.length,
+            evidence: edges.reduce((sum, edge) => sum + edge.weight, 0),
+          }
+        : data?.totals,
+    [runFiltered, data, nodes, edges],
+  );
+  const runSessions = useMemo(
+    () =>
+      runFilter.run === null
+        ? []
+        : sessionsOfRun([...allNodes, ...allEdges], runFilter.run),
+    [allNodes, allEdges, runFilter.run],
+  );
   const index = useMemo(() => indexGraph(nodes, edges), [nodes, edges]);
   const colorIndex = useMemo(() => typeColorIndex(data?.types ?? []), [data]);
 
@@ -139,6 +193,7 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
     setPinned(new Set());
     setTypes(null);
     setSources(null);
+    setRunFilter(NO_RUN_FILTER);
     setLimit(undefined);
     canvasRef.current?.fit();
   };
@@ -170,6 +225,23 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
   }
   if (isLoading || !data) return <MemoryGraphViewSkeleton />;
 
+  if (data.status === "no_key") {
+    return (
+      <div className="p-4">
+        <EmptyState
+          icon={KeyRound}
+          title="Add your HydraDB API key"
+          description="Add your HydraDB API key to see what your Ultra Agent runs found."
+          action={
+            <Button asChild variant="outline" className="h-11 sm:h-8">
+              <Link href={HYDRA_KEY_HREF}>Add your key</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   if (data.status === "disabled") {
     return (
       <div className="p-4">
@@ -197,14 +269,28 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
           />
           <div className="min-w-0 space-y-1">
             <p className="text-foreground text-sm font-medium">
-              HydraDB is configured but not answering
+              {ultra
+                ? "HydraDB didn't answer with your key"
+                : "HydraDB is configured but not answering"}
             </p>
             <p className="text-muted-foreground text-sm break-words">
               {data.message}
             </p>
             <p className="text-muted-foreground text-xs">
-              Your agent keeps answering, but nothing new reaches the context
-              layer until this is fixed.
+              {ultra ? (
+                <>
+                  Check the key and database in{" "}
+                  <Link
+                    href={HYDRA_KEY_HREF}
+                    className="text-foreground underline underline-offset-4"
+                  >
+                    Settings
+                  </Link>
+                  .
+                </>
+              ) : (
+                "Your agent keeps answering, but nothing new reaches the context layer until this is fixed."
+              )}
             </p>
           </div>
         </div>
@@ -212,16 +298,18 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
     );
   }
 
-  if (nodes.length === 0) {
+  if (allNodes.length === 0) {
     return (
       <div className="p-4">
         <EmptyState
-          icon={Network}
-          title="No connections yet"
+          icon={ultra ? Zap : Network}
+          title={ultra ? "No Ultra Agent runs yet" : "No connections yet"}
           description={
-            spaceId
-              ? "HydraDB is connected. As members share notes, bot reports and sources with this space, the people, companies and topics in them show up here."
-              : "HydraDB is connected. As your agent remembers things and your sources import, the people, companies and topics in them show up here."
+            ultra
+              ? "No Ultra Agent runs yet. Findings from every run land here."
+              : scope.kind === "space"
+                ? "HydraDB is connected. As members share notes, bot reports and sources with this space, the people, companies and topics in them show up here."
+                : "HydraDB is connected. As your agent remembers things and your sources import, the people, companies and topics in them show up here."
           }
         />
       </div>
@@ -238,7 +326,7 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
       index={index}
       dotClassOf={dotClassOf}
       bucketLabels={bucketLabels}
-      spaceId={spaceId}
+      scope={scope}
       onPick={pick}
       onClose={() => setSelected(null)}
     />
@@ -297,13 +385,32 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
               onSources={setSources}
               onLimit={setLimit}
             />
+            {ultra && (
+              <UltraRunFilters
+                runs={data.runs ?? []}
+                sessions={runSessions}
+                filter={runFilter}
+                onChange={setRunFilter}
+              />
+            )}
           </div>
+          {runFiltered && (
+            <p
+              role="status"
+              className="border-border bg-popover text-muted-foreground pointer-events-auto w-fit rounded-lg border px-2.5 py-1.5 text-xs tabular-nums shadow-sm sm:py-2"
+            >
+              {formatCount(edges.length)} of {formatCount(allEdges.length)}{" "}
+              relations
+            </p>
+          )}
         </div>
 
         {(full.isFetching || fullFailed) && (
           <div
             role="status"
-            className="border-border bg-popover text-muted-foreground absolute top-14 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs shadow-sm sm:top-3 sm:right-3 sm:left-auto"
+            className={`border-border bg-popover text-muted-foreground absolute left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs shadow-sm sm:top-3 sm:right-3 sm:left-auto ${
+              runFiltered ? "top-28" : ultra ? "top-[4.25rem]" : "top-14"
+            }`}
           >
             {full.isFetching ? (
               <>
@@ -357,7 +464,11 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
           <div className="absolute inset-0 flex items-center justify-center p-6">
             <EmptyState
               title="Nothing matches these filters"
-              description="Turn a kind or source back on, or reset the view."
+              description={
+                runFiltered
+                  ? "Widen the run, session or dates, turn a kind or source back on, or reset the view."
+                  : "Turn a kind or source back on, or reset the view."
+              }
               className="bg-background/90"
             />
           </div>
@@ -373,7 +484,7 @@ export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
         ) : (
           <MemoryGraphOverview
             topNodes={topNodes}
-            totals={data.totals}
+            totals={shownTotals ?? data.totals}
             sources={data.sources}
             dotClassOf={dotClassOf}
             onPick={pick}

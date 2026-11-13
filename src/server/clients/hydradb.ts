@@ -227,16 +227,26 @@ export class HydraError extends Error {
   }
 }
 
-function requireConfig(): {
+// A person's own HydraDB key and database (Settings → HydraDB key). Passed
+// to the few calls that read their own data; everything else runs on the
+// app's env key. Never logged, never sent to the browser.
+export interface HydraAuth {
+  apiKey: string;
+  database: string;
+}
+
+function requireConfig(auth?: HydraAuth): {
   apiKey: string;
   database: string;
   baseUrl: string;
 } {
-  const apiKey = env.HYDRADB_API_KEY;
-  const database = env.HYDRADB_DATABASE;
+  const apiKey = auth ? auth.apiKey : env.HYDRADB_API_KEY;
+  const database = auth ? auth.database : env.HYDRADB_DATABASE;
   if (!apiKey || !database) {
     throw new HydraError(
-      "HydraDB is not configured (HYDRADB_API_KEY and HYDRADB_DATABASE required)",
+      auth
+        ? "Your HydraDB API key or database is missing"
+        : "HydraDB is not configured (HYDRADB_API_KEY and HYDRADB_DATABASE required)",
     );
   }
   const baseUrl = (env.HYDRADB_BASE_URL ?? DEFAULT_BASE_URL).replace(
@@ -255,9 +265,11 @@ async function hydraFetch<T>(
   init: RequestInit & {
     query?: Record<string, string | undefined>;
     timeoutMs?: number;
+    auth?: HydraAuth;
   },
 ): Promise<T> {
-  const { apiKey, baseUrl } = requireConfig();
+  const { auth, ...request } = init;
+  const { apiKey, baseUrl } = requireConfig(auth);
   const url = new URL(baseUrl + path);
   for (const [k, v] of Object.entries(init.query ?? {})) {
     if (v !== undefined && v !== "") url.searchParams.set(k, v);
@@ -269,7 +281,7 @@ async function hydraFetch<T>(
   headers.set("Accept", "application/json");
 
   const res = await fetch(url, {
-    ...init,
+    ...request,
     headers,
     signal: AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS),
   });
@@ -318,8 +330,10 @@ export async function hydraQuery(params: {
   mode?: "fast" | "thinking";
   // Exact-match filter on our own free-form tags, e.g. { bucket: "sales" }.
   additionalMetadataFilter?: Record<string, string>;
+  // The caller's own key and database instead of the app's.
+  auth?: HydraAuth;
 }): Promise<{ hits: HydraSearchHit[] }> {
-  const { database } = requireConfig();
+  const { database } = requireConfig(params.auth);
   const maxResults = Math.min(
     Math.max(1, params.maxResults ?? 10),
     HYDRA_MAX_RESULTS,
@@ -328,9 +342,11 @@ export async function hydraQuery(params: {
   const parsed = await hydraFetch("/query", queryEnvelope, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    auth: params.auth,
     body: JSON.stringify({
       database,
-      collection: params.collection ?? env.HYDRADB_COLLECTION,
+      collection:
+        params.collection ?? (params.auth ? undefined : env.HYDRADB_COLLECTION),
       query: params.query.slice(0, 8000),
       type: params.type ?? "all",
       query_by: "hybrid",
@@ -387,22 +403,26 @@ interface RelationsParams {
   limit?: number;
   collection?: string;
   timeoutMs?: number;
+  // The caller's own key and database instead of the app's.
+  auth?: HydraAuth;
 }
 
 async function fetchRelationTriplets(params: RelationsParams) {
-  const { database } = requireConfig();
+  const { database } = requireConfig(params.auth);
   const limit = Math.min(Math.max(1, params.limit ?? 50), HYDRA_MAX_RELATIONS);
 
   const parsed = await hydraFetch("/context/relations", relationsEnvelope, {
     method: "GET",
     query: {
       database,
-      collection: params.collection ?? env.HYDRADB_COLLECTION,
+      collection:
+        params.collection ?? (params.auth ? undefined : env.HYDRADB_COLLECTION),
       id: params.sourceId,
       type: params.type,
       limit: String(limit),
     },
     timeoutMs: params.timeoutMs,
+    auth: params.auth,
   });
 
   return parsed.data ?? { relations: [], is_truncated: false };
@@ -1006,6 +1026,84 @@ export async function hydraListMemories(params: {
     hasNext: parsed.data?.pagination?.has_next ?? false,
     total: parsed.data?.total,
   };
+}
+
+const knowledgeListEnvelope = z.object({
+  data: z
+    .object({
+      sources: z
+        .array(
+          z.object({
+            id: z.string().nullable().optional(),
+            title: z.string().nullable().optional(),
+            // Free-form tags; values that aren't strings are dropped.
+            additional_metadata: z
+              .record(z.string(), z.string().optional().catch(undefined))
+              .nullable()
+              .optional()
+              .catch(undefined),
+          }),
+        )
+        .nullable()
+        .optional(),
+      pagination: z
+        .object({ has_next: z.boolean().optional() })
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
+  error: envelopeError,
+});
+
+export interface HydraKnowledgeSourceItem {
+  id: string;
+  title?: string;
+  metadata: Record<string, string>;
+}
+
+// Knowledge sources in a collection whose tags match `filter` exactly.
+export async function hydraListKnowledgeSources(params: {
+  collection: string;
+  filter: Record<string, string>;
+  page?: number;
+  pageSize?: number;
+  timeoutMs?: number;
+  auth?: HydraAuth;
+}): Promise<{ items: HydraKnowledgeSourceItem[]; hasNext: boolean }> {
+  const { database } = requireConfig(params.auth);
+  const parsed = await hydraFetch("/context/list", knowledgeListEnvelope, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    auth: params.auth,
+    timeoutMs: params.timeoutMs,
+    body: JSON.stringify({
+      database,
+      collection: params.collection,
+      type: "knowledge",
+      page: Math.max(1, params.page ?? 1),
+      page_size: Math.min(
+        Math.max(1, params.pageSize ?? HYDRA_MAX_LIST_PAGE_SIZE),
+        HYDRA_MAX_LIST_PAGE_SIZE,
+      ),
+      filters: { additional_metadata: params.filter },
+    }),
+  });
+
+  const items: HydraKnowledgeSourceItem[] = [];
+  for (const row of parsed.data?.sources ?? []) {
+    if (!row.id) continue;
+    const metadata: Record<string, string> = {};
+    for (const [key, value] of Object.entries(row.additional_metadata ?? {})) {
+      if (value !== undefined) metadata[key] = value;
+    }
+    items.push({
+      id: row.id,
+      ...(row.title ? { title: row.title } : {}),
+      metadata,
+    });
+  }
+  return { items, hasNext: parsed.data?.pagination?.has_next ?? false };
 }
 
 // Remove a whole collection and everything in it - including items still

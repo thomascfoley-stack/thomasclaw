@@ -2,8 +2,14 @@
 // Swarm runner: N agent sessions (Codex, Claude Code, or a mix) working on
 // one HydraDB context graph.
 //
-//   graph collection  swarm_<run>       every finding; this is the graph
-//   ops collection    swarm_<run>_ops   the run node and one node per worker
+//   graph collection  ultra_agent       every finding from every run; this is the graph
+//   ops collection    ultra_agent_ops   one node per run and one per session
+//
+// Every run reads from and writes to the same collection, so each run builds
+// on the ones before it. A finding's id carries its run and session
+// (f_<run>_<session>_p<pass>), which is how the app filters the graph by run,
+// session and date. The app reads the same names: keep them in step with
+// src/server/ultra-agent/collections.ts.
 //
 // One coordinator hands out the work, so no two sessions compete for an
 // item. Each session is briefed from the graph before it starts, records
@@ -38,7 +44,8 @@ if (args.flags.has("help") || (!args.items && !args.run)) {
   --concurrency <n>                 sessions at once (default 10, max 100)
   --model <id>                      passed to the harness
   --connect                         second pass: each session links its item to the others
-  --run <id>                        name the run, or resume one
+  --run <id>                        name the run, or resume one (letters, digits, hyphens)
+  --collection <name>               findings collection (default ultra_agent)
   --env-file <path>                 file with HYDRADB_API_KEY and HYDRADB_DATABASE
   --out <file>                      where to write the JSON report
   --no-synthesis                    skip the closing answer`);
@@ -57,9 +64,8 @@ function readItems(source) {
   return [...new Set(raw.map((s) => s.trim()).filter((s) => s && !s.startsWith("#")))];
 }
 
-const RUN = (args.run ?? `r${Date.now().toString(36)}`).replace(/[^a-zA-Z0-9_-]/g, "");
-const PREFIX = process.env.HYDRADB_COLLECTION ? `${process.env.HYDRADB_COLLECTION}_` : "";
-const GRAPH = `${PREFIX}swarm_${RUN}`;
+const RUN = (args.run ?? `r${Date.now().toString(36)}`).replace(/[^a-zA-Z0-9-]/g, "");
+const GRAPH = (args.collection ?? "ultra_agent").replace(/[^a-zA-Z0-9_-]/g, "");
 const OPS = `${GRAPH}_ops`;
 const ITEMS = args.items ? readItems(args.items) : [];
 const TOPIC = args.topic ?? "the items listed";
@@ -87,13 +93,14 @@ async function pool(list, limit, work) {
   await Promise.all(runners);
 }
 
-// What the graph already holds that bears on this item, from other sessions.
+// What the graph already holds that bears on this item: findings from the
+// other sessions of this run and from every earlier run.
 async function briefing(worker) {
   const found = await store.search(GRAPH, `${worker.item}: ${TOPIC}`, 8);
   if (!found.ok) return { text: "", sources: 0, ok: false };
   const others = found.chunks.filter((c) => {
     const id = String(c.id ?? "");
-    return id.startsWith(`f_${RUN}_`) && !id.startsWith(`f_${RUN}_${worker.i}_`);
+    return id.startsWith("f_") && !id.startsWith(`f_${RUN}_${worker.i}_`);
   });
   const text = others.map((c) => `[${c.source_title ?? c.id}]\n${c.chunk_content}`).join("\n\n").slice(0, 5000);
   return { text, sources: new Set(others.map((c) => c.id)).size, ok: true };
@@ -135,7 +142,7 @@ if (!resumed) {
     id: runNode,
     title: `Swarm run ${RUN}`,
     text: `Swarm run ${RUN} on ${TOPIC}.`,
-    meta: { kind: "run", run: RUN, status: "running", itemCount: String(items.length), harness: HARNESS },
+    meta: { kind: "run", run: RUN, topic: TOPIC.slice(0, 200), status: "running", itemCount: String(items.length), harness: HARNESS, startedAt: new Date(started).toISOString() },
   });
   if (!made.ok) {
     console.error("Could not create the run node:", JSON.stringify(made.error));
@@ -226,7 +233,12 @@ const degree = new Map();
 const itemKeys = new Map(items.map((item) => [item.toLowerCase(), item]));
 const sharedBy = new Map();
 const edges = [];
-for (const t of graph.triplets) {
+// The collection holds every run. This run's part is the relations whose
+// evidence came from one of its findings.
+const ownPrefix = `f_${RUN}_`;
+const fromThisRun = (t) => (t.relations ?? []).some((r) => String(r.chunk_id ?? t.chunk_id ?? "").startsWith(ownPrefix)) || String(t.chunk_id ?? "").startsWith(ownPrefix);
+const ownTriplets = graph.triplets.filter(fromThisRun);
+for (const t of ownTriplets) {
   const a = t.source?.name?.trim();
   const b = t.target?.name?.trim();
   if (!a || !b) continue;
@@ -247,7 +259,7 @@ const hubs = [...degree.entries()].sort((x, y) => y[1] - x[1]).slice(0, 15);
 // ---- One closing answer, written from the graph, not from the sessions.
 let synthesis = null;
 const closer = workers.map((w) => w.harness).find((h) => h !== "stub");
-if (closer && !args.flags.has("no-synthesis") && graph.triplets.length > 0) {
+if (closer && !args.flags.has("no-synthesis") && ownTriplets.length > 0) {
   const prompt = `A swarm of ${items.length} agents researched "${TOPIC}", one item each, and recorded findings in a shared context graph. Below is what the graph now holds. Using only this, answer in under 180 words: (1) which entities connect the most items, (2) which single entity is the biggest shared dependency, (3) one connection that is not obvious.\n\nMost connected entities (name, links):\n${hubs.map(([n, c]) => `${n} (${c})`).join(", ")}\n\nEntities shared by two or more items:\n${shared.slice(0, 40).map(([n, set]) => `${n}: ${[...set].slice(0, 8).join(", ")}`).join("\n") || "(none found)"}\n\nSample relations:\n${edges.slice(0, 60).join("\n")}`;
   const answer = await runAgent({ harness: closer, prompt, index: 0, item: "synthesis", model: args.model });
   synthesis = answer.ok ? answer.text : `failed: ${answer.error}`;
@@ -259,7 +271,7 @@ const closed = await store.mark(OPS, runNode, {
   status: failed.length === 0 ? "done" : "done_with_failures",
   done: String(recorded.length),
   failed: String(failed.length),
-  relations: String(graph.triplets.length),
+  relations: String(ownTriplets.length),
 });
 const stateBack = await store.read(OPS, workers.map((w) => workerNode(w.i)));
 const statesInStore = {};
@@ -281,7 +293,7 @@ const report = {
   briefing: { sessionsBriefedFromOthers: workers.filter((w) => (w.briefedFrom ?? 0) > 0).length, averageSourcesPerBriefing: pending.length ? Math.round((workers.reduce((n, w) => n + (w.briefedFrom ?? 0), 0) / pending.length) * 10) / 10 : 0 },
   timings: { totalMs: Date.now() - started, pass1Ms, indexing: indexed, pass2, agentMedianMs: agentTimes[Math.floor(agentTimes.length / 2)] ?? null, agentSlowestMs: agentTimes.at(-1) ?? null },
   store: { ...store.stats, runClosed: closed.ok, workerStatesReadBack: statesInStore, workerNodesReadBack: stateBack.sources.length },
-  graph: { ok: graph.ok, relations: graph.triplets.length, truncated: graph.truncated, entities: degree.size, hubs: hubs.map(([n, c]) => `${n} (${c})`), sharedByTwoOrMoreItems: shared.length, shared: shared.slice(0, 25).map(([n, set]) => `${n}: ${[...set].slice(0, 6).join(", ")}${set.size > 6 ? ` (+${set.size - 6})` : ""}`), sampleRelations: edges.slice(0, 12) },
+  graph: { ok: graph.ok, relations: ownTriplets.length, relationsInCollection: graph.triplets.length, truncated: graph.truncated, entities: degree.size, hubs: hubs.map(([n, c]) => `${n} (${c})`), sharedByTwoOrMoreItems: shared.length, shared: shared.slice(0, 25).map(([n, set]) => `${n}: ${[...set].slice(0, 6).join(", ")}${set.size > 6 ? ` (+${set.size - 6})` : ""}`), sampleRelations: edges.slice(0, 12) },
   synthesis,
   failures: failed.map((w) => ({ worker: w.i, item: w.item, harness: w.harness, error: w.error })),
   sessionsDetail: workers.map((w) => ({ worker: w.i, item: w.item, harness: w.harness, ok: Boolean(w.ok && w.saved) || doneBefore.has(workerNode(w.i)), agentMs: w.agentMs ?? null, briefedFrom: w.briefedFrom ?? null, findings: w.findings ?? null, connections: w.connections ?? null })),
