@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  graphScopeInput,
   graphScopeParam,
   graphScopeQuery,
   parseGraphScope,
@@ -21,6 +22,16 @@ describe("graph scope", () => {
     });
   });
 
+  it("reads the Ultra Agent scope", () => {
+    expect(parseGraphScope("ultra")).toEqual({ kind: "ultra" });
+    expect(parseGraphScope("Ultra")).toEqual({ kind: "me" });
+    expect(parseGraphScope("ultra:x")).toEqual({ kind: "me" });
+    expect(parseGraphScope("space:ultra")).toEqual({
+      kind: "space",
+      spaceId: "ultra",
+    });
+  });
+
   it("falls back to the user's own graph on a malformed space id", () => {
     expect(parseGraphScope("space:")).toEqual({ kind: "me" });
     expect(parseGraphScope("space:a/b")).toEqual({ kind: "me" });
@@ -34,6 +45,18 @@ describe("graph scope", () => {
     expect(graphScopeParam(scope)).toBe("space:cm_9-x");
     expect(parseGraphScope(graphScopeParam(scope))).toEqual(scope);
     expect(graphScopeParam({ kind: "me" })).toBe("me");
+    expect(graphScopeParam({ kind: "ultra" })).toBe("ultra");
+    expect(parseGraphScope(graphScopeParam({ kind: "ultra" }))).toEqual({
+      kind: "ultra",
+    });
+  });
+
+  it("gives each scope its own query input", () => {
+    expect(graphScopeInput({ kind: "me" })).toEqual({});
+    expect(graphScopeInput({ kind: "space", spaceId: "s1" })).toEqual({
+      spaceId: "s1",
+    });
+    expect(graphScopeInput({ kind: "ultra" })).toEqual({ ultra: true });
   });
 
   it("writes the scope into the query string", () => {
@@ -47,5 +70,13 @@ describe("graph scope", () => {
     expect(graphScopeQuery("view=memories", { kind: "me" })).toBe(
       "view=memories",
     );
+    expect(graphScopeQuery("", { kind: "ultra" })).toBe("scope=ultra");
+    expect(graphScopeQuery("view=memories&x=1", { kind: "ultra" })).toBe(
+      "x=1&scope=ultra",
+    );
+    expect(graphScopeQuery("scope=ultra&x=1", { kind: "me" })).toBe("x=1");
+    expect(
+      graphScopeQuery("scope=ultra", { kind: "space", spaceId: "s1" }),
+    ).toBe("scope=space%3As1");
   });
 });

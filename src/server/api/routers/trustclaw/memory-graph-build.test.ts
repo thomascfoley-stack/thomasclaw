@@ -6,6 +6,7 @@ import {
   entityType,
   predicateLabel,
   shortenSnippet,
+  sortUltraRuns,
   type GraphEvidence,
 } from "./memory-graph-build";
 
@@ -141,5 +142,112 @@ describe("labels", () => {
     expect(short.length).toBeLessThanOrEqual(40);
     expect(short.endsWith("…")).toBe(true);
     expect(shortenSnippet("  a \n b ")).toBe("a b");
+  });
+});
+
+describe("buildMemoryGraph, ultra scope", () => {
+  const evidence = [
+    ev(
+      "Acme",
+      "Pricing",
+      { chunkId: "f_run-a_0_p1_chunk_0000", timestamp: "2026-11-01T10:00:00Z" },
+      "knowledge",
+    ),
+    ev(
+      "Pricing",
+      "Acme",
+      { chunkId: "f_run-a_2_p2_chunk_0001", timestamp: "2026-11-01T12:00:00Z" },
+      "knowledge",
+    ),
+    ev(
+      "Acme",
+      "Globex",
+      { chunkId: "f_run-b_0_p1_chunk_0000", timestamp: "2026-11-05T09:00:00Z" },
+      "knowledge",
+    ),
+    ev("Acme", "Initech", { chunkId: "turn_abc_chunk_0000" }, "knowledge"),
+  ];
+
+  it("leaves other scopes' output without run fields", () => {
+    const g = buildMemoryGraph(evidence);
+    expect(g).not.toHaveProperty("runs");
+    for (const item of [...g.nodes, ...g.edges]) {
+      expect(item).not.toHaveProperty("runs");
+      expect(item).not.toHaveProperty("sessions");
+      expect(item).not.toHaveProperty("firstAt");
+      expect(item).not.toHaveProperty("lastAt");
+    }
+  });
+
+  it("tags nodes and edges with their runs, sessions and date range", () => {
+    const g = buildMemoryGraph(evidence, { ultra: true });
+    const acme = g.nodes.find((n) => n.label === "Acme")!;
+    expect(acme.runs).toEqual(["run-a", "run-b"]);
+    expect(acme.sessions).toEqual(["run-a:0", "run-a:2", "run-b:0"]);
+    expect(acme.firstAt).toBe("2026-11-01T10:00:00.000Z");
+    expect(acme.lastAt).toBe("2026-11-05T09:00:00.000Z");
+
+    const pricing = g.nodes.find((n) => n.label === "Pricing")!;
+    const edge = g.edges.find(
+      (e) =>
+        [e.source, e.target].sort().join() ===
+        [acme.id, pricing.id].sort().join(),
+    )!;
+    expect(edge.runs).toEqual(["run-a"]);
+    expect(edge.sessions).toEqual(["run-a:0", "run-a:2"]);
+    expect(edge.firstAt).toBe("2026-11-01T10:00:00.000Z");
+    expect(edge.lastAt).toBe("2026-11-01T12:00:00.000Z");
+  });
+
+  it("keeps evidence it can't place, with no run and no dates", () => {
+    const g = buildMemoryGraph(evidence, { ultra: true });
+    const initech = g.nodes.find((n) => n.label === "Initech")!;
+    expect(initech.runs).toEqual([]);
+    expect(initech.sessions).toEqual([]);
+    expect(initech).not.toHaveProperty("firstAt");
+    expect(initech).not.toHaveProperty("lastAt");
+  });
+
+  it("lists the runs newest first", () => {
+    const g = buildMemoryGraph(evidence, { ultra: true });
+    expect(g.runs).toEqual([
+      {
+        id: "run-b",
+        topic: null,
+        status: null,
+        startedAt: null,
+        firstAt: "2026-11-05T09:00:00.000Z",
+        lastAt: "2026-11-05T09:00:00.000Z",
+        sessions: 1,
+        relations: 1,
+      },
+      {
+        id: "run-a",
+        topic: null,
+        status: null,
+        startedAt: null,
+        firstAt: "2026-11-01T10:00:00.000Z",
+        lastAt: "2026-11-01T12:00:00.000Z",
+        sessions: 2,
+        relations: 1,
+      },
+    ]);
+  });
+
+  it("sorts by the recorded start when there is one", () => {
+    const base = {
+      topic: null,
+      status: null,
+      firstAt: null,
+      lastAt: null,
+      sessions: 1,
+      relations: 1,
+    };
+    const sorted = sortUltraRuns([
+      { ...base, id: "undated", startedAt: null },
+      { ...base, id: "old", startedAt: "2026-10-01T00:00:00Z" },
+      { ...base, id: "new", startedAt: null, lastAt: "2026-11-02T00:00:00Z" },
+    ]);
+    expect(sorted.map((r) => r.id)).toEqual(["new", "old", "undated"]);
   });
 });

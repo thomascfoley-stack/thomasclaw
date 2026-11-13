@@ -7,6 +7,9 @@ export const getHydraGraphInput = z.object({
   // A shared space to draw instead of the caller's own graph. The server
   // checks membership on every call and takes the collection from it.
   spaceId: z.string().min(1).max(100).optional(),
+  // The caller's Ultra Agent findings instead: their own HydraDB key, one
+  // fixed collection. Never together with spaceId.
+  ultra: z.literal(true).optional(),
 });
 
 export type GetHydraGraphInput = z.infer<typeof getHydraGraphInput>;
@@ -31,6 +34,35 @@ export type MemorySourceKind = z.infer<typeof memorySourceKind>;
 
 const sourceCount = z.object({ kind: memorySourceKind, count: z.number() });
 
+// Which Ultra Agent runs and sessions an entity or link came from, and when.
+// Present only in the ultra scope; the dates are left out when no evidence
+// carried a timestamp.
+const ultraProvenance = {
+  // Distinct run ids.
+  runs: z.array(z.string()).optional(),
+  // Distinct sessions, as "<run>:<worker>".
+  sessions: z.array(z.string()).optional(),
+  // Earliest and latest evidence timestamp (ISO).
+  firstAt: z.string().optional(),
+  lastAt: z.string().optional(),
+};
+
+export const ultraGraphRun = z.object({
+  id: z.string(),
+  // From the run's bookkeeping record; null when it has none.
+  topic: z.string().nullable(),
+  status: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  // From the evidence itself.
+  firstAt: z.string().nullable(),
+  lastAt: z.string().nullable(),
+  sessions: z.number(),
+  // Related pairs with evidence from this run, before the explorer's caps.
+  relations: z.number(),
+});
+
+export type UltraGraphRun = z.infer<typeof ultraGraphRun>;
+
 export const memoryGraphNode = z.object({
   id: z.string(),
   label: z.string(),
@@ -43,6 +75,7 @@ export const memoryGraphNode = z.object({
   weight: z.number(),
   sources: z.array(sourceCount),
   lastSeen: z.string().nullable(),
+  ...ultraProvenance,
 });
 
 export type MemoryGraphNode = z.infer<typeof memoryGraphNode>;
@@ -65,6 +98,7 @@ export const memoryGraphEdge = z.object({
   snippet: z.string().nullable(),
   confidence: z.number().nullable(),
   lastSeen: z.string().nullable(),
+  ...ultraProvenance,
 });
 
 export type MemoryGraphEdge = z.infer<typeof memoryGraphEdge>;
@@ -73,7 +107,9 @@ export const getHydraGraphOutput = z.object({
   // "disabled": the deploy has no HydraDB configured at all.
   // "error": configured but the call failed - the message says how.
   // "ok": HydraDB answered (possibly with an empty graph).
-  status: z.enum(["ok", "disabled", "error"]),
+  // "no_key": the ultra scope, and the caller has saved no HydraDB key (or no
+  // database) of their own.
+  status: z.enum(["ok", "disabled", "error", "no_key"]),
   message: z.string().optional(),
   nodes: z.array(memoryGraphNode),
   edges: z.array(memoryGraphEdge),
@@ -87,6 +123,8 @@ export const getHydraGraphOutput = z.object({
   sources: z.array(sourceCount),
   // HydraDB itself capped the relation list.
   truncated: z.boolean(),
+  // The ultra scope only: the runs the evidence came from, newest first.
+  runs: z.array(ultraGraphRun).optional(),
 });
 
 export type GetHydraGraphOutput = z.infer<typeof getHydraGraphOutput>;
