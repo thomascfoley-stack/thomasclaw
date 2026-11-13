@@ -13,13 +13,15 @@ import { SOURCE_META } from "./memory-sources";
 export function MemoryEntityMentions({
   entity,
   bucketLabels,
+  spaceId,
 }: {
   entity: string;
   bucketLabels: Map<string, string>;
+  spaceId?: string;
 }) {
   const { data, isLoading, error, refetch } =
     trpc.trustclaw.getMemoryEntity.useQuery(
-      { entity },
+      { entity, ...(spaceId ? { spaceId } : {}) },
       { staleTime: 5 * 60_000 },
     );
 
@@ -37,7 +39,9 @@ export function MemoryEntityMentions({
     return (
       <p className="text-muted-foreground flex items-center gap-2 text-sm">
         <SearchX className="size-4" aria-hidden="true" />
-        Nothing in memory or documents names it yet.
+        {spaceId
+          ? "Nothing shared in this space names it yet."
+          : "Nothing in memory or documents names it yet."}
       </p>
     );
   }
