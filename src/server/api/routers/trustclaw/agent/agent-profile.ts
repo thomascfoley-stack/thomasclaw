@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import moment from "moment-timezone";
-import type { HydraAppSource, HydraSearchHit } from "~/server/clients/hydradb";
+import type { HydraTextDocument, HydraSearchHit } from "~/server/clients/hydradb";
 
 // An agent's profile: a few sentences on what it owns and knows, written
 // from its standing instructions, its memory bucket and its recent work, so
@@ -149,7 +149,7 @@ export function renderProfileDocument(doc: {
   role: string | null;
   profile: string;
   at: Date;
-}): HydraAppSource {
+}): HydraTextDocument {
   const who = `${doc.name}${doc.role ? `, ${doc.role}` : ""}`;
   return {
     id: agentProfileHydraId(doc.conversationId),

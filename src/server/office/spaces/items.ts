@@ -3,9 +3,9 @@ import { TRPCError } from "@trpc/server";
 import { db } from "~/server/clients/db";
 import {
   hydraDeleteKnowledge,
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   isHydraConfigured,
-  type HydraAppSource,
+  type HydraTextDocument,
 } from "~/server/clients/hydradb";
 import { recordActivityForUser } from "~/server/api/routers/trustclaw/activity-memory";
 import {
@@ -113,14 +113,14 @@ export async function shareToSpace(params: {
   };
   const hydraId =
     params.id ?? `space_${kind}_${crypto.randomUUID().replace(/-/g, "")}`;
-  const source: HydraAppSource = renderSpaceDocument({
+  const source: HydraTextDocument = renderSpaceDocument({
     id: hydraId,
     kind,
     title,
     text: text.slice(0, SHARE_TEXT_MAX),
     provenance,
   });
-  const result = await hydraIngestAppKnowledge({
+  const result = await hydraIngestTextDocument({
     collection: spaceCollection(params.membership),
     source,
   });

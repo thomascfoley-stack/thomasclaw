@@ -21,6 +21,7 @@ import {
 } from "~/server/office/spaces/items";
 import { firstName, logSpaceEvent } from "~/server/office/spaces/log";
 import type { SourceItem } from "./adapters/types";
+import { sourceAppItem } from "./app-item";
 import { kindInfo, sourceKind, type SourceKind } from "./kinds";
 import { hasTime, strictDeleteRows } from "./removal";
 
@@ -205,7 +206,25 @@ export async function shareCompanyPage(params: {
     try {
       results = await hydraIngestAppKnowledgeBatch({
         collection: writer.collection,
-        sources: docs,
+        // The copy is still a connector's record: same class and provider
+        // as the owner's own, with the provenance header in its body. Its
+        // external id is the owner's record id, so two employees' copies of
+        // one thread stay two records.
+        items: docs.map((doc, index) =>
+          sourceAppItem({
+            id: doc.id,
+            kind: writer.source.kind,
+            externalId: batch[index]!.hydraId,
+            title: doc.title,
+            text: doc.text,
+            url: doc.url,
+            timestamp: doc.timestamp,
+            additionalMetadata: {
+              ...doc.additionalMetadata,
+              doc_type: doc.type,
+            },
+          }),
+        ),
       });
     } catch (error) {
       // The rest would most likely fail the same way; they wait for the

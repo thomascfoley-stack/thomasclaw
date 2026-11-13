@@ -14,11 +14,11 @@ const hydra = vi.hoisted(() => ({
     vi.fn<(a: { collection: string; sources: Source[] }) => Promise<Outcome[]>>(),
 }));
 vi.mock("~/server/clients/hydradb", () => ({
-  HYDRA_MAX_APP_BATCH: 2,
+  HYDRA_MAX_DOCUMENT_BATCH: 2,
   HYDRA_NO_RESULT_ERROR: "no result",
   isHydraConfigured: () => hydra.configured,
   hydraRadarCollection: () => "test_radar",
-  hydraIngestAppKnowledgeBatch: hydra.ingest,
+  hydraIngestTextDocumentBatch: hydra.ingest,
 }));
 
 import type { Prisma } from "~/generated/prisma/client";

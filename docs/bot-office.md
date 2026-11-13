@@ -15,7 +15,7 @@ A live, animated floor at `/dashboard/office` that shows every agent the user ru
 - Real time: the floor refetches every 15 seconds and on focus. App desks are live; outside desks update on every push.
 - Commands for this app's agents from the detail panel: open an agent's thread, mark something it flagged as done, run a scheduled task now, pause or resume it, open Sources (Settings) or Radar. Outside bots stay view-only here; their commands go through their own platform.
 - The agent's `office_status` tool returns the same floor as data, so chat and Telegram can answer "what is everyone working on?" or "what is waiting on me?". `smoke_break_ideas` reads the smoke break's ideas and morning email the same way (below).
-- Outside bots are mirrored into HydraDB: each new or changed bot is one `office_bot` app-knowledge document in the user's collection (`office_<sha256(feedId:botId)>`, upserted), so `hydra_search` and knowledge recall find them. Neon keeps only the latest snapshot (`OfficeFeed.snapshot`).
+- Outside bots are mirrored into HydraDB: each new or changed bot is one `office_bot` knowledge document in the user's collection (`office_<sha256(feedId:botId)>`, upserted), so `hydra_search` and knowledge recall find them. Neon keeps only the latest snapshot (`OfficeFeed.snapshot`).
 
 **Not in this version**
 
@@ -90,7 +90,7 @@ The status feed only carries what each bot says it is doing. To get **everything
 ```
 
 - Lenient per item (an item without a `bot` or `text` is dropped and counted); at most 100 items and 2 MB per push, 20,000 characters per item. A bare array works too.
-- Each item becomes one app-knowledge document in the owner's own HydraDB collection (`gb_<sha256>`, type `<platform>_<kind>`, metadata `platform`, `bot`, `room`, `kind`, `people`), opening with where and when. The id is `sha256(owner, bot, your id)`, or a hash of the content when you send none, so re-pushing an item replaces it: an agent can send overlapping windows safely. Nothing is stored in Neon but a count (`OfficeFeed.memoryCount`, `lastMemoryAt`, shown on the Agents card).
+- Each item becomes one knowledge document in the owner's own HydraDB collection (`gb_<sha256>`, type `<platform>_<kind>`, metadata `platform`, `bot`, `room`, `kind`, `people`), opening with where and when. The id is `sha256(owner, bot, your id)`, or a hash of the content when you send none, so re-pushing an item replaces it: an agent can send overlapping windows safely. Nothing is stored in Neon but a count (`OfficeFeed.memoryCount`, `lastMemoryAt`, shown on the Agents card).
 - No minimum interval (an agent catching up can burst), and a memory push renews the pass without stamping `lastUsedAt`, so it never delays the status push behind it.
 - **Personal memory only.** Items never go into a space, even for a seated bot with sharing on (that still sends its status lines); sharing a conversation into a space stays an explicit act.
 - The instructions in *Bring an agent* tell the platform what to send: every bot and room, all messages, every routine result, every file the crew writes, every approval and decision.

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import moment from "moment-timezone";
-import type { HydraAppSource } from "~/server/clients/hydradb";
+import type { HydraTextDocument } from "~/server/clients/hydradb";
 import { extractEmails, peopleTag } from "~/server/knowledge/people";
 import type { MemoryItem } from "./memory-payload";
 
-// One pushed item as one HydraDB app-knowledge document in the owner's own
+// One pushed item as one HydraDB knowledge document in the owner's own
 // collection, under a stable id (upsert), so a re-push of the same item
 // replaces it and hydra_search, recall and the smoke break's briefing find
 // what happened inside the platform next to everything else. Never stored
@@ -36,7 +36,7 @@ export function renderMemoryItemDocument(params: {
   platform: string;
   item: MemoryItem;
   receivedAt: Date;
-}): HydraAppSource {
+}): HydraTextDocument {
   const { item, platform } = params;
   const at = item.at ?? params.receivedAt.toISOString();
   const where = item.room ? `${item.bot} in ${item.room}` : item.bot;

@@ -35,7 +35,7 @@ vi.mock("~/server/clients/db", () => ({
 vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => false,
   hydraCollectionFor: (id: string) => id,
-  hydraIngestAppKnowledge: vi.fn(),
+  hydraIngestTextDocument: vi.fn(),
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/resolve-model", () => ({
   resolveAgentModel: mocks.resolveAgentModel,

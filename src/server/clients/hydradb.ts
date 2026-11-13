@@ -84,6 +84,12 @@ const hydraChunkMetadata = hydraMemoryMetadata.extend({
   ownerName: chunkTag,
   bot: chunkTag,
   via: chunkTag,
+  // What hydraDocumentMetadata adds to a text document, which can't carry
+  // its type, title, time or url as keys of its own.
+  doc_type: chunkTag,
+  title: chunkTag,
+  timestamp: chunkTag,
+  url: chunkTag,
 });
 export type HydraChunkMetadata = z.infer<typeof hydraChunkMetadata>;
 
@@ -352,8 +358,9 @@ export async function hydraQuery(params: {
       query_by: "hybrid",
       max_results: maxResults,
       graph_context: true,
-      // App-sourced knowledge (web pages, connected apps) is only returned by
-      // app-aware retrieval; memories never live there.
+      // App-aware retrieval for connected-app records (messages, threads,
+      // linked sources). It still searches every knowledge document, so the
+      // text documents the app writes itself come back either way.
       ...(params.type === "memory" ? {} : { query_apps: true }),
       ...(params.mode ? { mode: params.mode } : {}),
       ...(params.additionalMetadataFilter
@@ -375,10 +382,17 @@ export async function hydraQuery(params: {
   const hits: HydraSearchHit[] = data.chunks
     .filter((c) => c.chunk_content.trim().length > 0)
     .map((c) => ({
-      content: c.chunk_content,
-      title: c.source_title ?? (c.id ? titleById.get(c.id) : undefined),
+      content: stripHydraDocumentHeader(c.chunk_content),
+      // A text document's own title and type are in its tags: HydraDB only
+      // knows its file name and that it is a file.
+      title:
+        c.additional_metadata?.title ??
+        hitTitle(
+          c.source_title ?? (c.id ? titleById.get(c.id) : undefined),
+          c.additional_metadata?.doc_type,
+        ),
       sourceId: c.id,
-      sourceType: c.source_type,
+      sourceType: c.additional_metadata?.doc_type ?? c.source_type,
       relevance:
         c.relevancy_score === undefined
           ? undefined
@@ -389,6 +403,14 @@ export async function hydraQuery(params: {
     }));
 
   return { hits };
+}
+
+function hitTitle(
+  title: string | undefined,
+  docType: string | undefined,
+): string | undefined {
+  if (!title || !docType) return title;
+  return title.replace(/\.txt$/i, "");
 }
 
 function entityLabel(e: { name: string; entity_id?: string }): string {
@@ -608,7 +630,15 @@ function knowledgeWriteResult(
   if (item.error) {
     return { id: item.id ?? id, status: "failed", error: item.error };
   }
-  return { id: item.id ?? id, status: toIndexingStatus(item.status) };
+  const status = toIndexingStatus(item.status);
+  if (status === "failed") {
+    return {
+      id: item.id ?? id,
+      status,
+      error: item.error_code ?? "HydraDB rejected the item",
+    };
+  }
+  return { id: item.id ?? id, status };
 }
 
 export async function hydraIngestKnowledgeFile(params: {
@@ -635,10 +665,22 @@ export async function hydraIngestKnowledgeFile(params: {
   return knowledgeWriteResult(parsed, params.id);
 }
 
-export interface HydraAppSource {
+// --- Knowledge the app writes itself: plain text documents ----------------
+//
+// Chat turns, activity, agent exchanges and profiles, standups, office and
+// space records, Radar rows, web links and text the agent ingested are not
+// app data, so they go in as plain knowledge documents: the text uploaded as
+// a text/plain .txt file with one positional document_metadata entry.
+// HydraDB accepts only a few keys there (id, additional_metadata, ...) and
+// derives the title from the file name, so the title rides in the file name,
+// and the type, time and url go into additional_metadata (under its 1 KiB
+// cap) and a short header at the top of the text.
+
+export interface HydraTextDocument {
   id: string;
   title: string;
-  // Source category, e.g. "webpage", "notion", "gmail".
+  // Our own category, e.g. "conversation_turn", "webpage", "gmail". Stored
+  // as additional_metadata.doc_type and read back as a hit's sourceType.
   type: string;
   text: string;
   url?: string;
@@ -647,29 +689,78 @@ export interface HydraAppSource {
   additionalMetadata?: Record<string, string>;
 }
 
-function appKnowledgePayload(
-  database: string,
-  collection: string,
-  source: HydraAppSource,
-) {
-  return {
-    id: source.id,
-    database,
-    collection,
-    title: source.title,
-    type: source.type,
-    ...(source.url ? { url: source.url } : {}),
-    timestamp: source.timestamp,
-    content: { text: source.text },
-    ...(source.additionalMetadata
-      ? { additional_metadata: source.additionalMetadata }
-      : {}),
-  };
+export const HYDRA_ADDITIONAL_METADATA_MAX_BYTES = 1024;
+const DOCUMENT_FILE_NAME_CHARS = 120;
+const DOCUMENT_TITLE_TAG_CHARS = 160;
+
+function jsonBytes(value: Record<string, string>): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
 }
 
-async function ingestAppKnowledge(
+// The file name is the only way to give a document its title. Path
+// separators, control characters and punctuation a multipart file name or a
+// file system could trip on become spaces; an empty result falls back to the
+// id.
+export function hydraDocumentFileName(title: string, id: string): string {
+  const clean = title
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N} ._()-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[. ]+/, "")
+    .slice(0, DOCUMENT_FILE_NAME_CHARS)
+    .replace(/[. ]+$/, "");
+  const fallback = id.replace(/[^A-Za-z0-9_-]+/g, "_");
+  return `${clean || fallback || "document"}.txt`;
+}
+
+// The caller's tags as given, plus what a document can't carry as its own
+// keys. Each of ours is added only while the whole stays under the cap, the
+// most useful first; a caller's key of the same name wins.
+export function hydraDocumentMetadata(
+  doc: HydraTextDocument,
+): Record<string, string> {
+  let out: Record<string, string> = { ...doc.additionalMetadata };
+  const extras: Array<[string, string | undefined]> = [
+    ["doc_type", doc.type],
+    ["timestamp", doc.timestamp],
+    ["title", doc.title.slice(0, DOCUMENT_TITLE_TAG_CHARS)],
+    ["url", doc.url],
+  ];
+  for (const [key, value] of extras) {
+    if (!value || key in out) continue;
+    const next = { ...out, [key]: value };
+    if (jsonBytes(next) <= HYDRA_ADDITIONAL_METADATA_MAX_BYTES) out = next;
+  }
+  return out;
+}
+
+// The header keeps the full title, type, time and url readable in the text
+// itself, whatever happened to the file name and the tags.
+export function hydraDocumentText(doc: HydraTextDocument): string {
+  const header = [
+    `Title: ${doc.title.replace(/\s+/g, " ").trim()}`,
+    `Type: ${doc.type}`,
+    `Date: ${doc.timestamp}`,
+    ...(doc.url ? [`URL: ${doc.url}`] : []),
+  ].join("\n");
+  return `${header}\n\n${doc.text}`;
+}
+
+// Readers get the text as it was written: the header is for HydraDB (and for
+// whoever opens the stored file), and callers that parse a chunk's opening
+// line (agent profiles) must not see it.
+const DOCUMENT_HEADER =
+  /^\s*Title: [^\n]*\nType: [^\n]*\nDate: [^\n]*\n(?:URL: [^\n]*\n)?\n?/;
+
+export function stripHydraDocumentHeader(content: string): string {
+  return content.replace(DOCUMENT_HEADER, "");
+}
+
+const COMMA_ID_ERROR = "HydraDB ids can't contain a comma";
+
+async function ingestTextDocuments(
   collection: string,
-  sources: HydraAppSource[],
+  documents: HydraTextDocument[],
 ): Promise<IngestEnvelope> {
   const { database } = requireConfig();
   const form = new FormData();
@@ -677,12 +768,21 @@ async function ingestAppKnowledge(
   form.set("database", database);
   form.set("collection", collection);
   form.set("upsert", "true");
+  for (const doc of documents) {
+    form.append(
+      "documents",
+      new Blob([hydraDocumentText(doc)], { type: "text/plain" }),
+      hydraDocumentFileName(doc.title, doc.id),
+    );
+  }
+  // One entry per file, in the same order: that is what binds each id.
   form.set(
-    "app_knowledge",
+    "document_metadata",
     JSON.stringify(
-      sources.map((source) =>
-        appKnowledgePayload(database, collection, source),
-      ),
+      documents.map((doc) => ({
+        id: doc.id,
+        additional_metadata: hydraDocumentMetadata(doc),
+      })),
     ),
   );
   return hydraFetch("/context/ingest", ingestEnvelope, {
@@ -692,41 +792,169 @@ async function ingestAppKnowledge(
   });
 }
 
-// Text a connector (or our URL fetcher) already extracted. HydraDB indexes it
-// like a document but keeps the url/type for citations.
-export async function hydraIngestAppKnowledge(params: {
+export async function hydraIngestTextDocument(params: {
   collection: string;
-  source: HydraAppSource;
+  source: HydraTextDocument;
 }): Promise<HydraKnowledgeWriteResult> {
-  const parsed = await ingestAppKnowledge(params.collection, [params.source]);
+  if (params.source.id.includes(",")) throw new HydraError(COMMA_ID_ERROR);
+  const parsed = await ingestTextDocuments(params.collection, [params.source]);
   return knowledgeWriteResult(parsed, params.source.id);
 }
 
-// Several app items in one request. The result is positional: one entry per
-// input source, matched by id when HydraDB echoes it and by index otherwise,
-// so a caller can record each item's outcome separately. An item HydraDB
-// returned nothing for comes back "failed" with HYDRA_NO_RESULT_ERROR, which
-// a resumable caller treats as "retry", not "rejected".
-export const HYDRA_MAX_APP_BATCH = 25;
+// Several items in one request. The result is positional: one entry per
+// input, matched by id when HydraDB echoes it and by index otherwise, so a
+// caller can record each item's outcome separately. An item HydraDB returned
+// nothing for comes back "failed" with HYDRA_NO_RESULT_ERROR, which a
+// resumable caller treats as "retry", not "rejected".
+export const HYDRA_MAX_DOCUMENT_BATCH = 25;
 export const HYDRA_NO_RESULT_ERROR =
   "HydraDB accepted the request but returned no result";
 
-export async function hydraIngestAppKnowledgeBatch(params: {
-  collection: string;
-  sources: HydraAppSource[];
-}): Promise<HydraKnowledgeWriteResult[]> {
-  if (params.sources.length === 0) return [];
-  const parsed = await ingestAppKnowledge(params.collection, params.sources);
-  const results = parsed.data?.results ?? [];
-  return params.sources.map((source, index) => {
+// An id with a comma is refused here (HydraDB answers 400 for the whole
+// request); the rest of the batch is still sent.
+async function ingestBatch<T extends { id: string }>(
+  items: T[],
+  send: (sendable: T[]) => Promise<IngestEnvelope>,
+): Promise<HydraKnowledgeWriteResult[]> {
+  const sendable = items.filter((item) => !item.id.includes(","));
+  const results =
+    sendable.length > 0 ? ((await send(sendable)).data?.results ?? []) : [];
+  return items.map((source) => {
+    if (source.id.includes(",")) {
+      return { id: source.id, status: "failed", error: COMMA_ID_ERROR };
+    }
     const item =
-      results.find((entry) => entry.id === source.id) ?? results[index];
+      results.find((entry) => entry.id === source.id) ??
+      results[sendable.indexOf(source)];
     if (!item) {
       return { id: source.id, status: "failed", error: HYDRA_NO_RESULT_ERROR };
     }
     if (item.error)
       return { id: source.id, status: "failed", error: item.error };
+    if (item.status === "failed" || item.status === "errored") {
+      return {
+        id: source.id,
+        status: "failed",
+        error: item.error_code ?? "HydraDB rejected the item",
+      };
+    }
     return { id: source.id, status: toIndexingStatus(item.status) };
+  });
+}
+
+export async function hydraIngestTextDocumentBatch(params: {
+  collection: string;
+  sources: HydraTextDocument[];
+}): Promise<HydraKnowledgeWriteResult[]> {
+  return ingestBatch(params.sources, (documents) =>
+    ingestTextDocuments(params.collection, documents),
+  );
+}
+
+// --- Connected apps: app sources -------------------------------------------
+//
+// Only what a connector read from another app (the Sources pipeline: Gmail,
+// Calendar, Slack, Fireflies, HubSpot) is app knowledge. An item is
+// classified by `kind`, names its `provider` and the provider's own id
+// (`external_id`), and carries its content in `fields`, whose `kind` must
+// match the item's - so the item-level kind is taken from the fields.
+
+export type HydraAppFields =
+  | {
+      kind: "email";
+      subject: string;
+      body: string;
+      created_at?: string;
+      url?: string;
+    }
+  | {
+      kind: "message";
+      body: string;
+      thread_id?: string;
+      created_at?: string;
+      url?: string;
+    }
+  | {
+      kind: "meeting";
+      title: string;
+      body: string;
+      started_at?: string;
+      url?: string;
+    }
+  | {
+      kind: "comment";
+      body: string;
+      created_at?: string;
+      url?: string;
+    }
+  | {
+      kind: "custom";
+      body: string;
+      data: Record<string, string>;
+    };
+
+export type HydraAppKind = HydraAppFields["kind"];
+
+export interface HydraAppItem {
+  id: string;
+  // The connector namespace, e.g. "slack", "gmail", "hubspot".
+  provider: string;
+  // The item's own id in the source app, stable across syncs.
+  externalId: string;
+  title: string;
+  url?: string;
+  timestamp: string;
+  fields: HydraAppFields;
+  // HydraDB caps this at 1 KiB per item - keep it to a few short tags.
+  additionalMetadata?: Record<string, string>;
+}
+
+export function appKnowledgePayload(
+  database: string,
+  collection: string,
+  item: HydraAppItem,
+) {
+  return {
+    id: item.id,
+    database,
+    collection,
+    kind: item.fields.kind,
+    provider: item.provider,
+    external_id: item.externalId,
+    title: item.title,
+    ...(item.url ? { url: item.url } : {}),
+    timestamp: item.timestamp,
+    fields: item.fields,
+    ...(item.additionalMetadata
+      ? { additional_metadata: item.additionalMetadata }
+      : {}),
+  };
+}
+
+export async function hydraIngestAppKnowledgeBatch(params: {
+  collection: string;
+  items: HydraAppItem[];
+}): Promise<HydraKnowledgeWriteResult[]> {
+  return ingestBatch(params.items, (items) => {
+    const { database } = requireConfig();
+    const form = new FormData();
+    form.set("type", "knowledge");
+    form.set("database", database);
+    form.set("collection", params.collection);
+    form.set("upsert", "true");
+    form.set(
+      "app_knowledge",
+      JSON.stringify(
+        items.map((item) =>
+          appKnowledgePayload(database, params.collection, item),
+        ),
+      ),
+    );
+    return hydraFetch("/context/ingest", ingestEnvelope, {
+      method: "POST",
+      body: form,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+    });
   });
 }
 
