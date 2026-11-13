@@ -210,6 +210,20 @@ model ComposioClawInstance {
   hydraApiKey   String?
   hydraDatabase String?
 
+  // Coding subscriptions a user connected for Ultra Agent (src/server/harness).
+  // claudeCodeToken is the long-lived token `claude setup-token` prints and
+  // codexAuth is a Codex sign-in (its auth.json), both encrypted like
+  // anthropicApiKey. They only work inside their own harness (Claude Code,
+  // Codex), never against the model APIs directly. codexPairHash is the sha256
+  // of a single-use pairing code the local connect command presents.
+  claudeCodeToken       String?
+  claudeCodeConnectedAt DateTime?
+  codexAuth             String?
+  codexAccount          String?
+  codexConnectedAt      DateTime?
+  codexPairHash         String?   @unique
+  codexPairExpiresAt    DateTime?
+
   // Voice. voiceId is an OpenAI Realtime voice for live calls (the read-aloud
   // path maps it onto a Smallest voice). voiceApiKey is the per-user
   // Smallest.ai key for read-aloud TTS, encrypted at rest like the others.
