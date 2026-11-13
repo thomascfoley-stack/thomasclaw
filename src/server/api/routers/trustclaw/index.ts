@@ -67,6 +67,9 @@ import { clearComposioApiKey } from "./clearComposioApiKey";
 import { getAnthropicKeyStatus } from "./getAnthropicKeyStatus";
 import { setAnthropicApiKey } from "./setAnthropicApiKey";
 import { clearAnthropicApiKey } from "./clearAnthropicApiKey";
+import { getHydraKeyStatus } from "./getHydraKeyStatus";
+import { setHydraApiKey } from "./setHydraApiKey";
+import { clearHydraApiKey } from "./clearHydraApiKey";
 import { getVoiceKeyStatus } from "./getVoiceKeyStatus";
 import { setVoiceApiKey } from "./setVoiceApiKey";
 import { clearVoiceApiKey } from "./clearVoiceApiKey";
@@ -161,6 +164,9 @@ export const trustclawRouter = router({
   getAnthropicKeyStatus,
   setAnthropicApiKey,
   clearAnthropicApiKey,
+  getHydraKeyStatus,
+  setHydraApiKey,
+  clearHydraApiKey,
   getVoiceKeyStatus,
   setVoiceApiKey,
   clearVoiceApiKey,

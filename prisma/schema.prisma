@@ -205,6 +205,11 @@ model ComposioClawInstance {
   // OpenAI/Google models use their own CustomModel key.
   anthropicApiKey String?
 
+  // Per-user HydraDB API key (encrypted like anthropicApiKey) and the HydraDB
+  // database it uses: the shared record of Ultra Agent runs.
+  hydraApiKey   String?
+  hydraDatabase String?
+
   // Voice. voiceId is an OpenAI Realtime voice for live calls (the read-aloud
   // path maps it onto a Smallest voice). voiceApiKey is the per-user
   // Smallest.ai key for read-aloud TTS, encrypted at rest like the others.
