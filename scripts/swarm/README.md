@@ -13,14 +13,18 @@ or API key the machine already has (`codex` and `claude` on the `PATH`).
 
 ## How it works
 
-- **Two collections per run.** `swarm_<run>` holds every finding and is the
-  graph. `swarm_<run>_ops` holds the run node and one node per session, so
-  bookkeeping never shows up in the graph.
+- **One collection for every run.** Findings go to `ultra_agent`, in the
+  database the HydraDB key points to, so each run builds on the ones before
+  it. Run and session bookkeeping goes to `ultra_agent_ops` and never shows
+  up in the graph. A finding's id is `f_<run>_<session>_p<pass>`; the app's
+  graph page (`/dashboard/graph?scope=ultra`) uses it to filter by run,
+  session and date.
 - **One coordinator hands out the work.** No two sessions compete for an
   item. HydraDB's create-if-absent is not atomic while a write is still
   indexing, so the runner never relies on sessions claiming work themselves.
 - **Every session is briefed from the graph** before it starts: a search of
-  the run's collection for what other sessions recorded about its item.
+  the collection for what other sessions, in this run and earlier ones,
+  recorded about its item.
   Findings take roughly 20 to 90 seconds to become searchable, so sessions
   that start in the first wave see nothing; later ones see earlier work.
 - **`--connect`** adds a second pass in which each session reads what the
@@ -44,7 +48,8 @@ or API key the machine already has (`codex` and `claude` on the `PATH`).
 | `--concurrency <n>` | Sessions at once. Default 10, maximum 100. |
 | `--model <id>` | Passed to the harness. |
 | `--connect` | Run the second pass. |
-| `--run <id>` | Name the run, or resume one. |
+| `--run <id>` | Name the run, or resume one. Letters, digits and hyphens. |
+| `--collection <name>` | Findings collection. Default `ultra_agent`. |
 | `--env-file <path>` | File with the HydraDB key and database. |
 | `--out <file>` | Where to write the JSON report. |
 | `--no-synthesis` | Skip the closing answer written from the graph. |

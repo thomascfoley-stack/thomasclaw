@@ -1,17 +1,29 @@
+import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import {
   hydraCollectionFor,
   hydraRelationDetails,
   isHydraConfigured,
+  type HydraAuth,
   type HydraRelationDetail,
 } from "~/server/clients/hydradb";
+import { ULTRA_AGENT_COLLECTION } from "~/server/ultra-agent/collections";
+import { loadUltraAgentAuth } from "~/server/ultra-agent/credentials";
+import {
+  loadUltraRunMetadata,
+  type UltraRunMetadata,
+} from "~/server/ultra-agent/run-metadata";
 import {
   getHydraGraphInput,
   type GetHydraGraphOutput,
   type MemorySourceKind,
 } from "./getHydraGraph.schema";
-import { buildMemoryGraph, type GraphEvidence } from "./memory-graph-build";
+import {
+  buildMemoryGraph,
+  sortUltraRuns,
+  type GraphEvidence,
+} from "./memory-graph-build";
 import {
   assistantRecordId,
   knowledgeSourceId,
@@ -77,12 +89,84 @@ async function spaceGraph(
   return { status: "ok", ...buildMemoryGraph(evidence), truncated };
 }
 
+// The caller's Ultra Agent findings: one fixed collection in the database
+// their own key points to, read with that key. Findings are app knowledge, so
+// there is no memory corpus. What each run was about comes from the ops
+// collection; if that read fails the runs are still listed, without topics.
+async function ultraGraph(
+  auth: HydraAuth,
+  limit: number,
+): Promise<GetHydraGraphOutput> {
+  let relations: HydraRelationDetail[];
+  let truncated: boolean;
+  let metadata: Map<string, UltraRunMetadata>;
+  try {
+    const [result, runs] = await Promise.all([
+      hydraRelationDetails({
+        collection: ULTRA_AGENT_COLLECTION,
+        type: "knowledge",
+        limit,
+        timeoutMs: RELATIONS_TIMEOUT_MS,
+        auth,
+      }),
+      loadUltraRunMetadata(auth).catch((err: Error) => {
+        console.error(
+          "[memory-graph] Ultra Agent run list failed:",
+          err.message,
+        );
+        return new Map<string, UltraRunMetadata>();
+      }),
+    ]);
+    relations = result.relations;
+    truncated = result.truncated;
+    metadata = runs;
+  } catch (err) {
+    return {
+      status: "error",
+      message:
+        err instanceof Error
+          ? err.message
+          : "HydraDB did not answer. Check your API key and database name.",
+      ...EMPTY,
+      runs: [],
+    };
+  }
+  const evidence: GraphEvidence[] = relations.map((relation) => ({
+    relation,
+    kind: "knowledge",
+  }));
+  const graph = buildMemoryGraph(evidence, { ultra: true });
+  return {
+    status: "ok",
+    ...graph,
+    runs: sortUltraRuns(
+      (graph.runs ?? []).map((run) => ({ ...run, ...metadata.get(run.id) })),
+    ),
+    truncated,
+  };
+}
+
 // Unlike the agent-facing hydra helpers (which swallow every failure so a
 // HydraDB outage can't break a chat turn), this one REPORTS failure. The whole
 // point of the explorer is to show whether the context layer is working.
 export const getHydraGraph = protectedProcedure
   .input(getHydraGraphInput)
   .query(async ({ ctx, input }): Promise<GetHydraGraphOutput> => {
+    if (input.spaceId && input.ultra) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "Pick a shared space or Ultra Agent, not both.",
+      });
+    }
+
+    if (input.ultra) {
+      // The app's own HydraDB setup doesn't matter here: this reads the
+      // caller's database with the caller's key.
+      const auth = await loadUltraAgentAuth(ctx.session.user.id);
+      if (!auth) return { status: "no_key", ...EMPTY, runs: [] };
+      return ultraGraph(auth, input.limit);
+    }
+
     if (input.spaceId) {
       // Membership first, on every call: a non-member gets NOT_FOUND before
       // anything else is said about the space.
