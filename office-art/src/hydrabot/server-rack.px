@@ -1,0 +1,43 @@
+# A rack of servers for a connected source. The office lights the three
+# LEDs on each unit by the source's state. Drawn for HydraSpace in the house
+# palette.
+sprite server-rack
+size 16 32
+layer object
+footprint 1 1
+origin 0 16
+tag rack storage clear-1
+
+frame default
+................
+................
+................
+................
+.kkkkkkkkkkkkkk.
+.kMMMMMMMMMMMMk.
+.k55555555555Kk.
+.k5iiiiiiiiiiKk.
+.k5K6K6K6K55KKk.
+.k5KKKKKKKKKKKk.
+.k5MMMMMMMMMMKk.
+.k55555555555Kk.
+.k5iiiiiiiiiiKk.
+.k5K6K6K6K55KKk.
+.k5KKKKKKKKKKKk.
+.k5MMMMMMMMMMKk.
+.k55555555555Kk.
+.k5iiiiiiiiiiKk.
+.k5K6K6K6K55KKk.
+.k5KKKKKKKKKKKk.
+.k5MMMMMMMMMMKk.
+.k55555555555Kk.
+.k5iiiiiiiiiiKk.
+.k5K6K6K6K55KKk.
+.k5KKKKKKKKKKKk.
+.k5MMMMMMMMMMKk.
+.k55555555555Kk.
+.k5iiiiiiiiiiKk.
+.k5K6K6K6K55KKk.
+.k5KKKKKKKKKKKk.
+.k5MMMMMMMMMM5k.
+.kkkkkkkkkkkkkk.

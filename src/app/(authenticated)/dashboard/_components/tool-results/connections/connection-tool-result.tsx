@@ -86,7 +86,7 @@ export function ConnectionToolResult({ data }: ConnectionToolResultProps) {
                   </div>
                   <div className="text-2xs flex items-center gap-1.5">
                     <span className={color}>{statusDot(result.status)}</span>
-                    <span className={cn("font-semibold uppercase", color)}>
+                    <span className={cn("font-semibold", color)}>
                       {result.status}
                     </span>
                     {result.was_reinitiated && (
@@ -104,7 +104,7 @@ export function ConnectionToolResult({ data }: ConnectionToolResultProps) {
                     {isLast(`auth-${toolkit}`) ? "└" : "├"}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-primary text-2xs mb-1.5 flex items-center gap-1.5 tracking-wider uppercase">
+                    <div className="text-primary text-2xs mb-1.5 flex items-center gap-1.5">
                       <span>→</span>
                       <span>Action Required</span>
                     </div>

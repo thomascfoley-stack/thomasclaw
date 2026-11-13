@@ -51,6 +51,8 @@ import { getDeletedAgents } from "./getDeletedAgents";
 import { getAgentActivity } from "./getAgentActivity";
 import { openQuickChat } from "./openQuickChat";
 import { createGroupConversation } from "./createGroupConversation";
+import { startThread } from "./startThread";
+import { getThreads } from "./getThreads";
 import { setConversationAgent } from "./setConversationAgent";
 import { renameConversation } from "./renameConversation";
 import { deleteConversation } from "./deleteConversation";
@@ -65,6 +67,9 @@ import { clearComposioApiKey } from "./clearComposioApiKey";
 import { getAnthropicKeyStatus } from "./getAnthropicKeyStatus";
 import { setAnthropicApiKey } from "./setAnthropicApiKey";
 import { clearAnthropicApiKey } from "./clearAnthropicApiKey";
+import { getHydraKeyStatus } from "./getHydraKeyStatus";
+import { setHydraApiKey } from "./setHydraApiKey";
+import { clearHydraApiKey } from "./clearHydraApiKey";
 import { getVoiceKeyStatus } from "./getVoiceKeyStatus";
 import { setVoiceApiKey } from "./setVoiceApiKey";
 import { clearVoiceApiKey } from "./clearVoiceApiKey";
@@ -128,6 +133,8 @@ export const trustclawRouter = router({
   renameConversation,
   setConversationAgent,
   createGroupConversation,
+  startThread,
+  getThreads,
   createAgent,
   updateAgent,
   reorderAgents,
@@ -157,6 +164,9 @@ export const trustclawRouter = router({
   getAnthropicKeyStatus,
   setAnthropicApiKey,
   clearAnthropicApiKey,
+  getHydraKeyStatus,
+  setHydraApiKey,
+  clearHydraApiKey,
   getVoiceKeyStatus,
   setVoiceApiKey,
   clearVoiceApiKey,

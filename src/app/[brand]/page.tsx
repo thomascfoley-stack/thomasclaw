@@ -20,7 +20,7 @@ export async function generateMetadata({
   const brand = getBrand(key);
   if (!brand) return {};
   return {
-    title: `Claw - by ${brand.name}`,
+    title: `HydraSpace - by ${brand.name}`,
     description: `An always-on AI agent for ${brand.name} - reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools.`,
     icons: [
       { rel: "icon", url: `/${brand.key}-icon.svg`, type: "image/svg+xml" },

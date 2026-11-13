@@ -53,6 +53,7 @@ import {
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
 import { resolveChatAgent } from "./chat-agent";
+import { messagePreview } from "../message-preview";
 import {
   steerPrompt,
   takePendingSteers,
@@ -122,8 +123,10 @@ interface PrepareAgentRunParams {
   source: MessageSource;
   userMessageType?: "hidden";
   // Another of the user's agents is asking this one (ask_agent). The run
-  // answers only: every write tool is held and it can't ask onward.
-  consult?: { from: string };
+  // answers only: every write tool is held and it can't ask onward. `hidden`
+  // keeps the exchange out of this thread (a room's asks stay in the room):
+  // both rows are stored hidden, so neither the chat nor later turns see it.
+  consult?: { from: string; hidden?: boolean };
   // The agent's own periodic check (kind "agent_heartbeat"): it may read,
   // draft and flag, but every write is held.
   heartbeat?: boolean;
@@ -267,6 +270,8 @@ export async function prepareAgentRun(
     isAgent: true,
     agentRole: true,
     agentInstructions: true,
+    threadParentId: true,
+    threadRootMessageId: true,
     compactionCount: true,
     memoryFlushCount: true,
     lastCompactionSummary: true,
@@ -342,6 +347,41 @@ export async function prepareAgentRun(
     }
   }
   const conversationId = conversation.id;
+
+  // A thread is a side chat off another chat. It keeps its own history and
+  // borrows its parent's identity: an agent's thread still speaks as that
+  // agent, with its standing instructions, and its flags land on the agent.
+  const threadParent = conversation.threadParentId
+    ? await db.conversation.findFirst({
+        where: {
+          id: conversation.threadParentId,
+          instanceId,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          title: true,
+          isAgent: true,
+          agentRole: true,
+          agentInstructions: true,
+        },
+      })
+    : null;
+  const threadRoot =
+    threadParent && conversation.threadRootMessageId
+      ? await db.message.findFirst({
+          where: {
+            id: conversation.threadRootMessageId,
+            conversationId: threadParent.id,
+          },
+          select: { role: true, content: true },
+        })
+      : null;
+  const agentOwner = conversation.isAgent
+    ? conversation
+    : threadParent?.isAgent
+      ? threadParent
+      : null;
 
   // A group chat names its members so the prompt can tell it who to ask.
   const groupMembers =
@@ -480,11 +520,18 @@ export async function prepareAgentRun(
       handoffFrom: handoff?.from ?? null,
       sharedRecall,
       canDelegate,
-      agent: conversation.isAgent
+      agent: agentOwner
         ? {
-            name: conversation.title,
-            role: conversation.agentRole,
-            instructions: conversation.agentInstructions,
+            name: agentOwner.title,
+            role: agentOwner.agentRole,
+            instructions: agentOwner.agentInstructions,
+          }
+        : null,
+      thread: threadParent
+        ? {
+            parentName: threadParent.title,
+            rootFrom: threadRoot?.role === "user" ? "user" : "assistant",
+            rootText: threadRoot ? messagePreview(threadRoot.content, 4000) : "",
           }
         : null,
       canAskAgents: !consult && !incognito,
@@ -621,7 +668,8 @@ export async function prepareAgentRun(
 
   // Incognito messages are stored as `hidden` so they never re-enter
   // context loading or chat history on subsequent turns.
-  const effectiveMessageType = incognito ? "hidden" : userMessageType;
+  const offThread = incognito || Boolean(consult?.hidden);
+  const effectiveMessageType = offThread ? "hidden" : userMessageType;
 
   if (!regenerate) {
     await db.message.create({
@@ -696,12 +744,11 @@ export async function prepareAgentRun(
           conversationId: conversation.id,
           name: conversation.title,
           remember: !memoryOptedOut,
+          room: conversation.memberIds.length > 0,
         },
     delegate: canDelegate,
     agentThread:
-      conversation.isAgent && !consult
-        ? { conversationId: conversation.id }
-        : null,
+      agentOwner && !consult ? { conversationId: agentOwner.id } : null,
     activeBucket,
     incognito,
     memory: !memoryOptedOut,
@@ -755,7 +802,7 @@ export async function prepareAgentRun(
       role: "assistant",
       content: toPrismaJson([]),
       source,
-      ...(incognito && { messageType: "hidden" as const }),
+      ...(offThread && { messageType: "hidden" as const }),
       // What the weekly scorecard counts as "asked for again".
       ...(regenerate && { regenerated: true }),
       inputTokens: 0,

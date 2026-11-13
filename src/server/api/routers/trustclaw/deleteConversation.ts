@@ -65,7 +65,12 @@ export const deleteConversation = protectedProcedure
       let activeConversationId = instance.activeConversationId;
       if (activeConversationId === conversation.id) {
         const next = await tx.conversation.findFirst({
-          where: { instanceId: instance.id, deletedAt: null },
+          // Never a thread: threads are reached through their parent chat.
+          where: {
+            instanceId: instance.id,
+            deletedAt: null,
+            threadParentId: null,
+          },
           select: { id: true },
           orderBy: { lastMessageAt: "desc" },
         });

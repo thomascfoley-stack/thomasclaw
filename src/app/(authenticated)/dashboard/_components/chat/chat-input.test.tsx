@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // network); the composer behavior under test does not depend on them.
 vi.mock("./model-picker", () => ({ ModelPicker: () => null }));
 vi.mock("./voice-picker", () => ({ VoicePicker: () => null }));
+vi.mock("./ultra-agent-toggle", () => ({ UltraAgentToggle: () => null }));
 vi.mock("../personality-control", () => ({ PersonalityControl: () => null }));
 vi.mock("../memory-bucket-control", () => ({
   MemoryBucketControl: () => null,

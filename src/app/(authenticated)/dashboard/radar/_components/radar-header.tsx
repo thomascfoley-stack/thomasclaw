@@ -13,7 +13,7 @@ export function RadarHeader({ summary }: { summary: Summary }) {
   return (
     <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
       <div className="min-w-0 space-y-1.5">
-        <h1 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight md:text-3xl">
           Competitor Deal Radar
         </h1>
         <ScanStatusLine summary={summary} />

@@ -63,7 +63,7 @@ function DifficultyBadge({ level }: { level: string }) {
 
   return (
     <span className="text-2xs flex items-center gap-1.5">
-      <span className="tracking-wider">
+      <span className="">
         {[1, 2, 3].map((i) => (
           <span
             key={i}
@@ -73,7 +73,7 @@ function DifficultyBadge({ level }: { level: string }) {
           </span>
         ))}
       </span>
-      <span className={cn("uppercase", color)}>{level}</span>
+      <span className={cn("", color)}>{level}</span>
     </span>
   );
 }
@@ -122,7 +122,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
             <div className="text-2xs text-muted-foreground/60 mb-0.5">
               USE CASE
             </div>
-            <div className="text-foreground/90 text-sm font-semibold uppercase">
+            <div className="text-foreground/90 text-sm font-semibold">
               {result.use_case}
             </div>
           </div>
@@ -182,7 +182,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
             {hasDescription && (
               <div className="mt-3 space-y-5">
                 <div>
-                  <div className="text-2xs text-primary mb-1 flex items-center gap-1.5 tracking-wider uppercase">
+                  <div className="text-2xs text-primary mb-1 flex items-center gap-1.5">
                     <span>?</span>
                     <span>Description</span>
                   </div>
@@ -192,7 +192,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                 </div>
 
                 <div>
-                  <div className="text-2xs text-chart-4 mb-1 flex items-center gap-1.5 tracking-wider uppercase">
+                  <div className="text-2xs text-chart-4 mb-1 flex items-center gap-1.5">
                     <span>!</span>
                     <span>
                       Known Pitfalls {hasTips && `(${primaryPitfalls.length})`}
@@ -230,7 +230,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                             >
                               ▸
                             </span>
-                            <span className="tracking-wider uppercase">
+                            <span className="">
                               {showAllPitfalls
                                 ? "Show less"
                                 : `${primaryPitfalls.length - 2} more pitfalls`}
@@ -283,9 +283,9 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                           {step.label && (
                             <span
                               className={cn(
-                                "text-2xs mr-1.5 inline-block rounded-sm px-1 py-px tracking-wider uppercase",
+                                "text-2xs mr-1.5 inline-block rounded-sm px-1 py-px",
                                 step.required
-                                  ? "bg-primary/10 text-primary"
+                                  ? "bg-muted text-foreground"
                                   : "bg-muted text-muted-foreground/60",
                               )}
                             >
@@ -312,7 +312,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
                   >
                     ▸
                   </span>
-                  <span className="tracking-wider uppercase">
+                  <span className="">
                     {showAllSteps
                       ? "Show less"
                       : `${planSteps.length - 3} more steps`}
@@ -322,7 +322,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
 
               {nextSteps.length > 0 && (
                 <div className="mt-4">
-                  <div className="text-2xs text-chart-2 mb-1 flex items-center gap-1.5 tracking-wider uppercase">
+                  <div className="text-2xs text-chart-2 mb-1 flex items-center gap-1.5">
                     <span>→</span>
                     <span>Next Steps</span>
                   </div>
@@ -355,7 +355,7 @@ export function SearchToolResult({ data }: SearchToolResultProps) {
               <span className="duration-base ease-out-quad transition-transform group-data-[state=open]:rotate-90">
                 ▸
               </span>
-              <span className="tracking-wider uppercase">
+              <span className="">
                 {relatedTools.length} related tools
               </span>
               <span className="text-border flex-1 overflow-hidden">

@@ -97,11 +97,11 @@ export function SpaceMemoryCard({
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="flex flex-row items-center justify-between px-4">
-        <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+        <CardTitle className="flex items-center gap-2 text-sm">
           <Brain className="size-4" />
           Shared memory
         </CardTitle>
-        <Badge variant="secondary" className="font-mono">
+        <Badge variant="secondary" className="tabular-nums">
           {items.data?.length ?? 0}
         </Badge>
       </CardHeader>

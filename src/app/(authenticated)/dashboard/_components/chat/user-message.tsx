@@ -129,7 +129,7 @@ export const UserMessage = memo(function UserMessage({
       )}
       {textContent && (
         <div className="relative max-w-[80%]">
-          <div className="border-primary/20 bg-primary/12 text-foreground rounded-3xl rounded-br-lg border px-4 py-2.5 text-sm md:text-base">
+          <div className="bg-muted text-foreground rounded-lg px-3.5 py-2 text-sm md:text-[15px]">
             <p className="break-words whitespace-pre-wrap">{textContent}</p>
           </div>
         </div>
