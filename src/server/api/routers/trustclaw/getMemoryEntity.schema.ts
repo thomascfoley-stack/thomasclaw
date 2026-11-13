@@ -4,6 +4,8 @@ import { memorySourceKind } from "./getHydraGraph.schema";
 export const getMemoryEntityInput = z.object({
   // The entity's label as the graph shows it.
   entity: z.string().trim().min(1).max(200),
+  // Search a shared space the caller is in, instead of their own collection.
+  spaceId: z.string().min(1).max(100).optional(),
 });
 
 export type GetMemoryEntityInput = z.infer<typeof getMemoryEntityInput>;

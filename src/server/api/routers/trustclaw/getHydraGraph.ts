@@ -19,8 +19,13 @@ import {
   lookupKnowledgeSourceKinds,
   sourceKindForId,
   sourceKindForProvider,
+  spaceSourceKindForId,
   unknownChunkShapes,
 } from "./memory-graph-sources";
+import {
+  requireSpaceMember,
+  spaceCollection,
+} from "~/server/office/spaces/access";
 
 // A few thousand relation groups is a large response: measured at about 15 s
 // for 200 groups and 21 s for 1,000, so 4,000 lands near 45 s. Give HydraDB
@@ -37,12 +42,60 @@ const EMPTY = {
   truncated: false,
 };
 
+// A shared space's graph. The collection comes from the membership the
+// caller just proved, never from the request. Spaces hold app knowledge only,
+// so there is no memory corpus and none of the caller's own source lookups.
+async function spaceGraph(
+  collection: string,
+  limit: number,
+): Promise<GetHydraGraphOutput> {
+  let relations: HydraRelationDetail[];
+  let truncated: boolean;
+  try {
+    const result = await hydraRelationDetails({
+      collection,
+      type: "knowledge",
+      limit,
+      timeoutMs: RELATIONS_TIMEOUT_MS,
+    });
+    relations = result.relations;
+    truncated = result.truncated;
+  } catch (err) {
+    return {
+      status: "error",
+      message:
+        err instanceof Error
+          ? err.message
+          : "HydraDB did not answer. Check the API key and database name.",
+      ...EMPTY,
+    };
+  }
+  const evidence: GraphEvidence[] = relations.map((relation) => ({
+    relation,
+    kind: spaceSourceKindForId(relation.chunkId),
+  }));
+  return { status: "ok", ...buildMemoryGraph(evidence), truncated };
+}
+
 // Unlike the agent-facing hydra helpers (which swallow every failure so a
 // HydraDB outage can't break a chat turn), this one REPORTS failure. The whole
 // point of the explorer is to show whether the context layer is working.
 export const getHydraGraph = protectedProcedure
   .input(getHydraGraphInput)
   .query(async ({ ctx, input }): Promise<GetHydraGraphOutput> => {
+    if (input.spaceId) {
+      // Membership first, on every call: a non-member gets NOT_FOUND before
+      // anything else is said about the space.
+      const membership = await requireSpaceMember(
+        ctx.session.user.id,
+        input.spaceId,
+      );
+      if (!isHydraConfigured()) {
+        return { status: "disabled", ...EMPTY };
+      }
+      return spaceGraph(spaceCollection(membership), input.limit);
+    }
+
     if (!isHydraConfigured()) {
       return { status: "disabled", ...EMPTY };
     }

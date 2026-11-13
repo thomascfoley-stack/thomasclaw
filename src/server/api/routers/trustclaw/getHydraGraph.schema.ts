@@ -4,6 +4,9 @@ export const getHydraGraphInput = z.object({
   // Relation groups to pull from each HydraDB corpus (memory, knowledge)
   // before reducing to the explorer's graph. HydraDB returns newest first.
   limit: z.number().int().min(100).max(10000).default(4000),
+  // A shared space to draw instead of the caller's own graph. The server
+  // checks membership on every call and takes the collection from it.
+  spaceId: z.string().min(1).max(100).optional(),
 });
 
 export type GetHydraGraphInput = z.infer<typeof getHydraGraphInput>;

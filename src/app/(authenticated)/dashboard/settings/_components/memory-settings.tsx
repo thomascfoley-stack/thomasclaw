@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Brain, Network } from "lucide-react";
+import { ArrowRight, Brain } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
 import {
@@ -62,19 +62,9 @@ export function MemorySettings() {
         )}
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button asChild className="h-11 w-full sm:h-9 sm:w-auto">
-            <Link href="/dashboard/settings/memory?view=memories">
+            <Link href="/dashboard/graph?view=memories">
               Browse memories
               <ArrowRight className="size-4" />
-            </Link>
-          </Button>
-          <Button
-            asChild
-            variant="outline"
-            className="h-11 w-full sm:h-9 sm:w-auto"
-          >
-            <Link href="/dashboard/settings/memory">
-              <Network className="size-4" />
-              Open memory graph
             </Link>
           </Button>
         </div>
