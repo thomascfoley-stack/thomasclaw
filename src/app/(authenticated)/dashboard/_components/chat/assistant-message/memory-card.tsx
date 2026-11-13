@@ -108,7 +108,7 @@ export function MemoryCard({ items, onOpenDetails }: MemoryCardProps) {
         )}
         {remembered && ids.length === 0 && (
           <Link
-            href="/dashboard/settings/memory?view=memories"
+            href="/dashboard/graph?view=memories"
             className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline"
           >
             Manage in memory
