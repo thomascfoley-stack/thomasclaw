@@ -4,10 +4,11 @@ import type { ComponentProps } from "react";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
 
 type ThemeToggleProps = Omit<ComponentProps<typeof Button>, "onClick">;
 
-export function ThemeToggle({ ref, ...props }: ThemeToggleProps) {
+export function ThemeToggle({ ref, className, ...props }: ThemeToggleProps) {
   const { resolvedTheme, setTheme } = useTheme();
 
   return (
@@ -16,7 +17,7 @@ export function ThemeToggle({ ref, ...props }: ThemeToggleProps) {
       ref={ref}
       variant="ghost"
       size="icon"
-      className="h-9 w-9"
+      className={cn("h-9 w-9", className)}
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
     >
       <Sun className="h-4 w-4 scale-100 rotate-0 transition-all duration-base ease-out-quad dark:scale-0 dark:-rotate-90" />

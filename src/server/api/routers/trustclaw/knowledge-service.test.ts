@@ -85,7 +85,7 @@ vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => m.configured,
   hydraCollectionFor: (id: string) => `col_${id}`,
   hydraIngestKnowledgeFile: m.ingestFile,
-  hydraIngestAppKnowledge: m.ingestApp,
+  hydraIngestTextDocument: m.ingestApp,
   hydraDeleteKnowledge: m.deleteKnowledge,
   hydraKnowledgeStatus: m.status,
 }));

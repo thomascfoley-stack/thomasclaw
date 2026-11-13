@@ -5,7 +5,7 @@ import {
   HydraError,
   hydraCollectionFor,
   hydraDeleteKnowledge,
-  hydraIngestAppKnowledge,
+  hydraIngestTextDocument,
   hydraQuery,
   isHydraConfigured,
 } from "~/server/clients/hydradb";
@@ -28,7 +28,7 @@ import { resolveChatAgent } from "./chat-agent";
 import { resolveHouseModel } from "./resolve-model";
 import { searchMemories } from "./tools/hydra-memory";
 
-// Keeps each agent's profile current. The text is one app-knowledge document
+// Keeps each agent's profile current. The text is one knowledge document
 // per agent in the user's HydraDB collection (stable id, upsert); Neon holds
 // only when it was written and from which inputs (agent_profile). A profile
 // is rewritten when the agent's identity or instructions change, and at most
@@ -179,7 +179,7 @@ export async function refreshAgentProfile(params: {
           .filter((text) => text.length > 0),
         jobs: jobs.map((job) => job.prompt),
       });
-      await hydraIngestAppKnowledge({
+      await hydraIngestTextDocument({
         collection: hydraCollectionFor(instanceId),
         source: renderProfileDocument({
           conversationId,

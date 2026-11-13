@@ -11,6 +11,7 @@ import {
   type GraphIndex,
   type GraphNode,
 } from "./graph-model";
+import type { GraphScope } from "./graph-scope";
 import { MemoryEntityMentions } from "./memory-entity-mentions";
 import { SOURCE_META } from "./memory-sources";
 
@@ -23,6 +24,7 @@ export function MemoryEntityPanel({
   index,
   dotClassOf,
   bucketLabels,
+  scope,
   onPick,
   onClose,
 }: {
@@ -30,6 +32,7 @@ export function MemoryEntityPanel({
   index: GraphIndex;
   dotClassOf: (node: GraphNode) => string;
   bucketLabels: Map<string, string>;
+  scope: GraphScope;
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
@@ -108,7 +111,7 @@ export function MemoryEntityPanel({
       )}
 
       <section className="space-y-2">
-        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-medium">
           Links ({formatCount(relations.length)})
         </h3>
         <ul className="divide-border divide-y">
@@ -184,10 +187,14 @@ export function MemoryEntityPanel({
       </section>
 
       <section className="space-y-2">
-        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-medium">
           Mentioned in
         </h3>
-        <MemoryEntityMentions entity={node.label} bucketLabels={bucketLabels} />
+        <MemoryEntityMentions
+          entity={node.label}
+          bucketLabels={bucketLabels}
+          scope={scope}
+        />
       </section>
     </div>
   );

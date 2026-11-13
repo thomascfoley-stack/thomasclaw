@@ -32,6 +32,7 @@ export const createGroupConversation = protectedProcedure
         kind: "chat",
         memberIds: { isEmpty: true },
         deletedAt: null,
+        threadParentId: null,
       },
       select: { id: true, title: true },
     });

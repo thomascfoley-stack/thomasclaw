@@ -4,7 +4,7 @@ const config = {
   skipTrailingSlashRedirect: true,
 
   async redirects() {
-    // Old HydraBot-branded production URLs -> new HydraBot canonical domain.
+    // Old HydraSpace-branded production URLs -> new HydraSpace canonical domain.
     // Listed explicitly (not a trustclaw-* wildcard) so per-deploy/preview URLs
     // aren't caught. thomasclaw.vercel.app is excluded, so there's no loop.
     const OLD_HOSTS = [

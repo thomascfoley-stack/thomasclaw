@@ -17,7 +17,7 @@ export function SpaceGraphCard({ spaceId }: { spaceId: string }) {
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="px-4">
-        <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+        <CardTitle className="flex items-center gap-2 text-sm">
           <Network className="size-4" />
           Space graph
         </CardTitle>

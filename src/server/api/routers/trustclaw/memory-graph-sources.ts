@@ -22,7 +22,7 @@ const PREFIX_KINDS: Array<[string, MemorySourceKind]> = [
   ["smoke_", "office"],
 ];
 
-// HydraDB document types we write (`HydraAppSource.type`): the toolkit slug
+// HydraDB document types we write (`HydraTextDocument.type`): the toolkit slug
 // for connected-app records, our own names for the rest.
 const DOCUMENT_TYPE_KINDS: Record<string, MemorySourceKind> = {
   gmail: "mail",
@@ -55,6 +55,36 @@ export function sourceKindForId(
     if (id.startsWith(prefix)) return kind;
   }
   return null;
+}
+
+// A shared space's collection holds only what members and their bots put
+// there (`space_<kind>_<id>`, office/spaces/documents.ts). What bots reported
+// reads as Bot Office; notes and shared source records are plain knowledge,
+// since a shared record's id is a hash that doesn't name its app.
+const SPACE_OFFICE_PREFIXES = [
+  "space_line_",
+  "space_bot_line",
+  "space_smoke",
+  "space_result_",
+];
+
+export function spaceSourceKindForId(id: string | undefined): MemorySourceKind {
+  if (!id) return "knowledge";
+  return SPACE_OFFICE_PREFIXES.some((prefix) => id.startsWith(prefix))
+    ? "office"
+    : "knowledge";
+}
+
+// A space search hit says more than its id: the document type, and for a
+// shared source record the source kind it was copied from.
+export function spaceSourceKindForDocument(
+  type: string | undefined,
+  source: string | undefined,
+): MemorySourceKind {
+  if (type === "space_source_record" && source) {
+    return sourceKindForAssistantKind(source);
+  }
+  return spaceSourceKindForId(type);
 }
 
 export function sourceKindForDocumentType(

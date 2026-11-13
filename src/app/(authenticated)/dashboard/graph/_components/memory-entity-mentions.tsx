@@ -5,6 +5,7 @@ import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { Badge } from "~/components/ui/badge";
 import dayjs from "~/lib/dayjs";
+import { graphScopeInput, type GraphScope } from "./graph-scope";
 import { MemoryEntityMentionsSkeleton } from "./memory-entity-mentions.skeleton";
 import { SOURCE_META } from "./memory-sources";
 
@@ -13,13 +14,15 @@ import { SOURCE_META } from "./memory-sources";
 export function MemoryEntityMentions({
   entity,
   bucketLabels,
+  scope,
 }: {
   entity: string;
   bucketLabels: Map<string, string>;
+  scope: GraphScope;
 }) {
   const { data, isLoading, error, refetch } =
     trpc.trustclaw.getMemoryEntity.useQuery(
-      { entity },
+      { entity, ...graphScopeInput(scope) },
       { staleTime: 5 * 60_000 },
     );
 
@@ -37,7 +40,11 @@ export function MemoryEntityMentions({
     return (
       <p className="text-muted-foreground flex items-center gap-2 text-sm">
         <SearchX className="size-4" aria-hidden="true" />
-        Nothing in memory or documents names it yet.
+        {scope.kind === "space"
+          ? "Nothing shared in this space names it yet."
+          : scope.kind === "ultra"
+            ? "No Ultra Agent finding names it yet."
+            : "Nothing in memory or documents names it yet."}
       </p>
     );
   }

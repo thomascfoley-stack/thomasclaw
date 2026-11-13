@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("~/server/clients/db", () => ({ db: {} }));
 vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => false,
-  HYDRA_MAX_APP_BATCH: 25,
+  HYDRA_MAX_DOCUMENT_BATCH: 25,
 }));
 vi.mock("~/server/clients/qstash", () => ({
   scheduleNextFire: vi.fn(),

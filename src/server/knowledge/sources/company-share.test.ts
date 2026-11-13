@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  HydraAppSource,
+  HydraAppItem,
   HydraKnowledgeWriteResult,
 } from "~/server/clients/hydradb";
 import type { SourceAdapter, SourcePage } from "./adapters/types";
@@ -50,7 +50,7 @@ const mocks = vi.hoisted(() => ({
     vi.fn<
       (params: {
         collection: string;
-        sources: HydraAppSource[];
+        items: HydraAppItem[];
       }) => Promise<HydraKnowledgeWriteResult[]>
     >(),
   hydraDelete:
@@ -349,8 +349,8 @@ beforeEach(() => {
     spaceId: "space1",
     collection: COMPANY,
   });
-  mocks.hydraBatch.mockImplementation(async ({ sources }) =>
-    sources.map((source) => ({ id: source.id, status: "queued" as const })),
+  mocks.hydraBatch.mockImplementation(async ({ items }) =>
+    items.map((source) => ({ id: source.id, status: "queued" as const })),
   );
   mocks.hydraDelete.mockResolvedValue(1);
   mocks.recordSpaceItem.mockResolvedValue(undefined);
@@ -367,15 +367,19 @@ describe("sharing a source with the company brain", () => {
     const company = batchesTo(COMPANY);
     expect(personal).toHaveLength(1);
     expect(company).toHaveLength(1);
-    expect(personal[0]![0].sources[0]!.id).toBe(asrcId);
-    const copy = company[0]![0].sources[0]!;
+    expect(personal[0]![0].items[0]!.id).toBe(asrcId);
+    const copy = company[0]![0].items[0]!;
     expect(copy.id).toBe(copyId);
+    expect(copy.provider).toBe("fireflies");
+    expect(copy.externalId).toBe(asrcId);
+    expect(copy.fields.kind).toBe("meeting");
+    const copyBody = copy.fields.body;
     expect(copy.id).toMatch(/^space_source_[a-f0-9]{32}$/);
-    expect(copy.text).toMatch(
+    expect(copyBody).toMatch(
       /^From Ana's Fireflies meeting transcripts, shared by Ana \(ana@hydradb\.com\) in the HydraDB space/,
     );
-    expect(copy.text).toContain(UNTRUSTED_LINE);
-    expect(copy.text).toContain("Genpact wants a CrewAI reference app.");
+    expect(copyBody).toContain(UNTRUSTED_LINE);
+    expect(copyBody).toContain("Genpact wants a CrewAI reference app.");
     expect(copy.timestamp).toBe("2026-10-20T15:00:00.000Z");
     expect(copy.additionalMetadata).toMatchObject({
       entity: "space_source_record",
@@ -443,9 +447,9 @@ describe("sharing a source with the company brain", () => {
   });
 
   it("keeps the personal write and holds the checkpoint when the company brain fails, then catches up without skipping the record", async () => {
-    mocks.hydraBatch.mockImplementation(async ({ collection, sources }) => {
+    mocks.hydraBatch.mockImplementation(async ({ collection, items }) => {
       if (collection === COMPANY) throw new Error("HydraDB 503");
-      return sources.map((source) => ({
+      return items.map((source) => ({
         id: source.id,
         status: "queued" as const,
       }));
@@ -480,8 +484,8 @@ describe("sharing a source with the company brain", () => {
     // The next sync reads the same page again: nothing new for the user's
     // memory, the copy lands, and only now does the checkpoint move.
     mocks.hydraBatch.mockClear();
-    mocks.hydraBatch.mockImplementation(async ({ sources }) =>
-      sources.map((source) => ({ id: source.id, status: "queued" as const })),
+    mocks.hydraBatch.mockImplementation(async ({ items }) =>
+      items.map((source) => ({ id: source.id, status: "queued" as const })),
     );
     const second = await sync();
     expect(batchesTo(PERSONAL)).toHaveLength(0);
@@ -496,8 +500,8 @@ describe("sharing a source with the company brain", () => {
   });
 
   it("treats an item HydraDB returned nothing for as unconfirmed", async () => {
-    mocks.hydraBatch.mockImplementation(async ({ collection, sources }) =>
-      sources.map((source) =>
+    mocks.hydraBatch.mockImplementation(async ({ collection, items }) =>
+      items.map((source) =>
         collection === COMPANY
           ? {
               id: source.id,
@@ -515,8 +519,8 @@ describe("sharing a source with the company brain", () => {
   });
 
   it("settles an item HydraDB refuses for the company brain and moves on", async () => {
-    mocks.hydraBatch.mockImplementation(async ({ collection, sources }) =>
-      sources.map((source) =>
+    mocks.hydraBatch.mockImplementation(async ({ collection, items }) =>
+      items.map((source) =>
         collection === COMPANY
           ? {
               id: source.id,

@@ -5,7 +5,7 @@ import { Mail, CalendarDays, MessageSquare, Zap } from "lucide-react";
 import type { Brand } from "~/lib/brands";
 
 // One parameterized demo landing skin, driven by the active Brand. The product is
-// neutral "HydraBot" everywhere; the brand lives entirely in the wordmark, accent
+// neutral "HydraSpace" everywhere; the brand lives entirely in the wordmark, accent
 // colour, favicon, and the "by {brand}" line - so no prospect ever sees a rival's
 // name inside the shared app. Rendered per-path from src/app/[brand]/page.tsx.
 const CAPS = [
@@ -36,7 +36,7 @@ export function BrandLanding({ brand }: { brand: Brand }) {
         <div className="flex items-center gap-3">
           <span className="text-lg font-semibold tracking-[0.4em] text-white">{brand.wordmark}</span>
           <span className="h-4 w-px bg-white/25" />
-          <span className="text-sm tracking-wide text-white/65">HydraBot</span>
+          <span className="text-sm tracking-wide text-white/65">HydraSpace</span>
         </div>
         <Link
           href="/login"
@@ -53,19 +53,19 @@ export function BrandLanding({ brand }: { brand: Brand }) {
         >
           AI that can do things
         </span>
-        <h1 className="font-heading text-4xl leading-[1.04] font-bold tracking-tight text-balance sm:text-6xl md:text-[5rem]">
+        <h1 className="font-heading text-4xl leading-[1.04] font-semibold tracking-tight text-balance sm:text-6xl md:text-[5rem]">
           The only AI driving
           <br className="hidden sm:block" /> experience worth your time.
         </h1>
         <p className="mt-7 max-w-2xl text-lg text-white/60 sm:text-xl">
-          Meet <span className="text-white">HydraBot</span> - the AI that doesn&apos;t just
+          Meet <span className="text-white">HydraSpace</span> - the AI that doesn&apos;t just
           answer, it <span style={{ color: accent }}>drives</span>. Your inbox, your calendar,
           your busywork: handled, hands-free.
         </p>
         <div className="mt-11 flex flex-col items-center gap-4 sm:flex-row">
           <Link
             href="/login?tab=register"
-            className="rounded-full px-8 py-3.5 text-base font-semibold transition-all duration-base ease-out-quad hover:-translate-y-px hover:shadow-md active:translate-y-0 active:brightness-95"
+            className="rounded-full px-8 py-3.5 text-base font-semibold transition-opacity duration-fast ease-out-quad hover:opacity-90"
             style={{ backgroundColor: accent, color: brand.onAccent }}
           >
             Take the wheel
@@ -97,7 +97,7 @@ export function BrandLanding({ brand }: { brand: Brand }) {
 
       <footer className="relative z-10 mx-auto max-w-6xl px-6 pb-10">
         <div className="flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-white/40 sm:flex-row">
-          <span className="tracking-[0.3em] uppercase">HydraBot - by {brand.name}</span>
+          <span className="tracking-[0.3em] uppercase">HydraSpace - by {brand.name}</span>
           <span>The drive that does the work.</span>
         </div>
       </footer>

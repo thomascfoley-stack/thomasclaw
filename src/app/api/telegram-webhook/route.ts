@@ -93,7 +93,7 @@ async function handleStartCommand(chatId: string, text: string): Promise<void> {
   if (!token) {
     await sendTelegramMessage(
       chatId,
-      `Welcome! To link your HydraBot agent, use the link from ${env.NEXT_PUBLIC_APP_URL}/dashboard/settings.`,
+      `Welcome! To link your HydraSpace agent, use the link from ${env.NEXT_PUBLIC_APP_URL}/dashboard/settings.`,
     );
     return;
   }
@@ -123,7 +123,7 @@ async function handleStartCommand(chatId: string, text: string): Promise<void> {
     ) {
       await sendTelegramMessage(
         chatId,
-        "This Telegram chat is already linked to another HydraBot account. Unlink it there first, then try again.",
+        "This Telegram chat is already linked to another HydraSpace account. Unlink it there first, then try again.",
       );
       return;
     }
@@ -148,7 +148,7 @@ async function handleStartCommand(chatId: string, text: string): Promise<void> {
 
   await sendTelegramMessage(
     chatId,
-    "Linked! I'm your HydraBot agent. Send me a message anytime.",
+    "Linked! I'm your HydraSpace agent. Send me a message anytime.",
   );
 }
 

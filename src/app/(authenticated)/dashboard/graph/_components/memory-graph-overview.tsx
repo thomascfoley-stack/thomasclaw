@@ -44,7 +44,7 @@ export function MemoryGraphOverview({
 
       {sources.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <h2 className="text-muted-foreground text-xs font-medium">
             Learned from
           </h2>
           <ul className="flex flex-wrap gap-1.5">
@@ -71,7 +71,7 @@ export function MemoryGraphOverview({
       )}
 
       <section className="space-y-2">
-        <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <h2 className="text-muted-foreground text-xs font-medium">
           Most connected
         </h2>
         <ol className="space-y-0.5">

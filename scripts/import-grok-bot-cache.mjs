@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One-time import of what the Grok Bot desktop app has cached on this Mac
-// into HydraBot's memory, through POST /api/office/memory.
+// into HydraSpace's memory, through POST /api/office/memory.
 //
 //   node scripts/import-grok-bot-cache.mjs            # dry run: counts only
 //   OFFICE_PASS=office_... node scripts/import-grok-bot-cache.mjs --send
