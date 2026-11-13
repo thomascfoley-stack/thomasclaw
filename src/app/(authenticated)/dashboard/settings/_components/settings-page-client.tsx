@@ -10,6 +10,7 @@ import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
 import { HydraApiKeySettings } from "./hydra-api-key-settings";
+import { CodingSubscriptionsSettings } from "./coding-subscriptions-settings";
 import { VoiceSettings } from "./voice-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { TimezoneSettings } from "./timezone-settings";
@@ -183,6 +184,9 @@ export function SettingsPageClient() {
               </SettingsSection>
               <SettingsSection id="hydradb-key">
                 <HydraApiKeySettings />
+              </SettingsSection>
+              <SettingsSection id="coding-subscriptions">
+                <CodingSubscriptionsSettings />
               </SettingsSection>
               <SettingsSection id="custom-models">
                 <CustomModelsSettings />
