@@ -57,6 +57,36 @@ export function sourceKindForId(
   return null;
 }
 
+// A shared space's collection holds only what members and their bots put
+// there (`space_<kind>_<id>`, office/spaces/documents.ts). What bots reported
+// reads as Bot Office; notes and shared source records are plain knowledge,
+// since a shared record's id is a hash that doesn't name its app.
+const SPACE_OFFICE_PREFIXES = [
+  "space_line_",
+  "space_bot_line",
+  "space_smoke",
+  "space_result_",
+];
+
+export function spaceSourceKindForId(id: string | undefined): MemorySourceKind {
+  if (!id) return "knowledge";
+  return SPACE_OFFICE_PREFIXES.some((prefix) => id.startsWith(prefix))
+    ? "office"
+    : "knowledge";
+}
+
+// A space search hit says more than its id: the document type, and for a
+// shared source record the source kind it was copied from.
+export function spaceSourceKindForDocument(
+  type: string | undefined,
+  source: string | undefined,
+): MemorySourceKind {
+  if (type === "space_source_record" && source) {
+    return sourceKindForAssistantKind(source);
+  }
+  return spaceSourceKindForId(type);
+}
+
 export function sourceKindForDocumentType(
   type: string | undefined,
 ): MemorySourceKind | null {

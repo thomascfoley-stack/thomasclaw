@@ -44,7 +44,7 @@ const OVERVIEW_TOP = 12;
 // The memory explorer's graph tab: HydraDB's entities and links, drawn with
 // the strongest first, filterable, searchable, and explained in a side panel.
 // Unlike the agent's recall, a HydraDB failure here is shown, not swallowed.
-export function MemoryGraphView() {
+export function MemoryGraphView({ spaceId }: { spaceId?: string }) {
   const isMobile = useIsMobile();
   const palette = useGraphPalette();
   const canvasRef = useRef<GraphCanvasHandle>(null);
@@ -54,11 +54,11 @@ export function MemoryGraphView() {
   // once left the page on a skeleton and then on an error. The first pass
   // draws the newest part; the second swaps in the rest when it arrives.
   const first = trpc.trustclaw.getHydraGraph.useQuery(
-    { limit: FIRST_PASS },
+    { limit: FIRST_PASS, ...(spaceId ? { spaceId } : {}) },
     { staleTime: 5 * 60_000 },
   );
   const full = trpc.trustclaw.getHydraGraph.useQuery(
-    { limit: FULL_PASS },
+    { limit: FULL_PASS, ...(spaceId ? { spaceId } : {}) },
     {
       staleTime: 5 * 60_000,
       enabled: first.data?.status === "ok" && first.data.truncated,
@@ -218,7 +218,11 @@ export function MemoryGraphView() {
         <EmptyState
           icon={Network}
           title="No connections yet"
-          description="HydraDB is connected. As your agent remembers things and your sources import, the people, companies and topics in them show up here."
+          description={
+            spaceId
+              ? "HydraDB is connected. As members share notes, bot reports and sources with this space, the people, companies and topics in them show up here."
+              : "HydraDB is connected. As your agent remembers things and your sources import, the people, companies and topics in them show up here."
+          }
         />
       </div>
     );
@@ -234,6 +238,7 @@ export function MemoryGraphView() {
       index={index}
       dotClassOf={dotClassOf}
       bucketLabels={bucketLabels}
+      spaceId={spaceId}
       onPick={pick}
       onClose={() => setSelected(null)}
     />
