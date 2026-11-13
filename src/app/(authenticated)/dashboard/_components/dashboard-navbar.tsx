@@ -6,6 +6,7 @@ import {
   Building2,
   LogOut,
   Megaphone,
+  Network,
   Menu,
   MessageCircle,
   PanelRight,
@@ -45,6 +46,7 @@ export function DashboardNavbar({
   const isRadar = pathname.startsWith("/dashboard/radar");
   const isOffice = pathname.startsWith("/dashboard/office");
   const isSdr = pathname.startsWith("/dashboard/sdr");
+  const isGraph = pathname.startsWith("/dashboard/graph");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
@@ -106,6 +108,12 @@ export function DashboardNavbar({
       label: "Office",
       icon: Building2,
       active: isOffice,
+    },
+    {
+      href: "/dashboard/graph",
+      label: "Context graph",
+      icon: Network,
+      active: isGraph,
     },
     ...(canSeeRadar
       ? [
