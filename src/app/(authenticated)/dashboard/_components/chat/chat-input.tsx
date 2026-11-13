@@ -33,6 +33,8 @@ import { cn } from "~/lib/utils";
 import { showErrorToast } from "~/components/core/toast-notifications";
 import type { ChatFilePart } from "../use-chat-hook";
 import { ModelPicker } from "./model-picker";
+import { UltraAgentToggle } from "./ultra-agent-toggle";
+import { useUltraAgentStore } from "./ultra-agent-store";
 import { PersonalityControl } from "../personality-control";
 import { MemoryBucketControl } from "../memory-bucket-control";
 import { useSpeechDictation } from "./use-speech-dictation";
@@ -171,6 +173,9 @@ export function ChatInput({
   contextSlot,
 }: ChatInputProps) {
   const [input, setInput] = useState(() => loadDraft(conversationId));
+  const ultraAgentOn = useUltraAgentStore(
+    (state) => state.enabledFor === conversationId,
+  );
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [queued, setQueued] = useState<QueuedMessage | null>(null);
@@ -782,6 +787,7 @@ export function ChatInput({
             <ModelPicker />
             <PersonalityControl compact conversationId={conversationId} />
             <MemoryBucketControl compact conversationId={conversationId} />
+            {!compact && <UltraAgentToggle conversationId={conversationId} />}
             {contextSlot}
           </div>
           <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
@@ -790,6 +796,12 @@ export function ChatInput({
               : "Enter to send, Shift+Enter for a new line"}
           </p>
         </div>
+        {ultraAgentOn && !compact && (
+          <p className="text-muted-foreground/70 mt-1 text-xs" role="status">
+            Ultra Agent is on. Swarm runs aren&apos;t available yet, so this
+            message will run as a normal agent.
+          </p>
+        )}
       </div>
       {isTooLong && (
         <p className="text-destructive mx-auto max-w-3xl px-4 text-xs">

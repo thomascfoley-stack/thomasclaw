@@ -9,6 +9,7 @@ import { ErrorDisplay } from "~/components/core/error-display";
 import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
+import { HydraApiKeySettings } from "./hydra-api-key-settings";
 import { VoiceSettings } from "./voice-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { TimezoneSettings } from "./timezone-settings";
@@ -179,6 +180,9 @@ export function SettingsPageClient() {
               </SettingsSection>
               <SettingsSection id="anthropic-key">
                 <AnthropicApiKeySettings />
+              </SettingsSection>
+              <SettingsSection id="hydradb-key">
+                <HydraApiKeySettings />
               </SettingsSection>
               <SettingsSection id="custom-models">
                 <CustomModelsSettings />
