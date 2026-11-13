@@ -23,6 +23,7 @@ export function MemoryEntityPanel({
   index,
   dotClassOf,
   bucketLabels,
+  spaceId,
   onPick,
   onClose,
 }: {
@@ -30,6 +31,7 @@ export function MemoryEntityPanel({
   index: GraphIndex;
   dotClassOf: (node: GraphNode) => string;
   bucketLabels: Map<string, string>;
+  spaceId?: string;
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
@@ -187,7 +189,11 @@ export function MemoryEntityPanel({
         <h3 className="text-muted-foreground text-xs font-medium">
           Mentioned in
         </h3>
-        <MemoryEntityMentions entity={node.label} bucketLabels={bucketLabels} />
+        <MemoryEntityMentions
+          entity={node.label}
+          bucketLabels={bucketLabels}
+          spaceId={spaceId}
+        />
       </section>
     </div>
   );

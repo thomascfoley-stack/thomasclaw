@@ -16,6 +16,8 @@ import {
   sourceKindForId,
   sourceKindForKnowledgeSource,
   sourceKindForProvider,
+  spaceSourceKindForDocument,
+  spaceSourceKindForId,
   unknownChunkShapes,
 } from "./memory-graph-sources";
 
@@ -23,6 +25,39 @@ const RECORD = `asrc_${"a1".repeat(16)}`;
 const APP_SOURCE = `ksapp_${"b2".repeat(16)}`;
 
 describe("memory graph sources", () => {
+  it("files a space's bot reports under Bot Office and the rest as knowledge", () => {
+    expect(spaceSourceKindForId(`space_line_${"c3".repeat(16)}_0`)).toBe(
+      "office",
+    );
+    expect(spaceSourceKindForId("space_smoke_break_9f1c")).toBe("office");
+    expect(spaceSourceKindForId("space_result_9f1c")).toBe("office");
+    expect(spaceSourceKindForId("space_share_9f1c")).toBe("knowledge");
+    expect(spaceSourceKindForId(`space_source_${"d4".repeat(16)}`)).toBe(
+      "knowledge",
+    );
+    expect(spaceSourceKindForId(undefined)).toBe("knowledge");
+    expect(spaceSourceKindForId("turn_ckabc123_0")).toBe("knowledge");
+  });
+
+  it("names a shared record's app from the hit's metadata", () => {
+    expect(
+      spaceSourceKindForDocument("space_source_record", "slack_channel_history"),
+    ).toBe("slack");
+    expect(
+      spaceSourceKindForDocument("space_source_record", "fireflies_transcripts"),
+    ).toBe("meeting");
+    expect(spaceSourceKindForDocument("space_source_record", undefined)).toBe(
+      "knowledge",
+    );
+    expect(spaceSourceKindForDocument("space_bot_line", undefined)).toBe(
+      "office",
+    );
+    expect(spaceSourceKindForDocument("space_share", "slack")).toBe(
+      "knowledge",
+    );
+    expect(spaceSourceKindForDocument(undefined, undefined)).toBe("knowledge");
+  });
+
   it("reads the kind from the ids we mint, chunk suffix or not", () => {
     expect(sourceKindForId("turn_ckabc123_0")).toBe("chat");
     expect(sourceKindForId("act_settings_model")).toBe("activity");
