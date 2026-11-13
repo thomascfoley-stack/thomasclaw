@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { MemoryList } from "../../settings/_components/memory-list";
 import { GraphScopePicker } from "./graph-scope-picker";
 import {
+  graphScopeParam,
   graphScopeQuery,
   parseGraphScope,
   type GraphScope,
@@ -16,12 +17,13 @@ import { MemoryGraphView } from "./memory-graph-view";
 
 // The context graph, on its own page in the navigation: the entity graph to
 // explore, and the stored memories to read and prune. The scope (?scope=) is
-// whose graph: the user's own, or a shared space they are in.
+// whose graph: the user's own, a shared space they are in, or what their
+// Ultra Agent runs found.
 export function MemoryExplorer() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const scope = parseGraphScope(searchParams.get("scope"));
-  const spaceId = scope.kind === "space" ? scope.spaceId : undefined;
+  const personal = scope.kind === "me";
   const [tab, setTab] = useState(
     searchParams.get("view") === "memories" ? "memories" : "graph",
   );
@@ -35,12 +37,12 @@ export function MemoryExplorer() {
       "",
       query ? `${pathname}?${query}` : pathname,
     );
-    if (next.kind === "space") setTab("graph");
+    if (next.kind !== "me") setTab("graph");
   };
 
   return (
     <Tabs
-      value={spaceId ? "graph" : tab}
+      value={personal ? tab : "graph"}
       onValueChange={setTab}
       className="flex h-full min-h-0 flex-col gap-0"
     >
@@ -50,9 +52,11 @@ export function MemoryExplorer() {
             Context graph
           </h1>
           <p className="text-muted-foreground hidden text-sm sm:block">
-            {spaceId
+            {scope.kind === "space"
               ? "What this space knows, and where it learned it."
-              : "What your agent knows, and where it learned it."}
+              : scope.kind === "ultra"
+                ? "What your Ultra Agent runs found, and which run found it."
+                : "What your agent knows, and where it learned it."}
           </p>
         </div>
         <GraphScopePicker scope={scope} onChange={setScope} />
@@ -61,21 +65,23 @@ export function MemoryExplorer() {
             <Network className="size-4" />
             Graph
           </TabsTrigger>
-          <TabsTrigger value="memories" disabled={Boolean(spaceId)}>
+          <TabsTrigger value="memories" disabled={!personal}>
             <Brain className="size-4" />
             Memories
           </TabsTrigger>
         </TabsList>
-        {spaceId && (
+        {!personal && (
           <p className="text-muted-foreground w-full text-xs">
-            Memories are personal. Switch to My graph to see them.
+            {scope.kind === "ultra"
+              ? "Ultra Agent findings are separate from your memories."
+              : "Memories are personal. Switch to My graph to see them."}
           </p>
         )}
       </header>
 
       <TabsContent value="graph" className="flex min-h-0 flex-1 flex-col">
-        <ErrorBoundary key={spaceId ?? "me"}>
-          <MemoryGraphView spaceId={spaceId} />
+        <ErrorBoundary key={graphScopeParam(scope)}>
+          <MemoryGraphView scope={scope} />
         </ErrorBoundary>
       </TabsContent>
       <TabsContent value="memories" className="min-h-0 flex-1 overflow-y-auto">
