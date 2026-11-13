@@ -35,6 +35,7 @@ import type { ChatFilePart } from "../use-chat-hook";
 import { ModelPicker } from "./model-picker";
 import { UltraAgentToggle } from "./ultra-agent-toggle";
 import { useUltraAgentStore } from "./ultra-agent-store";
+import { UltraAgentNote } from "./ultra-agent-note";
 import { PersonalityControl } from "../personality-control";
 import { MemoryBucketControl } from "../memory-bucket-control";
 import { useSpeechDictation } from "./use-speech-dictation";
@@ -742,7 +743,10 @@ export function ChatInput({
                 onClick={() => {
                   const text = input.trim();
                   void onStartThread(text).then((opened) => {
-                    if (opened) setInput((current) => (current.trim() === text ? "" : current));
+                    if (opened)
+                      setInput((current) =>
+                        current.trim() === text ? "" : current,
+                      );
                   });
                 }}
               >
@@ -796,12 +800,7 @@ export function ChatInput({
               : "Enter to send, Shift+Enter for a new line"}
           </p>
         </div>
-        {ultraAgentOn && !compact && (
-          <p className="text-muted-foreground/70 mt-1 text-xs" role="status">
-            Ultra Agent is on. Swarm runs aren&apos;t available yet, so this
-            message will run as a normal agent.
-          </p>
-        )}
+        {ultraAgentOn && !compact && <UltraAgentNote />}
       </div>
       {isTooLong && (
         <p className="text-destructive mx-auto max-w-3xl px-4 text-xs">
