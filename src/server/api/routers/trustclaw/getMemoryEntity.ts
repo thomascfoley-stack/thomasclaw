@@ -22,7 +22,12 @@ import {
   sourceKindForAssistantKind,
   sourceKindForDocumentType,
   sourceKindForId,
+  spaceSourceKindForDocument,
 } from "./memory-graph-sources";
+import {
+  requireSpaceMember,
+  spaceCollection,
+} from "~/server/office/spaces/access";
 
 const MEMORY_RESULTS = 8;
 const DOCUMENT_RESULTS = 12;
@@ -42,17 +47,68 @@ function mentionsFirst<T extends { mentions: boolean }>(items: T[]): T[] {
     .map(({ item }) => item);
 }
 
+// The same list for a shared space: its documents only (a space has no
+// memories), read from the collection of the membership just checked.
+async function spaceEntity(
+  collection: string,
+  entity: string,
+): Promise<GetMemoryEntityOutput> {
+  let hits: HydraSearchHit[];
+  try {
+    hits = (
+      await hydraQuery({
+        query: entity,
+        type: "knowledge",
+        collection,
+        maxResults: DOCUMENT_RESULTS,
+        mode: "fast",
+      })
+    ).hits;
+  } catch (err) {
+    throw new TRPCError({
+      code: "BAD_GATEWAY",
+      message: `HydraDB couldn't search for ${entity}: ${
+        err instanceof Error ? err.message : "unknown error"
+      }`,
+    });
+  }
+  const byDocument = new Map<string, EntityDocumentHit>();
+  for (const hit of hits) {
+    const id = hit.sourceId ?? hit.title ?? hit.content.slice(0, 64);
+    if (byDocument.has(id)) continue;
+    byDocument.set(id, {
+      id,
+      kind: spaceSourceKindForDocument(
+        hit.metadata?.entity ?? hit.sourceType,
+        hit.metadata?.source,
+      ),
+      title: (hit.title ?? "").trim() || "Untitled",
+      snippet: shortenSnippet(hit.content, SNIPPET_CHARS),
+      url: null,
+      updatedAt: isoOrNull(hit.updatedAt),
+      mentions: namesEntity(`${hit.title ?? ""} ${hit.content}`, entity),
+    });
+  }
+  return { memories: [], documents: mentionsFirst([...byDocument.values()]) };
+}
+
 // What the memory explorer's entity panel lists under "Mentioned in": the
 // memories and documents HydraDB finds for the entity. Failures are reported,
 // like the rest of the explorer.
 export const getMemoryEntity = protectedProcedure
   .input(getMemoryEntityInput)
   .query(async ({ ctx, input }): Promise<GetMemoryEntityOutput> => {
+    const membership = input.spaceId
+      ? await requireSpaceMember(ctx.session.user.id, input.spaceId)
+      : null;
     if (!isHydraConfigured()) {
       throw new TRPCError({
         code: "PRECONDITION_FAILED",
         message: "HydraDB isn't configured on this deploy.",
       });
+    }
+    if (membership) {
+      return spaceEntity(spaceCollection(membership), input.entity);
     }
     const instance = await db.composioClawInstance.findUnique({
       where: { userId: ctx.session.user.id },

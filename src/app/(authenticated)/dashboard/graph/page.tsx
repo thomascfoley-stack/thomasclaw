@@ -7,6 +7,7 @@ export const metadata: Metadata = { title: "Context graph" };
 export default async function MemoryPage() {
   // The graph itself is not prefetched: it's the heaviest HydraDB read and
   // the page shows its skeleton while it lands.
+  void trpcServer.api.office.spaces.list.prefetch();
   await Promise.all([
     trpcServer.api.trustclaw.getBuckets.prefetch(),
     trpcServer.api.trustclaw.getMemories.prefetchInfinite({ limit: 50 }),
