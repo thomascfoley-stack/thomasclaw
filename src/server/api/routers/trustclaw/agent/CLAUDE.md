@@ -1,8 +1,8 @@
-# TrustClaw Agent
+# HydraSpace Agent
 
 ## Overview
 
-This is the AI agent runtime for TrustClaw. It orchestrates LLM calls (the owner-funded house models - default `house/kimi-k3` -, the members-only `company/` GPT and Gemini slots, or Anthropic Claude on the user's own key, else the company's for a member) with Composio tools (external service integrations) and custom tools (memory, scheduling), while managing the context window through a 3-layer system adapted from [pi-mono](https://github.com/nicholasgasior/pi-mono) and [OpenClaw](https://github.com/nicholasgasior/openclaw).
+This is the AI agent runtime for HydraSpace. It orchestrates LLM calls (the owner-funded house models - default `house/kimi-k3` -, the members-only `company/` GPT and Gemini slots, or Anthropic Claude on the user's own key, else the company's for a member) with Composio tools (external service integrations) and custom tools (memory, scheduling), while managing the context window through a 3-layer system adapted from [pi-mono](https://github.com/nicholasgasior/pi-mono) and [OpenClaw](https://github.com/nicholasgasior/openclaw).
 
 Entry point: `prepareAgentRun()` in `setup.ts`, consumed by `app/api/chat/route.ts` (web), `app/api/telegram-webhook/telegram-segment.ts`, and `server/cron/run-single-job.ts` (plus their `continue` routes for later segments of a long run).
 
@@ -141,7 +141,7 @@ When real LLM usage is available (from `result.usage` after `streamText()`), tho
 - **schedule**: Create/list/delete cron jobs (see `../../../app/api/cron/trustclaw/CLAUDE.md`)
 - **radar_queue / radar_account / radar_propose_action / radar_note / radar_search**: Competitor Deal Radar, only for users who pass the Radar gate (`tools/radar/`). `radar_search` exists only when HydraDB is configured and reads the team's shared Radar collection (`hydraRadarCollection()`), never the user's own.
 - **company_brain_share**: employees only, outside incognito: adds something to the company brain (`src/server/office/spaces/company.ts`) on the user's request. The company brain is also recalled every turn (`recallCompanyBrain` in `setup.ts`, "From the company brain" in the prompt).
-- **list_agents / ask_agent / delegate_to_agent**: the user's other agents (`ask_agent` and `delegate_to_agent` not in incognito). `list_agents` returns each agent's profile from HydraDB (`agent-profile-service.ts`). `ask_agent` runs the other agent as a consult and records its answer as an `agent_exchange` document. `delegate_to_agent` (only where `runCanDelegate` holds: never in consult, heartbeat or delegated runs) opens an `agent_handoff` row and starts the other agent's run through `/api/agents/handoff/run` (`handoff/`); it is a write tool for the send check.
+- **list_agents / ask_agent / delegate_to_agent**: the user's other agents (`ask_agent` and `delegate_to_agent` not in incognito). `list_agents` returns each agent's profile from HydraDB (`agent-profile-service.ts`). `ask_agent` runs the other agent as a consult and records its answer as an `agent_exchange` document; asked from a room, the consult is `hidden`, so the exchange is stored as `hidden` rows and stays out of the member's own thread. `delegate_to_agent` (only where `runCanDelegate` holds: never in consult, heartbeat or delegated runs) opens an `agent_handoff` row and starts the other agent's run through `/api/agents/handoff/run` (`handoff/`); it is a write tool for the send check.
 - **office_status / smoke_break_ideas**: reads of the user's own agents, on in incognito. `office_status` is the Bot Office floor; `smoke_break_ideas` reads `office_smoke_break` rows (ideas, participants, email status, a bounded transcript on request).
 
 ### What a turn leaves behind

@@ -6,9 +6,23 @@ import { ErrorDisplay } from "~/components/core/error-display";
 import { TrustClawChatSkeleton } from "./trustclaw-chat.skeleton";
 import { ChatView } from "./chat-view";
 
-export function TrustClawChat() {
+interface TrustClawChatProps {
+  // A specific chat instead of the active one: a thread beside its parent.
+  conversationId?: string;
+  threadParentId?: string;
+}
+
+export function TrustClawChat({
+  conversationId,
+  threadParentId,
+}: TrustClawChatProps = {}) {
   const conversationsQuery = trpc.trustclaw.getConversations.useQuery();
-  const activeConversationId = conversationsQuery.data?.activeConversationId;
+  const activeConversationId =
+    conversationId ?? conversationsQuery.data?.activeConversationId;
+  const threadsQuery = trpc.trustclaw.getThreads.useQuery(
+    { conversationId: threadParentId ?? "" },
+    { enabled: !!threadParentId },
+  );
 
   const historyQuery = trpc.trustclaw.getHistory.useInfiniteQuery(
     { limit: 30, conversationId: activeConversationId ?? undefined },
@@ -73,9 +87,11 @@ export function TrustClawChat() {
 
   const streamId = streamingQuery.data?.messageId ?? null;
 
-  const activeConversation = conversationsQuery.data?.conversations.find(
-    (c) => c.id === activeConversationId,
-  );
+  const activeConversation = threadParentId
+    ? threadsQuery.data?.threads.find((t) => t.id === activeConversationId)
+    : conversationsQuery.data?.conversations.find(
+        (c) => c.id === activeConversationId,
+      );
   const backgroundRunActive =
     !!activeConversation?.activeRunStartedAt &&
     Date.now() - new Date(activeConversation.activeRunStartedAt).getTime() <
@@ -85,6 +101,7 @@ export function TrustClawChat() {
     <ChatView
       key={activeConversationId}
       conversationId={activeConversationId}
+      compact={!!threadParentId}
       backgroundRunActive={backgroundRunActive}
       initialMessages={initialMessages}
       streamId={streamId}

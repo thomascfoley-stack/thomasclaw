@@ -2,8 +2,6 @@ import { headers } from "next/headers";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { TooltipProvider } from "~/components/ui/tooltip";
 import { DashboardNavbar } from "./_components/dashboard-navbar";
-import { ComposioKeyBanner } from "./_components/composio-key-banner";
-import { AnthropicKeyBanner } from "./_components/anthropic-key-banner";
 import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
 import { isSdrUser } from "~/server/sdr/access";
@@ -31,7 +29,7 @@ export default async function DashboardLayout({
       {/* h-dvh (not h-screen/100vh): iOS Safari's 100vh includes the browser
           chrome and, with the on-screen keyboard up, keeps the composer
           hidden below the fold. dvh tracks the actual visible viewport. */}
-      <div className="flex h-dvh flex-col">
+      <div className="flex h-dvh flex-col md:flex-row">
         <a
           href="#main-content"
           className="focus:bg-primary focus:text-primary-foreground sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:px-4 focus:py-2 focus:text-sm focus:font-medium"
@@ -41,13 +39,10 @@ export default async function DashboardLayout({
         <ErrorBoundary>
           <DashboardNavbar canSeeRadar={canSeeRadar} canSeeSdr={canSeeSdr} />
         </ErrorBoundary>
-        <ErrorBoundary>
-          <AnthropicKeyBanner />
-        </ErrorBoundary>
-        <ErrorBoundary>
-          <ComposioKeyBanner />
-        </ErrorBoundary>
-        <main id="main-content" className="min-h-0 flex-1 overflow-y-auto">
+        <main
+          id="main-content"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+        >
           {children}
         </main>
       </div>

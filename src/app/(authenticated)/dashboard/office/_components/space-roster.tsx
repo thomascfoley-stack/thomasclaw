@@ -31,7 +31,7 @@ export function SpaceRoster({
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="px-4">
-        <CardTitle className="text-sm tracking-wide uppercase">
+        <CardTitle className="text-sm">
           Who&apos;s here
         </CardTitle>
       </CardHeader>
@@ -45,7 +45,7 @@ export function SpaceRoster({
                 {m.mine && (
                   <span className="text-muted-foreground text-xs">(you)</span>
                 )}
-                <Badge variant="secondary" className="font-mono text-[10px]">
+                <Badge variant="secondary" className="text-[10px] tabular-nums">
                   {mine.length}
                 </Badge>
               </h3>

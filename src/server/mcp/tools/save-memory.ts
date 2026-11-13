@@ -39,7 +39,7 @@ export function registerSaveMemoryTool(
     {
       title: "Save a memory",
       description:
-        "Save a new memory to the user's ThomasClaw memory in HydraDB, where their ThomasClaw agents will recall it. Use it when the user asks you to remember something. It adds; it never edits or deletes.",
+        "Save a new memory to the user's HydraSpace memory in HydraDB, where their HydraSpace agents will recall it. Use it when the user asks you to remember something. It adds; it never edits or deletes.",
       inputSchema: saveMemoryShape,
       annotations: {
         readOnlyHint: false,

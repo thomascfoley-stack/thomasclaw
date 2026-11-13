@@ -51,7 +51,7 @@ export function SmokeBreakThread({
         <div className="flex flex-col gap-6 px-4 pb-6">
           {rounds.map(({ round, lines }) => (
             <section key={round}>
-              <h3 className="text-muted-foreground mb-2 text-[11px] font-medium tracking-wider uppercase">
+              <h3 className="text-muted-foreground mb-2 text-[11px] font-medium">
                 {ROUND_LABEL[round]}
               </h3>
               {lines.length === 0 ? (

@@ -23,7 +23,7 @@ export const toggleCronJob = protectedProcedure
       if (!instance) {
         throw new TRPCError({
           code: "NOT_FOUND",
-          message: "Claw by Composio instance not found",
+          message: "HydraSpace instance not found",
         });
       }
 

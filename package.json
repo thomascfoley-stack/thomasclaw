@@ -1,5 +1,5 @@
 {
-  "name": "trustclaw",
+  "name": "hydraspace",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -30,6 +30,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "lint": "next lint",
+    "office:art": "tsx office-art/scripts/build.ts",
     "lint:fix": "next lint --fix",
     "auth:generate": "npx @better-auth/cli generate",
     "cli:deploy": "cd cli && pnpm install --silent && pnpm exec tsx src/bin.ts deploy",
@@ -39,7 +40,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "avatars:import": "node scripts/import-avatar-pack.mjs"
+    "avatars:import": "node scripts/import-avatar-pack.mjs",
+    "swarm": "node scripts/swarm/run.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.85",

@@ -89,7 +89,7 @@ export function SpaceMembersCard({
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="flex flex-row items-center justify-between px-4">
-        <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+        <CardTitle className="flex items-center gap-2 text-sm">
           <Users className="size-4" />
           Members
         </CardTitle>

@@ -121,11 +121,11 @@ export function SmokeBreakCard({
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="flex flex-row items-center justify-between px-4">
-        <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+        <CardTitle className="flex items-center gap-2 text-sm">
           <Cigarette className="size-4" />
           Smoke break
         </CardTitle>
-        <Badge variant="secondary" className="font-mono">
+        <Badge variant="secondary" className="tabular-nums">
           {space ? "4:30 AM" : "4–6 AM"}
         </Badge>
       </CardHeader>

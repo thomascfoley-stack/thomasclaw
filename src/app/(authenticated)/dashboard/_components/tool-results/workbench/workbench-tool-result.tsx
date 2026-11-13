@@ -49,7 +49,7 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
               </div>
               <div className="text-foreground/90 flex items-center gap-2 text-sm font-semibold">
                 {data.currentStep && (
-                  <span className="uppercase">
+                  <span className="">
                     {data.currentStep.replace(/_/g, " ")}
                   </span>
                 )}
@@ -94,7 +94,7 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
                     <span className="duration-base ease-out-quad transition-transform group-data-[state=open]:rotate-90">
                       ▸
                     </span>
-                    <span className="tracking-wider uppercase">
+                    <span className="">
                       {data.type === "bash" ? "COMMAND" : "CODE"}
                     </span>
                   </button>
@@ -123,7 +123,7 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
                     </span>
                     <span
                       className={cn(
-                        "tracking-wider uppercase",
+                        "",
                         hasError || hasStderr
                           ? "text-destructive"
                           : "text-chart-2",
@@ -143,7 +143,7 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
 
                     {hasStderr && (
                       <div>
-                        <div className="text-2xs text-destructive mb-1 flex items-center gap-1.5 tracking-wider uppercase">
+                        <div className="text-2xs text-destructive mb-1 flex items-center gap-1.5">
                           <span>!</span>
                           <span>Stderr</span>
                         </div>
@@ -160,7 +160,7 @@ export function WorkbenchToolResult({ data }: WorkbenchToolResultProps) {
 
                     {hasError && (
                       <div>
-                        <div className="text-2xs text-destructive mb-1 flex items-center gap-1.5 tracking-wider uppercase">
+                        <div className="text-2xs text-destructive mb-1 flex items-center gap-1.5">
                           <X className="size-3" aria-hidden />
                           <span>Error</span>
                         </div>

@@ -31,7 +31,7 @@ export default async function Page() {
   }
 
   // No Composio key is NOT a wall: chat, memory, and house models all work
-  // without one. The dashboard layout's ComposioKeyBanner carries the ask.
+  // without one. The navigation's notifications bell carries the ask.
   return (
     <HydrateClient>
       <div className="flex h-full min-h-0">

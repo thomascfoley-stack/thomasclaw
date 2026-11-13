@@ -1,4 +1,4 @@
-# Thomas Claw - Audio Mode: Final Infra, Migration & Build Plan
+# HydraSpace - Audio Mode: Final Infra, Migration & Build Plan
 
 > Generated 2026-06-19 from the `voice-infra-scaling` deep-research workflow (10 agents, web + codebase, adversarially reviewed). Companion voice-provider research (TTS/STT/realtime-vs-cascaded picks) is pending and will be appended. **Status: greenlight decision doc.**
 > Target scale: tens of concurrent voice sessions now, headroom to ~200 DAU before any tier flip.

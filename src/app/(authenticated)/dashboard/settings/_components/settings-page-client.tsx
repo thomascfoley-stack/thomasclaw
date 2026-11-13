@@ -9,6 +9,7 @@ import { ErrorDisplay } from "~/components/core/error-display";
 import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
+import { HydraApiKeySettings } from "./hydra-api-key-settings";
 import { VoiceSettings } from "./voice-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { TimezoneSettings } from "./timezone-settings";
@@ -140,7 +141,7 @@ export function SettingsPageClient() {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-8">
       <div className="space-y-1">
-        <h1 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight md:text-3xl">
           Settings
         </h1>
         <p className="text-muted-foreground text-sm">
@@ -179,6 +180,9 @@ export function SettingsPageClient() {
               </SettingsSection>
               <SettingsSection id="anthropic-key">
                 <AnthropicApiKeySettings />
+              </SettingsSection>
+              <SettingsSection id="hydradb-key">
+                <HydraApiKeySettings />
               </SettingsSection>
               <SettingsSection id="custom-models">
                 <CustomModelsSettings />

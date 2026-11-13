@@ -29,7 +29,7 @@ function getAnimationClass(state: AnimationState): string {
       return "animate-[listening_3s_ease-in-out_infinite]";
     case "idle":
     default:
-      return "animate-[float_4s_ease-in-out_infinite]";
+      return "";
   }
 }
 
@@ -248,14 +248,12 @@ export function OnboardingClawLogo({
             stroke="var(--primary)"
             strokeWidth="2"
             strokeLinecap="round"
-            className="origin-center animate-[wiggle_2s_ease-in-out_infinite]"
           />
           <path
             d="M75 15 Q85 5 90 8"
             stroke="var(--primary)"
             strokeWidth="2"
             strokeLinecap="round"
-            className="origin-center animate-[wiggle_2s_ease-in-out_infinite]"
           />
 
           <circle cx="45" cy="35" r="6" className="fill-background" />

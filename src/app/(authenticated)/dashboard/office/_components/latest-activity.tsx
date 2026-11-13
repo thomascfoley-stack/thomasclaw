@@ -33,9 +33,9 @@ export function LatestActivity({
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="flex flex-row items-center justify-between px-4">
-        <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+        <CardTitle className="flex items-center gap-2 text-sm">
           <span className="relative flex size-2">
-            <span className="bg-chart-2 absolute inline-flex size-full animate-ping rounded-full opacity-60" />
+            <span className="bg-chart-2 absolute inline-flex size-full rounded-full opacity-60" />
             <span className="bg-chart-2 relative inline-flex size-2 rounded-full" />
           </span>
           Latest
@@ -56,7 +56,7 @@ export function LatestActivity({
                     a.botId === selectedId && "bg-muted/60",
                   )}
                 >
-                  <span className="text-muted-foreground w-14 shrink-0 pt-px font-mono text-[11px] tabular-nums">
+                  <span className="text-muted-foreground w-14 shrink-0 pt-px text-[11px] tabular-nums">
                     {shortTime(a.at, nowMs) || "—"}
                   </span>
                   <span className="min-w-0 text-sm leading-snug">

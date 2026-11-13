@@ -8,6 +8,9 @@ interface TerminalState {
   // the sheet can't pop open uninvited on page load.
   mobileTerminalOpen: boolean;
   setMobileTerminalOpen: (open: boolean) => void;
+  // The agent whose panel is docked beside its chat (desktop), if any.
+  agentPanelFor: string | null;
+  setAgentPanelFor: (conversationId: string | null) => void;
 }
 
 // Desktop open/closed persists across reloads (the pane's width already does,
@@ -24,6 +27,8 @@ export const useTerminalStore = create<TerminalState>()(
       mobileTerminalOpen: false,
       setMobileTerminalOpen: (mobileTerminalOpen) =>
         set({ mobileTerminalOpen }),
+      agentPanelFor: null,
+      setAgentPanelFor: (agentPanelFor) => set({ agentPanelFor }),
     }),
     {
       name: "trustclaw-terminal-open",
