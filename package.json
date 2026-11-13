@@ -40,7 +40,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "avatars:import": "node scripts/import-avatar-pack.mjs"
+    "avatars:import": "node scripts/import-avatar-pack.mjs",
+    "swarm": "node scripts/swarm/run.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.85",
