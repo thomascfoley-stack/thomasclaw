@@ -1,7 +1,7 @@
 "use client";
 
 import { trpc } from "~/clients/trpc";
-import { KnowledgeFileDrop } from "../../settings/_components/knowledge-file-drop";
+import { KnowledgeFileDrop } from "../settings/_components/knowledge-file-drop";
 
 // Files into a shared space's memory: the company graph is one.
 export function SpaceUploadZone({ spaceId }: { spaceId: string }) {

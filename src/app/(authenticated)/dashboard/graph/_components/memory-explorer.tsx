@@ -7,7 +7,6 @@ import { trpc } from "~/clients/trpc";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { MemoryList } from "../../settings/_components/memory-list";
-import { AddKnowledgeDialog } from "./add-knowledge-dialog";
 import { GraphScopePicker } from "./graph-scope-picker";
 import {
   graphScopeParam,
@@ -71,7 +70,6 @@ export function MemoryExplorer() {
                   : "What your agent knows, and where it learned it."}
           </p>
         </div>
-        <AddKnowledgeDialog scope={scope} />
         <GraphScopePicker scope={scope} onChange={setScope} />
         <TabsList>
           <TabsTrigger value="graph">

@@ -29,6 +29,7 @@ import { authClient } from "~/clients/auth/react";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { useTerminalStore } from "./terminal-store";
 import { useChatDrawerStore } from "./chat-drawer-store";
+import { AddKnowledgeDialog } from "./add-knowledge-dialog";
 import { NotificationsButton } from "./notifications-button";
 import { useThreadStore } from "./chat/threads/thread-store";
 
@@ -78,9 +79,7 @@ export function DashboardNavbar({
   const threadOpen = useThreadStore((s) => s.open);
   const closeThread = useThreadStore((s) => s.closeThread);
   const covered = !!agentPanelFor || !!threadOpen;
-  const activityOpen = isMobile
-    ? mobileTerminalOpen
-    : terminalOpen && !covered;
+  const activityOpen = isMobile ? mobileTerminalOpen : terminalOpen && !covered;
   const handleToggleTerminal = () => {
     if (isMobile) setMobileTerminalOpen(!mobileTerminalOpen);
     else if (covered) {
@@ -177,6 +176,10 @@ export function DashboardNavbar({
         aria-label="Primary"
         className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] md:mt-1 md:flex-1 md:flex-col md:gap-1 md:overflow-visible"
       >
+        <AddKnowledgeDialog
+          tooltipSide={tipSide}
+          className={`text-foreground size-9 shrink-0 md:mb-1 ${touch}`}
+        />
         {navItems.map(({ href, label, icon: Icon, active }) => (
           <Tooltip key={href}>
             <TooltipTrigger asChild>
