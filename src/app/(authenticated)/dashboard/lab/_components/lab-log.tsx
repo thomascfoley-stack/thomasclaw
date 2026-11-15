@@ -35,7 +35,7 @@ export function LabLog({ onOpen }: { onOpen: (id: string) => void }) {
   const rows = data?.pages.flatMap((page) => page.items) ?? [];
   const filters: Array<{ key: LabOutcome | null; label: string }> = [
     { key: null, label: "All" },
-    ...OUTCOMES.map((o) => ({ key: o.key, label: o.label })),
+    ...OUTCOMES.map((o) => ({ key: o.key, label: o.short })),
   ];
 
   return (

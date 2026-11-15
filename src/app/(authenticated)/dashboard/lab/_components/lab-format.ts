@@ -5,30 +5,36 @@ export type LabOutcome = "graph_more" | "vector_more" | "different" | "same";
 export const OUTCOMES: Array<{
   key: LabOutcome;
   label: string;
+  // The filter's name for it.
+  short: string;
   detail: string;
   barClass: string;
 }> = [
   {
     key: "graph_more",
     label: "Graph found more",
+    short: "Graph",
     detail: "The graph returned passages vector search missed.",
     barClass: "bg-chart-2",
   },
   {
     key: "different",
     label: "Each found something",
+    short: "Each found something",
     detail: "Both returned passages the other missed.",
     barClass: "bg-chart-3",
   },
   {
     key: "same",
     label: "Same passages",
+    short: "Same passages",
     detail: "Both returned the same passages; the graph adds its paths.",
     barClass: "bg-muted-foreground/40",
   },
   {
     key: "vector_more",
     label: "Vector found more",
+    short: "Vector",
     detail: "Vector search returned passages the graph did not.",
     barClass: "bg-chart-4",
   },
