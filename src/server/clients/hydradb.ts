@@ -405,6 +405,185 @@ export async function hydraQuery(params: {
   return { hits };
 }
 
+// --- The same query, with or without the graph ----------------------------
+//
+// The Lab compares HydraDB's graph retrieval with what plain vector search
+// over the same data returns. "graph" is the full pipeline (hybrid, graph
+// context, relation expansion); "vector" is HydraDB's own similarity-only
+// path: alpha 1, no graph context, no relation expansion, one pass.
+
+const hydraPathEntity = z.object({
+  name: z.string().default(""),
+  type: z.string().nullable().optional(),
+  entity_id: z.string().nullable().optional(),
+});
+
+const hydraPathTriplet = z.object({
+  source: hydraPathEntity,
+  target: hydraPathEntity,
+  relation: z
+    .object({
+      canonical_predicate: z.string().nullable().optional(),
+      raw_predicate: z.string().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+const hydraGraphGroup = z.object({
+  triplets: z.array(hydraPathTriplet).default([]),
+  source_chunk_ids: z.array(z.string()).nullable().optional(),
+});
+
+const detailedQueryEnvelope = z.object({
+  data: z
+    .object({
+      chunks: z.array(hydraChunk).default([]),
+      sources: z.array(hydraSource).default([]),
+      graph_context: z
+        .object({
+          query_paths: z.array(hydraGraphGroup).default([]),
+          chunk_relations: z.array(hydraGraphGroup).default([]),
+        })
+        .nullable()
+        .optional(),
+      additional_context: z
+        .record(z.string(), z.object({}).passthrough())
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
+  error: envelopeError,
+  meta: z
+    .object({ latency_ms: z.number().nullable().optional() })
+    .partial()
+    .optional(),
+});
+
+export type HydraRetrieval = "graph" | "vector";
+
+export interface HydraPathStep {
+  from: string;
+  predicate: string;
+  to: string;
+}
+
+export interface HydraDetailedHit extends HydraSearchHit {
+  // Stable per passage, so two result sets can be compared.
+  chunkId: string;
+}
+
+export interface HydraDetailedResult {
+  hits: HydraDetailedHit[];
+  // Chains of entities the query was followed along; empty for "vector".
+  paths: HydraPathStep[][];
+  // Relations HydraDB attached to the passages it returned.
+  relationCount: number;
+  // Every entity named in a path or a passage's relations.
+  entities: string[];
+  // Passages pulled in through relations, beyond the ranked ones.
+  extraPassages: number;
+  // HydraDB's own time when it reports one, else the round trip.
+  latencyMs: number;
+}
+
+function pathSteps(
+  triplets: Array<z.infer<typeof hydraPathTriplet>>,
+): HydraPathStep[] {
+  return triplets.map((t) => ({
+    from: entityLabel({ name: t.source.name }),
+    predicate:
+      t.relation?.canonical_predicate ??
+      t.relation?.raw_predicate ??
+      "related to",
+    to: entityLabel({ name: t.target.name }),
+  }));
+}
+
+export async function hydraQueryDetailed(params: {
+  query: string;
+  retrieval: HydraRetrieval;
+  type?: HydraCorpus;
+  maxResults?: number;
+  collection: string;
+}): Promise<HydraDetailedResult> {
+  const { database } = requireConfig();
+  const graph = params.retrieval === "graph";
+  const started = Date.now();
+  const parsed = await hydraFetch("/query", detailedQueryEnvelope, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      database,
+      collection: params.collection,
+      query: params.query.slice(0, 8000),
+      type: params.type ?? "all",
+      query_by: "hybrid",
+      max_results: Math.min(
+        Math.max(1, params.maxResults ?? 8),
+        HYDRA_MAX_RESULTS,
+      ),
+      ...(params.type === "memory" ? {} : { query_apps: true }),
+      ...(graph
+        ? { mode: "thinking", graph_context: true }
+        : {
+            mode: "fast",
+            alpha: 1,
+            graph_context: false,
+            query_forceful_relations: false,
+          }),
+    }),
+  });
+  const elapsed = Date.now() - started;
+  const data = parsed.data ?? { chunks: [], sources: [] };
+  const titleById = new Map<string, string>();
+  for (const s of data.sources) {
+    if (s.id && s.title) titleById.set(s.id, s.title);
+  }
+  const hits: HydraDetailedHit[] = data.chunks
+    .filter((c) => c.chunk_content.trim().length > 0)
+    .map((c, index) => ({
+      chunkId: c.chunk_uuid ?? `${c.id ?? "chunk"}#${index}`,
+      content: stripHydraDocumentHeader(c.chunk_content),
+      title:
+        c.additional_metadata?.title ??
+        hitTitle(
+          c.source_title ?? (c.id ? titleById.get(c.id) : undefined),
+          c.additional_metadata?.doc_type,
+        ),
+      sourceId: c.id,
+      sourceType: c.additional_metadata?.doc_type ?? c.source_type,
+      relevance:
+        c.relevancy_score === undefined
+          ? undefined
+          : Math.round(c.relevancy_score * 100) / 100,
+    }));
+
+  const context = graph ? data.graph_context : null;
+  const paths = (context?.query_paths ?? [])
+    .map((group) => pathSteps(group.triplets))
+    .filter((steps) => steps.length > 0);
+  const relations = (context?.chunk_relations ?? []).flatMap((group) =>
+    pathSteps(group.triplets),
+  );
+  const entities = new Set<string>();
+  for (const step of [...paths.flat(), ...relations]) {
+    entities.add(step.from);
+    entities.add(step.to);
+  }
+  return {
+    hits,
+    paths,
+    relationCount: relations.length,
+    entities: [...entities],
+    extraPassages: graph
+      ? Object.keys(data.additional_context ?? {}).length
+      : 0,
+    latencyMs: Math.round(parsed.meta?.latency_ms ?? elapsed),
+  };
+}
+
 function hitTitle(
   title: string | undefined,
   docType: string | undefined,

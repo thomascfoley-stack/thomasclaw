@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
+  FlaskConical,
   LogOut,
   Megaphone,
   Network,
@@ -48,6 +49,7 @@ export function DashboardNavbar({
   const isOffice = pathname.startsWith("/dashboard/office");
   const isSdr = pathname.startsWith("/dashboard/sdr");
   const isGraph = pathname.startsWith("/dashboard/graph");
+  const isLab = pathname.startsWith("/dashboard/lab");
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
   const mobileTerminalOpen = useTerminalStore((s) => s.mobileTerminalOpen);
@@ -113,6 +115,12 @@ export function DashboardNavbar({
       label: "Context graph",
       icon: Network,
       active: isGraph,
+    },
+    {
+      href: "/dashboard/lab",
+      label: "Lab",
+      icon: FlaskConical,
+      active: isLab,
     },
     ...(canSeeRadar
       ? [
