@@ -161,6 +161,15 @@ export function companyOnlyRule(action: "leave" | "remove" | "invite"): string {
   return `Everyone at ${name} is in the company brain. What you add to it is always your choice.`;
 }
 
+// The viewer's membership of the company brain, if there is one and they
+// are in it. Read-only: unlike ensureCompanyMembership it never joins.
+export async function companyMembershipFor(
+  userId: string,
+): Promise<SpaceMembership | null> {
+  const spaceId = await findCompanySpaceId();
+  return spaceId ? findSpaceMembership(userId, spaceId) : null;
+}
+
 export type CompanyRecall = { space: string; hits: SpaceSearchHit[] };
 
 const RECALL_HITS = 4;

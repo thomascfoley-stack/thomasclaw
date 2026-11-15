@@ -36,6 +36,10 @@ export const env = createEnv({
     // on this interval (minutes). Vercel Hobby crons run once a day, so this
     // timer is what makes hourly source kinds hourly. "0" turns it off.
     SOURCES_SWEEP_MINUTES: z.coerce.number().int().min(0).max(1440).optional(),
+    // The Lab (src/server/lab) re-runs this share of live HydraDB queries
+    // vector-only in the background to compare the two. 0 turns sampling off;
+    // unset is 0.1. Each sampled query costs two extra HydraDB queries.
+    LAB_SAMPLE_RATE: z.coerce.number().min(0).max(1).optional(),
     // The Send button on Gmail drafts in the chat (src/server/gmail-send/).
     // Off by default; company accounts only. The user previews the draft and
     // sends it once with a tap.
@@ -192,6 +196,7 @@ export const env = createEnv({
     REDIS_URL: process.env.REDIS_URL,
     WORKER_QUEUE_ENABLED: process.env.WORKER_QUEUE_ENABLED,
     SOURCES_SWEEP_MINUTES: process.env.SOURCES_SWEEP_MINUTES,
+    LAB_SAMPLE_RATE: process.env.LAB_SAMPLE_RATE,
     ASSISTANT_SENDS_ENABLED: process.env.ASSISTANT_SENDS_ENABLED,
     QSTASH_URL: process.env.QSTASH_URL,
     QSTASH_TOKEN: process.env.QSTASH_TOKEN,
