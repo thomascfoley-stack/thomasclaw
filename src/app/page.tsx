@@ -11,7 +11,7 @@ const jsonLd = {
   "@type": "SoftwareApplication",
   name: "HydraSpace",
   description:
-    "Self-hostable personal AI agent with vector memory, 500+ tool integrations, scheduled tasks, and a Telegram bot. Your keys, your data, your infrastructure.",
+    "Run a team of AI agents on one shared context graph. Built on HydraDB, so nothing you or your agents learn gets lost.",
   applicationCategory: "Productivity",
   operatingSystem: "Web",
   offers: {
@@ -21,7 +21,8 @@ const jsonLd = {
   },
   creator: {
     "@type": "Organization",
-    name: "Composio",
+    name: "HydraDB",
+    url: "https://hydradb.com",
   },
 };
 
@@ -36,7 +37,7 @@ export default function Page() {
         />
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+          className="focus:bg-primary focus:text-primary-foreground sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:rounded-md focus:px-4 focus:py-2 focus:text-sm focus:font-medium"
         >
           Skip to content
         </a>

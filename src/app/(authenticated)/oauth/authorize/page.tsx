@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { env } from "~/env";
@@ -8,6 +9,8 @@ import { authorizeRequestInput } from "~/server/mcp/authorize-request.schema";
 import { originFromHeaders } from "~/server/mcp/oauth-policy";
 import { AuthorizeConsent } from "./_components/authorize-consent";
 import { AuthorizeError } from "./_components/authorize-error";
+
+export const metadata: Metadata = { title: "Allow access" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -33,9 +36,13 @@ export default async function OAuthAuthorizePage({
   const session = await auth.api.getSession({ headers: reqHeaders });
   if (!session) return null;
 
-  const parsed = authorizeRequestInput.safeParse(firstValues(await searchParams));
+  const parsed = authorizeRequestInput.safeParse(
+    firstValues(await searchParams),
+  );
   if (!parsed.success) {
-    return <AuthorizeError message="This connection link is malformed. Start connecting again from the app." />;
+    return (
+      <AuthorizeError message="This connection link is malformed. Start connecting again from the app." />
+    );
   }
   const origin = originFromHeaders(reqHeaders) ?? env.NEXT_PUBLIC_APP_URL;
   const check = await checkAuthorizeRequest(parsed.data, origin);

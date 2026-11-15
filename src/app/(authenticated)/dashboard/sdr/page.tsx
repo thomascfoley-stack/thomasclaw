@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { trpcServer, HydrateClient } from "~/clients/trpc/server";
@@ -6,6 +7,8 @@ import { sdrAccessDecision } from "~/server/sdr/access";
 import { SdrPageClient } from "./_components/sdr-page-client";
 import { SdrLockedNotice } from "./_components/sdr-locked-notice";
 import { SDR_LEDGER_INPUT, SDR_RUNS_INPUT } from "./_components/sdr-format";
+
+export const metadata: Metadata = { title: "SDR" };
 
 // The HydraDB SDR command center (docs/sdr.md): lanes, caps, run reports,
 // the ledger and settings. Hidden unless SDR_ENABLED and the SDR allow-list

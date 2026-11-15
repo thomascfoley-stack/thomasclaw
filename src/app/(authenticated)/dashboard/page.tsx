@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { trpcServer, HydrateClient } from "~/clients/trpc/server";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { TrustClawChat } from "./_components/chat/trustclaw-chat";
@@ -5,6 +6,8 @@ import { ConversationSidebar } from "./_components/conversation-sidebar";
 import { OnboardingClient } from "./_components/onboarding/onboarding-client";
 import { ConversationDrawer } from "./_components/conversation-drawer";
 import { DashboardPanels } from "./_components/dashboard-panels";
+
+export const metadata: Metadata = { title: "Chat" };
 
 // NOTE: deliberately NO data prefetching for the chat tree. Streamed prefetch
 // hydration raced client hydration here (server HTML rendered from data the
