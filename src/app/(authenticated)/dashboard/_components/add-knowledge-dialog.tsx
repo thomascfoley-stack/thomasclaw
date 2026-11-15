@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { Building2, Plus, User, type LucideIcon } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
@@ -12,31 +13,61 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "~/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
-import { KnowledgeUploadZone } from "../../settings/_components/knowledge-upload-zone";
-import { KnowledgeUrlForm } from "../../settings/_components/knowledge-url-form";
-import type { GraphScope } from "./graph-scope";
+import { parseGraphScope } from "../graph/_components/graph-scope";
+import { KnowledgeUploadZone } from "../settings/_components/knowledge-upload-zone";
+import { KnowledgeUrlForm } from "../settings/_components/knowledge-url-form";
 import { SpaceUploadZone } from "./space-upload-zone";
 
 type Destination = "me" | "company";
 
 const MY_BUCKET = "general";
+const GRAPH_PATH = "/dashboard/graph";
 
-// Add files or a link to a graph from the graph page: the user's own, or
-// the company's for employees. It opens on the graph being looked at.
-export function AddKnowledgeDialog({ scope }: { scope: GraphScope }) {
+// Add files or a link to a graph from anywhere in the app: the user's own,
+// or the company's for employees. The button sits near the top of the
+// navigation; opened from the company graph, it starts on that one.
+export function AddKnowledgeDialog({
+  className,
+  tooltipSide,
+}: {
+  className?: string;
+  tooltipSide: "right" | "bottom";
+}) {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [onCompanyGraph, setOnCompanyGraph] = useState(false);
   const { data: company } = trpc.office.spaces.company.useQuery(undefined, {
     staleTime: 60_000,
   });
   const companySpaceId = company?.member ? company.spaceId : null;
-  const viewingCompany =
-    scope.kind === "space" && scope.spaceId === companySpaceId;
   const [chosen, setChosen] = useState<Destination | null>(null);
   const destination: Destination =
     companySpaceId === null
       ? "me"
-      : (chosen ?? (viewingCompany ? "company" : "me"));
+      : (chosen ?? (onCompanyGraph ? "company" : "me"));
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
+      setChosen(null);
+      return;
+    }
+    const scope =
+      pathname === GRAPH_PATH
+        ? parseGraphScope(
+            new URLSearchParams(window.location.search).get("scope"),
+          )
+        : null;
+    setOnCompanyGraph(
+      scope?.kind === "space" && scope.spaceId === companySpaceId,
+    );
+  };
 
   const destinations: Array<{
     value: Destination;
@@ -56,20 +87,22 @@ export function AddKnowledgeDialog({ scope }: { scope: GraphScope }) {
   ];
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setChosen(null);
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button variant="outline" className="h-11 sm:h-8">
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Add knowledge</span>
-          <span className="sm:hidden">Add</span>
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DialogTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Add knowledge"
+              className={className}
+            >
+              <Plus className="size-4" />
+            </Button>
+          </DialogTrigger>
+        </TooltipTrigger>
+        <TooltipContent side={tooltipSide}>Add knowledge</TooltipContent>
+      </Tooltip>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add knowledge</DialogTitle>
