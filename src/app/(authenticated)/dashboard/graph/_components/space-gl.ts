@@ -1,6 +1,5 @@
-// The WebGL side of the 3D graph: soft round points (entities and the dust
-// that gives the space depth) and thin lines (links), both faded with
-// distance. No library: two small shader programs.
+// The WebGL side of the 3D graph: soft round points (entities) and thin
+// lines (links), both faded with distance. No library: two small shader programs.
 const POINT_VERTEX = `
 attribute vec3 a_position;
 attribute vec4 a_color;
@@ -70,10 +69,6 @@ export interface SpaceFrame {
   // 0 on a dark page (light adds up into a glow), 1 on a light one (points
   // cover what is behind them).
   occlude: number;
-  dust: Float32Array;
-  dustCount: number;
-  // Dust stays a speck however close the camera gets.
-  dustMaxSize: number;
   lines: Float32Array;
   lineCount: number;
   points: Float32Array;
@@ -256,7 +251,6 @@ export function createSpaceGl(canvas: HTMLCanvasElement): SpaceGl | null {
       gl.uniform1f(pointAt.scale, frame.scale);
       gl.uniform2f(pointAt.fog, frame.fogNear, frame.fogFar);
       gl.uniform1f(pointAt.occlude, frame.occlude);
-      drawPoints(frame, frame.dust, frame.dustCount, 0.6, frame.dustMaxSize);
       drawPoints(frame, frame.points, frame.pointCount, 0.55, maxPoint);
     },
     dispose: () => {

@@ -91,7 +91,7 @@ export function createSpaceLayout(
     sizes[g] = (sizes[g] ?? 0) + 1;
   });
 
-  const shell = Math.max(95, SPACING * Math.cbrt(Math.max(count, 1)) * 1.55);
+  const shell = Math.max(70, SPACING * Math.cbrt(Math.max(count, 1)) * 1.15);
   const centres = sphereCentres(groups.length, shell);
   const positions = new Float32Array(count * 3);
   let placed = 0;
@@ -179,7 +179,7 @@ export function createSpaceLayout(
       const same = groupOf[link.a] === groupOf[link.b];
       const pull =
         ((d - SPACING) / SPACING) *
-        (same ? 1 : 0.25) *
+        (same ? 1 : 0.5) *
         (0.5 + 0.5 * Math.sqrt(link.weight / maxWeight));
       const fx = (dx / d) * pull * SPACING * 0.5;
       const fy = (dy / d) * pull * SPACING * 0.5;

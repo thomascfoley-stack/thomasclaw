@@ -20,7 +20,7 @@ export const MAX_LABEL_OFFSET = 40;
 export const MIN_LABEL_SIZE = 3.2;
 export const MAX_LABELS = 70;
 
-interface Box {
+export interface LabelBox {
   left: number;
   right: number;
   top: number;
@@ -32,7 +32,7 @@ export function labelLeft(candidate: { x: number; size: number }): number {
   return candidate.x + Math.min(candidate.size, MAX_LABEL_OFFSET) + LABEL_GAP;
 }
 
-function boxOf(candidate: LabelCandidate): Box {
+function boxOf(candidate: LabelCandidate): LabelBox {
   const left = labelLeft(candidate);
   return {
     left,
@@ -42,7 +42,7 @@ function boxOf(candidate: LabelCandidate): Box {
   };
 }
 
-function overlaps(a: Box, b: Box): boolean {
+function overlaps(a: LabelBox, b: LabelBox): boolean {
   return (
     a.left < b.right + LABEL_GAP &&
     b.left < a.right + LABEL_GAP &&
@@ -55,8 +55,11 @@ export function pickLabels(
   candidates: LabelCandidate[],
   width: number,
   height: number,
+  // Screen areas already spoken for (the kinds' names): only a forced name
+  // may cross one.
+  reserved: readonly LabelBox[] = [],
 ): LabelCandidate[] {
-  const boxes: Box[] = [];
+  const boxes: LabelBox[] = [...reserved];
   const picked: LabelCandidate[] = [];
   const ordered = [...candidates].sort(
     (a, b) => Number(b.forced) - Number(a.forced) || b.size - a.size,

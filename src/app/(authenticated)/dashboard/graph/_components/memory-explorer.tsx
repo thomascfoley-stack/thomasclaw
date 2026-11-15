@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Brain, Network } from "lucide-react";
+import { trpc } from "~/clients/trpc";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { MemoryList } from "../../settings/_components/memory-list";
+import { AddKnowledgeDialog } from "./add-knowledge-dialog";
 import { GraphScopePicker } from "./graph-scope-picker";
 import {
   graphScopeParam,
@@ -24,6 +26,14 @@ export function MemoryExplorer() {
   const searchParams = useSearchParams();
   const scope = parseGraphScope(searchParams.get("scope"));
   const personal = scope.kind === "me";
+  // The picker keeps this list fresh; here it only says whether the space
+  // on screen is the company's.
+  const { data: spaces } = trpc.office.spaces.list.useQuery(undefined, {
+    staleTime: 30_000,
+  });
+  const company =
+    scope.kind === "space" &&
+    (spaces ?? []).some((s) => s.id === scope.spaceId && s.company);
   const [tab, setTab] = useState(
     searchParams.get("view") === "memories" ? "memories" : "graph",
   );
@@ -52,13 +62,16 @@ export function MemoryExplorer() {
             Context graph
           </h1>
           <p className="text-muted-foreground hidden text-sm sm:block">
-            {scope.kind === "space"
-              ? "What this space knows, and where it learned it."
-              : scope.kind === "ultra"
-                ? "What your Ultra Agent runs found, and which run found it."
-                : "What your agent knows, and where it learned it."}
+            {company
+              ? "What the company knows, and who added it."
+              : scope.kind === "space"
+                ? "What this space knows, and where it learned it."
+                : scope.kind === "ultra"
+                  ? "What your Ultra Agent runs found, and which run found it."
+                  : "What your agent knows, and where it learned it."}
           </p>
         </div>
+        <AddKnowledgeDialog scope={scope} />
         <GraphScopePicker scope={scope} onChange={setScope} />
         <TabsList>
           <TabsTrigger value="graph">
