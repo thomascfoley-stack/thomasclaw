@@ -10,6 +10,7 @@ import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
 import { HydraApiKeySettings } from "./hydra-api-key-settings";
+import { MacAppSettings } from "./mac-app-settings";
 import { CodingSubscriptionsSettings } from "./coding-subscriptions-settings";
 import { VoiceSettings } from "./voice-settings";
 import { TelegramSettings } from "./telegram-settings";
@@ -247,6 +248,9 @@ export function SettingsPageClient() {
 
           {tab === "account" && (
             <>
+              <SettingsSection id="mac-app">
+                <MacAppSettings />
+              </SettingsSection>
               <SettingsSection id="setup">
                 <RerunSetup />
               </SettingsSection>

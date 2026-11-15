@@ -42,7 +42,7 @@ export const SETTINGS_TABS = [
     id: "account",
     label: "Account",
     short: "Account",
-    description: "Redo setup or delete your agent.",
+    description: "Get the Mac app, redo setup or delete your agent.",
     icon: UserRound,
   },
 ] as const satisfies readonly {
