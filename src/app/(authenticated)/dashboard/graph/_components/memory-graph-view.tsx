@@ -27,6 +27,7 @@ import {
   type GraphNode,
 } from "./graph-model";
 import { graphScopeInput, type GraphScope } from "./graph-scope";
+import { GraphViewModeSwitch } from "./graph-view-mode";
 import type { GraphCanvasHandle } from "./memory-graph-canvas";
 import { MemoryEntityPanel } from "./memory-entity-panel";
 import { MemoryEntitySearch } from "./memory-entity-search";
@@ -36,6 +37,7 @@ import { MemoryGraphOverview } from "./memory-graph-overview";
 import { MemoryGraphTooltip } from "./memory-graph-tooltip";
 import { MemoryGraphViewSkeleton } from "./memory-graph-view.skeleton";
 import { MemoryGraphZoom } from "./memory-graph-zoom";
+import { SpaceHint } from "./space-hint";
 import {
   applyRunFilter,
   withFilteredDegree,
@@ -46,10 +48,15 @@ import {
 } from "./ultra-run-filter";
 import { UltraRunFilters } from "./ultra-run-filters";
 import { useGraphPalette } from "./use-graph-palette";
+import { useGraphViewMode } from "./use-graph-view-mode";
 
 // WebGL needs the browser; the canvas never renders on the server.
 const MemoryGraphCanvas = dynamic(
   () => import("./memory-graph-canvas").then((m) => m.MemoryGraphCanvas),
+  { ssr: false },
+);
+const MemoryGraphSpace = dynamic(
+  () => import("./memory-graph-space").then((m) => m.MemoryGraphSpace),
   { ssr: false },
 );
 
@@ -68,6 +75,8 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
   const scopeInput = graphScopeInput(scope);
   const isMobile = useIsMobile();
   const palette = useGraphPalette();
+  const [viewMode, setViewMode] = useGraphViewMode();
+  const [explored, setExplored] = useState(false);
   const canvasRef = useRef<GraphCanvasHandle>(null);
   const asideRef = useRef<HTMLElement>(null);
   // Two passes. HydraDB takes about 15 s for a few hundred relation groups
@@ -176,6 +185,28 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
       palette ? typeHex(colorIndex, palette, node.type) : "#888888",
     [colorIndex, palette],
   );
+
+  // In 3D each kind the legend names is a cloud of its own, and everything
+  // else shares one.
+  const groupOf = useCallback(
+    (node: GraphNode) => (colorIndex.has(node.type) ? node.type : "other"),
+    [colorIndex],
+  );
+  const spaceGroups = useMemo(() => {
+    if (!palette) return [];
+    const named = [...colorIndex.keys()].map((type) => ({
+      key: type,
+      label: type.charAt(0).toUpperCase() + type.slice(1),
+      color: typeHex(colorIndex, palette, type),
+    }));
+    const hasOther = (data?.types ?? []).some((t) => !colorIndex.has(t.type));
+    return hasOther
+      ? [
+          ...named,
+          { key: "other", label: "Other", color: palette.mutedForeground },
+        ]
+      : named;
+  }, [colorIndex, palette, data]);
 
   const select = useCallback((id: string | null) => {
     setSelected(id);
@@ -352,18 +383,37 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
               </p>
             }
           >
-            <MemoryGraphCanvas
-              ref={canvasRef}
-              nodes={visibleNodes}
-              edges={visible.edges}
-              maxWeight={index.maxWeight}
-              colorOf={colorOf}
-              palette={palette}
-              selected={selected}
-              focusRequest={focusRequest}
-              onSelect={select}
-              onHover={setHover}
-            />
+            {viewMode === "space" ? (
+              <MemoryGraphSpace
+                ref={canvasRef}
+                nodes={visibleNodes}
+                edges={visible.edges}
+                maxWeight={index.maxWeight}
+                colorOf={colorOf}
+                groupOf={groupOf}
+                groups={spaceGroups}
+                palette={palette}
+                selected={selected}
+                focusRequest={focusRequest}
+                onSelect={select}
+                onHover={setHover}
+                onExplore={() => setExplored(true)}
+                onUnsupported={() => setViewMode("flat")}
+              />
+            ) : (
+              <MemoryGraphCanvas
+                ref={canvasRef}
+                nodes={visibleNodes}
+                edges={visible.edges}
+                maxWeight={index.maxWeight}
+                colorOf={colorOf}
+                palette={palette}
+                selected={selected}
+                focusRequest={focusRequest}
+                onSelect={select}
+                onHover={setHover}
+              />
+            )}
           </ErrorBoundary>
         )}
 
@@ -442,7 +492,20 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
           />
         </div>
 
-        <div className="absolute right-3 bottom-3">
+        {viewMode === "space" && !explored && visibleNodes.length > 0 && (
+          <div className="pointer-events-none absolute inset-x-3 top-28 flex justify-center sm:top-16">
+            <SpaceHint />
+          </div>
+        )}
+
+        <div className="absolute right-3 bottom-3 flex flex-col items-end gap-2">
+          <GraphViewModeSwitch
+            mode={viewMode}
+            onChange={(mode) => {
+              setHover(null);
+              setViewMode(mode);
+            }}
+          />
           <MemoryGraphZoom
             onZoomIn={() => canvasRef.current?.zoomIn()}
             onZoomOut={() => canvasRef.current?.zoomOut()}
