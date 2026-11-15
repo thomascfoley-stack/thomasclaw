@@ -17,7 +17,8 @@ export function macAppPlace(viewer: {
 }): MacAppPlace {
   if (viewer.standalone) return "in_app";
   // iPads report a Mac user agent; they are the ones with touch points.
-  const mac = /Macintosh/.test(viewer.userAgent) && viewer.maxTouchPoints <= 1;
+  const mac =
+    viewer.userAgent.includes("Macintosh") && viewer.maxTouchPoints <= 1;
   if (!mac) return "not_mac";
   const safari =
     /Version\/[\d.]+.*Safari\//.test(viewer.userAgent) &&
