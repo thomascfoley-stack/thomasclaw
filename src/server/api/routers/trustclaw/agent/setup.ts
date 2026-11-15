@@ -1,3 +1,4 @@
+import { sampleLabComparison } from "~/server/lab/sample";
 import { ToolLoopAgent, stepCountIs } from "ai";
 import type {
   ModelMessage,
@@ -482,6 +483,27 @@ export async function prepareAgentRun(
             query: recallQuery,
           }),
     ]);
+  // The Lab re-runs a share of these recalls both ways, in the background.
+  if (!memoryOff && !heartbeat) {
+    sampleLabComparison({
+      instanceId,
+      userId: instance.userId,
+      scope: "personal",
+      surface: "chat_recall",
+      corpus: "all",
+      query: recallQuery,
+    });
+    if (companySpace) {
+      sampleLabComparison({
+        instanceId,
+        userId: instance.userId,
+        scope: "company",
+        surface: "company_recall",
+        corpus: "knowledge",
+        query: recallQuery,
+      });
+    }
+  }
   const sharedRecall = withoutRecalled(otherAgents, recall.memories);
   // Handing work to another agent is for an ordinary run only.
   const canDelegate = runCanDelegate({
@@ -531,7 +553,9 @@ export async function prepareAgentRun(
         ? {
             parentName: threadParent.title,
             rootFrom: threadRoot?.role === "user" ? "user" : "assistant",
-            rootText: threadRoot ? messagePreview(threadRoot.content, 4000) : "",
+            rootText: threadRoot
+              ? messagePreview(threadRoot.content, 4000)
+              : "",
           }
         : null,
       canAskAgents: !consult && !incognito,

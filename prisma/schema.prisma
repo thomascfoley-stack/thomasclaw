@@ -311,6 +311,7 @@ model ComposioClawInstance {
   messages          Message[]
   memories          Memory[]
   cronJobs          CronJob[]
+  labComparisons    LabComparison[]
   personalities     Personality[]
   conversations     Conversation[]
   memoryBuckets     MemoryBucket[]
@@ -2066,4 +2067,44 @@ model SdrLedger {
   @@index([campaignId, contactId])
   @@index([createdAt])
   @@map("sdr_ledger")
+}
+
+// The Lab (src/server/lab): one row per query run both ways, graph retrieval
+// and vector-only, over the same HydraDB data. Numbers and the query only:
+// the passages themselves are never stored here, and the detail view runs
+// the pair again against HydraDB.
+model LabComparison {
+  id         String @id @default(cuid())
+  instanceId String
+  userId     String
+  // "personal": only its owner sees the row. "company": every employee does.
+  scope      String
+  // "manual" | "chat_recall" | "company_recall"
+  surface    String
+  // "knowledge" | "memory" | "all"
+  corpus     String
+  query      String
+
+  graphPassages  Int
+  vectorPassages Int
+  shared         Int
+  onlyGraph      Int
+  onlyVector     Int
+  topSame        Boolean
+  paths          Int
+  maxHops        Int
+  relations      Int
+  entities       Int
+  extraPassages  Int
+  graphMs        Int
+  vectorMs       Int
+
+  createdAt DateTime @default(now())
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([scope, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("lab_comparison")
 }
