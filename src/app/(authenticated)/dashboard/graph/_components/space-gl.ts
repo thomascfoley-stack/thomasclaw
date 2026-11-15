@@ -1,5 +1,6 @@
-// The WebGL side of the 3D graph: soft round points (entities) and thin
-// lines (links), both faded with distance. No library: two small shader programs.
+// The WebGL side of the 3D graph: entities as softly lit spheres and links
+// as hairlines, both melting into the page colour with distance. No library:
+// two small shader programs.
 const POINT_VERTEX = `
 attribute vec3 a_position;
 attribute vec4 a_color;
@@ -9,29 +10,47 @@ uniform float u_scale;
 uniform float u_maxSize;
 uniform vec2 u_fog;
 varying vec4 v_color;
+varying float v_fog;
+varying float v_pixels;
 void main() {
   gl_Position = u_matrix * vec4(a_position, 1.0);
   float depth = max(gl_Position.w, 0.001);
-  gl_PointSize = clamp(a_size * u_scale / depth, 1.5, u_maxSize);
-  float fog = 1.0 - smoothstep(u_fog.x, u_fog.y, depth);
-  v_color = vec4(a_color.rgb, a_color.a * (0.12 + 0.88 * fog));
+  v_pixels = clamp(a_size * u_scale / depth, 2.0, u_maxSize);
+  gl_PointSize = v_pixels;
+  v_fog = 1.0 - 0.8 * smoothstep(u_fog.x, u_fog.y, depth);
+  v_color = a_color;
 }`;
 
+// A sphere from a square: the normal comes from the point's own coordinates,
+// lit from the upper left with a wrapped diffuse term, a small highlight and
+// a faint rim. Small points drop the shading so far entities stay clean.
 const POINT_FRAGMENT = `
 precision mediump float;
-uniform float u_occlude;
-uniform float u_glow;
+uniform vec3 u_background;
 varying vec4 v_color;
+varying float v_fog;
+varying float v_pixels;
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  if (d > 1.0) discard;
-  float core = 1.0 - smoothstep(0.38, 0.46, d);
-  float halo = (1.0 - d) * (1.0 - d) * u_glow;
-  float alpha = max(core, halo) * v_color.a;
-  float rim = d / 0.46;
-  vec3 lit = v_color.rgb * (1.0 - 0.38 * rim * rim * core)
-    + vec3(0.2) * core * (1.0 - smoothstep(0.0, 0.3, d));
-  gl_FragColor = vec4(lit * alpha, alpha * mix(u_occlude, 1.0, core * u_occlude));
+  vec2 p = (gl_PointCoord - 0.5) * 2.0;
+  p.y = -p.y;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  vec3 normal = vec3(p, sqrt(1.0 - r2));
+  vec3 light = normalize(vec3(-0.45, 0.65, 0.62));
+  float diffuse = 0.5 + 0.5 * max(dot(normal, light), 0.0);
+  vec3 halfway = normalize(light + vec3(0.0, 0.0, 1.0));
+  float highlight = pow(max(dot(normal, halfway), 0.0), 56.0) * 0.26;
+  float rim = pow(1.0 - normal.z, 3.0) * 0.1;
+  vec3 lit = v_color.rgb * (0.46 + 0.66 * diffuse + rim) + vec3(highlight);
+  float detail = smoothstep(5.0, 16.0, v_pixels);
+  vec3 surface = mix(v_color.rgb, lit, detail);
+  // v_color.a is how much this entity matters right now: the rest sink
+  // toward the page instead of going see-through.
+  float presence = v_fog * (0.2 + 0.8 * v_color.a);
+  vec3 color = mix(u_background, surface, presence);
+  float edge = 1.0 - smoothstep(1.0 - 2.5 / v_pixels, 1.0, sqrt(r2));
+  float alpha = edge * (0.4 + 0.6 * v_color.a);
+  gl_FragColor = vec4(color * alpha, alpha);
 }`;
 
 const LINE_VERTEX = `
@@ -42,20 +61,19 @@ uniform vec2 u_fog;
 varying vec4 v_color;
 void main() {
   gl_Position = u_matrix * vec4(a_position, 1.0);
-  float fog = 1.0 - smoothstep(u_fog.x, u_fog.y, max(gl_Position.w, 0.001));
-  v_color = vec4(a_color.rgb, a_color.a * (0.1 + 0.9 * fog));
+  float fog = 1.0 - 0.85 * smoothstep(u_fog.x, u_fog.y, max(gl_Position.w, 0.001));
+  v_color = vec4(a_color.rgb, a_color.a * fog);
 }`;
 
 const LINE_FRAGMENT = `
 precision mediump float;
-uniform float u_occlude;
 varying vec4 v_color;
 void main() {
-  gl_FragColor = vec4(v_color.rgb * v_color.a, v_color.a * u_occlude);
+  gl_FragColor = vec4(v_color.rgb * v_color.a, v_color.a);
 }`;
 
-// position (3) + colour (4) + size (1) per point; position + colour per
-// line end.
+// position (3) + colour (3) + presence (1) + diameter (1) per point;
+// position + colour + alpha per line end.
 export const POINT_STRIDE = 8;
 export const LINE_STRIDE = 7;
 
@@ -66,11 +84,9 @@ export interface SpaceFrame {
   fogNear: number;
   fogFar: number;
   background: [number, number, number];
-  // 0 on a dark page (light adds up into a glow), 1 on a light one (points
-  // cover what is behind them).
-  occlude: number;
   lines: Float32Array;
   lineCount: number;
+  // Farthest first, so nearer spheres cover the ones behind.
   points: Float32Array;
   pointCount: number;
 }
@@ -141,64 +157,21 @@ export function createSpaceGl(canvas: HTMLCanvasElement): SpaceGl | null {
     scale: gl.getUniformLocation(pointProgram, "u_scale"),
     maxSize: gl.getUniformLocation(pointProgram, "u_maxSize"),
     fog: gl.getUniformLocation(pointProgram, "u_fog"),
-    occlude: gl.getUniformLocation(pointProgram, "u_occlude"),
-    glow: gl.getUniformLocation(pointProgram, "u_glow"),
+    background: gl.getUniformLocation(pointProgram, "u_background"),
   };
   const lineAt = {
     position: gl.getAttribLocation(lineProgram, "a_position"),
     color: gl.getAttribLocation(lineProgram, "a_color"),
     matrix: gl.getUniformLocation(lineProgram, "u_matrix"),
     fog: gl.getUniformLocation(lineProgram, "u_fog"),
-    occlude: gl.getUniformLocation(lineProgram, "u_occlude"),
   };
 
   gl.disable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
-  // Premultiplied colour: with alpha 0 it adds light, with alpha 1 it covers.
+  // Premultiplied colour over what is already drawn.
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
   const bytes = Float32Array.BYTES_PER_ELEMENT;
-  const drawPoints = (
-    frame: SpaceFrame,
-    data: Float32Array,
-    count: number,
-    glow: number,
-    maxSize: number,
-  ) => {
-    if (count === 0) return;
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      data.subarray(0, count * POINT_STRIDE),
-      gl.DYNAMIC_DRAW,
-    );
-    gl.vertexAttribPointer(
-      pointAt.position,
-      3,
-      gl.FLOAT,
-      false,
-      POINT_STRIDE * bytes,
-      0,
-    );
-    gl.vertexAttribPointer(
-      pointAt.color,
-      4,
-      gl.FLOAT,
-      false,
-      POINT_STRIDE * bytes,
-      3 * bytes,
-    );
-    gl.vertexAttribPointer(
-      pointAt.size,
-      1,
-      gl.FLOAT,
-      false,
-      POINT_STRIDE * bytes,
-      7 * bytes,
-    );
-    gl.uniform1f(pointAt.glow, glow);
-    gl.uniform1f(pointAt.maxSize, maxSize);
-    gl.drawArrays(gl.POINTS, 0, count);
-  };
 
   return {
     resize: (width, height) => {
@@ -239,19 +212,49 @@ export function createSpaceGl(canvas: HTMLCanvasElement): SpaceGl | null {
         );
         gl.uniformMatrix4fv(lineAt.matrix, false, frame.matrix);
         gl.uniform2f(lineAt.fog, frame.fogNear, frame.fogFar);
-        gl.uniform1f(lineAt.occlude, frame.occlude);
         gl.drawArrays(gl.LINES, 0, frame.lineCount * 2);
       }
 
+      if (frame.pointCount === 0) return;
       gl.useProgram(pointProgram);
       gl.enableVertexAttribArray(pointAt.position);
       gl.enableVertexAttribArray(pointAt.color);
       gl.enableVertexAttribArray(pointAt.size);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        frame.points.subarray(0, frame.pointCount * POINT_STRIDE),
+        gl.DYNAMIC_DRAW,
+      );
+      gl.vertexAttribPointer(
+        pointAt.position,
+        3,
+        gl.FLOAT,
+        false,
+        POINT_STRIDE * bytes,
+        0,
+      );
+      gl.vertexAttribPointer(
+        pointAt.color,
+        4,
+        gl.FLOAT,
+        false,
+        POINT_STRIDE * bytes,
+        3 * bytes,
+      );
+      gl.vertexAttribPointer(
+        pointAt.size,
+        1,
+        gl.FLOAT,
+        false,
+        POINT_STRIDE * bytes,
+        7 * bytes,
+      );
       gl.uniformMatrix4fv(pointAt.matrix, false, frame.matrix);
       gl.uniform1f(pointAt.scale, frame.scale);
+      gl.uniform1f(pointAt.maxSize, maxPoint);
       gl.uniform2f(pointAt.fog, frame.fogNear, frame.fogFar);
-      gl.uniform1f(pointAt.occlude, frame.occlude);
-      drawPoints(frame, frame.points, frame.pointCount, 0.55, maxPoint);
+      gl.uniform3f(pointAt.background, r, g, b);
+      gl.drawArrays(gl.POINTS, 0, frame.pointCount);
     },
     dispose: () => {
       gl.deleteBuffer(buffer);

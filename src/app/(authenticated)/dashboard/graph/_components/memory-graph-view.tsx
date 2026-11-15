@@ -493,7 +493,7 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
         </div>
 
         {viewMode === "space" && !explored && visibleNodes.length > 0 && (
-          <div className="pointer-events-none absolute inset-x-3 top-28 flex justify-center sm:top-16">
+          <div className="pointer-events-none absolute inset-x-3 bottom-24 flex justify-center">
             <SpaceHint />
           </div>
         )}
