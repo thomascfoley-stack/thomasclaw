@@ -52,6 +52,9 @@ interface Scene {
   // Each entity's drawn radius in world units, and its colour.
   radii: Float32Array;
   colors: Float32Array;
+  // How much each entity matters right now, 0 to 1: it eases toward 1 in
+  // focus (or with nothing focused) and toward 0 otherwise.
+  presence: Float32Array;
   // Each name as drawn, and how wide it is.
   labels: string[];
   labelWidths: Float32Array;
@@ -76,7 +79,11 @@ const MAX_LABEL_CHARS = 32;
 const FRAME_BUDGET_MS = 8;
 const DRAG_SLOP = 4;
 const TURN_PER_PIXEL = 0.0045;
-const FLIGHT_MS = 650;
+const FLIGHT_MS = 700;
+// How fast leftover scroll speed dies away, per second.
+const GLIDE_DECAY = 7;
+// The fastest spin a flick can leave behind, in radians per second.
+const MAX_SPIN = 5;
 const MOVE_KEYS = new Set([
   "w",
   "a",
@@ -100,8 +107,8 @@ function rgbOf(hex: string): Rgb {
   ];
 }
 
-function luminance([r, g, b]: Rgb): number {
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function shortLabel(label: string): string {
@@ -111,12 +118,15 @@ function shortLabel(label: string): string {
 }
 
 function ease(t: number): number {
-  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 // The graph as a space to move through: each kind of entity is a cloud of
 // points, links run between them, and the camera orbits, looks around and
-// flies. Every point is an entity: nothing is drawn for decoration. Plain WebGL for the points and lines, a 2D canvas on top for names.
+// flies. Every point is an entity: nothing is drawn for decoration. Entities
+// are lit spheres that recede into the page with distance, motion carries
+// and settles, and focus eases in. Plain WebGL for the spheres and lines, a
+// 2D canvas on top for names.
 export function MemoryGraphSpace({
   nodes,
   edges,
@@ -158,6 +168,10 @@ export function MemoryGraphSpace({
   const sceneRef = useRef<Scene | null>(null);
   const cameraRef = useRef<Camera>({ position: [0, 0, 300], yaw: 0, pitch: 0 });
   const flightRef = useRef<Flight | null>(null);
+  const spinRef = useRef<{ yaw: number; pitch: number; pivot: number } | null>(
+    null,
+  );
+  const glideRef = useRef<Vec3 | null>(null);
   const framedRef = useRef(false);
   const keysRef = useRef(new Set<string>());
   const sizeRef = useRef({ width: 0, height: 0, ratio: 1 });
@@ -199,10 +213,9 @@ export function MemoryGraphSpace({
 
   const fly = (to: Camera) => {
     const from = cameraRef.current;
-    const reduce = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    if (reduce) {
+    spinRef.current = null;
+    glideRef.current = null;
+    if (prefersReducedMotion()) {
       cameraRef.current = to;
       flightRef.current = null;
     } else {
@@ -218,7 +231,7 @@ export function MemoryGraphSpace({
 
   const overview = (): Camera => {
     const r = radius();
-    const position: Vec3 = [0, r * 0.3, r * 1.45];
+    const position: Vec3 = [0, r * 0.28, r * 1.25];
     return { position, ...aim(position, [0, 0, 0]) };
   };
 
@@ -311,16 +324,14 @@ export function MemoryGraphSpace({
       return best;
     };
 
-    const draw = () => {
+    const draw = (dt: number): boolean => {
       const scene = sceneRef.current;
       const { width, height, ratio } = sizeRef.current;
-      if (!scene || width === 0 || height === 0) return;
+      if (!scene || width === 0 || height === 0) return false;
       const p = paletteRef.current;
       const background = rgbOf(p.background);
-      const dark = luminance(background) < 0.5;
-      const foreground = rgbOf(p.foreground);
-      const primary = rgbOf(p.primary);
-      const edgeColor = rgbOf(p.mutedForeground);
+      const linkColor = rgbOf(p.mutedForeground);
+      const focusLink = rgbOf(p.foreground);
       const camera = cameraRef.current;
       const reach = scene.layout.radius;
       const matrix = viewProjection(camera, width / height, 0.5, reach * 12);
@@ -354,23 +365,33 @@ export function MemoryGraphSpace({
       const inFocus = (i: number) =>
         focus === null || i === focus || (related?.has(i) ?? false);
 
+      // Each entity eases toward mattering (in focus) or receding, so a
+      // selection settles in instead of snapping.
+      const easing = 1 - Math.exp(-dt * 10);
+      let fading = false;
+      for (let i = 0; i < count; i++) {
+        const target = inFocus(i) ? 1 : 0;
+        const current = scene.presence[i]!;
+        const next =
+          Math.abs(target - current) < 0.01
+            ? target
+            : current + (target - current) * easing;
+        if (next !== target) fading = true;
+        scene.presence[i] = next;
+      }
+
       let written = 0;
       for (const i of scene.order) {
         if (scene.screen[i * 3 + 2]! <= 0) continue;
         const at = written * POINT_STRIDE;
-        const marked = i === focus || i === selectedIndex;
-        const lift = marked ? 0.3 : 0;
         scene.points[at] = positions[i * 3]!;
         scene.points[at + 1] = positions[i * 3 + 1]!;
         scene.points[at + 2] = positions[i * 3 + 2]!;
-        for (let c = 0; c < 3; c++) {
-          const base = scene.colors[i * 3 + c]!;
-          scene.points[at + 3 + c] = base + (foreground[c]! - base) * lift;
-        }
-        scene.points[at + 6] = inFocus(i) ? 0.96 : 0.14;
-        // The sprite is the core plus its halo: the core is 0.42 of it.
-        scene.points[at + 7] =
-          ((scene.radii[i]! * 2) / 0.42) * (marked ? 1.25 : 1);
+        scene.points[at + 3] = scene.colors[i * 3]!;
+        scene.points[at + 4] = scene.colors[i * 3 + 1]!;
+        scene.points[at + 5] = scene.colors[i * 3 + 2]!;
+        scene.points[at + 6] = scene.presence[i]!;
+        scene.points[at + 7] = scene.radii[i]! * 2;
         written += 1;
       }
 
@@ -379,8 +400,9 @@ export function MemoryGraphSpace({
         const a = scene.links[l * 2]!;
         const b = scene.links[l * 2 + 1]!;
         const lit = focus !== null && (a === focus || b === focus);
-        const color = lit ? primary : edgeColor;
-        const alpha = lit ? 0.85 : focus === null ? scene.linkAlpha[l]! : 0.03;
+        const color = lit ? focusLink : linkColor;
+        const both = Math.min(scene.presence[a]!, scene.presence[b]!);
+        const alpha = lit ? 0.6 : scene.linkAlpha[l]! * both * both;
         for (let end = 0; end < 2; end++) {
           const i = end === 0 ? a : b;
           const at = (l * 2 + end) * LINE_STRIDE;
@@ -397,10 +419,9 @@ export function MemoryGraphSpace({
       gl.draw({
         matrix,
         scale: scale * ratio,
-        fogNear: reach * 1.5,
-        fogFar: reach * 4.6,
+        fogNear: reach * 1.3,
+        fogFar: reach * 4.2,
         background,
-        occlude: dark ? 0.3 : 1,
         lines: scene.lines,
         lineCount: linkCount,
         points: scene.points,
@@ -413,7 +434,31 @@ export function MemoryGraphSpace({
       labels.textBaseline = "middle";
       const fogOf = (depth: number) =>
         1 -
-        Math.min(1, Math.max(0, (depth - reach * 1.5) / (reach * 3.1))) * 0.75;
+        Math.min(1, Math.max(0, (depth - reach * 1.3) / (reach * 2.9))) * 0.75;
+      const pixelsOf = (i: number) =>
+        (scene.radii[i]! * scale) / scene.screen[i * 3 + 2]!;
+
+      // A hairline ring marks the hovered entity; the brand colour marks the
+      // selected one.
+      const ring = (i: number, color: string, alpha: number, line: number) => {
+        if (scene.screen[i * 3 + 2]! <= 0) return;
+        labels.beginPath();
+        labels.arc(
+          scene.screen[i * 3]!,
+          scene.screen[i * 3 + 1]!,
+          pixelsOf(i) + 4,
+          0,
+          Math.PI * 2,
+        );
+        labels.globalAlpha = alpha;
+        labels.lineWidth = line;
+        labels.strokeStyle = color;
+        labels.stroke();
+      };
+      if (focus !== null && focus !== selectedIndex) {
+        ring(focus, p.foreground, 0.55, 1);
+      }
+      if (selectedIndex !== undefined) ring(selectedIndex, p.primary, 1, 1.5);
 
       // The kind's name floats over its cloud, and fades as you walk in.
       // Entity names keep clear of it.
@@ -431,7 +476,7 @@ export function MemoryGraphSpace({
         const at = project(
           matrix,
           cloud.centre[0],
-          cloud.centre[1] + cloud.reach * 1.05,
+          cloud.centre[1] + cloud.reach * 1.1,
           cloud.centre[2],
           width,
           height,
@@ -441,10 +486,10 @@ export function MemoryGraphSpace({
           1,
           Math.max(0, (at.depth - cloud.reach * 0.6) / cloud.reach),
         );
-        const alpha = near * fogOf(at.depth) * 0.9;
+        const alpha = near * fogOf(at.depth) * (focus === null ? 0.92 : 0.4);
         if (alpha < 0.05) return;
         const size = Math.round(
-          12 + 8 * Math.min(1, Math.max(0, 1 - at.depth / (reach * 3))),
+          12 + 4 * Math.min(1, Math.max(0, 1 - at.depth / (reach * 3))),
         );
         labels.font = `600 ${size}px ${p.fontFamily}`;
         const half = labels.measureText(group.label).width / 2;
@@ -476,10 +521,31 @@ export function MemoryGraphSpace({
         const i = Number(label.id);
         const text = scene.labels[i];
         if (text === undefined) continue;
-        const x = labelLeft(label);
-        labels.font = `${label.forced ? 700 : 500} 12px ${p.fontFamily}`;
-        labels.globalAlpha = label.forced ? 1 : fogOf(scene.screen[i * 3 + 2]!);
-        labels.lineWidth = 4;
+        const x = labelLeft(label) + (label.forced ? 4 : 0);
+        if (label.forced) {
+          // The entity in focus gets its name on a small capsule.
+          labels.font = `600 12px ${p.fontFamily}`;
+          const chip = labels.measureText(text).width + 18;
+          labels.globalAlpha = 0.94;
+          labels.beginPath();
+          labels.roundRect(x, label.y - 12, chip, 24, 12);
+          labels.fillStyle = p.background;
+          labels.fill();
+          labels.globalAlpha = 1;
+          labels.lineWidth = 1;
+          labels.strokeStyle = p.border;
+          labels.stroke();
+          labels.fillStyle = p.foreground;
+          labels.fillText(text, x + 9, label.y + 0.5);
+          continue;
+        }
+        const weight = Math.min(1, label.size / 9);
+        labels.font = `500 11.5px ${p.fontFamily}`;
+        labels.globalAlpha =
+          fogOf(scene.screen[i * 3 + 2]!) *
+          (0.6 + 0.4 * weight) *
+          scene.presence[i]!;
+        labels.lineWidth = 3;
         labels.strokeStyle = p.background;
         labels.strokeText(text, x, label.y);
         labels.fillStyle = p.foreground;
@@ -490,13 +556,14 @@ export function MemoryGraphSpace({
         labels.font = `600 ${title.size}px ${p.fontFamily}`;
         labels.textAlign = "center";
         labels.globalAlpha = title.alpha;
-        labels.lineWidth = 4;
+        labels.lineWidth = 3;
         labels.strokeStyle = p.background;
         labels.strokeText(title.text, title.x, title.y);
         labels.fillStyle = p.foreground;
         labels.fillText(title.text, title.x, title.y);
       }
       labels.globalAlpha = 1;
+      return fading;
     };
 
     tickRef.current = (now) => {
@@ -555,8 +622,44 @@ export function MemoryGraphSpace({
         }
       }
 
-      draw();
-      if (active) invalidate();
+      // What is left of a drag or a scroll carries on and dies away.
+      const spin = spinRef.current;
+      if (spin) {
+        cameraRef.current = orbit(
+          cameraRef.current,
+          spin.yaw * dt,
+          spin.pitch * dt,
+          spin.pivot,
+        );
+        const decay = Math.exp(-dt * 5.5);
+        spin.yaw *= decay;
+        spin.pitch *= decay;
+        if (Math.hypot(spin.yaw, spin.pitch) < 0.02) spinRef.current = null;
+        else active = true;
+      }
+      const glide = glideRef.current;
+      if (glide) {
+        const camera = cameraRef.current;
+        cameraRef.current = {
+          ...camera,
+          position: add(camera.position, glide, dt),
+        };
+        const decay = Math.exp(-dt * GLIDE_DECAY);
+        const next: Vec3 = [
+          glide[0] * decay,
+          glide[1] * decay,
+          glide[2] * decay,
+        ];
+        if (Math.hypot(next[0], next[1], next[2]) < radius() * 0.004) {
+          glideRef.current = null;
+        } else {
+          glideRef.current = next;
+          active = true;
+        }
+      }
+
+      const fading = draw(dt);
+      if (active || fading) invalidate();
     };
 
     // How far ahead the point a drag turns around is: the selected entity
@@ -585,6 +688,10 @@ export function MemoryGraphSpace({
       travelled: number;
       look: boolean;
       pivot: number;
+      // Turn rate of the last moves, for the spin a release leaves behind.
+      yaw: number;
+      pitch: number;
+      movedAt: number;
     } | null = null;
     let pinch = 0;
 
@@ -608,6 +715,8 @@ export function MemoryGraphSpace({
       container.setPointerCapture(e.pointerId);
       touches.set(e.pointerId, local(e));
       flightRef.current = null;
+      spinRef.current = null;
+      glideRef.current = null;
       if (touches.size === 1) {
         const at = local(e);
         drag = {
@@ -615,6 +724,9 @@ export function MemoryGraphSpace({
           travelled: 0,
           look: e.button === 2 || e.shiftKey || e.altKey,
           pivot: pivotDistance(),
+          yaw: 0,
+          pitch: 0,
+          movedAt: performance.now(),
         };
       } else {
         drag = null;
@@ -654,12 +766,19 @@ export function MemoryGraphSpace({
         // Looking around turns the view with the hand; orbiting carries the
         // camera the other way round the point ahead.
         const sign = drag.look ? -1 : 1;
+        const turnYaw = sign * dx * TURN_PER_PIXEL;
+        const turnPitch = -sign * dy * TURN_PER_PIXEL;
         cameraRef.current = orbit(
           cameraRef.current,
-          sign * dx * TURN_PER_PIXEL,
-          -sign * dy * TURN_PER_PIXEL,
+          turnYaw,
+          turnPitch,
           drag.look ? 0 : drag.pivot,
         );
+        const moved = performance.now();
+        const seconds = Math.max(0.008, (moved - drag.movedAt) / 1000);
+        drag.yaw = drag.yaw * 0.4 + (turnYaw / seconds) * 0.6;
+        drag.pitch = drag.pitch * 0.4 + (turnPitch / seconds) * 0.6;
+        drag.movedAt = moved;
         setHover(null, 0, 0);
         explored();
         invalidate();
@@ -673,6 +792,22 @@ export function MemoryGraphSpace({
       const single = touches.size === 1;
       touches.delete(e.pointerId);
       drag = null;
+      if (
+        wasDrag &&
+        single &&
+        wasDrag.travelled > DRAG_SLOP &&
+        performance.now() - wasDrag.movedAt < 90 &&
+        !prefersReducedMotion()
+      ) {
+        const rate = Math.hypot(wasDrag.yaw, wasDrag.pitch);
+        const cap = rate > MAX_SPIN ? MAX_SPIN / rate : 1;
+        spinRef.current = {
+          yaw: wasDrag.yaw * cap,
+          pitch: wasDrag.pitch * cap,
+          pivot: wasDrag.look ? 0 : wasDrag.pivot,
+        };
+        invalidate();
+      }
       if (!wasDrag || !single || wasDrag.travelled > DRAG_SLOP) return;
       const at = local(e);
       const scene = sceneRef.current;
@@ -704,15 +839,23 @@ export function MemoryGraphSpace({
       const lines = e.deltaMode === 1 ? 16 : 1;
       const amount =
         -e.deltaY * lines * radius() * (e.ctrlKey ? 0.006 : 0.0014);
+      const toward = rayThrough(camera, at.x, at.y, width, height);
       flightRef.current = null;
-      cameraRef.current = {
-        ...camera,
-        position: add(
-          camera.position,
-          rayThrough(camera, at.x, at.y, width, height),
-          amount,
-        ),
-      };
+      spinRef.current = null;
+      if (prefersReducedMotion()) {
+        cameraRef.current = {
+          ...camera,
+          position: add(camera.position, toward, amount),
+        };
+      } else {
+        // The scroll becomes speed that dies away, covering the same
+        // distance: the view glides instead of stepping.
+        glideRef.current = add(
+          glideRef.current ?? [0, 0, 0],
+          toward,
+          amount * GLIDE_DECAY,
+        );
+      }
       setHover(null, 0, 0);
       explored();
       invalidate();
@@ -728,6 +871,8 @@ export function MemoryGraphSpace({
       if (!MOVE_KEYS.has(key)) return;
       e.preventDefault();
       flightRef.current = null;
+      spinRef.current = null;
+      glideRef.current = null;
       keysRef.current.add(key);
       explored();
       invalidate();
@@ -793,8 +938,12 @@ export function MemoryGraphSpace({
     const count = nodes.length;
     const radii = new Float32Array(count);
     const colors = new Float32Array(count * 3);
+    // Entities already on screen keep their presence; new ones fade in.
+    const presence = new Float32Array(count);
     nodes.forEach((node, i) => {
-      radii[i] = 1.6 + 4.6 * Math.sqrt(node.weight / maxWeight);
+      radii[i] = 1.9 + 3.9 * Math.sqrt(node.weight / maxWeight);
+      const before = previous?.layout.indexOf.get(node.id);
+      presence[i] = before === undefined ? 0 : previous!.presence[before]!;
       colors.set(rgbOf(colorOf(node)), i * 3);
     });
 
@@ -802,7 +951,7 @@ export function MemoryGraphSpace({
     const labelWidths = new Float32Array(count);
     const measure = labelCanvasRef.current?.getContext("2d");
     if (measure) {
-      measure.font = `500 12px ${paletteRef.current.fontFamily}`;
+      measure.font = `500 11.5px ${paletteRef.current.fontFamily}`;
       names.forEach((name, i) => {
         labelWidths[i] = measure.measureText(name).width;
       });
@@ -817,7 +966,7 @@ export function MemoryGraphSpace({
       const b = layout.indexOf.get(edge.target);
       if (a === undefined || b === undefined) continue;
       pairs.push(a, b);
-      alphas.push(0.14 + 0.34 * Math.sqrt(edge.weight / maxEdgeWeight));
+      alphas.push(0.07 + 0.2 * Math.sqrt(edge.weight / maxEdgeWeight));
       neighbours.set(a, (neighbours.get(a) ?? new Set<number>()).add(b));
       neighbours.set(b, (neighbours.get(b) ?? new Set<number>()).add(a));
     }
@@ -827,6 +976,7 @@ export function MemoryGraphSpace({
       nodes,
       radii,
       colors,
+      presence,
       labels: names,
       labelWidths,
       links: Int32Array.from(pairs),
@@ -843,7 +993,7 @@ export function MemoryGraphSpace({
     if (!framedRef.current && count > 0) {
       framedRef.current = true;
       const r = layout.radius;
-      const position: Vec3 = [0, r * 0.3, r * 1.45];
+      const position: Vec3 = [0, r * 0.28, r * 1.25];
       cameraRef.current = { position, ...aim(position, [0, 0, 0]) };
     }
     settlingRef.current = true;
@@ -870,6 +1020,13 @@ export function MemoryGraphSpace({
       className="focus-visible:ring-ring absolute inset-0 touch-none outline-none select-none focus-visible:ring-1 focus-visible:ring-inset"
     >
       <canvas ref={glCanvasRef} className="absolute inset-0 size-full" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `radial-gradient(ellipse 82% 78% at 50% 46%, transparent 50%, ${palette.background} 100%)`,
+        }}
+      />
       <canvas
         ref={labelCanvasRef}
         className="pointer-events-none absolute inset-0 size-full"
