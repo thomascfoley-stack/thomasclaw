@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import { trpcServer, HydrateClient } from "~/clients/trpc/server";
 import { ToolkitsClient } from "./_components/toolkits-client";
 
-export default async function Page() {
+export const metadata: Metadata = { title: "Toolkits" };
 
+export default async function Page() {
   void trpcServer.api.toolkits.getToolkits.prefetchInfinite({
     limit: 20,
   });

@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { DeviceApproval } from "./_components/device-approval";
+
+export const metadata: Metadata = { title: "Approve a device" };
 
 // Where the native app sends the user to approve its sign-in (Better Auth's
 // device flow). Inside (authenticated), so a signed-out visitor signs in

@@ -9,11 +9,31 @@ interface TrustClawBrandProps {
 }
 
 const SIZES = {
-  sm: { logo: 20, text: "text-xs", by: "text-2xs", gap: "gap-1.5", tagline: "max-w-[180px]" },
-  md: { logo: 24, text: "text-lg", by: "text-2xs", gap: "gap-2", tagline: "max-w-[260px]" },
-  lg: { logo: 48, text: "text-2xl", by: "text-2xs", gap: "gap-3", tagline: "max-w-[360px]" },
+  sm: {
+    logo: 20,
+    text: "text-xs",
+    by: "text-2xs",
+    gap: "gap-1.5",
+    tagline: "max-w-[180px]",
+  },
+  md: {
+    logo: 24,
+    text: "text-lg",
+    by: "text-2xs",
+    gap: "gap-2",
+    tagline: "max-w-[260px]",
+  },
+  lg: {
+    logo: 48,
+    text: "text-2xl",
+    by: "text-2xs",
+    gap: "gap-3",
+    tagline: "max-w-[360px]",
+  },
 } as const;
 
+// The product lockup, set like the brand kit's: the orange emblem, then the
+// name in Geist Medium at -3% tracking.
 export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
   const s = SIZES[size];
 
@@ -33,14 +53,12 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
       )}
       <div className="flex min-w-0 flex-col leading-tight">
         <span
-          className={`${s.text} text-gradient font-heading truncate font-semibold tracking-tight`}
+          className={`${s.text} text-foreground font-heading truncate font-medium tracking-[-0.03em]`}
         >
           HydraSpace
         </span>
-        <span
-          className={`${s.by} ${s.tagline} text-muted-foreground truncate font-medium`}
-        >
-          Self-hosted AI agent
+        <span className={`${s.by} ${s.tagline} text-muted-foreground truncate`}>
+          by HydraDB
         </span>
       </div>
     </div>

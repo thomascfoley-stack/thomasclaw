@@ -10,7 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/dashboard",
     name: "HydraSpace",
     short_name: "HydraSpace",
-    description: "Your agents, their memory and the context graph, in one app.",
+    description:
+      "Run a team of AI agents on one shared context graph. Built on HydraDB, so nothing you or your agents learn gets lost.",
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",

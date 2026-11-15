@@ -17,11 +17,28 @@ const code = Geist_Mono({
   display: "swap",
 });
 
+const DESCRIPTION =
+  "Run a team of AI agents on one shared context graph. Built on HydraDB, so nothing you or your agents learn gets lost.";
+
+// Titles read "<page> · HydraSpace". The share card is
+// src/app/opengraph-image.png (and twitter-image.png), drawn to the brand
+// kit's banner layout; Next sets their absolute URLs from the deployment.
 export const metadata: Metadata = {
-  title: "HydraSpace",
-  description:
-    "Your always-on AI agent that reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools - all from one chat.",
-  // Neutral default favicon for the shared app. The per-prospect demo landings
+  title: { default: "HydraSpace", template: "%s · HydraSpace" },
+  description: DESCRIPTION,
+  applicationName: "HydraSpace",
+  openGraph: {
+    type: "website",
+    siteName: "HydraSpace",
+    title: "HydraSpace",
+    description: DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "HydraSpace",
+    description: DESCRIPTION,
+  },
+  // The brand kit's favicon: the orange emblem, no background. The per-prospect demo landings
   // (/ford, /gm, …) override this with their own brand mark via route metadata
   // in src/app/[brand]/page.tsx.
   icons: [
@@ -46,7 +63,11 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${primary.variable} ${code.variable}`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${primary.variable} ${code.variable}`}
+      suppressHydrationWarning
+    >
       <body className="bg-background min-h-screen font-sans antialiased">
         <ThemeProvider>
           <TRPCReactProvider>

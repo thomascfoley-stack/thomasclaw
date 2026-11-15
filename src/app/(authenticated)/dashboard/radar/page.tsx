@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { trpcServer, HydrateClient } from "~/clients/trpc/server";
@@ -14,6 +15,8 @@ import {
   RADAR_REP_EVENTS_INPUT,
   RADAR_REPS_DEFAULT_INPUT,
 } from "./_components/radar-format";
+
+export const metadata: Metadata = { title: "Radar" };
 
 export default async function RadarPage({
   searchParams,

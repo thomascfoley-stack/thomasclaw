@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { LoginPage } from "./_components/login-page";
@@ -6,6 +7,8 @@ import { db } from "~/server/clients/db";
 import { env } from "~/env";
 import { safeNextPath } from "~/lib/login-redirect";
 import { ErrorDisplay } from "~/components/core/error-display";
+
+export const metadata: Metadata = { title: "Sign in" };
 
 export default async function Page({
   searchParams,

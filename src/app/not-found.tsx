@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { TrustClawBrand } from "./_components/trustclaw-brand";
 import { Button } from "~/components/ui/button";
+
+export const metadata: Metadata = { title: "Page not found" };
 
 // Branded, theme-aware 404. Reached by prospect demo links with a wrong slug
 // (e.g. /Ford) and any unknown route; the framework default is an unstyled
