@@ -96,3 +96,9 @@ export const SURFACE_LABELS: Record<string, string> = {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
+
+// 1 -> "1 piece", 9.5 -> "9.5 pieces": context counted in passages and
+// relations together.
+export function pieces(n: number): string {
+  return `${n} ${n === 1 ? "piece" : "pieces"}`;
+}

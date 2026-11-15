@@ -7,6 +7,7 @@ import { EmptyState } from "~/components/core/empty-state";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { LabAsk } from "./lab-ask";
+import { LabChart } from "./lab-chart";
 import { LabDetailSheet } from "./lab-detail-sheet";
 import { percent } from "./lab-format";
 import { LabLog } from "./lab-log";
@@ -26,6 +27,9 @@ export function LabRoom() {
     error,
     refetch,
   } = trpc.lab.getSummary.useQuery();
+  const { data: chart } = trpc.lab.getChart.useQuery(undefined, {
+    enabled: (summary?.total ?? 0) > 0,
+  });
   const [latest, setLatest] = useState<Run | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -80,6 +84,23 @@ export function LabRoom() {
 
         {isLoading && <LabSummarySkeleton />}
         {summary && summary.total > 0 && <LabSummary summary={summary} />}
+
+        {chart && chart.rows.length > 0 && (
+          <section aria-label="Time against context" className="space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-foreground text-sm font-medium">
+                Time against context
+              </h2>
+              <p className="text-muted-foreground text-xs">
+                Each question is plotted twice: how long each way of searching
+                took, and how much context it returned.
+              </p>
+            </div>
+            <ErrorBoundary>
+              <LabChart rows={chart.rows} />
+            </ErrorBoundary>
+          </section>
+        )}
 
         {summary?.configured && (
           <>

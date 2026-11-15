@@ -40,6 +40,7 @@ export function LabAsk({
   const run = trpc.lab.run.useMutation({
     onSuccess: () => {
       void utils.lab.getSummary.invalidate();
+      void utils.lab.getChart.invalidate();
       void utils.lab.list.invalidate();
     },
   });
