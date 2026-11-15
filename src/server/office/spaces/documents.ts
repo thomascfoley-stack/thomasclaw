@@ -15,6 +15,7 @@ export const SPACE_ITEM_KINDS = [
   "task_result",
   "smoke_break",
   "source_record",
+  "file",
 ] as const;
 export type SpaceItemKind = (typeof SPACE_ITEM_KINDS)[number];
 

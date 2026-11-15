@@ -34,6 +34,7 @@ const KIND_LABEL: Record<string, string> = {
   task_result: "task result",
   smoke_break: "smoke break",
   source_record: "source",
+  file: "file",
 };
 
 // The space's memory: share a note into it, search it (every hit says who
