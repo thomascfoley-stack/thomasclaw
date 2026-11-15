@@ -20,6 +20,7 @@ import {
   groupClouds,
   type SpaceLayout,
 } from "./space-layout";
+import { createStars } from "./space-stars";
 import {
   add,
   aim,
@@ -123,8 +124,8 @@ function ease(t: number): number {
 
 // The graph as a space to move through: each kind of entity is a cloud of
 // points, links run between them, and the camera orbits, looks around and
-// flies. Every point is an entity: nothing is drawn for decoration. Entities
-// are lit spheres that recede into the page with distance, motion carries
+// flies, with a field of stars far behind it all. Entities are matte spheres
+// that recede into the page with distance, motion carries
 // and settles, and focus eases in. Plain WebGL for the spheres and lines, a
 // 2D canvas on top for names.
 export function MemoryGraphSpace({
@@ -279,7 +280,7 @@ export function MemoryGraphSpace({
     const glCanvas = glCanvasRef.current;
     const labelCanvas = labelCanvasRef.current;
     if (!container || !glCanvas || !labelCanvas) return;
-    const gl = createSpaceGl(glCanvas);
+    const gl = createSpaceGl(glCanvas, createStars());
     const labels = labelCanvas.getContext("2d");
     if (!gl || !labels) {
       onUnsupportedRef.current();
@@ -422,6 +423,18 @@ export function MemoryGraphSpace({
         fogNear: reach * 1.3,
         fogFar: reach * 4.2,
         background,
+        starMatrix: viewProjection(
+          { ...camera, position: [0, 0, 0] },
+          width / height,
+          0.5,
+          10,
+        ),
+        // Bright on a dark page, a quiet grey on a light one.
+        starColor:
+          background[0] + background[1] + background[2] < 1.5
+            ? focusLink
+            : linkColor,
+        ratio,
         lines: scene.lines,
         lineCount: linkCount,
         points: scene.points,
@@ -1020,13 +1033,6 @@ export function MemoryGraphSpace({
       className="focus-visible:ring-ring absolute inset-0 touch-none outline-none select-none focus-visible:ring-1 focus-visible:ring-inset"
     >
       <canvas ref={glCanvasRef} className="absolute inset-0 size-full" />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background: `radial-gradient(ellipse 82% 78% at 50% 46%, transparent 50%, ${palette.background} 100%)`,
-        }}
-      />
       <canvas
         ref={labelCanvasRef}
         className="pointer-events-none absolute inset-0 size-full"
