@@ -17,9 +17,10 @@ import {
   type GraphScope,
 } from "./graph-scope";
 
-// Whose graph the explorer shows: the user's own, what their Ultra Agent
-// runs found, a shared space they are in, or the company's. Listing the spaces is also what puts an employee in
-// the company brain on a first visit.
+// Whose graph the explorer shows: the user's own, the company's (employees),
+// what their Ultra Agent runs found, or a shared space they are in. Listing
+// the spaces is also what puts an employee in the company brain on a first
+// visit.
 export function GraphScopePicker({
   scope,
   onChange,
@@ -58,21 +59,32 @@ export function GraphScopePicker({
           <User />
           My graph
         </SelectItem>
+        {(spaces ?? [])
+          .filter((s) => s.company)
+          .map((s) => (
+            <SelectItem
+              key={s.id}
+              value={graphScopeParam({ kind: "space", spaceId: s.id })}
+            >
+              <Building2 />
+              Company graph
+            </SelectItem>
+          ))}
         <SelectItem value={ULTRA_SCOPE}>
           <Zap />
           Ultra Agent
         </SelectItem>
-        {(spaces ?? []).map((s) => (
-          <SelectItem
-            key={s.id}
-            value={graphScopeParam({ kind: "space", spaceId: s.id })}
-          >
-            {s.company ? <Building2 /> : <Users />}
-            <span className="truncate">
-              {s.company ? "Company graph" : s.name}
-            </span>
-          </SelectItem>
-        ))}
+        {(spaces ?? [])
+          .filter((s) => !s.company)
+          .map((s) => (
+            <SelectItem
+              key={s.id}
+              value={graphScopeParam({ kind: "space", spaceId: s.id })}
+            >
+              <Users />
+              <span className="truncate">{s.name}</span>
+            </SelectItem>
+          ))}
         {!listed && (
           <SelectItem value={value} disabled>
             <Users />

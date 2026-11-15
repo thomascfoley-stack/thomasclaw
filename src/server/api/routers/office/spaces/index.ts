@@ -25,6 +25,7 @@ import { share } from "./share";
 import { shareTaskResult } from "./shareTaskResult";
 import { shareToCompany } from "./shareToCompany";
 import { unseat } from "./unseat";
+import { uploadFile } from "./uploadFile";
 
 // Spaces (docs/bot-office.md): every procedure goes through
 // requireSpaceMember, the single membership check.
@@ -47,6 +48,7 @@ export const spacesRouter = router({
   share,
   shareTaskResult,
   shareToCompany,
+  uploadFile,
   listItems,
   deleteItem,
   search,
