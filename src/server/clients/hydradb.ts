@@ -646,6 +646,8 @@ export async function hydraIngestKnowledgeFile(params: {
   collection: string;
   file: Blob;
   fileName: string;
+  // A few short tags (under HydraDB's 1 KiB cap), e.g. who shared the file.
+  additionalMetadata?: Record<string, string>;
 }): Promise<HydraKnowledgeWriteResult> {
   const { database } = requireConfig();
   const form = new FormData();
@@ -655,7 +657,14 @@ export async function hydraIngestKnowledgeFile(params: {
   form.set("upsert", "true");
   form.append("documents", params.file, params.fileName);
   // The only way to bind our stable id to an uploaded file.
-  form.set("document_metadata", JSON.stringify([{ id: params.id }]));
+  form.set(
+    "document_metadata",
+    JSON.stringify([
+      params.additionalMetadata
+        ? { id: params.id, additional_metadata: params.additionalMetadata }
+        : { id: params.id },
+    ]),
+  );
 
   const parsed = await hydraFetch("/context/ingest", ingestEnvelope, {
     method: "POST",

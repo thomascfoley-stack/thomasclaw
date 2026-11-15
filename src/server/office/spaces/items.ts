@@ -3,11 +3,17 @@ import { TRPCError } from "@trpc/server";
 import { db } from "~/server/clients/db";
 import {
   hydraDeleteKnowledge,
+  hydraIngestKnowledgeFile,
   hydraIngestTextDocument,
   isHydraConfigured,
   type HydraTextDocument,
 } from "~/server/clients/hydradb";
 import { recordActivityForUser } from "~/server/api/routers/trustclaw/activity-memory";
+import {
+  hasAllowedExtension,
+  KNOWLEDGE_MAX_UPLOAD_BYTES,
+  KNOWLEDGE_UPLOAD_EXTENSIONS,
+} from "~/server/api/routers/trustclaw/knowledge-limits";
 import {
   requireSpaceOwner,
   spaceCollection,
@@ -15,6 +21,7 @@ import {
 } from "./access";
 import {
   renderSpaceDocument,
+  spaceMetadata,
   type SpaceItemKind,
   type SpaceProvenance,
 } from "./documents";
@@ -58,7 +65,9 @@ export async function recordSpaceItem(params: {
   label: string;
 }): Promise<void> {
   await db.officeSpaceItem.upsert({
-    where: { spaceId_hydraId: { spaceId: params.spaceId, hydraId: params.hydraId } },
+    where: {
+      spaceId_hydraId: { spaceId: params.spaceId, hydraId: params.hydraId },
+    },
     create: {
       spaceId: params.spaceId,
       hydraId: params.hydraId,
@@ -67,7 +76,9 @@ export async function recordSpaceItem(params: {
       botId: params.botId ?? null,
       label: params.label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX),
     },
-    update: { label: params.label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX) },
+    update: {
+      label: params.label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX),
+    },
   });
 }
 
@@ -94,7 +105,10 @@ export async function shareToSpace(params: {
   now?: Date;
 }): Promise<{ id: string; hydraId: string }> {
   if (!isHydraConfigured()) {
-    throw new TRPCError({ code: "PRECONDITION_FAILED", message: HYDRA_OFF_MESSAGE });
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: HYDRA_OFF_MESSAGE,
+    });
   }
   const text = params.text.trim();
   const title = params.title.replace(/\s+/g, " ").trim();
@@ -155,10 +169,89 @@ export async function shareToSpace(params: {
   return { id: row?.id ?? hydraId, hydraId };
 }
 
-export async function listSpaceItems(
-  membership: SpaceMembership,
-  take = 40,
-) {
+// A file a member uploads into the space. HydraDB parses the file itself, so
+// unlike a note it carries no provenance header in its text: who shared it
+// and where rides in its metadata instead, as on every other space document.
+export async function uploadFileToSpace(params: {
+  membership: SpaceMembership;
+  file: File;
+  now?: Date;
+}): Promise<{ id: string; hydraId: string }> {
+  if (!isHydraConfigured()) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: HYDRA_OFF_MESSAGE,
+    });
+  }
+  const { file } = params;
+  if (file.size === 0) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "That file is empty.",
+    });
+  }
+  if (file.size > KNOWLEDGE_MAX_UPLOAD_BYTES) {
+    throw new TRPCError({
+      code: "PAYLOAD_TOO_LARGE",
+      message: "Files must be 4 MB or smaller.",
+    });
+  }
+  if (!hasAllowedExtension(file.name)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `Unsupported file type. Use ${KNOWLEDGE_UPLOAD_EXTENSIONS.join(", ")}.`,
+    });
+  }
+  const now = params.now ?? new Date();
+  const { space, userId } = params.membership;
+  const provenance = await memberProvenance(params.membership, now);
+  const hydraId = `space_file_${crypto.randomUUID().replace(/-/g, "")}`;
+  let result: Awaited<ReturnType<typeof hydraIngestKnowledgeFile>>;
+  try {
+    result = await hydraIngestKnowledgeFile({
+      id: hydraId,
+      collection: spaceCollection(params.membership),
+      file,
+      fileName: file.name,
+      additionalMetadata: spaceMetadata(provenance, "file", ""),
+    });
+  } catch (error) {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: `HydraDB didn't take the file: ${error instanceof Error ? error.message : "unknown error"}`,
+    });
+  }
+  if (result.status === "failed") {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: `HydraDB didn't take the file: ${result.error ?? "unknown error"}`,
+    });
+  }
+  await recordSpaceItem({
+    spaceId: space.id,
+    hydraId,
+    kind: "file",
+    userId,
+    label: file.name,
+  });
+  await logSpaceEvent(space.id, {
+    userId,
+    kind: "shared",
+    label: `${provenance.owner.name} uploaded "${file.name.slice(0, 80)}"`,
+  });
+  recordActivityForUser(userId, {
+    kind: "space",
+    title: `Uploaded "${file.name.slice(0, 80)}" to the ${space.name} space`,
+    key: `space_item_${hydraId}`,
+  });
+  const row = await db.officeSpaceItem.findUnique({
+    where: { spaceId_hydraId: { spaceId: space.id, hydraId } },
+    select: { id: true },
+  });
+  return { id: row?.id ?? hydraId, hydraId };
+}
+
+export async function listSpaceItems(membership: SpaceMembership, take = 40) {
   const rows = await db.officeSpaceItem.findMany({
     where: { spaceId: membership.space.id },
     orderBy: { createdAt: "desc" },

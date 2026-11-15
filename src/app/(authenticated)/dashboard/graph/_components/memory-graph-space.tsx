@@ -9,11 +9,15 @@ import {
   POINT_STRIDE,
   type SpaceGl,
 } from "./space-gl";
-import { labelLeft, pickLabels, type LabelCandidate } from "./space-labels";
+import {
+  labelLeft,
+  pickLabels,
+  type LabelBox,
+  type LabelCandidate,
+} from "./space-labels";
 import {
   createSpaceLayout,
   groupClouds,
-  seedOffset,
   type SpaceLayout,
 } from "./space-layout";
 import {
@@ -55,13 +59,6 @@ interface Scene {
   linkAlpha: Float32Array;
   neighbours: Map<number, Set<number>>;
   clouds: ReturnType<typeof groupClouds>;
-  groupColors: Rgb[];
-  // Unit offsets for the dust: the first `ambient` fill the whole space, the
-  // rest belong to a group's cloud.
-  dustOffsets: Float32Array;
-  dustGroup: Int32Array;
-  dust: Float32Array;
-  dustCount: number;
   points: Float32Array;
   lines: Float32Array;
   screen: Float32Array;
@@ -76,7 +73,6 @@ interface Flight {
 }
 
 const MAX_LABEL_CHARS = 32;
-const AMBIENT_DUST = 600;
 const FRAME_BUDGET_MS = 8;
 const DRAG_SLOP = 4;
 const TURN_PER_PIXEL = 0.0045;
@@ -120,7 +116,7 @@ function ease(t: number): number {
 
 // The graph as a space to move through: each kind of entity is a cloud of
 // points, links run between them, and the camera orbits, looks around and
-// flies. Plain WebGL for the points and lines, a 2D canvas on top for names.
+// flies. Every point is an entity: nothing is drawn for decoration. Plain WebGL for the points and lines, a 2D canvas on top for names.
 export function MemoryGraphSpace({
   nodes,
   edges,
@@ -222,7 +218,7 @@ export function MemoryGraphSpace({
 
   const overview = (): Camera => {
     const r = radius();
-    const position: Vec3 = [0, r * 0.35, r * 1.75];
+    const position: Vec3 = [0, r * 0.3, r * 1.45];
     return { position, ...aim(position, [0, 0, 0]) };
   };
 
@@ -289,36 +285,8 @@ export function MemoryGraphSpace({
       invalidate();
     };
 
-    const refreshDust = (scene: Scene) => {
-      const p = paletteRef.current;
-      const muted = rgbOf(p.mutedForeground);
-      const reach = scene.layout.radius * 1.9;
-      const total = scene.dustGroup.length;
-      let written = 0;
-      for (let k = 0; k < total; k++) {
-        const g = scene.dustGroup[k]!;
-        const cloud = g < 0 ? null : scene.clouds[g];
-        if (g >= 0 && !cloud) continue;
-        const centre: Vec3 = cloud ? cloud.centre : [0, 0, 0];
-        const spread = cloud ? cloud.reach * 1.2 : reach;
-        const [r, gg, b] = cloud ? (scene.groupColors[g] ?? muted) : muted;
-        const at = written * POINT_STRIDE;
-        scene.dust[at] = centre[0] + scene.dustOffsets[k * 3]! * spread;
-        scene.dust[at + 1] = centre[1] + scene.dustOffsets[k * 3 + 1]! * spread;
-        scene.dust[at + 2] = centre[2] + scene.dustOffsets[k * 3 + 2]! * spread;
-        scene.dust[at + 3] = r;
-        scene.dust[at + 4] = gg;
-        scene.dust[at + 5] = b;
-        scene.dust[at + 6] = cloud ? 0.62 : 0.5;
-        scene.dust[at + 7] = cloud ? 2.1 : 2.2;
-        written += 1;
-      }
-      scene.dustCount = written;
-    };
-
     const settle = (scene: Scene) => {
       scene.clouds = groupClouds(scene.layout);
-      refreshDust(scene);
     };
 
     const pickAt = (x: number, y: number): number | null => {
@@ -433,9 +401,6 @@ export function MemoryGraphSpace({
         fogFar: reach * 4.6,
         background,
         occlude: dark ? 0.3 : 1,
-        dust: scene.dust,
-        dustCount: scene.dustCount,
-        dustMaxSize: 5 * ratio,
         lines: scene.lines,
         lineCount: linkCount,
         points: scene.points,
@@ -450,36 +415,16 @@ export function MemoryGraphSpace({
         1 -
         Math.min(1, Math.max(0, (depth - reach * 1.5) / (reach * 3.1))) * 0.75;
 
-      const candidates: LabelCandidate[] = [];
-      for (let i = 0; i < count; i++) {
-        const depth = scene.screen[i * 3 + 2]!;
-        if (depth <= 0) continue;
-        if (focus !== null && !inFocus(i)) continue;
-        candidates.push({
-          id: String(i),
-          x: scene.screen[i * 3]!,
-          y: scene.screen[i * 3 + 1]!,
-          size: (scene.radii[i]! * scale) / depth,
-          width: scene.labelWidths[i]!,
-          forced: i === focus || i === selectedIndex,
-        });
-      }
-      labels.textAlign = "left";
-      for (const label of pickLabels(candidates, width, height)) {
-        const i = Number(label.id);
-        const text = scene.labels[i];
-        if (text === undefined) continue;
-        const x = labelLeft(label);
-        labels.font = `${label.forced ? 700 : 500} 12px ${p.fontFamily}`;
-        labels.globalAlpha = label.forced ? 1 : fogOf(scene.screen[i * 3 + 2]!);
-        labels.lineWidth = 4;
-        labels.strokeStyle = p.background;
-        labels.strokeText(text, x, label.y);
-        labels.fillStyle = p.foreground;
-        labels.fillText(text, x, label.y);
-      }
-
       // The kind's name floats over its cloud, and fades as you walk in.
+      // Entity names keep clear of it.
+      const titles: Array<{
+        text: string;
+        x: number;
+        y: number;
+        size: number;
+        alpha: number;
+      }> = [];
+      const reserved: LabelBox[] = [];
       scene.clouds.forEach((cloud, g) => {
         const group = groupsRef.current[g];
         if (!cloud || !group) return;
@@ -496,18 +441,61 @@ export function MemoryGraphSpace({
           1,
           Math.max(0, (at.depth - cloud.reach * 0.6) / cloud.reach),
         );
+        const alpha = near * fogOf(at.depth) * 0.9;
+        if (alpha < 0.05) return;
         const size = Math.round(
           12 + 8 * Math.min(1, Math.max(0, 1 - at.depth / (reach * 3))),
         );
         labels.font = `600 ${size}px ${p.fontFamily}`;
-        labels.textAlign = "center";
-        labels.globalAlpha = near * fogOf(at.depth) * 0.9;
+        const half = labels.measureText(group.label).width / 2;
+        titles.push({ text: group.label, x: at.x, y: at.y, size, alpha });
+        reserved.push({
+          left: at.x - half,
+          right: at.x + half,
+          top: at.y - size * 0.7,
+          bottom: at.y + size * 0.7,
+        });
+      });
+
+      const candidates: LabelCandidate[] = [];
+      for (let i = 0; i < count; i++) {
+        const depth = scene.screen[i * 3 + 2]!;
+        if (depth <= 0) continue;
+        if (focus !== null && !inFocus(i)) continue;
+        candidates.push({
+          id: String(i),
+          x: scene.screen[i * 3]!,
+          y: scene.screen[i * 3 + 1]!,
+          size: (scene.radii[i]! * scale) / depth,
+          width: scene.labelWidths[i]!,
+          forced: i === focus || i === selectedIndex,
+        });
+      }
+      labels.textAlign = "left";
+      for (const label of pickLabels(candidates, width, height, reserved)) {
+        const i = Number(label.id);
+        const text = scene.labels[i];
+        if (text === undefined) continue;
+        const x = labelLeft(label);
+        labels.font = `${label.forced ? 700 : 500} 12px ${p.fontFamily}`;
+        labels.globalAlpha = label.forced ? 1 : fogOf(scene.screen[i * 3 + 2]!);
         labels.lineWidth = 4;
         labels.strokeStyle = p.background;
-        labels.strokeText(group.label, at.x, at.y);
+        labels.strokeText(text, x, label.y);
         labels.fillStyle = p.foreground;
-        labels.fillText(group.label, at.x, at.y);
-      });
+        labels.fillText(text, x, label.y);
+      }
+
+      for (const title of titles) {
+        labels.font = `600 ${title.size}px ${p.fontFamily}`;
+        labels.textAlign = "center";
+        labels.globalAlpha = title.alpha;
+        labels.lineWidth = 4;
+        labels.strokeStyle = p.background;
+        labels.strokeText(title.text, title.x, title.y);
+        labels.fillStyle = p.foreground;
+        labels.fillText(title.text, title.x, title.y);
+      }
       labels.globalAlpha = 1;
     };
 
@@ -806,7 +794,7 @@ export function MemoryGraphSpace({
     const radii = new Float32Array(count);
     const colors = new Float32Array(count * 3);
     nodes.forEach((node, i) => {
-      radii[i] = 2 + 6.5 * Math.sqrt(node.weight / maxWeight);
+      radii[i] = 1.6 + 4.6 * Math.sqrt(node.weight / maxWeight);
       colors.set(rgbOf(colorOf(node)), i * 3);
     });
 
@@ -829,25 +817,10 @@ export function MemoryGraphSpace({
       const b = layout.indexOf.get(edge.target);
       if (a === undefined || b === undefined) continue;
       pairs.push(a, b);
-      alphas.push(0.07 + 0.25 * Math.sqrt(edge.weight / maxEdgeWeight));
+      alphas.push(0.14 + 0.34 * Math.sqrt(edge.weight / maxEdgeWeight));
       neighbours.set(a, (neighbours.get(a) ?? new Set<number>()).add(b));
       neighbours.set(b, (neighbours.get(b) ?? new Set<number>()).add(a));
     }
-
-    const perGroup = layout.groups.map(() => 0);
-    for (let i = 0; i < count; i++) {
-      const g = layout.groupOf[i]!;
-      perGroup[g] = (perGroup[g] ?? 0) + 1;
-    }
-    const dustGroups: number[] = Array.from({ length: AMBIENT_DUST }, () => -1);
-    perGroup.forEach((size, g) => {
-      const motes = size === 0 ? 0 : Math.min(520, 110 + size * 9);
-      for (let k = 0; k < motes; k++) dustGroups.push(g);
-    });
-    const dustOffsets = new Float32Array(dustGroups.length * 3);
-    dustGroups.forEach((g, k) =>
-      dustOffsets.set(seedOffset(`dust:${g}:${k}`), k * 3),
-    );
 
     sceneRef.current = {
       layout,
@@ -860,11 +833,6 @@ export function MemoryGraphSpace({
       linkAlpha: Float32Array.from(alphas),
       neighbours,
       clouds: groupClouds(layout),
-      groupColors: groups.map((g) => rgbOf(g.color)),
-      dustOffsets,
-      dustGroup: Int32Array.from(dustGroups),
-      dust: new Float32Array(dustGroups.length * POINT_STRIDE),
-      dustCount: 0,
       points: new Float32Array(count * POINT_STRIDE),
       lines: new Float32Array(alphas.length * 2 * LINE_STRIDE),
       screen: new Float32Array(count * 3),
@@ -875,7 +843,7 @@ export function MemoryGraphSpace({
     if (!framedRef.current && count > 0) {
       framedRef.current = true;
       const r = layout.radius;
-      const position: Vec3 = [0, r * 0.35, r * 1.75];
+      const position: Vec3 = [0, r * 0.3, r * 1.45];
       cameraRef.current = { position, ...aim(position, [0, 0, 0]) };
     }
     settlingRef.current = true;

@@ -47,6 +47,17 @@ describe("pickLabels", () => {
     expect(picked.map((l) => l.id)).toEqual(["ok"]);
   });
 
+  it("keeps names off a reserved area, except a forced one", () => {
+    const reserved = [{ left: 100, right: 260, top: 90, bottom: 110 }];
+    const picked = pickLabels(
+      [at("under", 120, 100, 9), at("focus", 130, 102, 2, true)],
+      800,
+      600,
+      reserved,
+    );
+    expect(picked.map((l) => l.id)).toEqual(["focus"]);
+  });
+
   it("starts a name just right of its dot, however near the dot is", () => {
     expect(labelLeft({ x: 100, size: 6 })).toBe(111);
     expect(labelLeft({ x: 100, size: 400 })).toBe(145);

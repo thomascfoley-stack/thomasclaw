@@ -1883,7 +1883,7 @@ model OfficeSpaceItem {
   id        String   @id @default(cuid())
   spaceId   String
   hydraId   String
-  kind      String // "share" | "bot_line" | "task_result" | "smoke_break"
+  kind      String // "share" | "bot_line" | "task_result" | "smoke_break" | "source_record" | "file"
   userId    String
   botId     String?
   label     String
