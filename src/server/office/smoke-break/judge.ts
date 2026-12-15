@@ -1,9 +1,6 @@
 import "server-only";
 import { generateText } from "ai";
-import {
-  isHouseModel,
-  resolveAgentModel,
-} from "~/server/api/routers/trustclaw/agent/resolve-model";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { extractJsonObject, judgePrompt, type JudgeSpace } from "./prompts";
 import { usageOf } from "./rounds";
 import {
@@ -14,16 +11,11 @@ import {
 } from "./schema";
 
 // The judge reads the whole night and returns the top ideas as JSON. It
-// tries each voice in turn (Claude when the user has a key, then the house
-// models), twice each, so one flaky model never loses the night.
+// tries each voice in turn (Claude when the user has a key, then their main
+// model), twice each, so one flaky answer never loses the night.
 
 const JUDGE_TIMEOUT_MS = 80_000;
 const JUDGE_MAX_TOKENS = 6_000;
-export const JUDGE_VOICES = [
-  "house/deepseek",
-  "house/deepseek-pro",
-  "house/kimi-k3",
-] as const;
 
 export async function judge(params: {
   instanceId: string;
@@ -58,7 +50,6 @@ export async function judge(params: {
           ],
           maxOutputTokens: JUDGE_MAX_TOKENS,
           maxRetries: 1,
-          ...(isHouseModel(voice) ? { temperature: 0.3 } : {}),
           abortSignal: AbortSignal.timeout(JUDGE_TIMEOUT_MS),
         });
         params.onUsage(usageOf(response.usage));

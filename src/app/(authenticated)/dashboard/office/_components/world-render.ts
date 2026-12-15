@@ -77,7 +77,7 @@ const INK = "#1d1626";
 const CONFETTI = ["#ffd166", "#5ee0a0", "#8ebfff", "#ff8f6b", "#d9a3ff"];
 
 // Smoke break participant ids map onto office bots: an agent speaks under
-// its own bot id, and the house models are the "app:model:*" guests.
+// its own bot id, and Claude is the "app:model:claude" guest.
 function actorForSpeaker(sim: WorldSim, speakerId: string): Actor | undefined {
   return (
     sim.actors.get(speakerId) ??

@@ -15,7 +15,6 @@ export default async function Page() {
     trpcServer.api.trustclaw.getBuckets.prefetch(),
     trpcServer.api.trustclaw.getCustomModels.prefetch(),
     trpcServer.api.trustclaw.getClaudeModels.prefetch(),
-    trpcServer.api.trustclaw.getHouseModels.prefetch(),
     trpcServer.api.trustclaw.getCompanyModels.prefetch(),
     trpcServer.api.trustclaw.getMcpServers.prefetch(),
     trpcServer.api.trustclaw.getSkills.prefetch(),

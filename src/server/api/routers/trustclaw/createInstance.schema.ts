@@ -12,24 +12,12 @@ export const claudeModelIdSchema = z
   .max(100)
   .regex(CLAUDE_MODEL_ID_PATTERN, "Not a Claude model id");
 
-// Owner-funded house models selectable during onboarding (no user key needed).
-// Keep in sync with HOUSE_MODELS in agent/resolve-model.ts and the
-// descriptions in getHouseModels.ts.
-export const HOUSE_MODEL_IDS = [
-  "house/kimi-k3",
-  "house/kimi-k2",
-  "house/kimi-k2.7-highspeed",
-  "house/kimi-k2.6",
-  "house/kimi-k2.5",
-  "house/deepseek",
-  "house/deepseek-pro",
-] as const;
-
-export const houseModelSchema = z.enum(HOUSE_MODEL_IDS);
+// What a new agent is set to before anyone picks a model. Like every model it
+// only answers once the user has added their own key.
+export const DEFAULT_MODEL = "claude-sonnet-5-5";
 
 // Company-funded slots, for company members only (agent/company-models.ts).
-// Like the house slots, each id is a stable routing key that follows a
-// provider's model line.
+// Each id is a stable routing key that follows a provider's model line.
 export const COMPANY_MODEL_IDS = [
   "company/gpt",
   "company/gpt-mini",
@@ -41,11 +29,10 @@ export type CompanyModelId = (typeof COMPANY_MODEL_IDS)[number];
 
 export const companyModelSchema = z.enum(COMPANY_MODEL_IDS);
 
-// What the onboarding model step may select: a Claude preset (own or company
-// key), a free house model, or a company model.
+// What a new agent may start on: a Claude preset (own or company key) or a
+// company model. Other providers are added with their key (connectProvider).
 export const onboardingModelSchema = z.union([
   claudeModelIdSchema,
-  houseModelSchema,
   companyModelSchema,
 ]);
 
@@ -66,7 +53,7 @@ export const selectableModelSchema = z.union([
 ]);
 
 export const createInstanceInput = z.object({
-  anthropicModel: onboardingModelSchema.default("house/kimi-k3"),
+  anthropicModel: onboardingModelSchema.default(DEFAULT_MODEL),
 });
 
 export type CreateInstanceInput = z.infer<typeof createInstanceInput>;

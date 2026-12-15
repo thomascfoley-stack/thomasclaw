@@ -32,7 +32,6 @@ export function SettingsOverview({
   const claudeKey = trpc.trustclaw.getAnthropicKeyStatus.useQuery();
   const composio = trpc.trustclaw.getComposioKeyStatus.useQuery();
   const claudeModels = trpc.trustclaw.getClaudeModels.useQuery();
-  const houseModels = trpc.trustclaw.getHouseModels.useQuery();
   const companyModels = trpc.trustclaw.getCompanyModels.useQuery();
   const customModels = trpc.trustclaw.getCustomModels.useQuery();
   const cron = trpc.trustclaw.getCronJobs.useInfiniteQuery(
@@ -48,16 +47,14 @@ export function SettingsOverview({
   const modelLabel =
     [
       ...(claudeModels.data?.models ?? []),
-      ...(houseModels.data?.models ?? []),
       ...(companyModels.data?.models ?? []),
     ].find((m) => m.value === currentModel)?.label ??
     customModels.data?.models.find((m) => m.modelId === currentModel)?.label ??
     currentModel;
+  // Still set to one of the free models that are gone.
+  const modelGone = currentModel.startsWith("house/");
   const modelListsLoading =
-    claudeModels.isLoading ||
-    houseModels.isLoading ||
-    companyModels.isLoading ||
-    customModels.isLoading;
+    claudeModels.isLoading || companyModels.isLoading || customModels.isLoading;
 
   const jobs = cron.data?.pages.flatMap((page) => page.items) ?? [];
   const taskTotal = cron.data?.pages[0]?.total ?? jobs.length;
@@ -81,8 +78,8 @@ export function SettingsOverview({
   const entries: OverviewEntry[] = [
     {
       label: "Model",
-      value: modelLabel,
-      tone: "good",
+      value: modelGone ? "Pick one" : modelLabel,
+      tone: modelGone ? "attention" : "good",
       tab: "models",
       anchor: "model",
       loading: modelListsLoading,
@@ -104,7 +101,7 @@ export function SettingsOverview({
             ? "attention"
             : "neutral",
       tab: "models",
-      anchor: "anthropic-key",
+      anchor: "ai-key",
       loading: claudeKey.isLoading,
     },
     {

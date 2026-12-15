@@ -49,7 +49,7 @@ export async function syncSpaceSmokeBreakJob(
   }
   const data = {
     expression: SPACE_SMOKE_BREAK_EXPRESSION,
-    prompt: `Smoke break for the ${space.name} space: the seated agents and the house models argue about the business from what the space knows, a judge picks the top ideas, and every member gets the write-up by email.`,
+    prompt: `Smoke break for the ${space.name} space: the seated agents argue about the business from what the space knows, a judge picks the top ideas, and every member gets the write-up by email.`,
     timezone,
     enabled,
     nextRunAt,

@@ -61,7 +61,7 @@ describe("canSeatBot", () => {
   it("never seats chats, sources or the models", () => {
     expect(canSeatBot({ id: "app:chat:1", kind: "agent", team: "Chats" }).ok).toBe(false);
     expect(canSeatBot({ id: "app:source:1", kind: "source", team: "Sources" }).ok).toBe(false);
-    expect(canSeatBot({ id: "app:model:claude", kind: "agent", team: "House models" }).ok).toBe(false);
+    expect(canSeatBot({ id: "app:model:claude", kind: "agent", team: "Guests" }).ok).toBe(false);
   });
 
   it("seats outside bots, scheduled tasks and Radar bots", () => {

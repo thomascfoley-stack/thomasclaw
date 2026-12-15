@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => {
     configured: true,
     after: vi.fn(),
     generateText: vi.fn(),
-    resolveHouseModel: vi.fn(),
+    resolveAgentModel: vi.fn(),
     searchMemories: vi.fn(),
     ingest: vi.fn(),
     query: vi.fn<(args: QueryArgs) => Promise<{ hits: object[] }>>(),
@@ -59,7 +59,7 @@ vi.mock("~/server/clients/db", () => ({
   },
 }));
 vi.mock("./resolve-model", () => ({
-  resolveHouseModel: mocks.resolveHouseModel,
+  resolveAgentModel: mocks.resolveAgentModel,
 }));
 vi.mock("./tools/hydra-memory", () => ({
   searchMemories: mocks.searchMemories,
@@ -79,7 +79,11 @@ const conversation = {
   agentInstructions: "Own invoices.",
   personalityId: null,
   memoryBucket: "finance",
-  instance: { activePersonalityId: null, activeMemoryBucket: "general" },
+  instance: {
+    activePersonalityId: null,
+    activeMemoryBucket: "general",
+    anthropicModel: "openai/gpt-5.5",
+  },
 };
 const hash = profileInputsHash({
   name: "Finance",
@@ -106,7 +110,7 @@ beforeEach(() => {
     { content: [{ type: "text", text: "Chased the Acme invoice." }] },
   ]);
   mocks.cronFindMany.mockResolvedValue([{ prompt: "List overdue invoices." }]);
-  mocks.resolveHouseModel.mockReturnValue({ model: {}, providerModelId: "k" });
+  mocks.resolveAgentModel.mockResolvedValue({});
   mocks.generateText.mockResolvedValue({
     text: "Finance owns invoices and knows Acme pays net 30.",
   });
@@ -165,7 +169,8 @@ describe("refreshAgentProfile", () => {
         refreshedAt: now,
       },
     });
-    const row = (mocks.profileCreate.mock.calls[0]?.[0] as { data: object }).data;
+    const row = (mocks.profileCreate.mock.calls[0]?.[0] as { data: object })
+      .data;
     expect(Object.keys(row).sort()).toEqual([
       "conversationId",
       "inputsHash",
@@ -218,7 +223,7 @@ describe("refreshAgentProfile", () => {
   });
 
   it("falls back to a plain profile without a model, or when the model fails", async () => {
-    mocks.resolveHouseModel.mockReturnValue(null);
+    mocks.resolveAgentModel.mockRejectedValue(new Error("no key"));
     await expect(refresh()).resolves.toBe("refreshed");
     expect(mocks.generateText).not.toHaveBeenCalled();
     expect(
@@ -226,7 +231,7 @@ describe("refreshAgentProfile", () => {
         .text,
     ).toContain("Finance, Bookkeeper. Own invoices.");
 
-    mocks.resolveHouseModel.mockReturnValue({ model: {}, providerModelId: "k" });
+    mocks.resolveAgentModel.mockResolvedValue({});
     mocks.generateText.mockRejectedValue(new Error("rate limited"));
     await expect(refresh()).resolves.toBe("refreshed");
   });

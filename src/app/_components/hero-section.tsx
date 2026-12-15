@@ -66,9 +66,9 @@ export function HeroSection() {
         width={1920}
         height={1080}
         priority
-        className="pointer-events-none absolute left-1/2 top-1/2 hidden h-auto w-[140%] max-w-none -translate-x-1/2 -translate-y-1/2 -scale-x-100 lg:block"
+        className="pointer-events-none absolute top-1/2 left-1/2 hidden h-auto w-[140%] max-w-none -translate-x-1/2 -translate-y-1/2 -scale-x-100 lg:block"
       />
-      <div className="pointer-events-none absolute right-0 top-1/2 hidden h-[600px] w-[600px] -translate-y-1/2 translate-x-1/4 lg:block">
+      <div className="pointer-events-none absolute top-1/2 right-0 hidden h-[600px] w-[600px] translate-x-1/4 -translate-y-1/2 lg:block">
         <div className="h-full w-full rounded-full bg-[radial-gradient(ellipse_at_center,_color-mix(in_oklch,var(--primary)_15%,transparent),_transparent_70%)]" />
       </div>
 
@@ -96,7 +96,7 @@ export function HeroSection() {
         );
       })}
 
-      <div className="pointer-events-none absolute inset-0 hidden lg:block lg:z-[5] lg:bg-[radial-gradient(ellipse_120%_140%_at_0%_50%,_var(--background)_40%,_transparent_100%)]" />
+      <div className="pointer-events-none absolute inset-0 hidden lg:z-[5] lg:block lg:bg-[radial-gradient(ellipse_120%_140%_at_0%_50%,_var(--background)_40%,_transparent_100%)]" />
 
       <div className="relative z-10 mx-auto flex max-w-6xl flex-col items-center gap-12 lg:flex-row lg:items-center lg:gap-16">
         <div className="flex flex-1 flex-col items-center gap-6 text-center lg:items-start lg:text-left">
@@ -105,15 +105,14 @@ export function HeroSection() {
             Self-hosted personal AI agent
           </span>
 
-          <h1 className="text-foreground text-4xl font-bold leading-tight tracking-tight text-balance md:text-5xl lg:text-6xl">
+          <h1 className="text-foreground text-4xl leading-tight font-bold tracking-tight text-balance md:text-5xl lg:text-6xl">
             <span className="text-gradient">Claw</span> ships while you sleep.
           </h1>
 
           <p className="text-muted-foreground max-w-[65ch] text-base text-pretty md:text-lg">
-            A personal AI agent that runs on your own infrastructure. Bring
-            your own Anthropic key or use the free house models, keep your
-            data in your own Postgres, and read every line of the open
-            codebase.
+            A personal AI agent that runs on your own key: Claude, ChatGPT,
+            Gemini, Kimi or DeepSeek. Keep your data in your own Postgres, and
+            read every line of the open codebase.
           </p>
 
           <div className="flex flex-col items-center gap-4 sm:flex-row">
@@ -130,7 +129,7 @@ export function HeroSection() {
             </Button>
             <Link
               href="/login"
-              className="text-muted-foreground hover:text-foreground text-sm transition-colors duration-fast ease-out-quad"
+              className="text-muted-foreground hover:text-foreground duration-fast ease-out-quad text-sm transition-colors"
             >
               Already aboard? Log in →
             </Link>

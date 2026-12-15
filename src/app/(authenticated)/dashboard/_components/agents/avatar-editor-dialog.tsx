@@ -102,11 +102,15 @@ export function AvatarEditorDialog({
     try {
       const face = await find.mutateAsync({ image: picture });
       setRig(face.rig);
-      if (!face.found) {
-        setNote("I couldn't find the face on my own. Drag the shapes onto it.");
-      }
+      setNote(
+        face.found
+          ? "Found the face. If a shape looks off, drag it into place."
+          : face.needsKey
+            ? "Drag each shape onto the face. Add an AI key in Settings and I'll place them for you."
+            : "I couldn't find the face. Drag each shape onto it.",
+      );
     } catch {
-      setNote("I couldn't look for the face. Drag the shapes onto it.");
+      setNote("I couldn't look for the face. Drag each shape onto it.");
     }
   }
 
@@ -123,7 +127,7 @@ export function AvatarEditorDialog({
           <DialogTitle>{avatar ? "Adjust avatar" : "New avatar"}</DialogTitle>
           <DialogDescription>
             {src
-              ? "Each shape marks a part of the face. Drag one to move it, or its dots to resize it."
+              ? "Line the shapes up with the face, then save. Drag a shape to move it, or its dots to resize it."
               : "Upload a picture of anyone or anything with a face, and it comes to life."}
           </DialogDescription>
         </DialogHeader>
@@ -184,9 +188,12 @@ export function AvatarEditorDialog({
             </div>
 
             <div className="space-y-4">
-              <div className="flex items-end justify-center gap-4">
-                <LiveAvatar src={src} rig={rig} size={128} mood={mood} />
-                <LiveAvatar src={src} rig={rig} size={40} mood={mood} />
+              <div className="space-y-2 text-center">
+                <p className="text-muted-foreground text-sm">Live preview</p>
+                <div className="flex items-end justify-center gap-4">
+                  <LiveAvatar src={src} rig={rig} size={128} mood={mood} />
+                  <LiveAvatar src={src} rig={rig} size={40} mood={mood} />
+                </div>
               </div>
               <div className="flex gap-1">
                 {MOODS.map((item) => (
@@ -205,99 +212,6 @@ export function AvatarEditorDialog({
               </div>
 
               <div className="space-y-1.5">
-                <Label>Parts</Label>
-                <ul className="space-y-0.5">
-                  {listParts(rig).map(({ part, label }) => (
-                    <li
-                      key={partKey(part)}
-                      className={cn(
-                        "flex items-center gap-2 rounded-md pr-1 pl-2",
-                        samePart(part, selected) && "bg-accent",
-                      )}
-                    >
-                      <span
-                        className="size-2.5 shrink-0 rounded-full border border-black/40"
-                        style={{ background: PART_COLOURS[part.kind] }}
-                      />
-                      {part.kind === "sway" ? (
-                        <Input
-                          value={label}
-                          maxLength={24}
-                          aria-label="Name of this moving part"
-                          onFocus={() => setSelected(part)}
-                          onChange={(event) =>
-                            setRig(
-                              renameSway(rig, part.index, event.target.value),
-                            )
-                          }
-                          className="h-8 flex-1 border-transparent bg-transparent px-1 shadow-none"
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSelected(part)}
-                          className="min-h-8 flex-1 px-1 text-left text-sm"
-                        >
-                          {label}
-                        </button>
-                      )}
-                      {part.kind !== "head" && (
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          aria-label={`Remove ${label}`}
-                          onClick={() => {
-                            setRig(removePart(rig, part));
-                            setSelected(null);
-                          }}
-                          className="size-7"
-                        >
-                          <X className="size-3.5" />
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex flex-wrap gap-1">
-                  {ADDABLE.filter((item) => addable[item.kind]).map((item) => (
-                    <Button
-                      key={item.kind}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        const added = addPart(rig, item.kind);
-                        if (!added) return;
-                        setRig(added.rig);
-                        setSelected(added.part);
-                      }}
-                      className="h-7 gap-1 px-2 text-xs"
-                    >
-                      <Plus className="size-3" />
-                      {item.label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="avatar-energy">Liveliness</Label>
-                <input
-                  id="avatar-energy"
-                  type="range"
-                  min={0.3}
-                  max={1.8}
-                  step={0.1}
-                  value={rig.energy}
-                  onChange={(event) =>
-                    setRig({ ...rig, energy: Number(event.target.value) })
-                  }
-                  className="accent-primary w-full"
-                />
-              </div>
-
-              <div className="space-y-1.5">
                 <Label htmlFor="avatar-name">Name</Label>
                 <Input
                   id="avatar-name"
@@ -306,6 +220,112 @@ export function AvatarEditorDialog({
                   onChange={(event) => setName(event.target.value)}
                 />
               </div>
+
+              <details className="group rounded-lg border px-3 py-2">
+                <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-sm select-none">
+                  More controls
+                </summary>
+                <div className="space-y-4 pt-3">
+                  <div className="space-y-1.5">
+                    <Label>Parts</Label>
+                    <ul className="space-y-0.5">
+                      {listParts(rig).map(({ part, label }) => (
+                        <li
+                          key={partKey(part)}
+                          className={cn(
+                            "flex items-center gap-2 rounded-md pr-1 pl-2",
+                            samePart(part, selected) && "bg-accent",
+                          )}
+                        >
+                          <span
+                            className="size-2.5 shrink-0 rounded-full border border-black/40"
+                            style={{ background: PART_COLOURS[part.kind] }}
+                          />
+                          {part.kind === "sway" ? (
+                            <Input
+                              value={label}
+                              maxLength={24}
+                              aria-label="Name of this moving part"
+                              onFocus={() => setSelected(part)}
+                              onChange={(event) =>
+                                setRig(
+                                  renameSway(
+                                    rig,
+                                    part.index,
+                                    event.target.value,
+                                  ),
+                                )
+                              }
+                              className="h-8 flex-1 border-transparent bg-transparent px-1 shadow-none"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setSelected(part)}
+                              className="min-h-8 flex-1 px-1 text-left text-sm"
+                            >
+                              {label}
+                            </button>
+                          )}
+                          {part.kind !== "head" && (
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Remove ${label}`}
+                              onClick={() => {
+                                setRig(removePart(rig, part));
+                                setSelected(null);
+                              }}
+                              className="size-7"
+                            >
+                              <X className="size-3.5" />
+                            </Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="flex flex-wrap gap-1">
+                      {ADDABLE.filter((item) => addable[item.kind]).map(
+                        (item) => (
+                          <Button
+                            key={item.kind}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              const added = addPart(rig, item.kind);
+                              if (!added) return;
+                              setRig(added.rig);
+                              setSelected(added.part);
+                            }}
+                            className="h-7 gap-1 px-2 text-xs"
+                          >
+                            <Plus className="size-3" />
+                            {item.label}
+                          </Button>
+                        ),
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="avatar-energy">Liveliness</Label>
+                    <input
+                      id="avatar-energy"
+                      type="range"
+                      min={0.3}
+                      max={1.8}
+                      step={0.1}
+                      value={rig.energy}
+                      onChange={(event) =>
+                        setRig({ ...rig, energy: Number(event.target.value) })
+                      }
+                      className="accent-primary w-full"
+                    />
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
         )}

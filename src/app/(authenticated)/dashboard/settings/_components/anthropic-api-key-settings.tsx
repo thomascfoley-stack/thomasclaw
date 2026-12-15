@@ -67,9 +67,8 @@ export function AnthropicApiKeySettings() {
           Anthropic API key
         </CardTitle>
         <CardDescription>
-          Only needed for the Claude models. The free house models run without
-          it. With your own key, Claude usage is billed to your Anthropic
-          account. Get a key from the{" "}
+          For the Claude models. Usage is billed to your Anthropic account. Get
+          a key from the{" "}
           <a
             href="https://console.anthropic.com/settings/keys"
             target="_blank"
@@ -112,7 +111,7 @@ export function AnthropicApiKeySettings() {
               </Button>
               <AlertDialog
                 title="Remove your Anthropic key?"
-                description="The Claude models stop working until you add a key again; the free house models keep running. Your conversations and settings are kept."
+                description="The Claude models stop working until you add a key again. Your conversations and settings are kept."
                 confirmLabel="Remove key"
                 onConfirm={async () => {
                   await clearKey.mutateAsync();

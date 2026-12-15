@@ -2,7 +2,7 @@ import { animFrame, drawFrame, loadAtlas, pick } from "./atlas";
 import { drawRects, handProps, mirror, type AvatarState } from "./sprites";
 
 // The people of the office who are not one of your agents (they are owls):
-// "You", feed bots and the house models. One hand-drawn body in a handful
+// "You", feed bots and Claude. One hand-drawn body in a handful
 // of looks, each name always getting the same one, with the walk, idle
 // and seated-typing animations the art ships.
 

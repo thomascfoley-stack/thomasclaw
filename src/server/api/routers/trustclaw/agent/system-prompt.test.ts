@@ -211,17 +211,15 @@ describe("buildSystemPrompt", () => {
       prompt.indexOf("## Relevant Memories"),
     );
   });
+});
 
-  it("uncensored mode swaps the soul prompt and drops persona framing", () => {
-    const prompt = buildSystemPrompt({
-      ...baseParams,
-      uncensored: true,
-      activePersonalityName: "Sherlock",
-      identityPrompt: "## Identity\n\nYour name is Luna.",
-    });
-    expect(prompt).toContain("Unhinged Mode");
-    expect(prompt).not.toContain("Your name is Luna.");
-    expect(prompt).not.toContain("Active Personality: Sherlock");
+describe("connected apps", () => {
+  it("are described only when the user has a key for them", () => {
+    expect(buildSystemPrompt(baseParams)).toContain("## Composio Tool Router");
+    const without = buildSystemPrompt({ ...baseParams, connectedApps: false });
+    expect(without).not.toContain("## Composio Tool Router");
+    expect(without).toContain("No apps are connected");
+    expect(without).toContain("### generate_image");
   });
 });
 
@@ -237,11 +235,6 @@ describe("the voice check", () => {
     expect(prompt.slice(check)).not.toContain("## Composio Tool Router");
     expect(prompt).toContain("leaves this chat under the user's name");
     expect(prompt).toContain("give exactly that with nothing added");
-  });
-
-  it("holds the house default voice too", () => {
-    const prompt = buildSystemPrompt({ ...baseParams, uncensored: true });
-    expect(prompt).toContain("## Voice check: you write as Unhinged");
   });
 
   it("is absent when no personality is active", () => {

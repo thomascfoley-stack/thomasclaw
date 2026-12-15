@@ -9,6 +9,7 @@ import {
   useMemo,
 } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import type { UIMessage } from "@ai-sdk/react";
 import { ArrowDown, ChevronUp, RefreshCw } from "lucide-react";
 import { trpc } from "~/clients/trpc";
@@ -34,6 +35,7 @@ import { useVoiceCallStore } from "./voice-call-store";
 import { UserMessage } from "./user-message";
 import { AssistantMessage } from "./assistant-message/assistant-message";
 import { ThinkingIndicator } from "./assistant-message/thinking-indicator";
+import { chatErrorNotice } from "./chat-error";
 import { ChatInput } from "./chat-input";
 import { useVoicePlayback } from "./use-voice-playback";
 import { useVoiceConversation } from "./use-voice-conversation";
@@ -141,6 +143,7 @@ export function ChatView({
     streamId,
     conversationId,
   });
+  const errorNotice = error ? chatErrorNotice(error) : null;
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
 
@@ -875,11 +878,18 @@ export function ChatView({
             )}
           </div>
 
-          {error && !isStreaming && (
+          {errorNotice && !isStreaming && (
             <div className="border-destructive/30 bg-destructive/10 mx-3 mb-2 flex max-w-2xl items-center justify-between gap-3 rounded-xl border px-4 py-2.5 md:mx-auto md:w-full">
-              <p className="text-destructive min-w-0 truncate text-sm">
-                The response failed. Your message is still here - retry it.
+              <p className="text-destructive min-w-0 text-sm">
+                {errorNotice.text}
               </p>
+              {errorNotice.fixInSettings && (
+                <Button size="sm" className="shrink-0" asChild>
+                  <Link href="/dashboard/settings?tab=models#ai-key">
+                    Open Settings
+                  </Link>
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"

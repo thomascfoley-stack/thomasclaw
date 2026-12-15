@@ -54,6 +54,7 @@ vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => false,
 }));
 vi.mock("~/server/clients/composio", () => ({
+  hasComposioKey: () => true,
   getComposioForInstance: vi.fn().mockResolvedValue({
     client: {
       create: vi.fn().mockResolvedValue({ tools: () => Promise.resolve({}) }),
@@ -77,7 +78,7 @@ vi.mock("~/server/office/spaces/company", () => ({
 }));
 vi.mock("./resolve-model", () => ({
   resolveAgentModel: vi.fn().mockResolvedValue({}),
-  isHouseModel: () => true,
+  usesChatCompletions: () => true,
   acceptsToolResultImages: () => false,
 }));
 vi.mock("./system-prompt", () => ({
@@ -164,7 +165,7 @@ const instance = {
   soulPrompt: null,
   identityPrompt: null,
   userPrompt: null,
-  anthropicModel: "house/kimi-k3",
+  anthropicModel: "moonshot/kimi-k3",
 };
 const scout = { kind: "agent", from: "Scout", text: "Dana owns Acme." };
 

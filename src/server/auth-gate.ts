@@ -131,17 +131,17 @@ export function decideSignIn(a: {
 }
 
 /**
- * Under the lock, an SSO account may not be linked onto a user that has a
- * password account with an unverified email: Better Auth would then mark the
- * user verified and hand the password's owner a verified account.
+ * An SSO account may not be linked onto a user that has a password account
+ * with an unverified email. Anyone can register with someone else's address;
+ * linking would put its real owner inside an account whose password the
+ * stranger knows.
  */
 export function decideAccountLink(a: {
   providerId: string;
   userHasCredentialAccount: boolean;
   userEmailVerified: boolean;
-  lock: boolean;
 }): GateDecision {
-  if (!a.lock || a.providerId === "credential") return ALLOW;
+  if (a.providerId === "credential") return ALLOW;
   if (a.userHasCredentialAccount && !a.userEmailVerified) {
     return deny("link_blocked");
   }
@@ -188,7 +188,7 @@ export function gateMessage(code: GateCode, a: GateMessageLabels): string {
     case "unverified_email":
       return "Verify your email by signing in with Google first.";
     case "link_blocked":
-      return "This email has an unverified password account and can't be linked. Ask an admin to remove it, then sign in again.";
+      return "This email already has a password account. Sign in with that instead.";
   }
 }
 

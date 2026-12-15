@@ -2,262 +2,221 @@
 
 import { motion } from "framer-motion";
 import { cn } from "~/lib/utils";
-import type { z } from "zod";
 import { trpc } from "~/clients/trpc";
-import { onboardingModelSchema } from "~/server/api/routers/trustclaw/createInstance.schema";
+import {
+  CONNECTABLE_PROVIDERS,
+  type ConnectableProvider,
+} from "~/server/api/routers/trustclaw/connectProvider.schema";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { StepLayout, itemVariants } from "./step-layout";
-import { ModelGridSkeleton } from "./model-step.skeleton";
 
-type OnboardingModel = z.infer<typeof onboardingModelSchema>;
+// Claude and the one-key providers, plus the company's own models for its
+// members ("company" needs no key).
+export type BrainProvider = "anthropic" | "company" | ConnectableProvider;
+
+const PROVIDERS = [
+  {
+    id: "anthropic",
+    name: "Claude",
+    company: "Anthropic",
+    keysUrl: "https://console.anthropic.com/settings/keys",
+  },
+  ...CONNECTABLE_PROVIDERS,
+] as const;
+
+const MIN_KEY_LENGTH = 20;
 
 interface ModelStepProps {
-  value: OnboardingModel;
-  onChange: (model: OnboardingModel) => void;
+  provider: BrainProvider;
+  onProviderChange: (provider: BrainProvider) => void;
+  // A Claude or company model id; the other providers pick their own.
+  model: string;
+  onModelChange: (model: string) => void;
   apiKey: string;
   onApiKeyChange: (key: string) => void;
-  keyAlreadySet?: boolean;
-  saving?: boolean;
+  // The chosen provider already has a saved key.
+  keyAlreadySet: boolean;
+  saving: boolean;
   onNext: () => void;
   onBack: () => void;
   onSkip: () => void;
 }
 
-interface ModelOption {
-  value: OnboardingModel;
-  label: string;
-  description: string;
-  cost: string;
-}
-
-function ModelGrid({
-  options,
-  value,
-  onSelect,
-}: {
-  options: readonly ModelOption[];
-  value: OnboardingModel;
-  onSelect: (model: OnboardingModel) => void;
-}) {
-  return (
-    <div className="grid grid-cols-1 gap-3">
-      {options.map((model) => (
-        <button
-          key={model.value}
-          onClick={() => onSelect(model.value)}
-          className={cn(
-            "duration-fast ease-out-quad flex min-h-[44px] items-center justify-between rounded-lg border p-4 text-left transition-all",
-            value === model.value
-              ? "border-primary ring-primary ring-2"
-              : "border-border hover:border-primary/50",
-          )}
-        >
-          <div>
-            <p className="text-sm font-medium">{model.label}</p>
-            <p className="text-muted-foreground text-xs">{model.description}</p>
-          </div>
-          <span className="text-muted-foreground text-sm font-medium">
-            {model.cost}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function ModelStep({
-  value,
-  onChange,
+  provider,
+  onProviderChange,
+  model,
+  onModelChange,
   apiKey,
   onApiKeyChange,
-  keyAlreadySet = false,
-  saving = false,
+  keyAlreadySet,
+  saving,
   onNext,
   onBack,
   onSkip,
 }: ModelStepProps) {
-  const {
-    data: claudeData,
-    isLoading: claudeLoading,
-    error: claudeError,
-    refetch: refetchClaude,
-  } = trpc.trustclaw.getClaudeModels.useQuery();
-  const {
-    data: houseData,
-    isLoading: houseLoading,
-    error: houseError,
-    refetch: refetchHouse,
-  } = trpc.trustclaw.getHouseModels.useQuery();
-  // Company models: empty for anyone who isn't a company member.
-  const {
-    data: companyData,
-    error: companyError,
-    refetch: refetchCompany,
-  } = trpc.trustclaw.getCompanyModels.useQuery();
-  const company = companyData?.company ?? null;
+  const claude = trpc.trustclaw.getClaudeModels.useQuery();
+  // Empty for anyone who isn't a company member.
+  const { data: companyData } = trpc.trustclaw.getCompanyModels.useQuery();
   const companyModels = companyData?.models ?? [];
 
-  const handleModelChange = (val: string) => {
-    const model = onboardingModelSchema.safeParse(val);
-    if (!model.success) return;
-    onChange(model.data);
-  };
-
-  const isHouse = value.startsWith("house/");
-  const isClaude = !value.includes("/");
-  // A company member without a key of their own runs Claude on the company's.
-  const claudeOnCompanyKey = claudeData?.keySource === "company";
-  const keyOk = apiKey.trim().length >= 20;
-  const nextDisabled =
-    saving || (isClaude && !claudeOnCompanyKey && !keyAlreadySet && !keyOk);
+  const claudeOnCompanyKey = claude.data?.keySource === "company";
+  const needsKey =
+    provider !== "company" && !(provider === "anthropic" && claudeOnCompanyKey);
+  const chosen = PROVIDERS.find((p) => p.id === provider);
+  const models =
+    provider === "anthropic"
+      ? (claude.data?.models ?? [])
+      : provider === "company"
+        ? companyModels
+        : [];
 
   return (
     <StepLayout
       title="Choose my brain!"
-      subtitle="Free house models work instantly - or bring your own Anthropic key for Claude"
+      subtitle="I run on your own AI account, so you only pay for what you use"
       onNext={onNext}
       onBack={onBack}
       onSkip={onSkip}
-      skipLabel="Skip - start free"
-      nextDisabled={nextDisabled}
+      skipLabel="Add it later"
+      nextDisabled={
+        saving ||
+        (needsKey && !keyAlreadySet && apiKey.trim().length < MIN_KEY_LENGTH)
+      }
     >
-      <motion.div variants={itemVariants} className="space-y-2 text-left">
-        <p className="text-muted-foreground text-xs font-medium">
-          Free - no key needed
-        </p>
-        {houseLoading ? (
-          <ModelGridSkeleton />
-        ) : houseError ? (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-destructive">
-              Couldn&apos;t load the free models.
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void refetchHouse()}
-            >
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <ModelGrid
-            options={houseData?.models ?? []}
-            value={value}
-            onSelect={handleModelChange}
+      <motion.div
+        variants={itemVariants}
+        role="radiogroup"
+        aria-label="AI provider"
+        className="grid grid-cols-2 gap-3 text-left sm:grid-cols-3"
+      >
+        {PROVIDERS.map((p) => (
+          <ProviderButton
+            key={p.id}
+            name={p.name}
+            company={p.company}
+            selected={provider === p.id}
+            onSelect={() => onProviderChange(p.id)}
+          />
+        ))}
+        {companyData?.company && companyModels.length > 0 && (
+          <ProviderButton
+            name={companyData.company}
+            company="No key needed"
+            selected={provider === "company"}
+            onSelect={() => {
+              onProviderChange("company");
+              const first = companyModels[0];
+              if (first) onModelChange(first.value);
+            }}
           />
         )}
       </motion.div>
 
-      {/* Only company members get this section; until the list loads we
-          can't tell, so there is no skeleton for it. */}
-      {companyError ? (
+      {needsKey && chosen && (
+        <motion.div variants={itemVariants} className="space-y-2 text-left">
+          <Label htmlFor="onboarding-ai-key">Your {chosen.company} key</Label>
+          <Input
+            id="onboarding-ai-key"
+            type="password"
+            autoComplete="off"
+            placeholder={keyAlreadySet ? "•••• already saved" : "Paste it here"}
+            value={apiKey}
+            onChange={(e) => onApiKeyChange(e.target.value)}
+          />
+          <p className="text-muted-foreground text-xs">
+            Don&apos;t have one?{" "}
+            <a
+              href={chosen.keysUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              Make a key at {chosen.company}
+            </a>
+            . We check it, then store it encrypted.
+          </p>
+        </motion.div>
+      )}
+
+      {claude.error && provider === "anthropic" ? (
         <motion.div
           variants={itemVariants}
           className="flex items-center gap-2 text-left text-sm"
         >
           <span className="text-destructive">
-            Couldn&apos;t load the company models.
+            Couldn&apos;t load the Claude models.
           </span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void refetchCompany()}
+            onClick={() => void claude.refetch()}
           >
             Try again
           </Button>
         </motion.div>
-      ) : company && companyModels.length > 0 ? (
-        <motion.div variants={itemVariants} className="space-y-2 text-left">
-          <p className="text-muted-foreground text-xs font-medium">
-            On the {company} key - no key needed
-          </p>
-          <ModelGrid
-            options={companyModels}
-            value={value}
-            onSelect={handleModelChange}
-          />
-        </motion.div>
-      ) : null}
-
-      <motion.div variants={itemVariants} className="space-y-2 text-left">
-        <p className="text-muted-foreground text-xs font-medium">
-          {claudeOnCompanyKey
-            ? `Claude - on the ${claudeData?.keyLabel ?? "company key"}`
-            : "Claude - bring your own key"}
-        </p>
-        {claudeLoading ? (
-          <ModelGridSkeleton />
-        ) : claudeError ? (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-destructive">
-              Couldn&apos;t load the Claude models.
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void refetchClaude()}
-            >
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <ModelGrid
-            options={claudeData?.models ?? []}
-            value={value}
-            onSelect={handleModelChange}
-          />
-        )}
-      </motion.div>
-
-      {isHouse ? (
-        <motion.div variants={itemVariants} className="text-left">
-          <p className="text-muted-foreground text-xs">
-            No API key needed - this one runs on the house. You can add an
-            Anthropic key later in Settings to unlock the Claude models.
-          </p>
-        </motion.div>
-      ) : !isClaude || claudeOnCompanyKey ? (
-        <motion.div variants={itemVariants} className="text-left">
-          <p className="text-muted-foreground text-xs">
-            No API key needed - this one runs on the company&apos;s key. You can
-            add your own Anthropic key later in Settings; Claude then runs on
-            yours.
-          </p>
-        </motion.div>
       ) : (
-        <motion.div variants={itemVariants} className="space-y-2 text-left">
-          <Label htmlFor="onboarding-anthropic-key">
-            Your Anthropic API key
-          </Label>
-          <Input
-            id="onboarding-anthropic-key"
-            type="password"
-            autoComplete="off"
-            placeholder={keyAlreadySet ? "•••• already saved" : "sk-ant-…"}
-            value={apiKey}
-            onChange={(e) => onApiKeyChange(e.target.value)}
-          />
-          <p className="text-muted-foreground text-xs">
-            Your Claude usage bills to your own account. Grab a key from the{" "}
-            <a
-              href="https://console.anthropic.com/settings/keys"
-              target="_blank"
-              rel="noreferrer noopener"
-              className="text-primary underline-offset-4 hover:underline"
-            >
-              Anthropic console
-            </a>
-            . We validate it before continuing. Stored encrypted; only this
-            instance can read it.
-          </p>
-        </motion.div>
+        models.length > 0 && (
+          <motion.div variants={itemVariants} className="space-y-2 text-left">
+            <Label htmlFor="onboarding-model">Model</Label>
+            <Select value={model} onValueChange={onModelChange}>
+              <SelectTrigger id="onboarding-model" className="w-full">
+                <SelectValue placeholder="Pick a model" />
+              </SelectTrigger>
+              <SelectContent>
+                {models.map((m) => (
+                  <SelectItem key={m.value} value={m.value}>
+                    <span>{m.label}</span>
+                    <span className="text-muted-foreground ml-2">
+                      {m.description} · {m.cost}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </motion.div>
+        )
       )}
     </StepLayout>
+  );
+}
+
+function ProviderButton({
+  name,
+  company,
+  selected,
+  onSelect,
+}: {
+  name: string;
+  company: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={cn(
+        "duration-fast ease-out-quad min-h-[44px] rounded-lg border p-3 text-left transition-all",
+        selected
+          ? "border-primary ring-primary ring-2"
+          : "border-border hover:border-primary/50",
+      )}
+    >
+      <span className="block text-sm font-medium">{name}</span>
+      <span className="text-muted-foreground block text-xs">{company}</span>
+    </button>
   );
 }

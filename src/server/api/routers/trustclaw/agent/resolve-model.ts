@@ -1,6 +1,7 @@
 import {
   defaultSettingsMiddleware,
   wrapLanguageModel,
+  type ImageModel,
   type LanguageModel,
 } from "ai";
 import { TRPCError } from "@trpc/server";
@@ -14,7 +15,7 @@ import { listProviderModelIds } from "~/server/clients/provider-models";
 import { companyName, isCompanyMember } from "~/server/company/access";
 import type { RadarUserLike } from "~/server/radar/access";
 import { env } from "~/env";
-import { newestInLine, replaceRetired } from "./house-model-line";
+import { newestInLine } from "./house-model-line";
 import {
   chooseClaudeKey,
   claudeKeySource,
@@ -42,147 +43,56 @@ const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-// "House" models ride OWNER-funded keys - free to every user, billed to the
-// owner. Each prefers its native provider key (if set), else the shared
-// OpenRouter key.
-// The "house/..." ids are stable routing keys stored on instances. A slot with
-// a `follow` line serves the provider's newest release in that line, read live
-// from the provider's /models list (house-model-line.ts), so every user
-// upgrades when DeepSeek/Moonshot ship one; nativeModel/openrouterModel are
-// its floor and what it serves if the list can't be read. Slots without
-// `follow` stay pinned until the provider retires them. Ids verified against the providers' live catalogs
-// 2026-07-16.
-const HOUSE_MODELS: Record<
+// The two background judges, Radar's signal quality and the SDR's reply reader,
+// run on the deployment's own keys, each preferring its native provider key,
+// else the shared OpenRouter key. Both features are closed to everyone but the
+// deployment's own team (radar/access.ts, sdr/access.ts). Nothing a user's own
+// agent does may resolve through here.
+const JUDGE_MODELS: Record<
   string,
   {
     nativeBaseURL: string;
+    nativeKey: () => string | undefined;
     nativeModel: string;
     openrouterModel: string;
-    follow?: { native: RegExp; openrouter: RegExp };
   }
 > = {
   "house/kimi-k3": {
     nativeBaseURL: "https://api.moonshot.ai/v1",
-    // Moonshot's flagship line (K3 launched 2026-07-16: 2.8T MoE, 1M ctx).
+    nativeKey: () => env.MOONSHOT_API_KEY,
     nativeModel: "kimi-k3",
     openrouterModel: "moonshotai/kimi-k3",
-    follow: {
-      native: /^kimi-k(\d+(?:\.\d+)*)$/,
-      openrouter: /^moonshotai\/kimi-k(\d+(?:\.\d+)*)$/,
-    },
   },
   "house/deepseek": {
     nativeBaseURL: "https://api.deepseek.com/v1",
+    nativeKey: () => env.DEEPSEEK_API_KEY,
     nativeModel: "deepseek-v4-flash",
     openrouterModel: "deepseek/deepseek-v4-flash",
-    follow: {
-      native: /^deepseek-v(\d+(?:\.\d+)*)-flash$/,
-      openrouter: /^deepseek\/deepseek-v(\d+(?:\.\d+)*)-flash$/,
-    },
-  },
-  "house/deepseek-pro": {
-    nativeBaseURL: "https://api.deepseek.com/v1",
-    nativeModel: "deepseek-v4-pro",
-    openrouterModel: "deepseek/deepseek-v4-pro",
-    follow: {
-      native: /^deepseek-v(\d+(?:\.\d+)*)-pro$/,
-      openrouter: /^deepseek\/deepseek-v(\d+(?:\.\d+)*)-pro$/,
-    },
-  },
-  "house/kimi-k2": {
-    nativeBaseURL: "https://api.moonshot.ai/v1",
-    // Moonshot's coding line (K2.7 Code: 256K ctx, ~30% fewer thinking tokens
-    // than the k2.6 this used to pin).
-    nativeModel: "kimi-k2.7-code",
-    openrouterModel: "moonshotai/kimi-k2.7-code",
-    follow: {
-      native: /^kimi-k(\d+(?:\.\d+)*)-code$/,
-      openrouter: /^moonshotai\/kimi-k(\d+(?:\.\d+)*)-code$/,
-    },
-  },
-  "house/kimi-k2.7-highspeed": {
-    nativeBaseURL: "https://api.moonshot.ai/v1",
-    // The coding line served ~180-260 tok/s at 2x the price. OpenRouter
-    // doesn't carry the highspeed tier - the fallback serves the standard
-    // variant (same model, slower).
-    nativeModel: "kimi-k2.7-code-highspeed",
-    openrouterModel: "moonshotai/kimi-k2.7-code",
-    follow: {
-      native: /^kimi-k(\d+(?:\.\d+)*)-code-highspeed$/,
-      openrouter: /^moonshotai\/kimi-k(\d+(?:\.\d+)*)-code$/,
-    },
-  },
-  "house/kimi-k2.6": {
-    nativeBaseURL: "https://api.moonshot.ai/v1",
-    nativeModel: "kimi-k2.6",
-    openrouterModel: "moonshotai/kimi-k2.6",
-  },
-  "house/kimi-k2.5": {
-    nativeBaseURL: "https://api.moonshot.ai/v1",
-    nativeModel: "kimi-k2.5",
-    openrouterModel: "moonshotai/kimi-k2.5",
   },
 };
 
+// The "house/..." ids were free models on the deployment's keys. They are gone:
+// everyone brings their own key. Agents saved on one still carry the id until
+// their owner picks a model.
 export function isHouseModel(modelId: string): boolean {
-  return modelId in HOUSE_MODELS;
+  return modelId.startsWith("house/");
+}
+
+// Providers reached through the Chat Completions API, which takes no PDF parts
+// and no Anthropic caching options.
+export function usesChatCompletions(modelId: string): boolean {
+  const provider = modelId.slice(0, modelId.indexOf("/")).toLowerCase();
+  return provider in OPENAI_COMPATIBLE_BASE_URLS;
 }
 
 // Whether the model gets a tool result's images as images. Only the Anthropic
 // provider is known to send them that way; @ai-sdk/openai's Chat Completions
-// path (house models, OpenAI-compatible customs) JSON-stringifies them into
-// base64 text, and the company GPT/Gemini slots aren't verified. Bare ids are
+// path (OpenAI-compatible customs) JSON-stringifies them into base64 text, and the company GPT/Gemini slots aren't verified. Bare ids are
 // Claude presets (resolveAgentModel), on the user's key or the company's.
 export function acceptsToolResultImages(modelId: string): boolean {
-  if (isHouseModel(modelId) || isCompanyModel(modelId)) return false;
   const slash = modelId.indexOf("/");
   if (slash === -1) return true;
   return modelId.slice(0, slash).toLowerCase() === "anthropic";
-}
-
-function houseNativeKey(modelId: string): string | undefined {
-  if (modelId.startsWith("house/deepseek")) return env.DEEPSEEK_API_KEY;
-  if (modelId.startsWith("house/kimi")) return env.MOONSHOT_API_KEY;
-  return undefined;
-}
-
-type HouseRoute = {
-  baseURL: string;
-  apiKey: string;
-  pinnedModel: string;
-  line: RegExp | undefined;
-  family: RegExp;
-};
-
-// The owner-funded route for a house model id: the native provider key if
-// set, else the shared OpenRouter key; null when neither is configured (or
-// the id is not a house model).
-function houseRoute(modelId: string): HouseRoute | null {
-  const slot = HOUSE_MODELS[modelId];
-  if (!slot) return null;
-  const family = modelId.startsWith("house/deepseek")
-    ? HOUSE_FAMILIES.deepseek
-    : HOUSE_FAMILIES.kimi;
-  const nativeKey = houseNativeKey(modelId);
-  if (nativeKey) {
-    return {
-      baseURL: slot.nativeBaseURL,
-      apiKey: nativeKey,
-      pinnedModel: slot.nativeModel,
-      line: slot.follow?.native,
-      family,
-    };
-  }
-  if (env.OPENROUTER_API_KEY) {
-    return {
-      baseURL: OPENROUTER_BASE_URL,
-      apiKey: env.OPENROUTER_API_KEY,
-      pinnedModel: slot.openrouterModel,
-      line: slot.follow?.openrouter,
-      family,
-    };
-  }
-  return null;
 }
 
 // The provider model a route serves now: the newest in its line, else pinned.
@@ -200,65 +110,27 @@ async function currentModel(route: {
   return newestInLine(route.pinnedModel, route.line, available);
 }
 
-// What replaces a house model its provider has retired (replaceRetired): the
-// general-purpose models, native or OpenRouter ids.
-const HOUSE_FAMILIES = {
-  kimi: /^(?:moonshotai\/)?kimi-k(\d+(?:\.\d+)*)(?:-pro)?$/,
-  deepseek: /^(?:deepseek\/)?deepseek-v(\d+(?:\.\d+)*)-(?:flash|pro)$/,
-};
-
-async function currentHouseModel(route: HouseRoute): Promise<string> {
-  const model = await currentModel({ ...route, modelsBaseURL: route.baseURL });
-  return replaceRetired(
-    model,
-    route.family,
-    await listProviderModelIds(route.baseURL, route.apiKey),
-  );
-}
-
-function houseLanguageModel(
-  route: HouseRoute,
-  providerModelId: string,
-): { model: LanguageModel; providerModelId: string } {
-  // .chat() = Chat Completions API. The default callable uses the OpenAI
-  // Responses API (/v1/responses), which DeepSeek/Moonshot don't implement.
-  return {
-    model: createOpenAI({ apiKey: route.apiKey, baseURL: route.baseURL }).chat(
-      providerModelId,
-    ),
-    providerModelId,
-  };
-}
-
-// A house model on its PINNED provider model. Never throws. Radar's
-// signal-quality judge (docs/competitor-radar.md 4.9) uses this so its scoring
-// doesn't shift under it when a provider ships a new release; chat uses
-// resolveCurrentHouseModel.
-export function resolveHouseModel(
+// A judge on its pinned provider model, or null when the deployment has no key
+// for it. Pinned so its scoring doesn't shift when a provider ships a release.
+// Never throws.
+export function resolveJudgeModel(
   modelId: string,
 ): { model: LanguageModel; providerModelId: string } | null {
-  const route = houseRoute(modelId);
-  return route ? houseLanguageModel(route, route.pinnedModel) : null;
-}
-
-// A house model on the newest release in its line. Never throws.
-export async function resolveCurrentHouseModel(
-  modelId: string,
-): Promise<{ model: LanguageModel; providerModelId: string } | null> {
-  const route = houseRoute(modelId);
-  return route
-    ? houseLanguageModel(route, await currentHouseModel(route))
-    : null;
-}
-
-// The provider model each house slot serves right now, for the pickers'
-// labels. A slot with no key configured reports its pinned native model.
-export async function currentHouseProviderModelId(
-  modelId: string,
-): Promise<string | null> {
-  const route = houseRoute(modelId);
-  if (route) return currentHouseModel(route);
-  return HOUSE_MODELS[modelId]?.nativeModel ?? null;
+  const slot = JUDGE_MODELS[modelId];
+  if (!slot) return null;
+  const nativeKey = slot.nativeKey();
+  const apiKey = nativeKey ?? env.OPENROUTER_API_KEY;
+  if (!apiKey) return null;
+  const providerModelId = nativeKey ? slot.nativeModel : slot.openrouterModel;
+  return {
+    // .chat() = Chat Completions API: these providers don't implement the
+    // Responses API that the default callable uses.
+    model: createOpenAI({
+      apiKey,
+      baseURL: nativeKey ? slot.nativeBaseURL : OPENROUTER_BASE_URL,
+    }).chat(providerModelId),
+    providerModelId,
+  };
 }
 
 // First-party + OpenAI-compatible providers we can call directly with a user's key.
@@ -451,27 +323,19 @@ function missingKey(message: string): never {
   throw new TRPCError({ code: "PRECONDITION_FAILED", message });
 }
 
-// Single source of truth for turning a model id into an AI-SDK model. House
-// models (the default) are owner-funded and free to every user. Company slots
-// (company-models.ts) run on the company's keys for company members only.
-// Bare Claude presets use the instance's own Anthropic key, else the
-// company's for a member; provider-prefixed custom models use their own BYO
-// key (Anthropic customs may fall back to the instance's Claude key). With no
-// usable key we fail closed, so a non-member never rides the owner's spend
-// beyond the house models.
+// Single source of truth for turning a model id into an AI-SDK model. Every
+// run is paid for by the user's own key. Company slots (company-models.ts) run
+// on the company's keys for company members only. Bare Claude presets use the
+// instance's own Anthropic key, else the company's for a member;
+// provider-prefixed custom models use their own key (Anthropic customs may fall
+// back to the instance's Claude key). With no usable key we fail closed, so
+// nobody rides the deployment owner's spend.
 export async function resolveAgentModel(
   instanceId: string,
   modelId: string,
 ): Promise<LanguageModel> {
-  // House models: owner-funded, free to all users. Checked first so "house/..."
-  // isn't treated as a BYO custom model below. Prefer the native provider key;
-  // fall back to the shared OpenRouter key.
   if (isHouseModel(modelId)) {
-    const house = await resolveCurrentHouseModel(modelId);
-    if (house) return house.model;
-    missingKey(
-      "This house model isn't set up yet - the owner needs to add its API key.",
-    );
+    missingKey("Add your own AI key in Settings to start chatting.");
   }
 
   // Company slots: members only, on the company's keys. Checked before the
@@ -539,7 +403,31 @@ export async function resolveAgentModel(
   // for a member. No gateway fallback.
   const claudeKey = await instanceClaudeKey(instanceId);
   if (!claudeKey) {
-    missingKey("Add your Anthropic API key in Settings to start chatting.");
+    missingKey(
+      "Add your Claude key in Settings to start chatting, or pick a model you have a key for.",
+    );
   }
   return claudeModel(claudeKey.apiKey, modelId);
+}
+
+// What generate_image draws with: the user's own OpenAI key, from any OpenAI
+// model they connected. Null without one, never the deployment's account.
+export async function resolveImageModel(
+  instanceId: string,
+): Promise<ImageModel | null> {
+  const row = await db.customModel.findFirst({
+    where: { instanceId, provider: "openai", providerApiKey: { not: null } },
+    select: { providerApiKey: true },
+  });
+  if (!row?.providerApiKey) return null;
+  try {
+    const apiKey = decryptSecret(row.providerApiKey);
+    return createOpenAI({ apiKey }).image("gpt-image-1");
+  } catch (err) {
+    console.error(
+      "[resolve-model] failed to decrypt the OpenAI key",
+      err instanceof Error ? err.message : err,
+    );
+    return null;
+  }
 }

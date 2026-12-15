@@ -60,6 +60,10 @@ function authErrorMessage(
       restrictionMessage ?? "Sign-up is restricted on this instance."
     }`;
   }
+  // Google vouched for an address that already has a password account.
+  if (normalized === "unable_to_link_account" && !allowedDomainsLabel) {
+    return "That email already has an account with a username and password. Sign in with those instead.";
+  }
   // The sign-in gate (session hook), the domain lock (unverified Google
   // account, blocked link) and SSO-only all land here from the OAuth callback.
   if (

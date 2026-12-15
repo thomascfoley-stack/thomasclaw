@@ -24,8 +24,11 @@ export const setVoiceApiKey = protectedProcedure
     const result = await checkSmallestKey(input.apiKey);
     if (result === "unauthorized") {
       throw new TRPCError({
-        code: "UNAUTHORIZED",
-        message: "Smallest.ai rejected this API key. Double-check and try again.",
+        // Not UNAUTHORIZED: the app reads that as "signed out" and goes to the
+        // login page, losing what was typed.
+        code: "BAD_REQUEST",
+        message:
+          "Smallest.ai rejected this API key. Double-check and try again.",
       });
     }
     if (result !== "ok") {

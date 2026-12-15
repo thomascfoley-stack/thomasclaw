@@ -4,6 +4,7 @@ import { db } from "~/server/clients/db";
 import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import { addCustomModelInput } from "./addCustomModel.schema";
+import { CONNECTABLE_PROVIDERS } from "./connectProvider.schema";
 
 // Model-listing endpoints per OpenAI-compatible provider. Mirrors the base
 // URLs in agent/resolve-model.ts so validation hits the same host chat will.
@@ -20,10 +21,12 @@ const OPENAI_COMPATIBLE_MODELS_URLS: Record<string, string> = {
 // Validate the key with a free, read-only call before storing - the same
 // pattern as setAnthropicApiKey/setComposioApiKey. Without this a bad key is
 // stored silently and only fails opaquely at chat time.
-async function validateProviderKey(
+export async function validateProviderKey(
   provider: string,
   apiKey: string,
 ): Promise<void> {
+  const name =
+    CONNECTABLE_PROVIDERS.find((p) => p.id === provider)?.company ?? provider;
   let res: Response;
   try {
     if (provider === "anthropic") {
@@ -65,7 +68,7 @@ async function validateProviderKey(
     if (error instanceof TRPCError) throw error;
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
-      message: `Couldn't reach ${provider} to validate the key. Try again.`,
+      message: `Couldn't reach ${name} to validate the key. Try again.`,
     });
   }
   // Google reports a malformed/invalid key as 400 (API_KEY_INVALID) rather
@@ -76,14 +79,16 @@ async function validateProviderKey(
     (provider === "google" && res.status === 400);
   if (rejected) {
     throw new TRPCError({
-      code: "UNAUTHORIZED",
-      message: `${provider} rejected this API key. Double-check and try again.`,
+      // Not UNAUTHORIZED: the app reads that as "signed out" and goes to the
+      // login page, losing what was typed.
+      code: "BAD_REQUEST",
+      message: `${name} rejected this API key. Double-check and try again.`,
     });
   }
   if (!res.ok) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
-      message: `${provider} returned ${res.status} while validating the key.`,
+      message: `${name} returned ${res.status} while validating the key.`,
     });
   }
 }
@@ -108,9 +113,8 @@ export const addCustomModel = protectedProcedure
     // Label is optional in the UI - fall back to the model id itself.
     const label = input.label?.length ? input.label : modelId;
 
-    // "house/" and "company/" are reserved for built-in models - a custom row
-    // with either prefix would be silently shadowed by their routes in
-    // resolve-model.
+    // "company/" is reserved for built-in models, and "house/" for the retired
+    // free ones: resolve-model would never read a custom row with either.
     if (provider === "house" || provider === "company") {
       throw new TRPCError({
         code: "BAD_REQUEST",

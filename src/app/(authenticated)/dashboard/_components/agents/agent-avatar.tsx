@@ -10,7 +10,9 @@ import {
 import { Blob } from "./blob";
 import { CustomAvatar } from "./custom-avatar";
 import { Face } from "./face";
+import { LiveAvatar } from "./live-avatar";
 import { Owl } from "./owl";
+import { PORTRAIT_RIGS, portraitSrc } from "./portraits";
 
 export type AgentMood = "idle" | "working" | "alert";
 
@@ -26,8 +28,8 @@ function delayFor(seed: string): string {
 
 interface AgentAvatarProps {
   color: string | null | undefined;
-  // The stored look: "face:<key>", "custom:<id>", an owl's outfit,
-  // "blob:<shape>" or "icon:<key>" (see parseAgentLook).
+  // The stored look: "face:<key>", "portrait:<key>", "custom:<id>", an owl's
+  // outfit, "blob:<shape>" or "icon:<key>" (see parseAgentLook).
   look: string | null | undefined;
   size?: number;
   // What the agent is doing: working flaps, alert hops.
@@ -37,10 +39,9 @@ interface AgentAvatarProps {
   className?: string;
 }
 
-// An agent's character: one of the cast, a picture the user uploaded, an owl
-// in its colour and outfit, a simple coloured shape, or one of the app's
-// avatar icons. All react to the
-// agent's state; the motion lives in globals.css (.agent-char, .agent-face)
+// An agent's character: one of the cast, drawn or painted, a picture the user
+// uploaded, an owl in its colour and outfit, a simple coloured shape, or one of
+// the app's avatar icons. All react to the agent's state; the motion lives in globals.css (.agent-char, .agent-face)
 // and stops under reduced motion.
 export function AgentAvatar({
   color,
@@ -71,6 +72,13 @@ export function AgentAvatar({
         // Drawn larger than its box, as the owl is: ears and horns need
         // headroom in the artwork.
         <Face face={parsed.key} size={Math.round(size * 1.25)} />
+      ) : parsed.kind === "portrait" ? (
+        <LiveAvatar
+          src={portraitSrc(parsed.key)}
+          rig={PORTRAIT_RIGS[parsed.key]}
+          size={size}
+          offset={-parseInt(delay, 10) / 1000}
+        />
       ) : parsed.kind === "custom" ? (
         <CustomAvatar
           id={parsed.id}

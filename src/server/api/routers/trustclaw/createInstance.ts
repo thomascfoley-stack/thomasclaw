@@ -8,7 +8,6 @@ import { createInstanceInput } from "./createInstance.schema";
 import {
   assertCompanyModelSelectable,
   claudeKeyFor,
-  isHouseModel,
 } from "./agent/resolve-model";
 import { isCompanyModel } from "./agent/company-models";
 
@@ -173,7 +172,6 @@ export const createInstance = protectedProcedure
         isCompanyMember(ctx.session.user),
       );
     } else if (
-      !isHouseModel(input.anthropicModel) &&
       !(await findClaudeModel(
         claudeKeyFor(ctx.session.user, null)?.apiKey ?? null,
         input.anthropicModel,
@@ -216,6 +214,8 @@ export const createInstance = protectedProcedure
             anthropicModel: input.anthropicModel,
             identityPrompt,
             soulPrompt,
+            // The nightly break runs on the user's own key, so they turn it on.
+            smokeBreakEnabled: false,
           },
           select: INSTANCE_SELECT,
         });

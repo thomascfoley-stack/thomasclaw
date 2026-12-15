@@ -1,5 +1,5 @@
-// A house slot that follows a model line ("DeepSeek Flash", "Kimi flagship")
-// serves the newest id in it. `line` matches the line's ids exactly, with the
+// Whatever follows a model line ("Gemini Flash", "Kimi flagship") uses the
+// newest id in it. `line` matches the line's ids exactly, with the
 // dotted version as its first capture group - anchored, so dated snapshots,
 // -exp/-preview builds and :batch variants never match. The pinned id is
 // always a candidate, so a missing or partial catalog never downgrades a slot.
@@ -20,10 +20,10 @@ export function newestInLine(
   return best;
 }
 
-// A provider drops a model it has retired from its list, and calls to it then
-// fail. The slot serves the family's newest listed model instead, so agents
-// saved on the old one keep answering. An empty list means it couldn't be
-// read, not that everything is gone.
+// A provider drops a model it has retired from its list, or never offers it to
+// this key, and calls to it then fail: use the newest listed model of the
+// family instead. An empty list means it couldn't be read, not that everything
+// is gone.
 export function replaceRetired(
   model: string,
   family: RegExp,

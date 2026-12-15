@@ -39,12 +39,12 @@ const ACTIVITY_MAX = 5;
 const TASK_MAX = 220;
 const FLAG_MAX = 20;
 const FLAG_DETAIL_MAX = 400;
-// With this many agents the floor is the user's own: the house models
-// stop being residents and stop joining the smoke break.
-export const HOUSE_MODELS_UNTIL_AGENTS = 3;
+// With this many agents the floor is the user's own: Claude stops being a
+// resident and stops joining the smoke break as itself.
+export const MODEL_GUEST_UNTIL_AGENTS = 3;
 
-export function houseModelsStay(agentCount: number): boolean {
-  return agentCount < HOUSE_MODELS_UNTIL_AGENTS;
+export function modelGuestStays(agentCount: number): boolean {
+  return agentCount < MODEL_GUEST_UNTIL_AGENTS;
 }
 
 export const RADAR_CONVERSATION_PREFIX = "Radar · ";
@@ -604,37 +604,37 @@ export function radarDrafterBot(
   };
 }
 
-// ---------- house models ----------
+// ---------- the model guest ----------
 
-export const MODELS_TEAM = "House models";
+export const MODELS_TEAM = "Guests";
 
-// DeepSeek, Kimi and Claude as guests while the user has fewer than three
-// agents (houseModelsStay): pick one to chat on, and they come out to the
-// 4 AM smoke break. The one the chat runs on is "working".
+// Claude as a guest while the user has fewer than three agents
+// (modelGuestStays): pick it to chat on, and it comes out to the 4 AM smoke
+// break. "working" while the chat runs on it; asleep without a key.
 export function modelBots(params: {
   selectedModel: string;
   // Whose Anthropic key Claude runs on, if any (claudeKeySourceFor).
   claudeKey: "personal" | "company" | null;
 }): OfficeBot[] {
-  const resident = (
-    key: string,
-    name: string,
-    modelId: string,
-    role: string,
-    available: boolean,
-    unavailableNote: string,
-  ): OfficeBot => {
-    const selected = available && params.selectedModel === modelId;
-    return {
-      id: `app:model:${key}`,
+  const modelId = CLAUDE_MODEL_ID_PATTERN.test(params.selectedModel)
+    ? params.selectedModel
+    : DEFAULT_CLAUDE_VOICE;
+  const available = params.claudeKey !== null;
+  const selected = available && params.selectedModel === modelId;
+  return [
+    {
+      id: "app:model:claude",
       source: "app",
       kind: "agent",
-      name,
+      name: "Claude",
       team: MODELS_TEAM,
-      role,
+      role:
+        params.claudeKey === "company"
+          ? "Claude, on the company's Anthropic key"
+          : "Claude, on your own Anthropic key",
       status: !available ? "offline" : selected ? "working" : "idle",
       currentTask: !available
-        ? unavailableNote
+        ? "Add your Anthropic API key in Settings to wake Claude"
         : selected
           ? "Your chat runs on this model right now"
           : "Available: pick it for a chat, or catch it at the 4 AM smoke break",
@@ -644,36 +644,6 @@ export function modelBots(params: {
       action: available
         ? { kind: "model", modelId }
         : { kind: "link", href: "/dashboard/settings", label: "Open Settings" },
-    };
-  };
-  return [
-    resident(
-      "deepseek",
-      "DeepSeek",
-      "house/deepseek-pro",
-      "DeepSeek Pro, a free house model",
-      true,
-      "",
-    ),
-    resident(
-      "kimi",
-      "Kimi",
-      "house/kimi-k3",
-      "Kimi K3, the default free house model",
-      true,
-      "",
-    ),
-    resident(
-      "claude",
-      "Claude",
-      CLAUDE_MODEL_ID_PATTERN.test(params.selectedModel)
-        ? params.selectedModel
-        : DEFAULT_CLAUDE_VOICE,
-      params.claudeKey === "company"
-        ? "Claude, on the company's Anthropic key"
-        : "Claude, on your own Anthropic key",
-      params.claudeKey !== null,
-      "Add your Anthropic API key in Settings to wake Claude",
-    ),
+    },
   ];
 }

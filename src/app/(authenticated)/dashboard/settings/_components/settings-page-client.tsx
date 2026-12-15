@@ -9,6 +9,7 @@ import { ErrorDisplay } from "~/components/core/error-display";
 import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
+import { ConnectProviderSettings } from "./connect-provider-settings";
 import { HydraApiKeySettings } from "./hydra-api-key-settings";
 import { MacAppSettings } from "./mac-app-settings";
 import { CodingSubscriptionsSettings } from "./coding-subscriptions-settings";
@@ -106,6 +107,14 @@ export function SettingsPageClient() {
     setTarget(null);
   }, [target, tab]);
 
+  // A link to one section ("...?tab=models#ai-key"): the browser looks for it
+  // before the settings have loaded, so go there once they have.
+  useEffect(() => {
+    if (isLoading) return;
+    const anchor = window.location.hash.slice(1);
+    if (anchor) document.getElementById(anchor)?.scrollIntoView();
+  }, [isLoading]);
+
   if (isLoading) {
     return <SettingsPageSkeleton />;
   }
@@ -180,8 +189,11 @@ export function SettingsPageClient() {
                   currentAgentAModel={instance.agentAModel}
                 />
               </SettingsSection>
-              <SettingsSection id="anthropic-key">
+              <SettingsSection id="ai-key">
                 <AnthropicApiKeySettings />
+              </SettingsSection>
+              <SettingsSection id="connect-provider">
+                <ConnectProviderSettings />
               </SettingsSection>
               <SettingsSection id="hydradb-key">
                 <HydraApiKeySettings />

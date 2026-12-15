@@ -13,7 +13,7 @@ import { cn } from "~/lib/utils";
 import { useSetupNotices } from "./use-setup-notices";
 
 const ICONS = {
-  "anthropic-key": Sparkles,
+  "ai-key": Sparkles,
   "composio-key": KeyRound,
 };
 

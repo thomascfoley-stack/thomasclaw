@@ -319,11 +319,11 @@ export const auth = betterAuth({
     account: {
       create: {
         before: async (account, ctx) => {
-          // Under the lock, never link an SSO account onto a user whose
-          // password account has an unverified email (Better Auth would mark
-          // that user verified). Lookups go through Better Auth's adapter so
+          // Never link an SSO account onto a user whose password account has
+          // an unverified email: whoever registered it may not own the address
+          // (decideAccountLink). Lookups go through Better Auth's adapter so
           // they see rows from its open transaction.
-          if (lock && account.providerId !== "credential") {
+          if (account.providerId !== "credential") {
             const adapter = ctx?.context.internalAdapter;
             const accounts = adapter
               ? await adapter.findAccounts(account.userId)
@@ -348,7 +348,6 @@ export const auth = betterAuth({
               providerId: account.providerId,
               userHasCredentialAccount: hasCredential,
               userEmailVerified,
-              lock,
             });
             if (!decision.allowed) {
               throw new APIError("FORBIDDEN", {

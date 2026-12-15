@@ -105,8 +105,8 @@ export function judgePrompt(params: {
   const withModels = params.participants.some((p) => p.self);
   return [
     space
-      ? `You moderated a smoke break for the ${space.name} space, where the agents its members seated (${space.members.join(", ")}) and the house models argued about the business from what the space knows. Read the whole conversation and pick the top 2 or 3 ideas for the members' morning email. Every idea must name an owner from the members and the shared material it came from.`
-      : `You moderated a 4 AM smoke break where ${params.ownerName}'s AI agents${withModels ? " and the house models" : ""} argued about the business. Read the whole conversation and pick the top 2 or 3 ideas for ${params.ownerName}'s morning email.`,
+      ? `You moderated a smoke break for the ${space.name} space, where the agents its members seated (${space.members.join(", ")})${withModels ? " and Claude" : ""} argued about the business from what the space knows. Read the whole conversation and pick the top 2 or 3 ideas for the members' morning email. Every idea must name an owner from the members and the shared material it came from.`
+      : `You moderated a 4 AM smoke break where ${params.ownerName}'s AI agents${withModels ? " and Claude" : ""} argued about the business. Read the whole conversation and pick the top 2 or 3 ideas for ${params.ownerName}'s morning email.`,
     "",
     "Judge on: concrete and actionable, grounded in what the agents actually know, and how much support or productive pushback it drew. Prefer ideas the group sharpened over ones nobody engaged with.",
     "",

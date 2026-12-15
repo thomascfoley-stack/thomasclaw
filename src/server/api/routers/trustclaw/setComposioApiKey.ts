@@ -23,7 +23,9 @@ async function validateAgainstComposio(apiKey: string): Promise<void> {
   }
   if (res.status === 401 || res.status === 403) {
     throw new TRPCError({
-      code: "UNAUTHORIZED",
+      // Not UNAUTHORIZED: the app reads that as "signed out" and goes to the
+      // login page, losing what was typed.
+      code: "BAD_REQUEST",
       message: "Composio rejected this API key. Double-check and try again.",
     });
   }

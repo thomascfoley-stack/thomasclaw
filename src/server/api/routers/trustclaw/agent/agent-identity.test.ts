@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_FACES,
+  AGENT_PORTRAITS,
   DEFAULT_AGENT_LOOK,
   agentColor,
   agentLabel,
@@ -10,6 +12,11 @@ import {
   toggleOutfit,
   isQuietHeartbeat,
 } from "./agent-identity";
+import { avatarRigSchema } from "~/lib/live-avatar/rig";
+import {
+  PORTRAIT_RIGS,
+  portraitSrc,
+} from "~/app/(authenticated)/dashboard/_components/agents/portraits";
 
 describe("agent identity", () => {
   it("falls back to a neutral colour for unknown keys", () => {
@@ -50,6 +57,18 @@ describe("agent look", () => {
     expect(parseAgentLook("face:nobody")).toEqual({ kind: "owl", outfit: [] });
   });
 
+  it("reads a painted character, each of which has a picture and a rig in range", () => {
+    expect(parseAgentLook("portrait:mossy")).toEqual({
+      kind: "portrait",
+      key: "mossy",
+    });
+    expect(parseAgentLook("portrait:nobody").kind).toBe("owl");
+    for (const { key } of AGENT_PORTRAITS) {
+      expect(existsSync(`public${portraitSrc(key)}`)).toBe(true);
+      expect(avatarRigSchema.safeParse(PORTRAIT_RIGS[key]).success).toBe(true);
+    }
+  });
+
   it("names every member of the cast once", () => {
     const keys = AGENT_FACES.map((face) => face.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -75,6 +94,7 @@ describe("agent look", () => {
   it("round-trips through its stored form", () => {
     for (const value of [
       "face:sunny",
+      "portrait:queen-lumi",
       "tophat,monocle",
       "icon:retro-powerup-09",
       "blob:hex",

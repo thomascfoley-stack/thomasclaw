@@ -1,17 +1,17 @@
 import "server-only";
 
 import { generateText } from "ai";
-import { resolveHouseModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
+import { resolveJudgeModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { SDR_REPLY_MODEL } from "./config";
 import type { ReplyModel } from "./reply";
 
-// The reply reader's model: the owner-funded house model, routed like
+// The reply reader's model, on the deployment's own key, routed like
 // Radar's judge (MOONSHOT_API_KEY, else OPENROUTER_API_KEY, then the
 // fallbacks). Text in, text out: no tools are ever passed. null when no key
 // is set, and the watch then runs on rules alone.
 export function getReplyModel(): ReplyModel | null {
   const house = [SDR_REPLY_MODEL.modelId, ...SDR_REPLY_MODEL.fallbackModelIds]
-    .map((id) => resolveHouseModel(id))
+    .map((id) => resolveJudgeModel(id))
     .find((route) => route !== null);
   if (!house) return null;
   return {

@@ -39,7 +39,6 @@ vi.mock("~/server/clients/hydradb", () => ({
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/resolve-model", () => ({
   resolveAgentModel: mocks.resolveAgentModel,
-  isHouseModel: (id: string) => id.startsWith("house/"),
 }));
 vi.mock("./load", () => ({ loadScorecardInput: mocks.loadScorecardInput }));
 
@@ -106,7 +105,7 @@ type CreateMany = { data: Array<{ after: string | null; fingerprint: string }> }
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.instanceFindUnique.mockResolvedValue({
-    anthropicModel: "house/kimi-k3",
+    anthropicModel: "moonshot/kimi-k3",
     user: { name: "Thomas", timezone: "America/Los_Angeles" },
   });
   mocks.resolveAgentModel.mockResolvedValue({});

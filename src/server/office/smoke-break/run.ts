@@ -18,13 +18,9 @@ import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createIn
 import { loadAgentSpeakers, loadOfficeForInstance } from "../load-office";
 import { gatherContext, type ContextCounts } from "./context";
 import { renderSmokeBreakEmail } from "./email";
-import { judge, JUDGE_VOICES } from "./judge";
+import { judge } from "./judge";
 import { describeOffice } from "./prompts";
-import {
-  BOT_VOICE_CANDIDATES,
-  buildAgentRoster,
-  DEFAULT_CLAUDE_VOICE,
-} from "./roster";
+import { buildAgentRoster, DEFAULT_CLAUDE_VOICE } from "./roster";
 import { quietSummary, runRounds } from "./rounds";
 import {
   smokeBreakVerdict,
@@ -34,7 +30,7 @@ import {
 import { sendGmail } from "./send-email";
 
 // One smoke break, start to finish: pick who's out tonight (the user's own
-// agents, and the house models while there are fewer than three), read the
+// agents, and Claude while there are fewer than three), read the
 // briefing, run the three rounds (rounds.ts), have a judge choose the top
 // ideas (judge.ts), store it all, mirror it into HydraDB, and send the
 // morning email. The judge needs at least three lines to work with.
@@ -63,17 +59,14 @@ export function safeTimezone(timezone: string | null | undefined): string {
   return timezone && moment.tz.zone(timezone) ? timezone : "UTC";
 }
 
-// Only house models that are actually set up voice the office's bots, so a
-// missing key silences nobody but that model itself.
-export async function availableBotVoices(instanceId: string): Promise<string[]> {
-  const botVoices: string[] = [];
-  for (const voice of BOT_VOICE_CANDIDATES) {
-    const ok = await resolveAgentModel(instanceId, voice)
-      .then(() => true)
-      .catch(() => false);
-    if (ok) botVoices.push(voice);
-  }
-  return botVoices;
+// The agents speak on the user's own model. Without a key for it nobody can,
+// so the night ends here with the reason instead of as a row of silence.
+export async function requireBotVoice(
+  instanceId: string,
+  modelId: string,
+): Promise<string> {
+  await resolveAgentModel(instanceId, modelId);
+  return modelId;
 }
 
 // Claude joins on the user's own Anthropic key, or on the company's for a
@@ -136,11 +129,14 @@ export async function runSmokeBreak(params: {
   ]);
   const bots = office?.bots ?? [];
   const claudeVoice = claudeVoiceFor(instance);
-  const botVoices = await availableBotVoices(params.instanceId);
+  const botVoice = await requireBotVoice(
+    params.instanceId,
+    instance.anthropicModel,
+  );
   const { participants, instructions } = buildAgentRoster({
     agents,
     claudeVoice,
-    botVoices,
+    botVoice,
   });
 
   const row = await db.officeSmokeBreak.create({
@@ -244,7 +240,7 @@ export async function runSmokeBreak(params: {
       ownerName,
       transcript,
       participants,
-      voices: [...(claudeVoice ? [claudeVoice] : []), ...JUDGE_VOICES],
+      voices: [...new Set([claudeVoice ?? botVoice, botVoice])],
       onUsage: (u) => {
         inputTokens += u.input;
         outputTokens += u.output;

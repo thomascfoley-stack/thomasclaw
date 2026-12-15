@@ -25,7 +25,7 @@ import {
   type ProfileMaterial,
 } from "./agent-profile";
 import { resolveChatAgent } from "./chat-agent";
-import { resolveHouseModel } from "./resolve-model";
+import { resolveAgentModel } from "./resolve-model";
 import { searchMemories } from "./tools/hydra-memory";
 
 // Keeps each agent's profile current. The text is one knowledge document
@@ -34,7 +34,6 @@ import { searchMemories } from "./tools/hydra-memory";
 // is rewritten when the agent's identity or instructions change, and at most
 // daily after the agent has worked.
 
-const PROFILE_MODELS = ["house/kimi-k3", "house/deepseek"] as const;
 const PROFILE_CALL_TIMEOUT_MS = 25_000;
 const RECENT_REPLIES = 12;
 const BUCKET_MEMORIES = 8;
@@ -53,14 +52,17 @@ function replyText(content: unknown): string {
     .trim();
 }
 
-async function writeProfile(material: ProfileMaterial): Promise<string> {
-  const house = PROFILE_MODELS.map((id) => resolveHouseModel(id)).find(
-    (route) => route !== null,
-  );
-  if (!house) return fallbackProfile(material);
+async function writeProfile(
+  instanceId: string,
+  modelId: string,
+  material: ProfileMaterial,
+): Promise<string> {
+  // No key for it yet: the plain profile.
+  const model = await resolveAgentModel(instanceId, modelId).catch(() => null);
+  if (!model) return fallbackProfile(material);
   try {
     const result = await generateText({
-      model: house.model,
+      model,
       system: PROFILE_SYSTEM_PROMPT,
       prompt: buildProfilePrompt(material),
       maxOutputTokens: 400,
@@ -104,7 +106,11 @@ export async function refreshAgentProfile(params: {
         personalityId: true,
         memoryBucket: true,
         instance: {
-          select: { activePersonalityId: true, activeMemoryBucket: true },
+          select: {
+            activePersonalityId: true,
+            activeMemoryBucket: true,
+            anthropicModel: true,
+          },
         },
       },
     });
@@ -171,14 +177,18 @@ export async function refreshAgentProfile(params: {
           take: 10,
         }),
       ]);
-      const profile = await writeProfile({
-        ...inputs,
-        memories,
-        recentWork: replies
-          .map((reply) => replyText(reply.content))
-          .filter((text) => text.length > 0),
-        jobs: jobs.map((job) => job.prompt),
-      });
+      const profile = await writeProfile(
+        instanceId,
+        conversation.instance.anthropicModel,
+        {
+          ...inputs,
+          memories,
+          recentWork: replies
+            .map((reply) => replyText(reply.content))
+            .filter((text) => text.length > 0),
+          jobs: jobs.map((job) => job.prompt),
+        },
+      );
       await hydraIngestTextDocument({
         collection: hydraCollectionFor(instanceId),
         source: renderProfileDocument({

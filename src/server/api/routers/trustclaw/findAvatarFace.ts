@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { DEFAULT_RIG, fitRig } from "~/lib/live-avatar/rig";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { isHouseModel, resolveAgentModel } from "./agent/resolve-model";
+import { resolveAgentModel } from "./agent/resolve-model";
 import { decodeAvatarImage } from "./avatar-image";
 import { findAvatarFaceInput, foundFaceSchema } from "./findAvatarFace.schema";
 
@@ -13,14 +13,10 @@ Every number is a fraction of the picture: across from 0 at the left edge to 1 a
 
 If there are several faces, use the largest one.`;
 
-// Of the free models only Kimi's flagship reliably reads pictures and fills in
-// a schema, so it does the looking for anyone on a free model. It thinks as
-// hard as it can unless told otherwise, which can outlast the request.
-const HOUSE_VISION_MODEL = "house/kimi-k3";
-
 // Looks at a picture with the user's model and says where the face is, as
-// the rig the avatar engine animates. When the model can't look at pictures
-// or finds no face, the starting rig comes back for the user to place.
+// the rig the avatar engine animates. Without a key, or when the model can't
+// look at pictures or finds no face, the starting rig comes back for the user
+// to place.
 export const findAvatarFace = protectedProcedure
   .input(findAvatarFaceInput)
   .mutation(async ({ ctx, input }) => {
@@ -39,16 +35,19 @@ export const findAvatarFace = protectedProcedure
       });
     }
 
+    const modelId = instance.anthropicModel;
+    const model = await resolveAgentModel(instance.id, modelId).catch(
+      () => null,
+    );
+    if (!model) return { found: false, needsKey: true, rig: DEFAULT_RIG };
+
     try {
-      const house = isHouseModel(instance.anthropicModel);
-      const model = await resolveAgentModel(
-        instance.id,
-        house ? HOUSE_VISION_MODEL : instance.anthropicModel,
-      );
       const { object } = await generateObject({
         model,
         schema: foundFaceSchema,
-        ...(house && {
+        // Kimi thinks as hard as it can unless told otherwise, which can
+        // outlast the request.
+        ...(modelId.startsWith("moonshot/") && {
           providerOptions: { openai: { reasoningEffort: "low" } },
         }),
         messages: [
@@ -62,10 +61,11 @@ export const findAvatarFace = protectedProcedure
         ],
       });
       if (!object.hasFace || object.eyes.length === 0) {
-        return { found: false, rig: DEFAULT_RIG };
+        return { found: false, needsKey: false, rig: DEFAULT_RIG };
       }
       return {
         found: true,
+        needsKey: false,
         rig: fitRig({
           head: object.head,
           eyes: object.eyes,
@@ -77,6 +77,6 @@ export const findAvatarFace = protectedProcedure
       };
     } catch (error) {
       console.error("[avatar] finding the face failed:", error);
-      return { found: false, rig: DEFAULT_RIG };
+      return { found: false, needsKey: false, rig: DEFAULT_RIG };
     }
   });

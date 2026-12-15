@@ -34,7 +34,7 @@ That's it. The CLI handles the entire flow.
 - A [GitHub account](https://github.com) (`gh auth login` once)
 - A free [Composio API key](https://dashboard.composio.dev/login?next=%2F~%2Fproject%2Fsettings%2Fapi-keys&flow=developer) (install the cli `curl -fsSL https://composio.dev/install | bash`)
 
-Chat defaults to the **free house model** (`house/kimi-k3`, owner-funded via `MOONSHOT_API_KEY` or `OPENROUTER_API_KEY`) - users chat immediately with no key, and can bring their own Anthropic key for the Claude models. Embeddings and image generation route through Vercel AI Gateway.
+**Everyone brings their own AI key** - Claude, ChatGPT, Gemini, Kimi or DeepSeek, added at setup or in Settings. Nothing a user does runs on the deployment's own keys: chat, the nightly job, pictures (their OpenAI key) and reading aloud (their Smallest.ai key) all use theirs.
 
 ---
 
@@ -123,7 +123,7 @@ To get **per-minute cron precision** and **up to 800s (~13 min) per function**, 
 
 ### No rate-limiting or billing out of the box
 
-Claw ships **without** rate limiting, per-user usage caps, or billing logic. If you put a Claw instance on the public internet for strangers to sign up to, **any user can drain your Composio + AI Gateway credits indefinitely**. Before opening signups to anyone but yourself / a trusted handful of people, add at least:
+Claw ships **without** rate limiting, per-user usage caps, or billing logic. If you put a Claw instance on the public internet for strangers to sign up to, **any user can drain your shared Composio credits (if you set `COMPOSIO_API_KEY`) and your hosting budget**; AI usage is on their own keys. Before opening signups to anyone but yourself / a trusted handful of people, add at least:
 
 - A rate limiter on the chat + cron endpoints (e.g. [Upstash Rate Limit](https://upstash.com/docs/oss/sdks/ts/ratelimit/overview), [Vercel WAF Rate Limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting))
 - A monthly per-user message / tool-call cap enforced server-side
@@ -142,8 +142,6 @@ pnpm prisma db push        # apply schema (Postgres + pgvector required)
 pnpm dev                   # http://localhost:3000
 ```
 
-For local AI Gateway access, run `vercel link && vercel env pull` to get a short-lived OIDC token, or set `AI_GATEWAY_API_KEY` manually.
-
 For Telegram, point your bot's webhook at `<NEXT_PUBLIC_APP_URL>/api/telegram-webhook` with `TELEGRAM_WEBHOOK_SECRET` as the secret token.
 
 ### Required env vars
@@ -153,9 +151,9 @@ For Telegram, point your bot's webhook at `<NEXT_PUBLIC_APP_URL>/api/telegram-we
 | `DATABASE_URL` | Postgres + pgvector connection string |
 | `BETTER_AUTH_SECRET` | Session signing key (32+ random bytes) |
 | `CRON_SECRET` | Auth for `/api/cron/*` routes (auto-injected on Vercel) |
-| `MOONSHOT_API_KEY` _(recommended)_ | Powers the default free house model (`house/kimi-k3`) and the other Kimi house models, billed to you |
-| `OPENROUTER_API_KEY` _(optional)_ | Fallback that serves ALL house models when a native key is missing |
-| `DEEPSEEK_API_KEY` _(optional)_ | Native key for the DeepSeek house models |
+| `MOONSHOT_API_KEY` _(optional)_ | Only for the Radar and SDR judges, which run for your own team. No user's chat uses it |
+| `OPENROUTER_API_KEY` _(optional)_ | Fallback for the judges and the company models when a native key is missing |
+| `DEEPSEEK_API_KEY` _(optional)_ | Backup judge, same as above |
 | `ENCRYPTION_KEY` _(optional)_ | Encrypts per-user Composio keys at rest (32 bytes, hex/base64). Plaintext when unset - set it in any shared deploy |
 | `REDIS_URL` _(optional)_ | Resumable streams + abort flags |
 | `HYDRADB_API_KEY` _(recommended)_ | Turns on memory and knowledge. [HydraDB](https://hydradb.com) is the only memory store: memories, conversation summaries, uploaded files, links and connected-app content all live there, and the `hydra_search` / `hydra_relations` / `knowledge_*` tools appear. **Without it, memory is off.** Needs `HYDRADB_DATABASE` too |

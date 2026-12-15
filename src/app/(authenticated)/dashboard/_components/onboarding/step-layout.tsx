@@ -66,7 +66,7 @@ export function StepLayout({
             <Button
               variant="outline"
               onClick={onSkip}
-              className="w-full sm:w-auto"
+              className="flex-1 sm:flex-none"
             >
               {skipLabel ?? "Skip"}
             </Button>
@@ -76,7 +76,7 @@ export function StepLayout({
               onClick={onNext}
               disabled={nextDisabled}
               variant="brand"
-              className="w-full shadow-md sm:w-auto"
+              className="flex-1 shadow-md sm:flex-none"
             >
               {nextLabel ?? "Continue"}
             </Button>

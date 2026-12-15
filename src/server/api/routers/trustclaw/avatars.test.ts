@@ -17,8 +17,10 @@ vi.mock("~/server/auth", () => ({ auth: {} }));
 vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
 vi.mock("ai", () => ({ generateObject: mocks.generateObject }));
 vi.mock("./agent/resolve-model", () => ({
-  isHouseModel: (id: string) => id.startsWith("house/"),
-  resolveAgentModel: (_: string, modelId: string) => Promise.resolve(modelId),
+  resolveAgentModel: (_: string, modelId: string) =>
+    modelId.startsWith("house/")
+      ? Promise.reject(new Error("Add your own AI key"))
+      : Promise.resolve(modelId),
 }));
 vi.mock("~/server/clients/db", () => ({
   db: {
@@ -200,12 +202,12 @@ describe("findAvatarFace", () => {
     expect(sent).toContain('"mediaType":"image/png"');
   });
 
-  it("looks with the user's own model, or Kimi's flagship on a free one", async () => {
+  it("looks with the user's own model, and keeps Kimi from overthinking", async () => {
     mocks.generateObject.mockResolvedValue({ object: face });
     await caller.findAvatarFace({ image: PNG });
     mocks.instanceFindUnique.mockResolvedValue({
       id: "inst_1",
-      anthropicModel: "house/deepseek",
+      anthropicModel: "moonshot/kimi-k3",
     });
     await caller.findAvatarFace({ image: PNG });
     expect(mocks.generateObject.mock.calls[0]?.[0]).toMatchObject({
@@ -215,9 +217,22 @@ describe("findAvatarFace", () => {
       "providerOptions",
     );
     expect(mocks.generateObject.mock.calls[1]?.[0]).toMatchObject({
-      model: "house/kimi-k3",
+      model: "moonshot/kimi-k3",
       providerOptions: { openai: { reasoningEffort: "low" } },
     });
+  });
+
+  it("says a key is needed, and looks with nobody else's model, without one", async () => {
+    mocks.instanceFindUnique.mockResolvedValue({
+      id: "inst_1",
+      anthropicModel: "house/kimi-k3",
+    });
+    await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
+      found: false,
+      needsKey: true,
+      rig: DEFAULT_RIG,
+    });
+    expect(mocks.generateObject).not.toHaveBeenCalled();
   });
 
   it("hands back the starting rig when there is no face or the model fails", async () => {
@@ -226,6 +241,7 @@ describe("findAvatarFace", () => {
     });
     await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
       found: false,
+      needsKey: false,
       rig: DEFAULT_RIG,
     });
     const quiet = vi
@@ -234,6 +250,7 @@ describe("findAvatarFace", () => {
     mocks.generateObject.mockRejectedValue(new Error("no vision"));
     await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
       found: false,
+      needsKey: false,
       rig: DEFAULT_RIG,
     });
     quiet.mockRestore();

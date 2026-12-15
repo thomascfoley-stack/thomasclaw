@@ -1,0 +1,227 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Everyone brings their own key: nothing a user does may run on a key the
+// deployment pays for.
+
+const mocks = vi.hoisted(() => ({
+  instanceFindUnique: vi.fn(),
+  instanceUpdate: vi.fn(),
+  customModelFindUnique: vi.fn(),
+  customModelFindFirst: vi.fn(),
+  customModelUpsert: vi.fn(),
+  customModelUpdateMany: vi.fn(),
+  transaction: vi.fn(),
+  getSession: vi.fn(),
+  synthesizeSpeech: vi.fn(),
+  fetch: vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(),
+}));
+
+vi.mock("~/env", () => ({
+  env: {
+    DEEPSEEK_API_KEY: "owner-deepseek",
+    MOONSHOT_API_KEY: "owner-moonshot",
+    OPENROUTER_API_KEY: "owner-openrouter",
+  },
+}));
+vi.mock("~/server/auth", () => ({
+  auth: { api: { getSession: mocks.getSession } },
+}));
+vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
+vi.mock("~/server/clients/crypto", () => ({
+  encryptSecret: (value: string) => `enc(${value})`,
+  decryptSecret: (value: string) => value.slice(4, -1),
+}));
+vi.mock("~/server/clients/smallest", () => ({
+  synthesizeSpeech: mocks.synthesizeSpeech,
+  resolveSmallestVoice: () => "voice",
+}));
+vi.mock("./activity-memory", () => ({ recordActivity: vi.fn() }));
+vi.mock("~/server/clients/db", () => ({
+  db: {
+    composioClawInstance: {
+      findUnique: mocks.instanceFindUnique,
+      update: mocks.instanceUpdate,
+    },
+    customModel: {
+      findUnique: mocks.customModelFindUnique,
+      findFirst: mocks.customModelFindFirst,
+      upsert: mocks.customModelUpsert,
+      updateMany: mocks.customModelUpdateMany,
+    },
+    $transaction: mocks.transaction,
+  },
+}));
+
+import { POST as speak } from "~/app/api/voice/tts/route";
+import { createCallerFactory, router } from "~/server/api/trpc";
+import type { createTRPCContext } from "~/server/api/trpc";
+import { getContextWindow } from "./agent/context/context-window";
+import {
+  resolveAgentModel,
+  resolveImageModel,
+  usesChatCompletions,
+} from "./agent/resolve-model";
+import { connectProvider } from "./connectProvider";
+import { DEFAULT_MODEL } from "./createInstance.schema";
+import { setAnthropicApiKey } from "./setAnthropicApiKey";
+
+type Session = NonNullable<
+  Awaited<ReturnType<typeof createTRPCContext>>["session"]
+>;
+const caller = createCallerFactory(
+  router({ connectProvider, setAnthropicApiKey }),
+)({
+  headers: new Headers(),
+  session: { user: { id: "user_1" } } as Session,
+});
+
+const KEY = "sk-the-users-own-key-123456";
+const models = (...ids: string[]) =>
+  Response.json({ data: ids.map((id) => ({ id })) });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.instanceFindUnique.mockResolvedValue({
+    id: "inst_1",
+    anthropicModel: "house/kimi-k3",
+  });
+});
+
+describe("the retired free models", () => {
+  it("ask for a key even where the deployment still has one", async () => {
+    for (const id of ["house/kimi-k3", "house/deepseek"]) {
+      await expect(resolveAgentModel("inst_1", id)).rejects.toThrow(
+        "Add your own AI key in Settings to start chatting.",
+      );
+    }
+  });
+
+  it("are not what a new agent starts on", () => {
+    expect(DEFAULT_MODEL).toMatch(/^claude-/);
+  });
+
+  it("give way to Claude when a Claude key is saved", async () => {
+    mocks.fetch.mockResolvedValue(models("claude-sonnet-5-5"));
+    await caller.setAnthropicApiKey({ apiKey: `sk-ant-${KEY}` });
+    expect(mocks.instanceUpdate.mock.calls[0]?.[0]).toMatchObject({
+      data: { anthropicModel: DEFAULT_MODEL },
+    });
+
+    mocks.instanceFindUnique.mockResolvedValue({
+      id: "inst_1",
+      anthropicModel: "openai/gpt-5.5",
+    });
+    await caller.setAnthropicApiKey({ apiKey: `sk-ant-${KEY}` });
+    const kept = mocks.instanceUpdate.mock.calls[1]?.[0] as { data: object };
+    expect(kept.data).not.toHaveProperty("anthropicModel");
+  });
+});
+
+describe("a Claude key Anthropic turns down", () => {
+  it("is refused without signing the user out, and not saved", async () => {
+    mocks.fetch.mockResolvedValue(new Response("no", { status: 401 }));
+    await expect(
+      caller.setAnthropicApiKey({ apiKey: `sk-ant-${KEY}` }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.instanceUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("connectProvider", () => {
+  it("checks the key, then runs the agent on that provider's newest main model", async () => {
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(models("gpt-5.5", "gpt-5.7", "gpt-5.7-mini", "gpt-4.1")),
+    );
+    await expect(
+      caller.connectProvider({ provider: "openai", apiKey: KEY }),
+    ).resolves.toEqual({ modelId: "openai/gpt-5.7", label: "GPT 5.7" });
+
+    for (const [, init] of mocks.fetch.mock.calls) {
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        `Bearer ${KEY}`,
+      );
+    }
+    expect(mocks.customModelUpsert.mock.calls[0]?.[0]).toMatchObject({
+      create: {
+        instanceId: "inst_1",
+        modelId: "openai/gpt-5.7",
+        provider: "openai",
+        providerApiKey: `enc(${KEY})`,
+      },
+    });
+    expect(mocks.instanceUpdate.mock.calls[0]?.[0]).toMatchObject({
+      where: { id: "inst_1" },
+      data: { anthropicModel: "openai/gpt-5.7" },
+    });
+  });
+
+  it("saves nothing when the provider turns the key down", async () => {
+    mocks.fetch.mockResolvedValue(new Response("no", { status: 401 }));
+    await expect(
+      caller.connectProvider({ provider: "deepseek", apiKey: KEY }),
+    ).rejects.toMatchObject({
+      // UNAUTHORIZED would send the user to the login page.
+      code: "BAD_REQUEST",
+      message: "DeepSeek rejected this API key. Double-check and try again.",
+    });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.customModelUpsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("models that aren't Claude", () => {
+  it("are told apart by how they are called and how much they hold", () => {
+    expect(usesChatCompletions("moonshot/kimi-k3")).toBe(true);
+    expect(usesChatCompletions("claude-sonnet-5-5")).toBe(false);
+    expect(getContextWindow("deepseek/deepseek-v4-pro")).toBe(256_000);
+    expect(getContextWindow("moonshot/kimi-k3")).toBe(256_000);
+    expect(getContextWindow("claude-sonnet-5-5")).toBe(200_000);
+  });
+});
+
+describe("drawing pictures", () => {
+  it("uses the user's own OpenAI key, or nothing", async () => {
+    mocks.customModelFindFirst.mockResolvedValue(null);
+    await expect(resolveImageModel("inst_1")).resolves.toBeNull();
+    mocks.customModelFindFirst.mockResolvedValue({
+      providerApiKey: `enc(${KEY})`,
+    });
+    await expect(resolveImageModel("inst_1")).resolves.toMatchObject({
+      modelId: "gpt-image-1",
+    });
+    expect(mocks.customModelFindFirst.mock.calls[0]?.[0]).toMatchObject({
+      where: { instanceId: "inst_1", provider: "openai" },
+    });
+  });
+});
+
+describe("reading aloud", () => {
+  const ask = () =>
+    speak(
+      new Request("https://claw.test/api/voice/tts", {
+        method: "POST",
+        body: JSON.stringify({ text: "Hello" }),
+      }),
+    );
+
+  it("uses the user's own voice key, and stays silent without one", async () => {
+    mocks.getSession.mockResolvedValue({ user: { id: "user_1" } });
+    mocks.synthesizeSpeech.mockResolvedValue(new Uint8Array([1]));
+    mocks.instanceFindUnique.mockResolvedValue({
+      voiceApiKey: null,
+      voiceId: null,
+    });
+    expect((await ask()).status).toBe(412);
+    expect(mocks.synthesizeSpeech).not.toHaveBeenCalled();
+
+    mocks.instanceFindUnique.mockResolvedValue({
+      voiceApiKey: "enc(mine)",
+      voiceId: null,
+    });
+    expect((await ask()).status).toBe(200);
+    expect(mocks.synthesizeSpeech.mock.calls[0]?.[0]).toMatchObject({
+      apiKey: "mine",
+    });
+  });
+});

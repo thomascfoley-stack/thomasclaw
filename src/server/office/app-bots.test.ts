@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentBot,
   cronBot,
-  houseModelsStay,
+  modelGuestStays,
   messageText,
   modelBots,
   officeAgentWhere,
@@ -252,18 +252,22 @@ describe("officeAgentWhere", () => {
   });
 });
 
-describe("house models", () => {
-  it("stay as guests only while the user has fewer than three agents", () => {
-    expect(houseModelsStay(0)).toBe(true);
-    expect(houseModelsStay(2)).toBe(true);
-    expect(houseModelsStay(3)).toBe(false);
-    expect(houseModelsStay(8)).toBe(false);
+describe("the Claude guest", () => {
+  it("stays only while the user has fewer than three agents", () => {
+    expect(modelGuestStays(0)).toBe(true);
+    expect(modelGuestStays(2)).toBe(true);
+    expect(modelGuestStays(3)).toBe(false);
+    expect(modelGuestStays(8)).toBe(false);
   });
 
-  it("are DeepSeek, Kimi and Claude, Claude asleep without a key", () => {
-    const bots = modelBots({ selectedModel: "house/kimi-k3", claudeKey: null });
-    expect(bots.map((b) => b.name)).toEqual(["DeepSeek", "Kimi", "Claude"]);
-    expect(bots.map((b) => b.status)).toEqual(["idle", "working", "offline"]);
+  it("is the only model in the office, asleep without a key", () => {
+    const bots = modelBots({
+      selectedModel: "openai/gpt-5.5",
+      claudeKey: null,
+    });
+    expect(bots.map((b) => [b.name, b.status])).toEqual([
+      ["Claude", "offline"],
+    ]);
   });
 });
 

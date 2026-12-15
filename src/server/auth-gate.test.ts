@@ -144,15 +144,14 @@ describe("compatibility: everything unset", () => {
     }
   });
 
-  it("linking is not checked", () => {
+  it("an unverified password account still can't be taken over by linking", () => {
     expect(
       decideAccountLink({
         providerId: "google",
         userHasCredentialAccount: true,
         userEmailVerified: false,
-        lock: f.lock,
       }),
-    ).toEqual({ allowed: true });
+    ).toEqual({ allowed: false, code: "link_blocked" });
   });
 });
 
@@ -380,7 +379,6 @@ describe("AUTH_DOMAIN_LOCK=true", () => {
         providerId: "google",
         userHasCredentialAccount: true,
         userEmailVerified: false,
-        lock: f.lock,
       }),
     ).toEqual({ allowed: false, code: "link_blocked" });
     expect(
@@ -388,7 +386,6 @@ describe("AUTH_DOMAIN_LOCK=true", () => {
         providerId: "google",
         userHasCredentialAccount: true,
         userEmailVerified: true,
-        lock: f.lock,
       }),
     ).toEqual({ allowed: true });
     expect(
@@ -396,7 +393,6 @@ describe("AUTH_DOMAIN_LOCK=true", () => {
         providerId: "vercel",
         userHasCredentialAccount: false,
         userEmailVerified: false,
-        lock: f.lock,
       }),
     ).toEqual({ allowed: true });
     expect(
@@ -404,7 +400,6 @@ describe("AUTH_DOMAIN_LOCK=true", () => {
         providerId: "credential",
         userHasCredentialAccount: true,
         userEmailVerified: false,
-        lock: f.lock,
       }),
     ).toEqual({ allowed: true });
   });
@@ -541,7 +536,9 @@ describe("sessionHookResult and gateMessage", () => {
     expect(gateMessage("signup_restricted", labels)).toBe(
       "Sign-up is restricted.",
     );
-    expect(gateMessage("link_blocked", labels)).toMatch(/unverified password/);
+    expect(gateMessage("link_blocked", labels)).toMatch(
+      /already has a password account/,
+    );
     expect(
       gateMessage("domain_not_allowed", {
         domainsLabel: "",

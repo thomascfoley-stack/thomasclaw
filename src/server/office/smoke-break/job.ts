@@ -12,7 +12,7 @@ import { computeNextRunAt } from "~/server/api/routers/trustclaw/agent/tools/cro
 export const SMOKE_BREAK_JOB_KIND = "office_smoke_break";
 export const SMOKE_BREAK_EXPRESSION = "0 4 * * *";
 export const SMOKE_BREAK_PROMPT =
-  "Smoke break: free time at the dumpster. The agents and the house models argue about the business, a judge picks the top ideas, and the write-up goes out by email.";
+  "Smoke break: free time at the dumpster. The agents argue about the business, a judge picks the top ideas, and the write-up goes out by email.";
 
 async function instanceTimezone(instanceId: string): Promise<string> {
   const instance = await db.composioClawInstance.findUnique({

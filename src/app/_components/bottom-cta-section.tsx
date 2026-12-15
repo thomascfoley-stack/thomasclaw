@@ -23,8 +23,7 @@ export function BottomCtaSection() {
           Run your own agent.
         </h2>
         <p className="text-muted-foreground max-w-[65ch] text-base md:text-lg">
-          Sign up, add your own key or start on the free house models, and
-          hand Claw its first job tonight.
+          Sign up, add your own AI key, and hand Claw its first job tonight.
         </p>
         <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
           <Button
@@ -40,7 +39,7 @@ export function BottomCtaSection() {
           </Button>
           <Link
             href="/login"
-            className="text-muted-foreground hover:text-foreground text-sm transition-colors duration-fast ease-out-quad"
+            className="text-muted-foreground hover:text-foreground duration-fast ease-out-quad text-sm transition-colors"
           >
             Already aboard? Log in →
           </Link>

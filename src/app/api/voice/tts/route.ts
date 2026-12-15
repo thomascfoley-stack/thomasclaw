@@ -1,8 +1,10 @@
 import { auth } from "~/server/auth";
 import { db } from "~/server/clients/db";
 import { decryptSecret } from "~/server/clients/crypto";
-import { synthesizeSpeech, resolveSmallestVoice } from "~/server/clients/smallest";
-import { env } from "~/env";
+import {
+  synthesizeSpeech,
+  resolveSmallestVoice,
+} from "~/server/clients/smallest";
 
 export const maxDuration = 30;
 
@@ -31,25 +33,19 @@ export async function POST(request: Request) {
     select: { voiceApiKey: true, voiceId: true },
   });
 
-  // A per-user (BYO) key wins; otherwise fall back to the shared owner-funded
-  // Smallest key so every user gets voice without signing up for one.
-  let apiKey: string | null = null;
-  if (instance?.voiceApiKey) {
-    try {
-      apiKey = decryptSecret(instance.voiceApiKey);
-    } catch {
-      return new Response("Voice key could not be decrypted", { status: 500 });
-    }
-  } else if (env.SMALLEST_API_KEY) {
-    apiKey = env.SMALLEST_API_KEY;
-  }
-  if (!apiKey) {
+  if (!instance?.voiceApiKey) {
     return new Response("No voice key set", { status: 412 });
+  }
+  let apiKey: string;
+  try {
+    apiKey = decryptSecret(instance.voiceApiKey);
+  } catch {
+    return new Response("Voice key could not be decrypted", { status: 500 });
   }
 
   // voiceId now stores an OpenAI Realtime voice for live calls; map it onto a
   // Smallest voice here (this route synthesizes via Smallest).
-  const voiceId = resolveSmallestVoice(instance?.voiceId);
+  const voiceId = resolveSmallestVoice(instance.voiceId);
 
   try {
     const audio = await synthesizeSpeech({

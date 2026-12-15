@@ -56,10 +56,10 @@ export const env = createEnv({
     QSTASH_CURRENT_SIGNING_KEY: z.string().optional(),
     QSTASH_NEXT_SIGNING_KEY: z.string().optional(),
 
-    // Owner-funded keys for the "house" models (Kimi K2, DeepSeek) - free to
-    // every user, billed to the owner. Each house model prefers its native key
-    // (DeepSeek / Moonshot) and falls back to the shared OpenRouter key. All
-    // optional; a house model is unavailable when it has neither.
+    // Deployment-paid keys for the Radar and SDR judges only (resolveJudgeModel),
+    // which run for staff. No user's chat ever uses them: everyone brings their
+    // own key. The judges prefer the native key (DeepSeek / Moonshot) and fall
+    // back to the shared OpenRouter key. All optional; without one they are off.
     OPENROUTER_API_KEY: z.string().optional(),
     DEEPSEEK_API_KEY: z.string().optional(),
     MOONSHOT_API_KEY: z.string().optional(),
@@ -73,10 +73,6 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: z.string().optional(),
     OPENAI_API_KEY: z.string().optional(),
     GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
-
-    // Owner-funded shared Smallest.ai (voice/TTS) key - every user gets spoken
-    // replies without bringing their own. A per-user voice key still overrides it.
-    SMALLEST_API_KEY: z.string().optional(),
 
     // Owner's PLATFORM Composio key for shared multi-tenant mode: users get
     // tools without bringing a key, each isolated under a namespaced Composio
@@ -208,7 +204,6 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     GOOGLE_GENERATIVE_AI_API_KEY: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
-    SMALLEST_API_KEY: process.env.SMALLEST_API_KEY,
     COMPOSIO_API_KEY: process.env.COMPOSIO_API_KEY,
     // `hydradb` is accepted as an alias: Vercel Secrets can't be renamed once
     // created, and the production key was saved under that name.

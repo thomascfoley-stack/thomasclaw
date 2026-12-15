@@ -1,12 +1,14 @@
-import { generateImage, gateway, zodSchema } from "ai";
+import { generateImage, zodSchema } from "ai";
 import type { Tool } from "ai";
 import { db } from "~/server/clients/db";
+import { resolveImageModel } from "../resolve-model";
 import {
   generateImageSchema,
   type GenerateImageInput,
 } from "./generate-image.schema";
 
-const IMAGE_MODEL = "openai/gpt-image-1";
+const NO_KEY =
+  "Pictures are drawn with the user's own OpenAI key and they haven't added one. They can connect ChatGPT in Settings, under Models and keys.";
 
 // Images are stored in the DB and served via /api/image/[id]. The serverless
 // filesystem is read-only (and per-lambda), so a file written here would be
@@ -25,8 +27,10 @@ export function createGenerateImageTool(
     inputSchema: zodSchema(generateImageSchema),
     execute: async ({ prompt, size }) => {
       try {
+        const model = await resolveImageModel(instanceId);
+        if (!model) return { error: NO_KEY };
         const { image } = await generateImage({
-          model: gateway.imageModel(IMAGE_MODEL),
+          model,
           prompt,
           size: size ?? "1024x1024",
         });

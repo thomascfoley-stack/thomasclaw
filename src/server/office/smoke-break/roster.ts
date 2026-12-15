@@ -1,45 +1,24 @@
-import { agentBotId, houseModelsStay, OFFICE_TEAMS } from "../app-bots";
+import { agentBotId, modelGuestStays, OFFICE_TEAMS } from "../app-bots";
 import type { OfficeBot } from "../office-bot.schema";
 import type { SmokeBreakParticipant } from "./schema";
 
 // Who comes out to the dumpster tonight. The owner's night
 // (buildAgentRoster): the user's own agents, up to six, most recently
-// active first, each voiced by a house model but speaking as itself; the
-// house models (DeepSeek and Kimi, Claude when the user has a key) join as
-// themselves only while the user has fewer than three agents. A space's
-// night (buildRoster): the house models plus up to six of the seated bots,
-// rotated by day so everyone gets a turn across the week.
+// active first, each speaking as itself on the user's own model; Claude joins
+// as itself, when the user has a key for it, only while the user has fewer
+// than three agents. A space's night (buildRoster): Claude plus up to six of
+// the seated bots, rotated by day so everyone gets a turn across the week.
 
-export const MODEL_PARTICIPANTS = {
-  deepseek: {
-    id: "model:deepseek",
-    name: "DeepSeek",
-    team: "House models",
-    role: "DeepSeek, speaking as itself",
-    voice: "house/deepseek",
-  },
-  kimi: {
-    id: "model:kimi",
-    name: "Kimi",
-    team: "House models",
-    role: "Kimi, speaking as itself",
-    voice: "house/kimi-k3",
-  },
-  claude: {
-    id: "model:claude",
-    name: "Claude",
-    team: "House models",
-    role: "Claude, speaking as itself",
-  },
+export const CLAUDE_PARTICIPANT = {
+  id: "model:claude",
+  name: "Claude",
+  team: "Guests",
+  role: "Claude, speaking as itself",
 } as const;
 
 export const DEFAULT_CLAUDE_VOICE = "claude-sonnet-5-5";
 const MAX_BOTS = 6;
 const INSTRUCTIONS_MAX = 1_500;
-export const BOT_VOICE_CANDIDATES = [
-  "house/deepseek",
-  "house/kimi-k3",
-] as const;
 
 function hash(value: string): number {
   let h = 2166136261;
@@ -54,13 +33,9 @@ export function buildRoster(params: {
   bots: OfficeBot[];
   dayKey: string;
   claudeVoice: string | null;
-  // House models available to voice the bots; defaults to all candidates.
-  botVoices?: readonly string[];
+  // The model every bot speaks on.
+  botVoice: string;
 }): SmokeBreakParticipant[] {
-  const voices = params.botVoices?.length
-    ? params.botVoices
-    : BOT_VOICE_CANDIDATES;
-  const models = houseModels(params.claudeVoice);
   const bots = params.bots
     .filter(
       (b) =>
@@ -75,15 +50,15 @@ export function buildRoster(params: {
         hash(`${params.dayKey}:${a.id}`) - hash(`${params.dayKey}:${b.id}`),
     )
     .slice(0, MAX_BOTS)
-    .map((b, i) => ({
+    .map((b) => ({
       id: b.id,
       name: b.name,
       team: b.team,
       role: b.role,
-      voice: voices[i % voices.length]!,
+      voice: params.botVoice,
       self: false,
     }));
-  return [...models, ...bots];
+  return [...claudeGuest(params.claudeVoice), ...bots];
 }
 
 export type AgentSpeaker = {
@@ -93,19 +68,10 @@ export type AgentSpeaker = {
   agentInstructions: string | null;
 };
 
-function houseModels(claudeVoice: string | null): SmokeBreakParticipant[] {
-  const models: SmokeBreakParticipant[] = [
-    { ...MODEL_PARTICIPANTS.deepseek, self: true },
-    { ...MODEL_PARTICIPANTS.kimi, self: true },
-  ];
-  if (claudeVoice) {
-    models.push({
-      ...MODEL_PARTICIPANTS.claude,
-      voice: claudeVoice,
-      self: true,
-    });
-  }
-  return models;
+function claudeGuest(claudeVoice: string | null): SmokeBreakParticipant[] {
+  return claudeVoice
+    ? [{ ...CLAUDE_PARTICIPANT, voice: claudeVoice, self: true }]
+    : [];
 }
 
 // The owner's night. `agents` arrive most recently active first. Standing
@@ -114,17 +80,14 @@ function houseModels(claudeVoice: string | null): SmokeBreakParticipant[] {
 export function buildAgentRoster(params: {
   agents: AgentSpeaker[];
   claudeVoice: string | null;
-  // House models available to voice the agents; defaults to all candidates.
-  botVoices?: readonly string[];
+  // The model every agent speaks on.
+  botVoice: string;
 }): {
   participants: SmokeBreakParticipant[];
   instructions: Map<string, string>;
 } {
-  const voices = params.botVoices?.length
-    ? params.botVoices
-    : BOT_VOICE_CANDIDATES;
   const instructions = new Map<string, string>();
-  const speakers = params.agents.slice(0, MAX_BOTS).map((agent, i) => {
+  const speakers = params.agents.slice(0, MAX_BOTS).map((agent) => {
     const id = agentBotId(agent.id);
     const standing = agent.agentInstructions?.trim();
     if (standing) instructions.set(id, standing.slice(0, INSTRUCTIONS_MAX));
@@ -134,15 +97,15 @@ export function buildAgentRoster(params: {
       name: agent.title,
       team: OFFICE_TEAMS.agents,
       role: role === undefined || role === "" ? null : role,
-      voice: voices[i % voices.length]!,
+      voice: params.botVoice,
       self: false,
     };
   });
   return {
     participants: [
       ...speakers,
-      ...(houseModelsStay(params.agents.length)
-        ? houseModels(params.claudeVoice)
+      ...(modelGuestStays(params.agents.length)
+        ? claudeGuest(params.claudeVoice)
         : []),
     ],
     instructions,

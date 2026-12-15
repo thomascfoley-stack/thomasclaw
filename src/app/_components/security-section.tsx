@@ -18,8 +18,7 @@ const GUARANTEES: {
     label: "KEY STORAGE",
     description:
       "API keys are encrypted with AES-256-GCM before they are stored. The database never holds a plaintext key.",
-    detail:
-      "Bring your own Anthropic key, or start on the free house models and store no key at all.",
+    detail: "You bring your own key, and you can remove it at any time.",
   },
   {
     icon: Database,

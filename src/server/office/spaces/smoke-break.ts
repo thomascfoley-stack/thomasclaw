@@ -9,15 +9,15 @@ import {
 } from "~/server/clients/hydradb";
 import { selfUrl } from "~/server/clients/self-url";
 import { renderSmokeBreakEmail } from "../smoke-break/email";
-import { judge, JUDGE_VOICES } from "../smoke-break/judge";
+import { judge } from "../smoke-break/judge";
 import { describeOffice } from "../smoke-break/prompts";
 import { buildRoster } from "../smoke-break/roster";
 import { quietSummary, runRounds } from "../smoke-break/rounds";
 import {
-  availableBotVoices,
   claudeVoiceFor,
   dayKeyIn,
   renderSmokeBreakRecord,
+  requireBotVoice,
   safeTimezone,
   verdictSummary,
   type SmokeBreakResult,
@@ -34,8 +34,8 @@ import { recordSpaceItem } from "./items";
 import { loadSpaceOffice } from "./load-space";
 import { firstName, logSpaceEvent } from "./log";
 
-// A space's smoke break: the bots its members seated, plus the house
-// models on the owner's keys, argue from the space's memory alone (no
+// A space's smoke break: the bots its members seated, on the space owner's
+// own model and key, argue from the space's memory alone (no
 // personal memory, no tools), a judge names an owner and the sources for
 // each idea, and every member gets the write-up from their own Gmail.
 
@@ -144,8 +144,8 @@ export async function runSpaceSmokeBreak(params: {
     name: `${b.name.split(" · ")[0] ?? b.name} (${b.owner.name}'s)`,
   }));
   const claudeVoice = claudeVoiceFor({ ...instance, user: space.owner });
-  const botVoices = await availableBotVoices(instance.id);
-  const participants = buildRoster({ bots, dayKey, claudeVoice, botVoices });
+  const botVoice = await requireBotVoice(instance.id, instance.anthropicModel);
+  const participants = buildRoster({ bots, dayKey, claudeVoice, botVoice });
 
   const row = await db.officeSmokeBreak.create({
     data: {
@@ -234,7 +234,7 @@ export async function runSpaceSmokeBreak(params: {
       ownerName,
       transcript,
       participants,
-      voices: [...(claudeVoice ? [claudeVoice] : []), ...JUDGE_VOICES],
+      voices: [...new Set([claudeVoice ?? botVoice, botVoice])],
       space: { name: space.name, members: memberNames },
       onUsage: (u) => {
         inputTokens += u.input;

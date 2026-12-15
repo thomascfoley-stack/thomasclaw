@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { selectableModelSchema } from "./createInstance.schema";
+import { DEFAULT_MODEL, selectableModelSchema } from "./createInstance.schema";
 
 export const onboardingStepSchema = z.enum([
   "name",
@@ -25,7 +25,7 @@ export const saveOnboardingStateInput = z.object({
   personality: z.string().max(2_000).nullable().default(null),
   emoji: z.string().max(64).nullable().default(null),
   lore: z.string().max(20_000).default(""),
-  anthropicModel: selectableModelSchema.default("house/kimi-k3"),
+  anthropicModel: selectableModelSchema.default(DEFAULT_MODEL),
 });
 
 export type SaveOnboardingStateInput = z.infer<typeof saveOnboardingStateInput>;

@@ -29,7 +29,7 @@ const ROWS: ComparisonRow[] = [
   },
   {
     category: "Model choice",
-    selfHosted: "Any model your key unlocks, or the free house models",
+    selfHosted: "Any model your key unlocks",
     hosted: "The vendor's menu",
   },
   {

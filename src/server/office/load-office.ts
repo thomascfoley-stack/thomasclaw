@@ -15,7 +15,7 @@ import {
   agentBot,
   agentBotId,
   cronBot,
-  houseModelsStay,
+  modelGuestStays,
   messageText,
   modelBots,
   officeAgentSelect,
@@ -269,9 +269,9 @@ export async function loadOffice(
       })
     : { bots: [], agentCount: 0 };
   const snapshot = feed?.snapshot ? parseFeedSnapshot(feed.snapshot) : null;
-  // The house models are guests until the user has a roster of their own.
+  // Claude is a guest until the user has a roster of their own.
   const guests =
-    instance && houseModelsStay(app.agentCount)
+    instance && modelGuestStays(app.agentCount)
       ? modelBots({
           selectedModel: instance.anthropicModel,
           claudeKey: claudeKeySourceFor(user, !!instance.anthropicApiKey),

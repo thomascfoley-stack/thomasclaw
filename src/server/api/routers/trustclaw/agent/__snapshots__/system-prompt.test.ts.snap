@@ -83,7 +83,7 @@ When tool results are large or need processing, use the workbench.
 
 ## Your Custom Tools
 
-Beyond the Composio Tool Router, you have these built-in capabilities:
+You have these built-in capabilities:
 
 ### Memory is unavailable
 Long-term memory isn't set up on this deployment (it needs HydraDB), so you have no memory tools and no recall of past conversations. If the user asks you to remember something, tell them memory isn't configured yet. Do not claim anything was saved.
@@ -270,7 +270,7 @@ When tool results are large or need processing, use the workbench.
 
 ## Your Custom Tools
 
-Beyond the Composio Tool Router, you have these built-in capabilities:
+You have these built-in capabilities:
 
 ### Memory is OFF (incognito)
 This chat is in incognito mode: you have NO memory tools and no recall of saved memories. If the user asks you to remember or save something, tell them memory is off because incognito mode is enabled, and that they can turn it back on with the ghost icon in the top bar. Do not claim anything was saved.
@@ -445,7 +445,7 @@ When tool results are large or need processing, use the workbench.
 
 ## Your Custom Tools
 
-Beyond the Composio Tool Router, you have these built-in capabilities:
+You have these built-in capabilities:
 
 ### Memory is unavailable
 Long-term memory isn't set up on this deployment (it needs HydraDB), so you have no memory tools and no recall of past conversations. If the user asks you to remember something, tell them memory isn't configured yet. Do not claim anything was saved.
@@ -636,7 +636,7 @@ When tool results are large or need processing, use the workbench.
 
 ## Your Custom Tools
 
-Beyond the Composio Tool Router, you have these built-in capabilities:
+You have these built-in capabilities:
 
 ### Memory is unavailable
 Long-term memory isn't set up on this deployment (it needs HydraDB), so you have no memory tools and no recall of past conversations. If the user asks you to remember something, tell them memory isn't configured yet. Do not claim anything was saved.
@@ -811,7 +811,7 @@ When tool results are large or need processing, use the workbench.
 
 ## Your Custom Tools
 
-Beyond the Composio Tool Router, you have these built-in capabilities:
+You have these built-in capabilities:
 
 ### Memory is unavailable
 Long-term memory isn't set up on this deployment (it needs HydraDB), so you have no memory tools and no recall of past conversations. If the user asks you to remember something, tell them memory isn't configured yet. Do not claim anything was saved.

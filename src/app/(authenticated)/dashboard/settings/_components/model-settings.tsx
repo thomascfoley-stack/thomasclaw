@@ -69,12 +69,6 @@ export function ModelSettings({
     refetch: refetchClaude,
   } = trpc.trustclaw.getClaudeModels.useQuery();
   const claudeModels = claudeData?.models ?? [];
-  const {
-    data: houseData,
-    error: houseError,
-    refetch: refetchHouse,
-  } = trpc.trustclaw.getHouseModels.useQuery();
-  const houseModels = houseData?.models ?? [];
   // Company models: empty for anyone who isn't a company member.
   const {
     data: companyData,
@@ -104,16 +98,14 @@ export function ModelSettings({
     selectedB !== currentModel ||
     selectedA !== (currentAgentAModel ?? AGENT_A_DEFAULT);
 
-  // The shared model option groups (Claude presets, house models, company
-  // models, custom), each labelled with whose key it runs on.
+  // The shared model option groups (Claude presets, company models,
+  // custom), each labelled with whose key it runs on.
   const knownModelIds = new Set([
     ...claudeModels.map((m) => m.value),
-    ...houseModels.map((m) => m.value),
     ...companyModels.map((m) => m.value),
     ...customModels.map((m) => m.modelId),
   ]);
-  const listsSettled =
-    !!claudeData && !!houseData && !!companyData && !!customData;
+  const listsSettled = !!claudeData && !!companyData && !!customData;
   const missingSaved = listsSettled
     ? [currentModel, currentAgentAModel].filter(
         (id, i, all): id is string =>
@@ -140,17 +132,6 @@ export function ModelSettings({
           {claudeData?.keyLabel ? `Claude · ${claudeData.keyLabel}` : "Claude"}
         </SelectLabel>
         {claudeModels.map((m) => (
-          <SelectItem key={m.value} value={m.value}>
-            <span>{m.label}</span>
-            <span className="text-muted-foreground ml-2">
-              - {m.description}
-            </span>
-          </SelectItem>
-        ))}
-      </SelectGroup>
-      <SelectGroup>
-        <SelectLabel>On the house</SelectLabel>
-        {houseModels.map((m) => (
           <SelectItem key={m.value} value={m.value}>
             <span>{m.label}</span>
             <span className="text-muted-foreground ml-2">
@@ -233,21 +214,6 @@ export function ModelSettings({
             </Button>
           </div>
         )}
-        {houseError && (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-destructive">
-              Couldn&apos;t load the free models.
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void refetchHouse()}
-            >
-              Try again
-            </Button>
-          </div>
-        )}
         {companyError && (
           <div className="flex items-center gap-2 text-sm">
             <span className="text-destructive">
@@ -279,10 +245,9 @@ export function ModelSettings({
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            House models are free.{" "}
             {company
               ? `Models under "On the ${company} key" run on the company's keys. Claude runs on your own Anthropic key when you set one, else on the ${company} key. Custom models bill to your own key.`
-              : "Claude and custom models bill to your own key."}
+              : "Every model bills to your own key for it."}
           </p>
         </div>
 

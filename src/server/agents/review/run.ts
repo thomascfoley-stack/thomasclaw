@@ -2,10 +2,7 @@ import "server-only";
 import { generateText, type LanguageModel } from "ai";
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
-import {
-  isHouseModel,
-  resolveAgentModel,
-} from "~/server/api/routers/trustclaw/agent/resolve-model";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { runPool } from "../bounded";
 import { reviewPeriod, safeTimezone } from "../schedule";
 import { raiseAgentFlag } from "~/server/api/routers/trustclaw/agent/agent-flags";
@@ -112,7 +109,6 @@ export async function runWeeklyReview(params: {
         period,
         model,
         modelError,
-        house: isHouseModel(instance.anthropicModel),
         hasReview: reviewed.has(agent.id),
         deadlineAt: params.deadlineAt,
       }),
@@ -166,7 +162,6 @@ async function reviewAgent(p: {
   period: { start: Date; end: Date; weekKey: string };
   model: LanguageModel | null;
   modelError: string;
-  house: boolean;
   hasReview: boolean;
   deadlineAt: number;
 }): Promise<AgentOutcome> {
@@ -235,7 +230,7 @@ async function reviewAgent(p: {
       .map(describeEdit),
   });
   const written = p.model
-    ? await writeReview(p.model, p.house, prompt, p.deadlineAt)
+    ? await writeReview(p.model, prompt, p.deadlineAt)
     : {
         parsed: { ok: false as const, error: p.modelError },
         inputTokens: 0,
@@ -310,7 +305,6 @@ async function reviewAgent(p: {
 
 async function writeReview(
   model: LanguageModel,
-  house: boolean,
   prompt: string,
   deadlineAt: number,
 ): Promise<{ parsed: ParsedReview; inputTokens: number; outputTokens: number }> {
@@ -336,8 +330,6 @@ async function writeReview(
         ],
         maxOutputTokens: REVIEW_MAX_OUTPUT,
         maxRetries: 1,
-        // Newer Claude models refuse a temperature; house models take one.
-        ...(house ? { temperature: 0.3 } : {}),
         abortSignal: AbortSignal.timeout(REVIEW_TIMEOUT_MS),
       });
       inputTokens += response.usage.inputTokens ?? 0;

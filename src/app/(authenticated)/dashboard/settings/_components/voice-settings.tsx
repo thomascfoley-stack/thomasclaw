@@ -180,7 +180,7 @@ export function VoiceSettings() {
               </Button>
               <AlertDialog
                 title="Remove your voice key?"
-                description="Spoken read-aloud falls back to the shared voice (if available) until you add a key again."
+                description="Replies stop being read aloud until you add a key again."
                 confirmLabel="Remove key"
                 onConfirm={async () => {
                   await clearKey.mutateAsync();
@@ -254,8 +254,7 @@ export function VoiceSettings() {
         {!error && !isLoading && !hasKey && !editing && (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-muted-foreground text-sm">
-              Read-aloud uses the shared voice. A Smallest.ai key of your own is
-              optional.
+              Reading replies aloud needs your own Smallest.ai key.
             </p>
             <Button
               variant="outline"
@@ -263,7 +262,7 @@ export function VoiceSettings() {
               className="h-11 shrink-0 sm:h-9"
               onClick={() => setEditing(true)}
             >
-              Use my own key
+              Add key
             </Button>
           </div>
         )}

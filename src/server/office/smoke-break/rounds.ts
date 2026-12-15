@@ -1,19 +1,16 @@
 import "server-only";
 import { generateText } from "ai";
-import {
-  isHouseModel,
-  resolveAgentModel,
-} from "~/server/api/routers/trustclaw/agent/resolve-model";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { personaSystemPrompt, roundInstruction } from "./prompts";
 import type { SmokeBreakLine, SmokeBreakParticipant } from "./schema";
 
 // The three rounds (pitch, argue, pick) of a smoke break, shared by the
 // owner's night and a space's. Everyone in a round speaks at once with one
 // generateText call per turn; a turn that fails or comes back empty
-// silences that participant for the night and the reason is kept. The
-// house DeepSeek models think before they answer and the thinking counts
-// against the output budget, so the budget is far above the few sentences
-// a turn needs; the prompt asks them to keep it short.
+// silences that participant for the night and the reason is kept. Some
+// models think before they answer and the thinking counts against the output
+// budget, so the budget is far above the few sentences a turn needs; the
+// prompt asks them to keep it short.
 
 const TURN_TIMEOUT_MS = 40_000;
 const TURN_MAX_TOKENS = 1_200;
@@ -98,8 +95,6 @@ export async function runRounds(params: {
               ],
               maxOutputTokens: TURN_MAX_TOKENS,
               maxRetries: 1,
-              // Newer Claude models refuse a temperature; house models take one.
-              ...(isHouseModel(p.voice) ? { temperature: 0.9 } : {}),
               abortSignal: AbortSignal.timeout(TURN_TIMEOUT_MS),
             });
             const used = usageOf(response.usage);

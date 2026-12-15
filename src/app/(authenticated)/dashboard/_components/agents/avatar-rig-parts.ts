@@ -36,7 +36,8 @@ export function listParts(rig: AvatarRig): { part: RigPart; label: string }[] {
     { part: { kind: "head" }, label: "Head" },
     ...rig.eyes.map((_, index) => ({
       part: { kind: "eye" as const, index },
-      label: rig.eyes.length > 1 ? `Eye ${index + 1}` : "Eye",
+      label:
+        rig.eyes.length < 2 ? "Eye" : index === 0 ? "Left eye" : "Right eye",
     })),
     ...(rig.mouth
       ? [{ part: { kind: "mouth" as const }, label: "Mouth" }]

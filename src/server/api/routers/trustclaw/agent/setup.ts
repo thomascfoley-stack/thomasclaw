@@ -8,11 +8,14 @@ import type {
 } from "ai";
 import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
-import { getComposioForInstance } from "~/server/clients/composio";
+import {
+  getComposioForInstance,
+  hasComposioKey,
+} from "~/server/clients/composio";
 import { loadMcpTools } from "~/server/clients/mcp";
 import {
   resolveAgentModel,
-  isHouseModel,
+  usesChatCompletions,
   acceptsToolResultImages,
 } from "./resolve-model";
 import { buildSystemPrompt } from "./system-prompt";
@@ -213,6 +216,7 @@ export async function prepareAgentRun(
       identityPrompt: true,
       userPrompt: true,
       anthropicModel: true,
+      composioApiKey: true,
     },
   });
 
@@ -525,14 +529,10 @@ export async function prepareAgentRun(
       skills,
       hasCompactionSummary: !!conversation.lastCompactionSummary,
       userTimezone,
-      // The unhinged house persona is the DEFAULT skin for house models, not a
-      // hard mode: an explicitly selected personality wins on any model.
-      // Otherwise the personality toggle silently does nothing for everyone on
-      // free Kimi/DeepSeek (the mainstream path since key-less onboarding).
-      uncensored: isHouseModel(instance.anthropicModel) && !personaApplies,
       incognito,
       memoryOptOut: memoryOptedOut,
       hydra: isHydraConfigured(),
+      connectedApps: hasComposioKey(instance.composioApiKey),
       radar: radarUser,
       sources: employee,
       spaces: spaces.map((s) => s.name),
@@ -573,13 +573,12 @@ export async function prepareAgentRun(
       : `[Your active personality was just turned off. Starting with this reply, drop that voice entirely and return to your default voice.]\n\n${userMessage}`;
   }
 
-  // Anthropic prompt-caching options are meaningless to OpenAI-compatible house
-  // models - only attach them for Anthropic-backed models.
-  const isHouse = isHouseModel(instance.anthropicModel);
+  // Anthropic prompt-caching options are meaningless to Chat Completions
+  // providers (Kimi, DeepSeek, OpenRouter and the like).
+  const chatCompletions = usesChatCompletions(instance.anthropicModel);
 
   // Build attachment parts. Images are native model parts everywhere; PDFs are
-  // native parts only on Anthropic-backed models (the OpenAI-compatible chat
-  // completions path the house models use rejects file parts); text-like files
+  // native parts except on Chat Completions providers, which reject file parts; text-like files
   // are inlined into the message text. The persisted message stores lightweight
   // markers only (no bytes), so DB and future context stay lean - attachments
   // inform the turn they're sent on.
@@ -617,7 +616,7 @@ export async function prepareAgentRun(
         image: new Uint8Array(bytes),
         mediaType: att.mediaType,
       });
-    } else if (att.mediaType === "application/pdf" && !isHouse) {
+    } else if (att.mediaType === "application/pdf" && !chatCompletions) {
       mediaParts.push({
         type: "file",
         data: new Uint8Array(bytes),
@@ -625,7 +624,7 @@ export async function prepareAgentRun(
         filename: att.name,
       });
     } else if (att.mediaType === "application/pdf") {
-      modelUserMessage += `\n\n[Attached PDF "${att.name}" - the free house models can't read PDFs natively; ask the user to share it as text/CSV or switch to a Claude model to read it directly.]`;
+      modelUserMessage += `\n\n[Attached PDF "${att.name}" - this model can't read PDFs; ask the user to share it as text/CSV or switch to a Claude model to read it directly.]`;
     } else if (isTextual(att)) {
       const text = bytes.toString("utf8").slice(0, 200_000);
       modelUserMessage += `\n\n--- Attached file: ${att.name} ---\n${text}`;
@@ -679,7 +678,7 @@ export async function prepareAgentRun(
 
   // Add cache breakpoint to last history message (before new user message)
   // so the conversation prefix is cached across turns
-  if (!isHouse && prunedMessages.length >= 2) {
+  if (!chatCompletions && prunedMessages.length >= 2) {
     const lastHistoryIndex = prunedMessages.length - 2;
     const msg = prunedMessages[lastHistoryIndex]!;
     prunedMessages[lastHistoryIndex] = {
@@ -735,7 +734,9 @@ export async function prepareAgentRun(
   // isolated and never block the run; clients stay open for the run and are
   // closed in onFinish.
   const [composioTools, mcp] = await Promise.all([
-    (async () => {
+    (async (): Promise<ToolSet> => {
+      // No key for connected apps: the run goes ahead without those tools.
+      if (!hasComposioKey(instance.composioApiKey)) return {};
       const { client: composio, composioUserId } =
         await getComposioForInstance(instanceId);
       const session = await composio.create(composioUserId, {
@@ -813,8 +814,7 @@ export async function prepareAgentRun(
     }),
   );
 
-  // Resolve the model first (house models ride owner keys; Claude/custom
-  // models ride the user's own key). Fails closed with a PRECONDITION_FAILED
+  // Resolve the model first, on the user's own key. Fails closed with a PRECONDITION_FAILED
   // before we create the assistant row if the needed key is missing.
   const model = await resolveAgentModel(instanceId, instance.anthropicModel);
 
@@ -842,7 +842,7 @@ export async function prepareAgentRun(
     instructions: {
       role: "system",
       content: systemPrompt,
-      ...(isHouse
+      ...(chatCompletions
         ? {}
         : {
             providerOptions: {

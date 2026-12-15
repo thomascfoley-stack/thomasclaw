@@ -56,7 +56,7 @@ export function parseAgentError(error: unknown): string {
 
   const raw = error instanceof Error ? error.message : String(error);
 
-  // OpenAI-compatible providers (house models + BYO custom models) put the real
+  // OpenAI-compatible providers (every model but Claude) put the real
   // error on the AI SDK error's .responseBody, not the message.
   const body = apiCallErrorSchema.safeParse(error).data?.responseBody ?? null;
   const haystack = body ? `${raw} ${body}` : raw;
@@ -67,10 +67,9 @@ export function parseAgentError(error: unknown): string {
       haystack,
     )
   ) {
-    // A response body means an OpenAI-compatible provider - i.e. a house model
-    // on the owner's key, or the user's own BYO model.
+    // A response body means an OpenAI-compatible provider, not Anthropic.
     if (body) {
-      return "This model's provider account is out of balance/credits. For a house model the owner needs to top it up; for your own model, recharge that provider - then try again.";
+      return "Your account with this model's provider is out of credit. Add credit there, then try again.";
     }
     return "Your Anthropic account is out of API credits. Add billing/credits at console.anthropic.com (this is separate from a Claude.ai subscription), then try again.";
   }

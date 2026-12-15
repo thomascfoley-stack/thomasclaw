@@ -22,8 +22,8 @@ describe("avatar rig parts", () => {
   it("lists every part of a rig, head first", () => {
     expect(listParts(DEFAULT_RIG).map((item) => item.label)).toEqual([
       "Head",
-      "Eye 1",
-      "Eye 2",
+      "Left eye",
+      "Right eye",
       "Mouth",
       "Nose",
       "Hair",

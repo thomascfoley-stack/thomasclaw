@@ -8,6 +8,7 @@ import {
   AGENT_COLOR_KEYS,
   AGENT_FACES,
   AGENT_OUTFITS,
+  AGENT_PORTRAITS,
   AGENT_SHAPES,
   DEFAULT_AGENT_LOOK,
   formatAgentLook,
@@ -22,6 +23,17 @@ const SWATCH =
   "flex size-11 items-center justify-center rounded-xl border transition-colors md:size-10";
 const picked = (on: boolean) =>
   on ? "border-primary bg-primary/10" : "hover:bg-accent border-transparent";
+
+const CAST = [
+  ...AGENT_PORTRAITS.map(({ key, label }) => ({
+    value: formatAgentLook({ kind: "portrait", key }),
+    label,
+  })),
+  ...AGENT_FACES.map(({ key, label }) => ({
+    value: formatAgentLook({ kind: "face", key }),
+    label,
+  })),
+];
 
 interface AgentLookPickerProps {
   color: AgentColor;
@@ -41,9 +53,10 @@ export function AgentLookPicker({
   onLook,
 }: AgentLookPickerProps) {
   const parsed = parseAgentLook(look);
-  // "Yours" can be open before any of the user's avatars is picked, which
+  // "My photo" can be open before any of the user's avatars is picked, which
   // no look can say; every other tab follows the look.
   const [yours, setYours] = useState(false);
+  const tab = parsed.kind === "portrait" ? "face" : parsed.kind;
   const outfit = parsed.kind === "owl" ? parsed.outfit : [];
 
   const colors = (lookFor: string) => (
@@ -65,10 +78,10 @@ export function AgentLookPicker({
 
   return (
     <Tabs
-      value={yours ? "custom" : parsed.kind}
+      value={yours ? "custom" : tab}
       onValueChange={(kind) => {
         setYours(kind === "custom");
-        if (kind === parsed.kind) return;
+        if (kind === tab) return;
         if (kind === "face") onLook(DEFAULT_AGENT_LOOK);
         if (kind === "owl") onLook("");
         if (kind === "blob") onLook(formatAgentLook({ kind, shape: "blob" }));
@@ -80,39 +93,31 @@ export function AgentLookPicker({
     >
       <TabsList className="w-full">
         <TabsTrigger value="face">Cast</TabsTrigger>
-        <TabsTrigger value="custom">Yours</TabsTrigger>
+        <TabsTrigger value="custom">My photo</TabsTrigger>
         <TabsTrigger value="owl">Owl</TabsTrigger>
-        <TabsTrigger value="blob">Character</TabsTrigger>
+        <TabsTrigger value="blob">Shape</TabsTrigger>
         <TabsTrigger value="icon">Icon</TabsTrigger>
       </TabsList>
 
       <TabsContent value="face">
         <div className="border-border grid max-h-60 grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-1 overflow-y-auto rounded-xl border p-1.5">
-          {AGENT_FACES.map((face) => {
-            const value = formatAgentLook({ kind: "face", key: face.key });
-            return (
-              <button
-                key={face.key}
-                type="button"
-                aria-label={face.label}
-                title={face.label}
-                aria-pressed={look === value}
-                onClick={() => onLook(value)}
-                className={cn(
-                  SWATCH,
-                  "size-13 md:size-13",
-                  picked(look === value),
-                )}
-              >
-                <AgentAvatar
-                  color={color}
-                  look={value}
-                  size={36}
-                  seed={face.key}
-                />
-              </button>
-            );
-          })}
+          {CAST.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={label}
+              title={label}
+              aria-pressed={look === value}
+              onClick={() => onLook(value)}
+              className={cn(
+                SWATCH,
+                "size-13 md:size-13",
+                picked(look === value),
+              )}
+            >
+              <AgentAvatar color={color} look={value} size={36} seed={value} />
+            </button>
+          ))}
         </div>
       </TabsContent>
 

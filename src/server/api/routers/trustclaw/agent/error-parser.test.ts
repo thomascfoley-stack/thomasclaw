@@ -35,13 +35,13 @@ describe("parseAgentError", () => {
       );
     });
 
-    it("maps a provider response body to the house/BYO model message", () => {
+    it("points at the model's own provider when the error came from one", () => {
       const error = apiCallError(
         "API call failed",
         '{"error":{"message":"Insufficient Balance"}}',
       );
       expect(parseAgentError(error)).toContain(
-        "provider account is out of balance/credits",
+        "account with this model's provider is out of credit",
       );
     });
   });

@@ -3,7 +3,7 @@
 import { trpc } from "~/clients/trpc";
 
 export interface SetupNotice {
-  id: "anthropic-key" | "composio-key";
+  id: "ai-key" | "composio-key";
   tone: "error" | "warning";
   title: string;
   detail: string;
@@ -31,22 +31,26 @@ export function useSetupNotices(): SetupNotice[] {
 
   const notices: SetupNotice[] = [];
 
-  // A company member's Claude runs on the company key without one of theirs,
-  // and house or company models never need an Anthropic key. Wait for the
-  // instance so keyless house users (the default) never see this flash.
+  // Custom models carry their own key and company models need none. Claude
+  // needs the user's (or the company's), and an agent still set to one of the
+  // free models that are gone needs any. Wait for the instance so nobody sees
+  // this flash.
   const model = instanceData?.instance?.anthropicModel;
-  const modelNeedsKey =
-    !!instanceData &&
-    !model?.startsWith("house/") &&
-    !model?.startsWith("company/");
-  if (anthropic && !anthropic.hasKey && !anthropic.companyKey && modelNeedsKey) {
+  const missingKey =
+    !!model &&
+    (model.startsWith("house/") ||
+      (!model.includes("/") &&
+        !!anthropic &&
+        !anthropic.hasKey &&
+        !anthropic.companyKey));
+  if (missingKey) {
     notices.push({
-      id: "anthropic-key",
+      id: "ai-key",
       tone: "error",
-      title: "No Anthropic API key",
+      title: "Add your AI key",
       detail:
-        "Chat is disabled until you add your own (your Claude usage bills to your account).",
-      href: "/dashboard/settings",
+        "Chat is off until you do. Usage bills to your own account, and you can use Claude, ChatGPT, Gemini, Kimi or DeepSeek.",
+      href: "/dashboard/settings?tab=models#ai-key",
       action: "Add key",
     });
   }

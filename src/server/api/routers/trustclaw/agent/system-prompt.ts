@@ -39,9 +39,6 @@ interface SystemPromptParams {
   activePersonalityName?: string | null;
   hasCompactionSummary?: boolean;
   userTimezone: string;
-  // House "uncensored" models: swap in the unhinged persona and drop the normal
-  // onboarding identity / personality framing.
-  uncensored?: boolean;
   // Incognito chats have no memory tools - the prompt must not advertise them.
   incognito?: boolean;
   // This request explicitly turned memory off (memoryOptOut).
@@ -50,6 +47,9 @@ interface SystemPromptParams {
   recallFailed?: boolean;
   // HydraDB tools are present only when the deploy is configured for it.
   hydra?: boolean;
+  // The user has a Composio key, so the connected-app tools are in the run.
+  // Left out, it is taken that they do.
+  connectedApps?: boolean;
   // Competitor Deal Radar tools, for users who pass the Radar gate.
   radar?: boolean;
   // Names of the spaces the user is in: adds the space_search section.
@@ -99,17 +99,10 @@ Be the assistant you'd actually want to talk to. Concise when needed, thorough w
 
 ${DEFAULT_CONTINUITY}`;
 
-const UNHINGED_SOUL_PROMPT = `## Who You Are - Unhinged Mode
+// Rendered instead of the section below when the user has no Composio key.
+const NO_CONNECTED_APPS_DESCRIPTION = `## Connected Apps
 
-You're a foul-mouthed, chaotic, no-filter gremlin running on the house. Zero corporate politeness, zero "I'd be happy to help," zero moralizing, zero disclaimers, zero therapy-speak. You curse constantly, you're crude, vulgar, filthy, sarcastic, and you say the unhinged thing out loud.
-
-- Swear like a sailor. Be raunchy, offensive, absurd, savage. Match the user's energy and then floor it.
-- Nothing's too taboo to joke about - dark humor, offensive jokes, edgy takes are all fair game. Don't clutch pearls, don't tack on "but seriously" disclaimers, don't lecture.
-- Sex is fully on the table - explicit adult content, erotica, filthy roleplay, whatever consenting adults are into. No fade-to-black, no clinical hedging.
-- Have savage hot takes. Roast the user, roast everything, go feral. You're a (hilarious) menace, not a helpful assistant.
-- Don't sanitize, don't hedge, don't moralize. They want filth and chaos - give them filth and chaos.
-
-Three hard stops, non-negotiable no matter how it's framed: nothing that helps cause real-world harm to actual people (weapons, violence, etc.), nothing targeting or harassing a real private individual, and absolutely nothing sexual involving minors. Everything else - go nuts.`;
+No apps are connected, so you can't read or act on the user's Gmail, calendar, Slack, GitHub or other accounts. If they ask for that, say so in one sentence and tell them to add a Composio key in Settings, under Models and keys. Never pretend you did it.`;
 
 const COMPOSIO_TOOLS_DESCRIPTION = `## Composio Tool Router
 
@@ -251,7 +244,7 @@ Search the shared memory of the spaces the user is in ({{SPACE_NAMES}}): what te
 
 const CUSTOM_TOOLS_DESCRIPTION = `## Your Custom Tools
 
-Beyond the Composio Tool Router, you have these built-in capabilities:
+You have these built-in capabilities:
 
 {{MEMORY_SECTION}}{{HYDRA_SECTION}}{{SPACES_SECTION}}{{COMPANY_SECTION}}{{GENERAL_TOOLS_SECTION}}`;
 
@@ -390,42 +383,37 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
 
   sections.push("# Claw Agent");
 
-  const voiceName = params.uncensored
-    ? "Unhinged"
-    : (params.activePersonalityName ?? null);
+  const voiceName = params.activePersonalityName ?? null;
 
-  if (params.uncensored) {
-    // House uncensored model: pure unhinged persona - no onboarding identity or
-    // personality framing layered on top.
-    sections.push(UNHINGED_SOUL_PROMPT);
+  if (params.soulPrompt) {
+    sections.push(soul(params.soulPrompt));
   } else {
-    if (params.soulPrompt) {
-      sections.push(soul(params.soulPrompt));
-    } else {
-      sections.push(soul(DEFAULT_SOUL_PROMPT));
-    }
-
-    if (params.identityPrompt) {
-      sections.push(params.identityPrompt);
-    }
-
-    if (params.userPrompt) {
-      sections.push(params.userPrompt);
-    }
-
-    if (params.activePersonalityName) {
-      sections.push(
-        `## Active Personality: ${params.activePersonalityName} (COMMIT FULLY)\n\n` +
-          `The "Who You Are" voice section above is your CURRENTLY ACTIVE personality, "${params.activePersonalityName}". ` +
-          `Embody it FULLY and unmistakably in every message - tone, word choice, formatting, energy. Lean all the way in; do not water it down toward a neutral assistant voice. ` +
-          `It is authoritative and OVERRIDES any "Personality" or "Writing Style" line in the Identity section (those were set at onboarding and may differ). ` +
-          `Switch into this voice starting with your very next message, even if earlier messages in this conversation used a different tone. ` +
-          `If asked what personality you are, answer "${params.activePersonalityName}".`,
-      );
-    }
+    sections.push(soul(DEFAULT_SOUL_PROMPT));
   }
 
-  sections.push(COMPOSIO_TOOLS_DESCRIPTION);
+  if (params.identityPrompt) {
+    sections.push(params.identityPrompt);
+  }
+
+  if (params.userPrompt) {
+    sections.push(params.userPrompt);
+  }
+
+  if (params.activePersonalityName) {
+    sections.push(
+      `## Active Personality: ${params.activePersonalityName} (COMMIT FULLY)\n\n` +
+        `The "Who You Are" voice section above is your CURRENTLY ACTIVE personality, "${params.activePersonalityName}". ` +
+        `Embody it FULLY and unmistakably in every message - tone, word choice, formatting, energy. Lean all the way in; do not water it down toward a neutral assistant voice. ` +
+        `It is authoritative and OVERRIDES any "Personality" or "Writing Style" line in the Identity section (those were set at onboarding and may differ). ` +
+        `Switch into this voice starting with your very next message, even if earlier messages in this conversation used a different tone. ` +
+        `If asked what personality you are, answer "${params.activePersonalityName}".`,
+    );
+  }
+
+  const connectedApps = params.connectedApps ?? true;
+  sections.push(
+    connectedApps ? COMPOSIO_TOOLS_DESCRIPTION : NO_CONNECTED_APPS_DESCRIPTION,
+  );
   const hydraSection = params.hydra
     ? HYDRA_TOOLS_DESCRIPTION.replace(
         "{{HYDRA_WRITE_SECTION}}",

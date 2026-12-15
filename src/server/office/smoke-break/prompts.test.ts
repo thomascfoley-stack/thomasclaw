@@ -13,7 +13,7 @@ const gus: SmokeBreakParticipant = {
   name: "Gus",
   team: "GTM",
   role: "GM",
-  voice: "house/kimi-k3",
+  voice: "openai/gpt-5.5",
   self: false,
 };
 
@@ -52,7 +52,7 @@ describe("personaSystemPrompt", () => {
         name: "Lena",
         team: "Agents",
         role: "Executive Assistant",
-        voice: "house/kimi-k3",
+        voice: "openai/gpt-5.5",
         self: false,
       },
       instructions: "Watch my inbox and my calendar.",
@@ -64,7 +64,7 @@ describe("personaSystemPrompt", () => {
     );
   });
 
-  it("leaves the instructions out for a house model and a bot without any", () => {
+  it("leaves the instructions out for Claude and a bot without any", () => {
     expect(personaSystemPrompt({ ...base, participant: gus })).not.toContain(
       "standing instructions",
     );
@@ -72,7 +72,7 @@ describe("personaSystemPrompt", () => {
 });
 
 describe("judgePrompt", () => {
-  it("mentions the house models only when they were there", () => {
+  it("mentions Claude only when it was there", () => {
     const withAgentsOnly = judgePrompt({
       ownerName: "Thomas",
       transcript: [],
@@ -87,7 +87,7 @@ describe("judgePrompt", () => {
         { ...gus, id: "model:kimi", name: "Kimi", self: true },
       ],
     });
-    expect(withModels).toContain("AI agents and the house models argued");
+    expect(withModels).toContain("AI agents and Claude argued");
   });
 });
 

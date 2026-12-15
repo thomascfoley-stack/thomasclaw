@@ -10,8 +10,10 @@ import {
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
 import { ErrorBoundary } from "~/components/core/error-boundary";
-import { Button } from "~/components/ui/button";
-import { onboardingModelSchema } from "~/server/api/routers/trustclaw/createInstance.schema";
+import {
+  DEFAULT_MODEL,
+  onboardingModelSchema,
+} from "~/server/api/routers/trustclaw/createInstance.schema";
 import {
   STEP_ORDER,
   WRITING_STYLES,
@@ -28,7 +30,7 @@ import { WritingStyleStep } from "./writing-style-step";
 import { PersonalityStep } from "./personality-step";
 import { EmojiStep } from "./emoji-step";
 import { LoreStep } from "./lore-step";
-import { ModelStep } from "./model-step";
+import { ModelStep, type BrainProvider } from "./model-step";
 import { IntegrationsStep } from "./integrations-step";
 import { TelegramStep } from "./telegram-step";
 import { ProgressDots } from "./progress-dots";
@@ -50,8 +52,9 @@ interface OnboardingWizardState {
   emoji: string | null;
   lore: string;
   anthropicModel: z.infer<typeof onboardingModelSchema>;
+  provider: BrainProvider;
   // In-memory only - never persisted to onboardingState (it's a secret).
-  anthropicApiKey: string;
+  apiKey: string;
 }
 
 function getAnimationState(step: Step): AnimationState {
@@ -124,8 +127,12 @@ export function Onboarding({
         null,
       emoji: savedState?.emoji ?? null,
       lore: savedState?.lore ?? "",
-      anthropicModel: parsedModel.success ? parsedModel.data : "house/kimi-k3",
-      anthropicApiKey: "",
+      anthropicModel: parsedModel.success ? parsedModel.data : DEFAULT_MODEL,
+      provider:
+        parsedModel.success && parsedModel.data.startsWith("company/")
+          ? "company"
+          : "anthropic",
+      apiKey: "",
     };
   });
 
@@ -149,6 +156,15 @@ export function Onboarding({
   // the wizard would then falsely show "already saved" and let the user
   // finish keyless on a Claude model).
   const { data: keyStatus } = trpc.trustclaw.getAnthropicKeyStatus.useQuery();
+  const { data: customData } = trpc.trustclaw.getCustomModels.useQuery();
+  // The model already connected for the chosen provider, when re-running setup.
+  const connected = customData?.models.find(
+    (m) => m.provider === wizardState.provider && m.hasKey,
+  );
+  const keyAlreadySet =
+    wizardState.provider === "anthropic"
+      ? (keyStatus?.hasKey ?? false)
+      : !!connected;
 
   const createInstance = trpc.trustclaw.createInstance.useMutation({
     onSuccess: () => {
@@ -164,7 +180,16 @@ export function Onboarding({
     },
   });
 
-  const updateModel = trpc.trustclaw.updateSettings.useMutation();
+  const connectProvider = trpc.trustclaw.connectProvider.useMutation({
+    onSuccess: () => {
+      void utils.trustclaw.getCustomModels.invalidate();
+      void utils.trustclaw.getInstance.invalidate();
+    },
+  });
+
+  const updateModel = trpc.trustclaw.updateSettings.useMutation({
+    onSuccess: () => void utils.trustclaw.getInstance.invalidate(),
+  });
 
   // Persists are fire-and-forget (void persistState) - without onError a
   // failed save would silently lose the user's progress.
@@ -203,9 +228,8 @@ export function Onboarding({
   };
 
   const handleModelNext = async () => {
-    const key = wizardState.anthropicApiKey.trim();
-    // Claude presets are bare ids; house and company models are prefixed.
-    const isClaude = !wizardState.anthropicModel.includes("/");
+    const { provider } = wizardState;
+    const apiKey = wizardState.apiKey.trim();
     try {
       if (!instanceCreated) {
         // The instance bakes identity/soul prompts from onboardingState, so
@@ -216,39 +240,43 @@ export function Onboarding({
           anthropicModel: wizardState.anthropicModel,
         });
         setInstanceCreated(true);
-      } else {
-        // Returning to this step after the instance exists: keep the
-        // instance's model in sync with the wizard selection instead of
-        // silently ignoring the change.
+      }
+      // Keys are checked with the provider before they are saved. Returning to
+      // this step with one already saved keeps it and only syncs the model.
+      if (provider === "anthropic" || provider === "company") {
+        if (provider === "anthropic" && apiKey) {
+          await setAnthropicKey.mutateAsync({ apiKey });
+        }
         await updateModel.mutateAsync({
           anthropicModel: wizardState.anthropicModel,
         });
+      } else if (apiKey) {
+        await connectProvider.mutateAsync({ provider, apiKey });
+      } else if (connected) {
+        await updateModel.mutateAsync({ anthropicModel: connected.modelId });
       }
-      // Validate + save the user's Anthropic key. Only for Claude (house and
-      // company models are owner-funded), and skippable if one is already on
-      // the instance or Claude runs on the company key.
-      if (isClaude && key) {
-        await setAnthropicKey.mutateAsync({ apiKey: key });
-      }
+      setWizardState((prev) => ({ ...prev, apiKey: "" }));
       goToStep("integrations");
     } catch (error) {
       showTrpcErrorToast(error);
     }
   };
 
-  // "Skip - start free": no Anthropic key, land on the default house model so
-  // chat works immediately. If the instance already exists (a previous pass
-  // through this step), skipping just moves on without touching its model.
+  // "Add it later": the agent exists but can't answer until a key is added
+  // (useSetupNotices says so). If the instance already exists, skipping moves
+  // on without touching its model.
   const handleModelSkip = async () => {
     try {
       if (!instanceCreated) {
         const nextState: OnboardingWizardState = {
           ...wizardState,
-          anthropicModel: "house/kimi-k3",
+          anthropicModel: DEFAULT_MODEL,
+          provider: "anthropic",
+          apiKey: "",
         };
         // Commit the wizard state before the instance bakes prompts from it.
         await persistState("model", nextState);
-        await createInstance.mutateAsync({ anthropicModel: "house/kimi-k3" });
+        await createInstance.mutateAsync({ anthropicModel: DEFAULT_MODEL });
         setInstanceCreated(true);
         setWizardState(nextState);
         setStep("integrations");
@@ -288,7 +316,8 @@ export function Onboarding({
     ? (PERSONALITY_OUTFIT_MAP[wizardState.personality] ?? null)
     : null;
 
-  if (createInstance.isPending || setAnthropicKey.isPending) {
+  const checkingKey = setAnthropicKey.isPending || connectProvider.isPending;
+  if (createInstance.isPending || checkingKey) {
     return (
       <div className="flex h-full items-start justify-center p-4 pt-12 md:pt-20">
         <div className="w-full max-w-lg">
@@ -305,21 +334,9 @@ export function Onboarding({
                 Setting things up...
               </h2>
               <p className="text-muted-foreground mt-1 text-sm">
-                {setAnthropicKey.isPending
-                  ? "Validating your Anthropic key"
-                  : "Setting up your instance"}
+                {checkingKey ? "Checking your key" : "Creating your agent"}
               </p>
             </motion.div>
-            {(createInstance.isError || setAnthropicKey.isError) && (
-              <motion.div variants={itemVariants}>
-                <Button
-                  variant="outline"
-                  onClick={() => void handleModelNext()}
-                >
-                  Retry
-                </Button>
-              </motion.div>
-            )}
           </motion.div>
         </div>
       </div>
@@ -414,19 +431,37 @@ export function Onboarding({
           {step === "model" && (
             <ModelStep
               key="model"
-              value={wizardState.anthropicModel}
-              onChange={(anthropicModel) =>
-                setWizardState((prev) => ({ ...prev, anthropicModel }))
+              provider={wizardState.provider}
+              onProviderChange={(provider) =>
+                setWizardState((prev) => ({
+                  ...prev,
+                  provider,
+                  apiKey: "",
+                  anthropicModel:
+                    provider === "anthropic"
+                      ? DEFAULT_MODEL
+                      : prev.anthropicModel,
+                }))
               }
-              apiKey={wizardState.anthropicApiKey}
-              onApiKeyChange={(anthropicApiKey) =>
-                setWizardState((prev) => ({ ...prev, anthropicApiKey }))
+              model={wizardState.anthropicModel}
+              onModelChange={(value) => {
+                const model = onboardingModelSchema.safeParse(value);
+                if (!model.success) return;
+                setWizardState((prev) => ({
+                  ...prev,
+                  anthropicModel: model.data,
+                }));
+              }}
+              apiKey={wizardState.apiKey}
+              onApiKeyChange={(apiKey) =>
+                setWizardState((prev) => ({ ...prev, apiKey }))
               }
-              keyAlreadySet={keyStatus?.hasKey ?? false}
+              keyAlreadySet={keyAlreadySet}
               saving={
                 createInstance.isPending ||
+                updateModel.isPending ||
                 setAnthropicKey.isPending ||
-                updateModel.isPending
+                connectProvider.isPending
               }
               onNext={() => void handleModelNext()}
               onBack={goBack}

@@ -39,9 +39,11 @@ export default async function DashboardLayout({
         <ErrorBoundary>
           <DashboardNavbar canSeeRadar={canSeeRadar} canSeeSdr={canSeeSdr} />
         </ErrorBoundary>
+        {/* relative: hidden (absolutely placed) inputs scroll with the page
+            instead of making the whole document taller than the screen. */}
         <main
           id="main-content"
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+          className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"
         >
           {children}
         </main>

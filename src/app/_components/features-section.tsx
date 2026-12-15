@@ -123,7 +123,7 @@ const SIMPLE_FEATURES: SimpleFeature[] = [
     icon: KeyRound,
     title: "Your keys, encrypted",
     description:
-      "Bring your own Anthropic key or start on the free house models. Keys are encrypted with AES-256-GCM before they ever touch the database.",
+      "Bring a key for Claude, ChatGPT, Gemini, Kimi or DeepSeek. Keys are encrypted with AES-256-GCM before they ever touch the database.",
   },
   {
     icon: BrainCircuit,

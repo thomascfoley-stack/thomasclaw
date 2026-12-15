@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronDown, KeyRound } from "lucide-react";
 import { trpc, type RouterOutputs } from "~/clients/trpc";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
@@ -11,22 +12,26 @@ import {
   PopoverTrigger,
 } from "~/components/ui/popover";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
+import { DEFAULT_MODEL } from "~/server/api/routers/trustclaw/createInstance.schema";
 import { ModelPickerRowsSkeleton } from "./model-picker.skeleton";
 
 type ListedModel =
   RouterOutputs["trustclaw"]["getClaudeModels"]["models"][number];
 
-const DEFAULT_MODEL = "house/kimi-k3";
-
 // Short trigger label, e.g. "Opus 4.8" / "gpt-4o".
 function shortLabel(
   modelId: string,
   claudeModels: ListedModel[],
-  ownerFunded: ListedModel[],
+  companyModels: ListedModel[],
+  customModels: { modelId: string; label: string }[],
 ): string {
+  // One of the free models that are gone, so nothing is picked.
+  if (modelId.startsWith("house/")) return "Pick a model";
   const preset = claudeModels.find((m) => m.value === modelId);
   if (preset) return preset.label.replace(/^Claude /, "");
-  const listed = ownerFunded.find((m) => m.value === modelId);
+  const listed =
+    companyModels.find((m) => m.value === modelId) ??
+    customModels.find((m) => m.modelId === modelId);
   if (listed) return listed.label;
   return modelId.includes("/") ? (modelId.split("/")[1] ?? modelId) : modelId;
 }
@@ -50,12 +55,6 @@ export function ModelPicker() {
     error: claudeError,
     refetch: refetchClaude,
   } = trpc.trustclaw.getClaudeModels.useQuery();
-  const {
-    data: houseData,
-    isLoading: houseLoading,
-    error: houseError,
-    refetch: refetchHouse,
-  } = trpc.trustclaw.getHouseModels.useQuery();
   // Company models: empty for anyone who isn't a company member.
   const {
     data: companyData,
@@ -65,13 +64,11 @@ export function ModelPicker() {
   const current = instanceData?.instance?.anthropicModel ?? DEFAULT_MODEL;
   const customModels = customData?.models ?? [];
   const claudeModels = claudeData?.models ?? [];
-  const houseModels = houseData?.models ?? [];
   const companyModels = companyData?.models ?? [];
   const [open, setOpen] = useState(false);
   // A failed fetch would otherwise show the default model as selected and an
   // empty Custom section - indistinguishable from having none.
-  const loadError =
-    instanceError ?? customError ?? claudeError ?? houseError ?? companyError;
+  const loadError = instanceError ?? customError ?? claudeError ?? companyError;
 
   const updateSettings = trpc.trustclaw.updateSettings.useMutation({
     // Cold-starting the heavy tRPC function can 503 at the Vercel edge even
@@ -120,15 +117,12 @@ export function ModelPicker() {
           size="sm"
           className="text-muted-foreground hover:text-foreground h-7 gap-1 rounded-lg px-2 text-xs font-medium"
         >
-          {shortLabel(current, claudeModels, [
-            ...houseModels,
-            ...companyModels,
-          ])}
+          {shortLabel(current, claudeModels, companyModels, customModels)}
           <ChevronDown className="size-3 opacity-60" />
         </Button>
       </PopoverTrigger>
-      {/* The catalog outgrew the viewport (every live Claude model + house +
-          customs) - cap the height and scroll instead of clipping. */}
+      {/* The catalog outgrew the viewport (every live Claude model + customs) -
+          cap the height and scroll instead of clipping. */}
       <PopoverContent
         align="start"
         side="top"
@@ -144,7 +138,6 @@ export function ModelPicker() {
                 if (instanceError) void refetchInstance();
                 if (customError) void refetchCustom();
                 if (claudeError) void refetchClaude();
-                if (houseError) void refetchHouse();
                 if (companyError) void refetchCompany();
               }}
             >
@@ -157,33 +150,6 @@ export function ModelPicker() {
         </div>
         {claudeLoading && <ModelPickerRowsSkeleton />}
         {claudeModels.map((m) => (
-          <button
-            key={m.value}
-            type="button"
-            onClick={() => void selectModel(m.value)}
-            className={rowClass(current === m.value)}
-          >
-            <Check
-              className={cn(
-                "size-4 shrink-0",
-                current === m.value ? "text-primary opacity-100" : "opacity-0",
-              )}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">{m.label}</span>
-              <span className="text-muted-foreground block text-xs">
-                {m.description}
-              </span>
-            </span>
-            <span className="text-muted-foreground text-xs">{m.cost}</span>
-          </button>
-        ))}
-
-        <div className="text-muted-foreground mt-1 px-2 py-1.5 text-xs font-semibold">
-          On the house
-        </div>
-        {houseLoading && <ModelPickerRowsSkeleton />}
-        {houseModels.map((m) => (
           <button
             key={m.value}
             type="button"
@@ -268,6 +234,15 @@ export function ModelPicker() {
             ))}
           </>
         )}
+
+        <Link
+          href="/dashboard/settings?tab=models#ai-key"
+          onClick={() => setOpen(false)}
+          className={cn(rowClass(false), "mt-1 border-t")}
+        >
+          <KeyRound className="size-4 shrink-0" />
+          <span className="font-medium">Add an AI key</span>
+        </Link>
       </PopoverContent>
     </Popover>
   );

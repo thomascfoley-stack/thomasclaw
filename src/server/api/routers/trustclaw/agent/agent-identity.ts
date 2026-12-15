@@ -49,12 +49,23 @@ export const AGENT_FACES = [
   { key: "sunny", label: "Sunny the lion" },
 ] as const;
 export type AgentFace = (typeof AGENT_FACES)[number]["key"];
+// The painted characters: pictures the avatar engine brings to life
+// (agents/portraits.ts).
+export const AGENT_PORTRAITS = [
+  { key: "captain-pip", label: "Captain Pip" },
+  { key: "queen-lumi", label: "Queen Lumi" },
+  { key: "professor-bloop", label: "Professor Bloop" },
+  { key: "zippa", label: "Zippa" },
+  { key: "mossy", label: "Mossy" },
+  { key: "grumblor", label: "Grumblor" },
+] as const;
+export type AgentPortrait = (typeof AGENT_PORTRAITS)[number]["key"];
 // What a new agent looks like until someone picks.
 export const DEFAULT_AGENT_LOOK = "face:pip";
 
 // What an owl can wear. An agent's look is stored in one string
-// (Conversation.agentShape): "face:<key>" for one of the cast, a
-// comma-separated outfit for an owl, "blob:<shape>" for a simple character,
+// (Conversation.agentShape): "face:<key>" for one of the cast,
+// "portrait:<key>" for a painted character, a comma-separated outfit for an owl, "blob:<shape>" for a simple character,
 // or "icon:<key>" for one of the app's existing avatar icons.
 export const AGENT_OUTFITS = [
   { key: "tophat", label: "Top hat", group: "head" },
@@ -69,6 +80,7 @@ export const AGENT_OUTFITS = [
 export type AgentOutfit = (typeof AGENT_OUTFITS)[number]["key"];
 
 const FACE_PREFIX = "face:";
+const PORTRAIT_PREFIX = "portrait:";
 const ICON_PREFIX = "icon:";
 const BLOB_PREFIX = "blob:";
 const CUSTOM_PREFIX = "custom:";
@@ -78,6 +90,7 @@ const ICON_KEY = /^[a-z0-9-]{1,60}$/;
 
 export type AgentLook =
   | { kind: "face"; key: AgentFace }
+  | { kind: "portrait"; key: AgentPortrait }
   // A picture the user uploaded (a CustomAvatar row), by its id.
   | { kind: "custom"; id: string }
   | { kind: "owl"; outfit: AgentOutfit[] }
@@ -96,6 +109,11 @@ export function parseAgentLook(value: string | null | undefined): AgentLook {
     const key = raw.slice(FACE_PREFIX.length);
     const face = AGENT_FACES.find((item) => item.key === key);
     if (face) return { kind: "face", key: face.key };
+  }
+  if (raw.startsWith(PORTRAIT_PREFIX)) {
+    const key = raw.slice(PORTRAIT_PREFIX.length);
+    const portrait = AGENT_PORTRAITS.find((item) => item.key === key);
+    if (portrait) return { kind: "portrait", key: portrait.key };
   }
   if (raw.startsWith(CUSTOM_PREFIX)) {
     const id = raw.slice(CUSTOM_PREFIX.length);
@@ -121,6 +139,7 @@ export function parseAgentLook(value: string | null | undefined): AgentLook {
 
 export function formatAgentLook(look: AgentLook): string {
   if (look.kind === "face") return `${FACE_PREFIX}${look.key}`;
+  if (look.kind === "portrait") return `${PORTRAIT_PREFIX}${look.key}`;
   if (look.kind === "custom") return `${CUSTOM_PREFIX}${look.id}`;
   if (look.kind === "icon") return `${ICON_PREFIX}${look.key}`;
   if (look.kind === "blob") return `${BLOB_PREFIX}${look.shape}`;

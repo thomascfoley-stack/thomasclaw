@@ -315,7 +315,7 @@ describe("AUTH_DOMAIN_LOCK=true", () => {
     });
     await expect(
       accountBefore({ providerId: "google", userId: STAFF_UNVERIFIED.id }, ctx),
-    ).rejects.toThrow(/unverified password account/);
+    ).rejects.toThrow(/already has a password account/);
     await expect(
       accountBefore(
         { providerId: "google", userId: STAFF.id },

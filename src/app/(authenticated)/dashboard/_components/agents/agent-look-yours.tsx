@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { ImageUp } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "~/clients/trpc";
 import { Button } from "~/components/ui/button";
@@ -51,46 +51,47 @@ export function AgentLookYours({ look, onLook }: AgentLookYoursProps) {
 
   return (
     <div className="space-y-2">
-      <div className="border-border grid max-h-60 grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-1 overflow-y-auto rounded-xl border p-1.5">
-        <button
-          type="button"
-          aria-label="Upload a picture"
-          title="Upload a picture"
-          onClick={() => setEditing("new")}
-          className={cn(TILE, "hover:bg-accent border-dashed")}
-        >
-          <Plus className="text-muted-foreground size-5" />
-        </button>
-        {avatars.data?.map((avatar, index) => {
-          const value = formatAgentLook({ kind: "custom", id: avatar.id });
-          return (
-            <button
-              key={avatar.id}
-              type="button"
-              aria-label={avatar.name}
-              title={avatar.name}
-              aria-pressed={look === value}
-              onClick={() => {
-                onLook(value);
-                setConfirming(false);
-              }}
-              className={cn(
-                TILE,
-                look === value
-                  ? "border-primary bg-primary/10"
-                  : "hover:bg-accent border-transparent",
-              )}
-            >
-              <LiveAvatar
-                src={avatarSrc(avatar.id)}
-                rig={avatar.rig}
-                size={36}
-                offset={index * 1.3}
-              />
-            </button>
-          );
-        })}
-      </div>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => setEditing("new")}
+        className="w-full"
+      >
+        <ImageUp /> Upload a picture
+      </Button>
+      {!!avatars.data?.length && (
+        <div className="border-border grid max-h-60 grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-1 overflow-y-auto rounded-xl border p-1.5">
+          {avatars.data.map((avatar, index) => {
+            const value = formatAgentLook({ kind: "custom", id: avatar.id });
+            return (
+              <button
+                key={avatar.id}
+                type="button"
+                aria-label={avatar.name}
+                title={avatar.name}
+                aria-pressed={look === value}
+                onClick={() => {
+                  onLook(value);
+                  setConfirming(false);
+                }}
+                className={cn(
+                  TILE,
+                  look === value
+                    ? "border-primary bg-primary/10"
+                    : "hover:bg-accent border-transparent",
+                )}
+              >
+                <LiveAvatar
+                  src={avatarSrc(avatar.id)}
+                  rig={avatar.rig}
+                  size={36}
+                  offset={index * 1.3}
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {worn ? (
         <div className="flex min-h-8 items-center gap-1 text-sm">
@@ -139,8 +140,8 @@ export function AgentLookYours({ look, onLook }: AgentLookYoursProps) {
       ) : (
         <p className="text-muted-foreground text-sm">
           {avatars.data?.length
-            ? "Pick one, or upload another."
-            : "Upload a picture of anyone or anything with a face: yourself, your dog, a statue. It blinks, looks around and smiles."}
+            ? "Tap one to use it."
+            : "Anyone or anything with a face works: you, your dog, a statue. It will blink, look around and smile."}
         </p>
       )}
 

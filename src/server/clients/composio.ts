@@ -17,6 +17,14 @@ export function isSharedComposioAvailable(): boolean {
   return !!env.COMPOSIO_API_KEY;
 }
 
+/**
+ * Whether an instance can reach connected apps at all: its own key, or the
+ * shared one. Without either, chat still works, just without those tools.
+ */
+export function hasComposioKey(storedApiKey: string | null): boolean {
+  return !!storedApiKey || isSharedComposioAvailable();
+}
+
 // TENANT ISOLATION (do not weaken): every Composio session is created for a
 // per-user Composio user id, and connected accounts (Gmail/Calendar OAuth
 // grants) belong to that id - user A's session can never see or use user B's

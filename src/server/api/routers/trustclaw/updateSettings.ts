@@ -8,12 +8,10 @@ import { updateSettingsInput } from "./updateSettings.schema";
 import {
   assertCompanyModelSelectable,
   instanceClaudeKey,
-  isHouseModel,
 } from "./agent/resolve-model";
 import { isCompanyModel } from "./agent/company-models";
 
-// A model id must be a house model, a company model the caller may use, a
-// Claude model the caller's Anthropic key (or the company's) can use (live
+// A model id must be a company model the caller may use, a Claude model the caller's Anthropic key (or the company's) can use (live
 // catalog), or one of the caller's own custom models - don't let a client
 // point the agent at an arbitrary id.
 async function assertSelectableModel(
@@ -22,7 +20,6 @@ async function assertSelectableModel(
   modelId: string,
   notCustomMessage: string,
 ): Promise<void> {
-  if (isHouseModel(modelId)) return;
   if (isCompanyModel(modelId)) {
     assertCompanyModelSelectable(modelId, member);
     return;
