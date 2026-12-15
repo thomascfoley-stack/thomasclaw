@@ -10,11 +10,7 @@ import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-serv
 import { syncDueAssistantSources } from "~/server/knowledge/sources/sync-due";
 import { backfillDueTurns } from "~/server/api/routers/trustclaw/turn-backfill";
 import { purgeDeletedAgents } from "~/server/api/routers/trustclaw/purge-deleted-agents";
-import {
-  dispatchCronQueue,
-  sweepLookaheadMs,
-  type QueuedCronJob,
-} from "~/server/cron/dispatch";
+import { dispatchCronQueue, type QueuedCronJob } from "~/server/cron/dispatch";
 
 // Constant-time compare so the bearer check can't leak CRON_SECRET via timing.
 function safeEqual(a: string, b: string): boolean {
@@ -89,9 +85,6 @@ export async function GET(request: Request) {
   const now = parseNowOverride(request);
   const invocationId = crypto.randomUUID();
   const lockTimeout = new Date(now.getTime() - LOCK_TIMEOUT_MS);
-  // Jobs due before the next sweep, when this daily sweep is the only
-  // scheduler (see sweepLookaheadMs); otherwise jobs due now.
-  const dueBy = new Date(now.getTime() + sweepLookaheadMs());
 
   const claimedJobs = z.array(claimedJobRow).parse(
     await db.$queryRaw`
@@ -101,7 +94,7 @@ export async function GET(request: Request) {
         JOIN composio_claw_instance ci ON cj."instanceId" = ci.id
         WHERE cj.enabled = true
           AND (
-            (cj."nextRunAt" <= ${dueBy} AND cj."lockedAt" IS NULL)
+            (cj."nextRunAt" <= ${now} AND cj."lockedAt" IS NULL)
             OR (cj."lockedAt" IS NOT NULL AND cj."lockedAt" < ${lockTimeout})
           )
         FOR UPDATE OF cj SKIP LOCKED
@@ -239,12 +232,12 @@ export async function GET(request: Request) {
     }
   }
 
-  // Daily re-fetch of "keep in sync" knowledge links. After the response, so
+  // Re-fetch of "keep in sync" knowledge links that are due. After the response, so
   // slow or dead pages can never delay job dispatch; syncDueUrlSources records
   // per-source failures itself and never throws.
   after(() => syncDueUrlSources(now, startedAt + KNOWLEDGE_SYNC_START_BY_MS));
 
-  // Daily reconciliation of Assistant sources (opt-in connected-app
+  // Reconciliation of due Assistant sources (opt-in connected-app
   // monitoring). Each source is time-boxed and resumes from its checkpoint;
   // the sweep stops starting new ones at the same point as the link re-sync
   // and nothing may run past the function's own ceiling.

@@ -116,7 +116,7 @@ The design choices:
 
 Claw runs fine on the free Hobby plan, but Vercel applies two limits that affect the agent:
 
-- **Cron jobs can only run once per day**, and even then they fire anywhere within a 60-minute window of the scheduled hour. Any cron expression more frequent than daily (e.g. hourly, every-30-min) **fails at deploy time** on Hobby. The CLI auto-adjusts `vercel.json` to a daily schedule when it detects you're on Hobby.
+- **Cron jobs can only run once per day.** `vercel.json` checks for due tasks every 30 minutes, which needs [Vercel Pro](https://vercel.com/pricing): on Hobby the deploy **fails** until you set that schedule back to a daily one.
 - **Functions are capped at 300s (5 min)** - long-running agent turns may time out.
 
 To get **per-minute cron precision** and **up to 800s (~13 min) per function**, upgrade to [Vercel Pro](https://vercel.com/pricing) and re-run the CLI (or manually flip `vercel.json` back to `* * * * *` + bump `maxDuration`).

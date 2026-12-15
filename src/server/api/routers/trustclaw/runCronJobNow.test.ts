@@ -4,9 +4,6 @@ const mocks = vi.hoisted(() => ({
   env: {
     CRON_SECRET: "cron-secret",
     NEXT_PUBLIC_APP_URL: "https://thomasclaw.vercel.app",
-    VERCEL_PROJECT_PRODUCTION_URL: "thomasclaw-liard.vercel.app" as
-      | string
-      | undefined,
   },
   instanceFindUnique: vi.fn(),
   jobFindFirst: vi.fn(),
@@ -45,7 +42,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("fetch", mocks.fetch);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  mocks.env.VERCEL_PROJECT_PRODUCTION_URL = "thomasclaw-liard.vercel.app";
   mocks.instanceFindUnique.mockResolvedValue({ id: "inst_1" });
   mocks.jobFindFirst.mockResolvedValue({ id: "job_1" });
   mocks.jobUpdateMany.mockResolvedValue({ count: 1 });
@@ -53,29 +49,19 @@ beforeEach(() => {
 });
 
 describe("runCronJobNow", () => {
-  it("dispatches to this project's Vercel production domain", async () => {
+  it("dispatches to the app's own address", async () => {
     expect(await caller.runCronJobNow({ jobId: "job_1" })).toEqual({
       started: true,
     });
 
     const [url, init] = mocks.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
-      "https://thomasclaw-liard.vercel.app/api/cron/trustclaw/execute",
+      "https://thomasclaw.vercel.app/api/cron/trustclaw/execute",
     );
     expect(JSON.parse(init.body as string)).toMatchObject({
       jobId: "job_1",
       trigger: "manual",
     });
-  });
-
-  it("falls back to the app URL when self-hosted", async () => {
-    mocks.env.VERCEL_PROJECT_PRODUCTION_URL = undefined;
-
-    await caller.runCronJobNow({ jobId: "job_1" });
-
-    expect(mocks.fetch.mock.calls[0]![0]).toBe(
-      "https://thomasclaw.vercel.app/api/cron/trustclaw/execute",
-    );
   });
 
   it("releases the lock and errors when the dispatch is refused", async () => {

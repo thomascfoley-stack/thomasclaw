@@ -1,32 +1,16 @@
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
 import { selfUrl } from "~/server/clients/self-url";
-import { isQstashEnabled } from "~/server/clients/qstash";
-import { isWorkerQueueEnabled } from "~/server/clients/job-queue";
 import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
 
 // One claimed job waiting its turn. scheduledFor is the occurrence the sweep
-// claimed it for (see sweepLookaheadMs).
+// claimed it for.
 export interface QueuedCronJob {
   jobId: string;
   scheduledFor?: string;
 }
 
 const DISPATCH_TIMEOUT_MS = 15_000;
-
-// On Vercel without QStash or the worker, the only scheduler is the daily
-// cron in vercel.json. A job due later that day was skipped until the next
-// sweep, which ran it a day late (a weekday job landed on Saturday and missed
-// Monday). There, the sweep takes every job due before the next sweep.
-const DAILY_SWEEP_LOOKAHEAD_MS = 23 * 60 * 60 * 1000;
-
-export function sweepLookaheadMs(): number {
-  return env.VERCEL_PROJECT_PRODUCTION_URL &&
-    !isQstashEnabled() &&
-    !isWorkerQueueEnabled()
-    ? DAILY_SWEEP_LOOKAHEAD_MS
-    : 0;
-}
 
 // The next fire after a run. A run claimed ahead of its time must not land on
 // the occurrence it just covered.

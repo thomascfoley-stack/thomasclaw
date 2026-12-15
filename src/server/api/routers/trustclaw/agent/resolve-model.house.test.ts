@@ -36,6 +36,11 @@ const CATALOGS: Record<string, string[]> = {
     "kimi-k3",
     "kimi-k3-preview",
   ],
+  "https://openrouter.ai/api/v1/models": [
+    "moonshotai/kimi-k3",
+    "moonshotai/kimi-k3.1-pro",
+    "moonshotai/kimi-k4-preview",
+  ],
 };
 
 beforeEach(() => {
@@ -56,6 +61,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  mockEnv.env.MOONSHOT_API_KEY = "ms_test_key";
+  mockEnv.env.OPENROUTER_API_KEY = undefined;
 });
 
 describe("house model slots", () => {
@@ -83,6 +90,18 @@ describe("house model slots", () => {
     ).toBe("kimi-k2.6");
     expect(resolveHouseModel("house/deepseek")?.providerModelId).toBe(
       "deepseek-v4-flash",
+    );
+  });
+
+  it("serves the newest model left once a provider retires the slot's own", async () => {
+    // Through OpenRouter: the lists above are already cached per provider.
+    mockEnv.env.MOONSHOT_API_KEY = undefined;
+    mockEnv.env.OPENROUTER_API_KEY = "or_test_key";
+    expect(await currentHouseProviderModelId("house/kimi-k2.6")).toBe(
+      "moonshotai/kimi-k3.1-pro",
+    );
+    expect(await currentHouseProviderModelId("house/kimi-k3")).toBe(
+      "moonshotai/kimi-k3",
     );
   });
 });

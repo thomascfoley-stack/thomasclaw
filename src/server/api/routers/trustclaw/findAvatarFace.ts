@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { DEFAULT_RIG, fitRig } from "~/lib/live-avatar/rig";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { resolveAgentModel } from "./agent/resolve-model";
+import { isHouseModel, resolveAgentModel } from "./agent/resolve-model";
 import { decodeAvatarImage } from "./avatar-image";
 import { findAvatarFaceInput, foundFaceSchema } from "./findAvatarFace.schema";
 
@@ -12,6 +12,11 @@ const PROMPT = `This picture is about to become an animated avatar: its eyes wil
 Every number is a fraction of the picture: across from 0 at the left edge to 1 at the right, down from 0 at the top to 1 at the bottom. Be exact; an eye marked a little off will blink in the wrong place.
 
 If there are several faces, use the largest one.`;
+
+// Of the free models only Kimi's flagship reliably reads pictures and fills in
+// a schema, so it does the looking for anyone on a free model. It thinks as
+// hard as it can unless told otherwise, which can outlast the request.
+const HOUSE_VISION_MODEL = "house/kimi-k3";
 
 // Looks at a picture with the user's model and says where the face is, as
 // the rig the avatar engine animates. When the model can't look at pictures
@@ -35,13 +40,17 @@ export const findAvatarFace = protectedProcedure
     }
 
     try {
+      const house = isHouseModel(instance.anthropicModel);
       const model = await resolveAgentModel(
         instance.id,
-        instance.anthropicModel,
+        house ? HOUSE_VISION_MODEL : instance.anthropicModel,
       );
       const { object } = await generateObject({
         model,
         schema: foundFaceSchema,
+        ...(house && {
+          providerOptions: { openai: { reasoningEffort: "low" } },
+        }),
         messages: [
           {
             role: "user",

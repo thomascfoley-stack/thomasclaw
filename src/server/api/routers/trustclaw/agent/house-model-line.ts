@@ -20,6 +20,20 @@ export function newestInLine(
   return best;
 }
 
+// A provider drops a model it has retired from its list, and calls to it then
+// fail. The slot serves the family's newest listed model instead, so agents
+// saved on the old one keep answering. An empty list means it couldn't be
+// read, not that everything is gone.
+export function replaceRetired(
+  model: string,
+  family: RegExp,
+  available: readonly string[],
+): string {
+  if (available.length === 0 || available.includes(model)) return model;
+  const [first, ...rest] = available.filter((id) => family.test(id));
+  return first ? newestInLine(first, family, rest) : model;
+}
+
 function lineVersion(id: string, line: RegExp): number[] | null {
   const version = line.exec(id)?.[1];
   return version ? version.split(".").map(Number) : null;

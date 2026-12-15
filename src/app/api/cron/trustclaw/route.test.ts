@@ -6,9 +6,6 @@ const mocks = vi.hoisted(() => ({
     NODE_ENV: "production",
     CRON_SECRET: "cron-secret",
     NEXT_PUBLIC_APP_URL: "https://thomasclaw.vercel.app",
-    VERCEL_PROJECT_PRODUCTION_URL: "thomasclaw-liard.vercel.app" as
-      | string
-      | undefined,
   },
   queryRaw: vi.fn(),
   runUpdateMany: vi.fn(),
@@ -72,7 +69,6 @@ function sweepRequest(): Request {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("fetch", mocks.fetch);
-  mocks.env.VERCEL_PROJECT_PRODUCTION_URL = "thomasclaw-liard.vercel.app";
   // First the claim (one due job), then the disabled-job scan (none).
   mocks.queryRaw.mockResolvedValueOnce([claimedJob]).mockResolvedValueOnce([]);
   mocks.runUpdateMany.mockResolvedValue({ count: 0 });
@@ -82,28 +78,18 @@ beforeEach(() => {
 });
 
 describe("GET /api/cron/trustclaw dispatch", () => {
-  it("dispatches to this project's Vercel production domain", async () => {
+  it("dispatches to the app's own address", async () => {
     const res = await GET(sweepRequest());
 
     expect(res.status).toBe(200);
     const [url, init] = mocks.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
-      "https://thomasclaw-liard.vercel.app/api/cron/trustclaw/execute",
+      "https://thomasclaw.vercel.app/api/cron/trustclaw/execute",
     );
     expect(new Headers(init.headers).get("authorization")).toBe(
       "Bearer cron-secret",
     );
     expect(JSON.parse(init.body as string)).toMatchObject({ jobId: "job_1" });
-  });
-
-  it("falls back to the app URL when self-hosted", async () => {
-    mocks.env.VERCEL_PROJECT_PRODUCTION_URL = undefined;
-
-    await GET(sweepRequest());
-
-    expect(mocks.fetch.mock.calls[0]![0]).toBe(
-      "https://thomasclaw.vercel.app/api/cron/trustclaw/execute",
-    );
   });
 
   it("releases the claim when the dispatch is refused", async () => {

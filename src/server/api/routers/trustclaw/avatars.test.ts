@@ -17,7 +17,8 @@ vi.mock("~/server/auth", () => ({ auth: {} }));
 vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
 vi.mock("ai", () => ({ generateObject: mocks.generateObject }));
 vi.mock("./agent/resolve-model", () => ({
-  resolveAgentModel: () => Promise.resolve("model"),
+  isHouseModel: (id: string) => id.startsWith("house/"),
+  resolveAgentModel: (_: string, modelId: string) => Promise.resolve(modelId),
 }));
 vi.mock("~/server/clients/db", () => ({
   db: {
@@ -64,7 +65,10 @@ const PNG = `data:image/png;base64,${Buffer.from([
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.instanceFindUnique.mockResolvedValue({ id: "inst_1" });
+  mocks.instanceFindUnique.mockResolvedValue({
+    id: "inst_1",
+    anthropicModel: "claude-opus-5-5",
+  });
   mocks.avatarCount.mockResolvedValue(0);
   mocks.avatarCreate.mockResolvedValue({ id: ID });
   mocks.avatarUpdateMany.mockResolvedValue({ count: 1 });
@@ -194,6 +198,26 @@ describe("findAvatarFace", () => {
     const sent = JSON.stringify(mocks.generateObject.mock.calls[0]?.[0]);
     expect(sent).toContain('"type":"image"');
     expect(sent).toContain('"mediaType":"image/png"');
+  });
+
+  it("looks with the user's own model, or Kimi's flagship on a free one", async () => {
+    mocks.generateObject.mockResolvedValue({ object: face });
+    await caller.findAvatarFace({ image: PNG });
+    mocks.instanceFindUnique.mockResolvedValue({
+      id: "inst_1",
+      anthropicModel: "house/deepseek",
+    });
+    await caller.findAvatarFace({ image: PNG });
+    expect(mocks.generateObject.mock.calls[0]?.[0]).toMatchObject({
+      model: "claude-opus-5-5",
+    });
+    expect(mocks.generateObject.mock.calls[0]?.[0]).not.toHaveProperty(
+      "providerOptions",
+    );
+    expect(mocks.generateObject.mock.calls[1]?.[0]).toMatchObject({
+      model: "house/kimi-k3",
+      providerOptions: { openai: { reasoningEffort: "low" } },
+    });
   });
 
   it("hands back the starting rig when there is no face or the model fails", async () => {

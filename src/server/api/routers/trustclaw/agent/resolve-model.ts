@@ -14,7 +14,7 @@ import { listProviderModelIds } from "~/server/clients/provider-models";
 import { companyName, isCompanyMember } from "~/server/company/access";
 import type { RadarUserLike } from "~/server/radar/access";
 import { env } from "~/env";
-import { newestInLine } from "./house-model-line";
+import { newestInLine, replaceRetired } from "./house-model-line";
 import {
   chooseClaudeKey,
   claudeKeySource,
@@ -50,7 +50,7 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 // from the provider's /models list (house-model-line.ts), so every user
 // upgrades when DeepSeek/Moonshot ship one; nativeModel/openrouterModel are
 // its floor and what it serves if the list can't be read. Slots without
-// `follow` stay pinned. Ids verified against the providers' live catalogs
+// `follow` stay pinned until the provider retires them. Ids verified against the providers' live catalogs
 // 2026-07-16.
 const HOUSE_MODELS: Record<
   string,
@@ -151,6 +151,7 @@ type HouseRoute = {
   apiKey: string;
   pinnedModel: string;
   line: RegExp | undefined;
+  family: RegExp;
 };
 
 // The owner-funded route for a house model id: the native provider key if
@@ -159,6 +160,9 @@ type HouseRoute = {
 function houseRoute(modelId: string): HouseRoute | null {
   const slot = HOUSE_MODELS[modelId];
   if (!slot) return null;
+  const family = modelId.startsWith("house/deepseek")
+    ? HOUSE_FAMILIES.deepseek
+    : HOUSE_FAMILIES.kimi;
   const nativeKey = houseNativeKey(modelId);
   if (nativeKey) {
     return {
@@ -166,6 +170,7 @@ function houseRoute(modelId: string): HouseRoute | null {
       apiKey: nativeKey,
       pinnedModel: slot.nativeModel,
       line: slot.follow?.native,
+      family,
     };
   }
   if (env.OPENROUTER_API_KEY) {
@@ -174,6 +179,7 @@ function houseRoute(modelId: string): HouseRoute | null {
       apiKey: env.OPENROUTER_API_KEY,
       pinnedModel: slot.openrouterModel,
       line: slot.follow?.openrouter,
+      family,
     };
   }
   return null;
@@ -194,8 +200,20 @@ async function currentModel(route: {
   return newestInLine(route.pinnedModel, route.line, available);
 }
 
-function currentHouseModel(route: HouseRoute): Promise<string> {
-  return currentModel({ ...route, modelsBaseURL: route.baseURL });
+// What replaces a house model its provider has retired (replaceRetired): the
+// general-purpose models, native or OpenRouter ids.
+const HOUSE_FAMILIES = {
+  kimi: /^(?:moonshotai\/)?kimi-k(\d+(?:\.\d+)*)(?:-pro)?$/,
+  deepseek: /^(?:deepseek\/)?deepseek-v(\d+(?:\.\d+)*)-(?:flash|pro)$/,
+};
+
+async function currentHouseModel(route: HouseRoute): Promise<string> {
+  const model = await currentModel({ ...route, modelsBaseURL: route.baseURL });
+  return replaceRetired(
+    model,
+    route.family,
+    await listProviderModelIds(route.baseURL, route.apiKey),
+  );
 }
 
 function houseLanguageModel(
