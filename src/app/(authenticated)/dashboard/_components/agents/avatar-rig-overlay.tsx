@@ -188,8 +188,8 @@ export function AvatarRigOverlay({
   const parts = listParts(rig).sort((a, b) => sizeOf(b.part) - sizeOf(a.part));
   const colour = selected ? colourOf(rig, selected) : "";
   // Lines keep their width on the screen: they are divided by the zoom, which
-  // enlarges them with the picture. The edge is easy to take hold of, but leaves the middle of a small part
-  // free to move it by.
+  // enlarges them with the picture. The edge is easy to take hold of, but
+  // leaves the middle of a small part free to move it by.
   const grasp = oval
     ? Math.min(22, Math.max(9, 400 * zoom * Math.min(oval.rx, oval.ry) * 0.8))
     : 0;

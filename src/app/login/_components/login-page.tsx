@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { TrustClawBrand } from "~/app/_components/trustclaw-brand";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -104,7 +103,6 @@ export function LoginPage({
   restrictionMessage,
   next,
 }: LoginPageProps) {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
   // Where sign-in lands: the (sanitized) deep link, or the dashboard.
   const destination = safeNextPath(next);
@@ -163,7 +161,9 @@ export function LoginPage({
       // Keep the button in its pending state through the redirect - resetting
       // it here flips it back to "Sign in" while the dashboard is still
       // loading, which reads as a failed submit and invites a double-click.
-      router.push(destination);
+      // A full page load: the router keeps what it showed while signed out,
+      // which would send them straight back here.
+      window.location.assign(destination);
     } catch {
       showErrorToast("Couldn't reach the server - check your connection and try again.");
       setPending(false);
@@ -203,8 +203,8 @@ export function LoginPage({
         setPending(false);
         return;
       }
-      // Stay pending through the redirect (see handleLogin).
-      router.push(destination);
+      // Stay pending through the full page load (see handleLogin).
+      window.location.assign(destination);
     } catch {
       showErrorToast("Couldn't reach the server - check your connection and try again.");
       setPending(false);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Building2,
   FlaskConical,
@@ -73,7 +73,6 @@ export function DashboardNavbar({
   const { data: status } = trpc.trustclaw.getStatus.useQuery();
   const { data: composioKey } = trpc.trustclaw.getComposioKeyStatus.useQuery();
   const drawerExists = !!status?.hasInstance && !!composioKey?.hasKey;
-  const router = useRouter();
   // The chat's side panel shows one thing at a time. When a thread or an
   // agent's Work panel holds it, the toggle brings the activity pane back.
   const agentPanelFor = useTerminalStore((s) => s.agentPanelFor);
@@ -93,7 +92,9 @@ export function DashboardNavbar({
 
   const handleLogout = async () => {
     await authClient.signOut();
-    router.push("/login");
+    // A full page load drops everything this person had open, so that the next
+    // one to sign in on this tab never sees it.
+    window.location.assign("/login");
   };
 
   const navItems = [
