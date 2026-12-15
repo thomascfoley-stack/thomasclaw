@@ -32,7 +32,7 @@ const SIZES = {
   },
 } as const;
 
-// The product lockup: the claw logo, then the name and its tagline.
+// The product lockup: the claw logo, then the name and who makes it.
 export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
   const s = SIZES[size];
 
@@ -57,7 +57,7 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
           Claw
         </span>
         <span className={`${s.by} ${s.tagline} text-muted-foreground truncate`}>
-          Self-hosted AI agent
+          by Thomas Foley
         </span>
       </div>
     </div>
