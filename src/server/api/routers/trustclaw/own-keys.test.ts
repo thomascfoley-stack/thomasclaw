@@ -62,7 +62,7 @@ import {
   usesChatCompletions,
 } from "./agent/resolve-model";
 import { connectProvider } from "./connectProvider";
-import { DEFAULT_MODEL } from "./createInstance.schema";
+import { createInstanceInput, DEFAULT_MODEL } from "./createInstance.schema";
 import { setAnthropicApiKey } from "./setAnthropicApiKey";
 
 type Session = NonNullable<
@@ -99,6 +99,18 @@ describe("the retired free models", () => {
 
   it("are not what a new agent starts on", () => {
     expect(DEFAULT_MODEL).toMatch(/^claude-/);
+  });
+
+  it("don't stop an already open setup page from creating its agent", () => {
+    const create = (anthropicModel: string) =>
+      createInstanceInput.safeParse({ anthropicModel });
+    expect(create("house/kimi-k3").data).toEqual({
+      anthropicModel: DEFAULT_MODEL,
+    });
+    expect(create("claude-opus-5-5").data).toEqual({
+      anthropicModel: "claude-opus-5-5",
+    });
+    expect(create("openai/gpt-5.5").success).toBe(false);
   });
 
   it("give way to Claude when a Claude key is saved", async () => {

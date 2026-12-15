@@ -17,6 +17,21 @@ export function isTrpcError(
   return error instanceof TRPCClientError;
 }
 
+// A rejected input arrives with the raw validation JSON as its message; the
+// readable sentences are in data.zodError (the errorFormatter in trpc.ts).
+function firstInputError(data: unknown): string | undefined {
+  const zodError = (data as { zodError?: unknown } | undefined)?.zodError as
+    | { formErrors?: string[]; fieldErrors?: Record<string, string[]> }
+    | null
+    | undefined;
+  if (!zodError) return undefined;
+  return (
+    Object.values(zodError.fieldErrors ?? {}).flat()[0] ??
+    zodError.formErrors?.[0] ??
+    "Something you entered isn't valid. Check it and try again."
+  );
+}
+
 export function parseTrpcError(error: unknown): {
   title: string;
   description?: string;
@@ -25,6 +40,9 @@ export function parseTrpcError(error: unknown): {
     "Something went wrong. Our team has been notified and we are on it!";
 
   if (isTrpcError(error)) {
+    const inputError = firstInputError(error.data);
+    if (inputError) return { title: inputError };
+
     const code = (error.data as Record<string, unknown> | undefined)?.code as
       | string
       | undefined;

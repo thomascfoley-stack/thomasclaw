@@ -10,7 +10,10 @@ export const claudeModelIdSchema = z
   .string()
   .trim()
   .max(100)
-  .regex(CLAUDE_MODEL_ID_PATTERN, "Not a Claude model id");
+  .regex(
+    CLAUDE_MODEL_ID_PATTERN,
+    "That model isn't available. Refresh the page and pick another.",
+  );
 
 // What a new agent is set to before anyone picks a model. Like every model it
 // only answers once the user has added their own key.
@@ -52,8 +55,16 @@ export const selectableModelSchema = z.union([
   customModelIdSchema,
 ]);
 
+// A setup page loaded before the free models were removed still asks for one.
+const retiredHouseModelSchema = z
+  .string()
+  .startsWith("house/")
+  .transform(() => DEFAULT_MODEL);
+
 export const createInstanceInput = z.object({
-  anthropicModel: onboardingModelSchema.default(DEFAULT_MODEL),
+  anthropicModel: z
+    .union([onboardingModelSchema, retiredHouseModelSchema])
+    .default(DEFAULT_MODEL),
 });
 
 export type CreateInstanceInput = z.infer<typeof createInstanceInput>;
