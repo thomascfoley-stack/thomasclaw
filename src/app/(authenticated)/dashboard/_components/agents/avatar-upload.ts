@@ -12,6 +12,8 @@ export type Photo = HTMLCanvasElement;
 // Photos are kept no larger than this while they are being worked on; a
 // phone's are far larger than a face needs.
 const MOST = 2560;
+// The longest PNG data URL that fits within what saveAvatar takes.
+const MOST_PNG = 900_000;
 
 function sheetOf(width: number, height: number) {
   const canvas = document.createElement("canvas");
@@ -51,9 +53,15 @@ export function cutPhoto(photo: Photo, { x, y, side }: Frame): string {
     photo.height * scale,
   );
   const webp = canvas.toDataURL("image/webp", 0.92);
-  return webp.startsWith("data:image/webp")
-    ? webp
-    : canvas.toDataURL("image/png");
+  if (webp.startsWith("data:image/webp")) return webp;
+  // Safari can't write WebP, and a busy photo as a PNG is too large to save.
+  const png = canvas.toDataURL("image/png");
+  if (png.length <= MOST_PNG) return png;
+  // A JPEG has no see-through parts; on white they don't turn black.
+  context.globalCompositeOperation = "destination-over";
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  return canvas.toDataURL("image/jpeg", 0.92);
 }
 
 // A saved avatar's picture as a data URL, the form the face finder takes.

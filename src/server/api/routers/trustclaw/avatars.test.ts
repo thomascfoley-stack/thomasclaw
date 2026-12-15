@@ -278,6 +278,20 @@ describe("findAvatarFace", () => {
     expect(mocks.generateObject).not.toHaveBeenCalled();
   });
 
+  it("doesn't ask a model that can't look at pictures", async () => {
+    mocks.instanceFindUnique.mockResolvedValue({
+      id: "inst_1",
+      anthropicModel: "deepseek/deepseek-v4-pro",
+    });
+    await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
+      found: false,
+      needsKey: false,
+      cantSee: true,
+      rig: DEFAULT_RIG,
+    });
+    expect(mocks.generateObject).not.toHaveBeenCalled();
+  });
+
   it("hands back the starting rig when there is no face or the model fails", async () => {
     mocks.generateObject.mockResolvedValue({
       object: { ...face, hasFace: false },
@@ -294,6 +308,7 @@ describe("findAvatarFace", () => {
     await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
       found: false,
       needsKey: false,
+      failed: true,
       rig: DEFAULT_RIG,
     });
     quiet.mockRestore();

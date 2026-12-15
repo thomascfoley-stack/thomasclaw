@@ -60,4 +60,12 @@ describe("finding the face in a photo", () => {
     expect((await findFace(PHOTO, keyless)).needsKey).toBe(true);
     expect(keyless).toHaveBeenCalledTimes(1);
   });
+
+  it("doesn't ask again when the model can't see, or the request failed", async () => {
+    for (const why of [{ cantSee: true }, { failed: true }]) {
+      const look = vi.fn().mockResolvedValue({ ...NONE, ...why });
+      expect(await findFace(PHOTO, look)).toMatchObject(why);
+      expect(look).toHaveBeenCalledTimes(1);
+    }
+  });
 });

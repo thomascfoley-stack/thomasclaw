@@ -57,6 +57,8 @@ const ENOUGH: Record<Fitted, Enough> = {
 // A nose that lies over an eye has to be cut out for the eye to blink behind
 // it, so there a good edge will do.
 const OVER_EYE: Enough = { ...ENOUGH.nose, clear: 0.65 };
+// The eye behind it shows less of its own edge to go by.
+const BEHIND_NOSE: Enough = { ...ENOUGH.eye, clear: 0.55 };
 
 // What a part is fitted as: hands and ears are moving parts of their own kind.
 function kindOf(rig: AvatarRig, part: RigPart) {
@@ -283,10 +285,18 @@ export async function fitAll(
     if (kind === "head") continue;
     await new Promise((done) => setTimeout(done));
     if (stopped?.()) return { rig, fitted: [] };
-    const enough =
-      part.kind === "nose" && rig.eyes.some((eye) => overlaps(eye, rig.nose!))
-        ? OVER_EYE
-        : ENOUGH[kind];
+    const own = ovalOf(next, part);
+    let enough = ENOUGH[kind];
+    if (kind === "nose" && own && next.eyes.some((eye) => overlaps(eye, own))) {
+      enough = OVER_EYE;
+    } else if (
+      kind === "eye" &&
+      own &&
+      next.nose?.outline &&
+      overlaps(own, next.nose)
+    ) {
+      enough = BEHIND_NOSE;
+    }
     const shape = findGood(
       next,
       part,

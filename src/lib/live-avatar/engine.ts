@@ -147,17 +147,20 @@ function nosePatch(size: number, nose: Oval): Patch {
   });
 }
 
-// The brow over an eye, which lifts and lowers.
+// The brow over an eye, which lifts and lowers. Tall cartoon eyes have brows
+// no thicker than others, so their height doesn't count: the patch would reach
+// into a cap or the edge of the head and bend it.
 function browPatch(size: number, eye: Oval): Patch {
-  const cy = eye.cy - eye.ry * 2.3;
+  const tall = Math.min(eye.ry, eye.rx * 0.6);
+  const cy = eye.cy - eye.ry - tall * 1.5;
   const reachX = eye.rx * 1.7;
-  const reachY = eye.ry * 1.5;
+  const reachY = tall * 1.5;
   return patchOver(size, eye.cx, cy, reachX, reachY, (x, y, cell) => {
     const u = (x - eye.cx) / reachX;
     const v = (y - cy) / reachY;
     const far = u * u + v * v;
     if (far >= 1) return;
-    cell.dy = 0.5 * eye.ry * (1 - far) * (1 - far);
+    cell.dy = 0.5 * tall * (1 - far) * (1 - far);
   });
 }
 

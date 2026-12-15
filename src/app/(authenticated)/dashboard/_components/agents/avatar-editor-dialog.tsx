@@ -26,7 +26,7 @@ import type { AvatarMood } from "~/lib/live-avatar/pose";
 import { DEFAULT_RIG, fitRig, type AvatarRig } from "~/lib/live-avatar/rig";
 import { cn } from "~/lib/utils";
 import type { Picture } from "~/lib/live-avatar/snap";
-import { findFace } from "./avatar-find-face";
+import { findFace, type FoundFace } from "./avatar-find-face";
 import { fitAll, fitPart, mergeFound, withoutStock } from "./avatar-fit";
 import {
   followHead,
@@ -129,6 +129,8 @@ export function AvatarEditorDialog({
   const [over, setOver] = useState(false);
 
   const find = trpc.trustclaw.findAvatarFace.useMutation();
+  const look = (image: string): Promise<FoundFace> =>
+    find.mutateAsync({ image });
   const save = trpc.trustclaw.saveAvatar.useMutation({
     onSuccess: async ({ id }) => {
       await utils.trustclaw.getAvatars.invalidate();
@@ -232,18 +234,26 @@ export function AvatarEditorDialog({
     );
     setFitting(true);
     try {
-      const face = await findFace(all, (image) => find.mutateAsync({ image }));
+      const face = await findFace(all, look);
       setUpload(face.image);
       setPhoto({ all, frame: face.frame });
       const read = face.found ? await readPicture(face.image) : null;
       setBase(face.rig);
-      restart(read ? (await fitAll(face.rig, read, stopped)).rig : face.rig);
+      const ready = read
+        ? (await fitAll(face.rig, read, stopped)).rig
+        : face.rig;
+      restart(ready);
+      const looseHand = ready.sways.some((sway) => sway.hand && !sway.outline);
       setNote(
         face.found
-          ? "Found the face. If a shape looks off, pick it and pull its edge into place."
+          ? `Found the face. If a shape looks off, pick it and pull its edge into place.${looseHand ? " Brush over the hand so it waves cleanly." : ""}`
           : face.needsKey
             ? `${PLACE_HEAD} Add an AI key in Settings and I'll find faces for you.`
-            : `I couldn't find the face. ${PLACE_HEAD}`,
+            : face.cantSee
+              ? `This AI model can't look at pictures. ${PLACE_HEAD} Or pick another model in Settings.`
+              : face.failed
+                ? `The AI couldn't look just now. ${PLACE_HEAD}`
+                : `I couldn't find the face. ${PLACE_HEAD}`,
       );
       if (!face.found) setSelected({ kind: "head" });
     } catch {
@@ -315,7 +325,7 @@ export function AvatarEditorDialog({
     setNote(null);
     try {
       const image = avatar ? await savedAvatarImage(avatar.id) : src;
-      const face = await find.mutateAsync({ image }).catch(() => null);
+      const face = await look(image).catch(() => null);
       const placed = face?.found ? mergeFound(rig, face.rig, base) : rig;
       const { rig: next, fitted } = await fitAll(placed, picture, stopped);
       if (placed !== rig || fitted.length > 0) change(next);
@@ -326,9 +336,11 @@ export function AvatarEditorDialog({
             ? "Every shape is in place."
             : face?.needsKey
               ? "Nothing new to fit. Move each shape close to its spot first, or add an AI key in Settings and I'll find them for you."
-              : face
-                ? "Nothing new to fit. Move each shape close to its spot first, or brush over it with Select."
-                : "I couldn't look for the face. Move each shape close to its spot, then try again.",
+              : face?.cantSee
+                ? "This AI model can't look at pictures. Move each shape close to its spot first, or pick another model in Settings."
+                : face && !face.failed
+                  ? "Nothing new to fit. Move each shape close to its spot first, or brush over it with Select."
+                  : "The AI couldn't look just now. Move each shape close to its spot, then try again.",
       );
     } catch {
       setNote("That didn't work. Try again in a moment.");

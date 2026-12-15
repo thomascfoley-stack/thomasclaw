@@ -12,6 +12,10 @@ import { cutPhoto, type Photo } from "./avatar-upload";
 export interface FoundFace {
   found: boolean;
   needsKey: boolean;
+  // The chosen AI model can't look at pictures.
+  cantSee?: boolean;
+  // Nothing looked at the picture: the request to the model failed.
+  failed?: boolean;
   rig: AvatarRig;
 }
 
@@ -29,7 +33,9 @@ export async function findFace(
   let seen = middle;
   let face = await look(image);
   const whole = wholeFrame(photo);
-  if (!face.found && !face.needsKey && middle.side < whole.side * 0.95) {
+  // Another look only helps when the first one really saw the picture.
+  const looked = !face.needsKey && !face.cantSee && !face.failed;
+  if (!face.found && looked && middle.side < whole.side * 0.95) {
     const far = await look(cutPhoto(photo, whole));
     if (far.found) {
       seen = whole;

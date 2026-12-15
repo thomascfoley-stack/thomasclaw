@@ -106,6 +106,12 @@ export function useChatHook({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once on mount only
   }, []);
 
+  // A run that has just started shows on its agent right away.
+  const isStreaming = chat.status === "streaming";
+  useEffect(() => {
+    if (isStreaming) void utils.trustclaw.getConversations.invalidate();
+  }, [isStreaming, utils]);
+
   const sendMessageRef = useRef(chat.sendMessage);
   sendMessageRef.current = chat.sendMessage;
 

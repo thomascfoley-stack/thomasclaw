@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { createAvatarEngine } from "~/lib/live-avatar/engine";
 import {
   poseAt,
+  REST_POSE,
   settlePose,
   type AvatarMood,
   type AvatarPose,
@@ -88,11 +89,20 @@ export function LiveAvatar({
         engine.render(pose, frame.data);
         context.putImageData(frame, 0, 0);
       };
-      draw(0);
       const still =
         typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (!still) stop = onAvatarFrame(canvas, draw);
+      if (still) {
+        // Any other moment could catch it with its eyes shut.
+        engine.render(
+          { ...REST_POSE, sways: rig.sways.map(() => 0) },
+          frame.data,
+        );
+        context.putImageData(frame, 0, 0);
+        return;
+      }
+      draw(0);
+      stop = onAvatarFrame(canvas, draw);
     });
     return () => {
       cancelled = true;
