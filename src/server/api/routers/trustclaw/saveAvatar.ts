@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { fitRig } from "~/lib/live-avatar/rig";
+import { avatarRigSchema, fitRig } from "~/lib/live-avatar/rig";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { decodeAvatarImage, MAX_AVATARS } from "./avatar-image";
@@ -19,6 +19,15 @@ export const saveAvatar = protectedProcedure
     const rig = fitRig(input.rig);
 
     if (input.id) {
+      if (input.unlessFitted) {
+        const saved = await db.customAvatar.findFirst({
+          where: { id: input.id, instanceId: instance.id },
+          select: { rig: true },
+        });
+        if (avatarRigSchema.safeParse(saved?.rig).data?.fitted) {
+          return { id: input.id };
+        }
+      }
       const { count } = await db.customAvatar.updateMany({
         where: { id: input.id, instanceId: instance.id },
         data: { name: input.name, rig },

@@ -4,11 +4,12 @@ import {
   BringToFront,
   Brush,
   Circle,
+  Crop,
   Eraser,
   Lasso,
   Magnet,
-  Move,
   Plus,
+  Spline,
   Trash2,
   Undo2,
   WandSparkles,
@@ -34,20 +35,21 @@ import {
 } from "./avatar-rig-parts";
 import type { ShapeTool } from "./avatar-shape-brush";
 
-export type RigTool = "move" | ShapeTool;
+// "shape" works on the marks themselves (AvatarRigOverlay).
+export type RigTool = "shape" | ShapeTool;
 
 const TOOLS = [
+  {
+    tool: "shape",
+    label: "Shape",
+    icon: Spline,
+    hint: "Pull the edge anywhere to where you want it. Drag a corner for its size, the middle to move it. Zoom in for finer dots.",
+  },
   {
     tool: "select",
     label: "Select",
     icon: WandSparkles,
     hint: "Brush over it roughly. The shape snaps to its real edges.",
-  },
-  {
-    tool: "move",
-    label: "Move",
-    icon: Move,
-    hint: "Drag the shape to move it, or its dots to stretch it.",
   },
   {
     tool: "trace",
@@ -82,18 +84,20 @@ interface AvatarRigToolsProps {
   selected: RigPart | null;
   tool: RigTool;
   brush: number;
-  zoomed: boolean;
   canUndo: boolean;
   // Shapes can't be fitted or renamed right now: that is already going on, or
   // the picture hasn't loaded.
   waiting: boolean;
+  zoomed: boolean;
+  onZoom: () => void;
   onFitAll: () => void;
   // Pulls the selected shape onto the edges under it.
   onFit: () => void;
+  // Cuts the picture around the head. Only a new one can still be cut.
+  onCrop?: () => void;
   onSelect: (part: RigPart | null) => void;
   onTool: (tool: RigTool) => void;
   onBrush: (brush: number) => void;
-  onZoom: () => void;
   onUndo: () => void;
   // `typing` changes need no step of their own to undo.
   onChange: (rig: AvatarRig, typing?: boolean) => void;
@@ -106,15 +110,16 @@ export function AvatarRigTools({
   selected,
   tool,
   brush,
-  zoomed,
   canUndo,
   waiting,
+  zoomed,
+  onZoom,
   onFitAll,
   onFit,
+  onCrop,
   onSelect,
   onTool,
   onBrush,
-  onZoom,
   onUndo,
   onChange,
 }: AvatarRigToolsProps) {
@@ -154,22 +159,34 @@ export function AvatarRigTools({
         >
           <Undo2 className="size-4" />
         </Button>
-        {(zoomed || oval) && (
+        <Button
+          type="button"
+          size="sm"
+          variant={zoomed ? "secondary" : "outline"}
+          aria-pressed={zoomed}
+          aria-disabled={!zoomed && !oval}
+          title="Zoom in on the part you picked"
+          onClick={onZoom}
+          className="h-8 gap-1.5 px-2.5 aria-disabled:opacity-50"
+        >
+          {zoomed ? (
+            <ZoomOut className="size-4" />
+          ) : (
+            <ZoomIn className="size-4" />
+          )}
+          {zoomed ? "Zoom out" : "Zoom in"}
+        </Button>
+        {selected?.kind === "head" && onCrop && (
           <Button
             type="button"
-            size="icon"
-            variant={zoomed ? "secondary" : "ghost"}
-            aria-label={zoomed ? "Zoom out" : `Zoom in on ${label}`}
-            title={zoomed ? "Zoom out" : "Zoom in"}
-            aria-pressed={zoomed}
-            onClick={onZoom}
-            className="size-8"
+            size="sm"
+            variant="outline"
+            aria-disabled={waiting}
+            onClick={onCrop}
+            className="h-8 gap-1.5 px-2.5 aria-disabled:opacity-50"
           >
-            {zoomed ? (
-              <ZoomOut className="size-4" />
-            ) : (
-              <ZoomIn className="size-4" />
-            )}
+            <Crop className="size-4" />
+            Crop to head
           </Button>
         )}
         {listParts(rig).map(({ part, label }) => (

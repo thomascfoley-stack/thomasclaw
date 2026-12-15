@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { TooltipProvider } from "~/components/ui/tooltip";
+import { FitSavedAvatars } from "./_components/agents/fit-saved-avatars";
 import { DashboardNavbar } from "./_components/dashboard-navbar";
 import { auth } from "~/server/auth";
 import { isRadarUser } from "~/server/radar/access";
@@ -38,6 +39,7 @@ export default async function DashboardLayout({
         </a>
         <ErrorBoundary>
           <DashboardNavbar canSeeRadar={canSeeRadar} canSeeSdr={canSeeSdr} />
+          <FitSavedAvatars />
         </ErrorBoundary>
         {/* relative: hidden (absolutely placed) inputs scroll with the page
             instead of making the whole document taller than the screen. */}

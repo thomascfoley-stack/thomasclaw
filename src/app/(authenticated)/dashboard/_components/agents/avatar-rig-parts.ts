@@ -23,9 +23,10 @@ export type RigPart =
   | { kind: "nose" }
   | { kind: "sway"; index: number };
 
-// What a drag changes: where the part is, how wide or tall it is, or (a
-// swaying part only) where it is attached.
-export type RigGrip = "move" | "rx" | "ry" | "anchor";
+// What a drag changes: where the part is, its size by one of the corners
+// around it, or (a swaying part only) where it is attached.
+export type RigCorner = "nw" | "ne" | "sw" | "se";
+export type RigGrip = "move" | "anchor" | RigCorner;
 
 export const PART_COLOURS: Record<RigPart["kind"], string> = {
   head: "#ffffff",
@@ -110,22 +111,28 @@ function withOval(rig: AvatarRig, part: RigPart, oval: Oval | Sway): AvatarRig {
   };
 }
 
-// The oval with its outline, if it has one, stretched to the new width and
-// height around its middle.
-function resize(oval: Oval | Sway, rx: number, ry: number) {
-  if (!oval.outline) return { ...oval, rx, ry };
-  const { cx, cy } = oval;
-  const wide = Math.max(0.005, rx) / oval.rx;
-  const tall = Math.max(0.005, ry) / oval.ry;
+// The oval with its outline, if it has one, stretched by one of its corners.
+// The corner across from it stays where it is.
+function stretch(oval: Oval | Sway, corner: RigCorner, dx: number, dy: number) {
+  const right = corner.endsWith("e") ? 1 : -1;
+  const down = corner.startsWith("s") ? 1 : -1;
+  const rx = Math.max(0.005, oval.rx + (right * dx) / 2);
+  const ry = Math.max(0.005, oval.ry + (down * dy) / 2);
+  const cx = oval.cx + right * (rx - oval.rx);
+  const cy = oval.cy + down * (ry - oval.ry);
   return {
     ...oval,
+    cx,
+    cy,
     rx,
     ry,
-    outline: mapOutline(
-      oval.outline,
-      (x) => cx + (x - cx) * wide,
-      (y) => cy + (y - cy) * tall,
-    ),
+    ...(oval.outline && {
+      outline: mapOutline(
+        oval.outline,
+        (x) => cx + ((x - oval.cx) * rx) / oval.rx,
+        (y) => cy + ((y - oval.cy) * ry) / oval.ry,
+      ),
+    }),
   };
 }
 
@@ -141,11 +148,8 @@ export function dragPart(
 ): AvatarRig {
   const oval = ovalOf(rig, part);
   if (!oval) return rig;
-  if (grip === "rx") {
-    return withOval(rig, part, resize(oval, oval.rx + dx, oval.ry));
-  }
-  if (grip === "ry") {
-    return withOval(rig, part, resize(oval, oval.rx, oval.ry + dy));
+  if (grip !== "move" && grip !== "anchor") {
+    return withOval(rig, part, stretch(oval, grip, dx, dy));
   }
   if (grip === "move" && oval.outline) {
     // Pushed past the edge of the picture, a drawn outline would be flattened

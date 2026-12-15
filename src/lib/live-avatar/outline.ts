@@ -9,6 +9,25 @@ export interface Box {
   y1: number;
 }
 
+// An oval as a ring.
+export function ovalRing({
+  cx,
+  cy,
+  rx,
+  ry,
+}: {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+}): number[] {
+  const points = 48;
+  return Array.from({ length: points }, (_, i) => {
+    const turn = (i / points) * Math.PI * 2;
+    return [cx + rx * Math.cos(turn), cy + ry * Math.sin(turn)];
+  }).flat();
+}
+
 export function boxOf(outline: Outline): Box {
   const box = { x0: 1, y0: 1, x1: 0, y1: 0 };
   for (const ring of outline) {

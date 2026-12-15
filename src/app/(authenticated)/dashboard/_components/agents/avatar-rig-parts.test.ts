@@ -51,7 +51,7 @@ describe("avatar rig parts", () => {
     ]);
   });
 
-  it("moves, widens and heightens the part that is dragged, and no other", () => {
+  it("moves and resizes the part that is dragged, and no other", () => {
     const eye = { kind: "eye", index: 1 } as const;
     const before = DEFAULT_RIG.eyes[1]!;
     const moved = dragPart(DEFAULT_RIG, eye, "move", 0.1, -0.05);
@@ -59,16 +59,19 @@ describe("avatar rig parts", () => {
     expect(moved.eyes[1]?.cy).toBeCloseTo(before.cy - 0.05);
     expect(moved.eyes[0]).toEqual(DEFAULT_RIG.eyes[0]);
     expect(moved.head).toEqual(DEFAULT_RIG.head);
-    expect(dragPart(DEFAULT_RIG, eye, "rx", 0.02, 9).eyes[1]).toEqual({
-      ...before,
-      rx: before.rx + 0.02,
-    });
-    expect(dragPart(DEFAULT_RIG, eye, "ry", 9, 0.01).eyes[1]?.ry).toBeCloseTo(
-      before.ry + 0.01,
-    );
+    // A corner goes where it is dragged; the one across from it stays.
+    const wide = dragPart(DEFAULT_RIG, eye, "se", 0.02, 0.01).eyes[1]!;
+    expect(wide.cx + wide.rx).toBeCloseTo(before.cx + before.rx + 0.02);
+    expect(wide.cy + wide.ry).toBeCloseTo(before.cy + before.ry + 0.01);
+    expect(wide.cx - wide.rx).toBeCloseTo(before.cx - before.rx);
+    expect(wide.cy - wide.ry).toBeCloseTo(before.cy - before.ry);
+    const up = dragPart(DEFAULT_RIG, eye, "nw", 0, -0.01).eyes[1]!;
+    expect(up.cy - up.ry).toBeCloseTo(before.cy - before.ry - 0.01);
+    expect(up.cy + up.ry).toBeCloseTo(before.cy + before.ry);
+    expect(up.rx).toBeCloseTo(before.rx);
   });
 
-  it("takes a swaying part's anchor along when it moves, and moves it alone by its square", () => {
+  it("takes a swaying part's anchor along when it moves, and moves it alone by its diamond", () => {
     const part = { kind: "sway", index: 0 } as const;
     const before = DEFAULT_RIG.sways[0]!;
     const moved = dragPart(DEFAULT_RIG, part, "move", 0.1, 0.1).sways[0]!;
@@ -164,8 +167,9 @@ describe("avatar rig parts", () => {
       const pushed = dragPart(drawn, nose, "move", 5, 0).nose!;
       expect(boxOf(pushed.outline!).x1).toBeCloseTo(1);
       expect(pushed.rx).toBeCloseTo(0.1);
-      const wide = dragPart(drawn, nose, "rx", 0.1, 0).nose!;
+      const wide = dragPart(drawn, nose, "ne", 0.2, 0).nose!;
       const box = boxOf(wide.outline!);
+      expect(box.x0).toBeCloseTo(0.4);
       expect(box.x1 - box.x0).toBeCloseTo(0.4);
       expect(box.y1 - box.y0).toBeCloseTo(0.2);
     });

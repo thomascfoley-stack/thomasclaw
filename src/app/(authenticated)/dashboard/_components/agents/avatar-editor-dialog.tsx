@@ -26,7 +26,15 @@ import type { AvatarMood } from "~/lib/live-avatar/pose";
 import { DEFAULT_RIG, fitRig, type AvatarRig } from "~/lib/live-avatar/rig";
 import { cn } from "~/lib/utils";
 import type { Picture } from "~/lib/live-avatar/snap";
-import { fitAll, fitPart, mergeFound } from "./avatar-fit";
+import { findFace } from "./avatar-find-face";
+import { fitAll, fitPart, mergeFound, withoutStock } from "./avatar-fit";
+import {
+  followHead,
+  headFrame,
+  middleFrame,
+  reframe,
+  type Frame,
+} from "./avatar-frame";
 import { AvatarRigOverlay } from "./avatar-rig-overlay";
 import {
   hasShapes,
@@ -40,8 +48,10 @@ import { AvatarShapeBrush } from "./avatar-shape-brush";
 import {
   AVATAR_SIDE,
   avatarSrc,
-  readAvatarFile,
+  cutPhoto,
+  readPhoto,
   savedAvatarImage,
+  type Photo,
 } from "./avatar-upload";
 import { LiveAvatar } from "./live-avatar";
 import { loadAvatarPixels } from "./live-avatar-pixels";
@@ -63,6 +73,9 @@ const REST = 150;
 const fittedNote = (count: number) =>
   `Fitted ${count === 1 ? "one shape" : `${count} shapes`} to the picture.`;
 
+const PLACE_HEAD =
+  "Put the Head mark around the head, then press Crop to head.";
+
 async function readPicture(src: string): Promise<Picture | null> {
   const pixels = await loadAvatarPixels(src, AVATAR_SIDE);
   return pixels && { pixels, side: AVATAR_SIDE };
@@ -78,8 +91,9 @@ interface AvatarEditorDialogProps {
 
 // Turns a picture into a living avatar. The user uploads anyone or anything
 // with a face; the face is found for them and marked on the picture, and
-// each mark snaps to the edge of what it lies on. They can brush over, trace
-// or drag any that landed wrong while the result plays beside it.
+// each mark snaps to the edge of what it lies on. They can pull any that
+// landed wrong into shape, or brush over or trace it, while the result plays
+// beside it.
 export function AvatarEditorDialog({
   open,
   onOpenChange,
@@ -88,6 +102,8 @@ export function AvatarEditorDialog({
 }: AvatarEditorDialogProps) {
   const utils = trpc.useUtils();
   const [upload, setUpload] = useState<string | null>(null);
+  // The photo that was uploaded, and which square of it is the picture.
+  const [photo, setPhoto] = useState<{ all: Photo; frame: Frame } | null>(null);
   const { rig, setRig, mark, undo, canUndo, restart } = useRigHistory(
     avatar?.rig ?? DEFAULT_RIG,
   );
@@ -100,7 +116,7 @@ export function AvatarEditorDialog({
   }, [rig]);
   const [name, setName] = useState(avatar?.name ?? "");
   const [selected, setSelected] = useState<RigPart | null>(null);
-  const [tool, setTool] = useState<RigTool>("select");
+  const [tool, setTool] = useState<RigTool>("shape");
   const [brush, setBrush] = useState(0.035);
   // Where the editor is zoomed in, or null for the whole picture.
   const [close, setClose] = useState<{
@@ -199,34 +215,74 @@ export function AvatarEditorDialog({
 
   async function pick(file: File | undefined) {
     if (!file) return;
+    let all: Photo;
     let image: string;
     try {
-      image = await readAvatarFile(file);
+      all = await readPhoto(file);
+      image = cutPhoto(all, middleFrame(all));
     } catch {
       setNote("That picture couldn't be read. Try a PNG, JPEG or WebP.");
       return;
     }
     setUpload(image);
+    setPhoto({ all, frame: middleFrame(all) });
     setNote(null);
     setName(
       (current) => current || file.name.replace(/\.[^.]+$/, "").slice(0, 40),
     );
+    setFitting(true);
     try {
-      const face = await find.mutateAsync({ image });
-      const read = face.found ? await readPicture(image) : null;
-      setFitting(true);
+      const face = await findFace(all, (image) => find.mutateAsync({ image }));
+      setUpload(face.image);
+      setPhoto({ all, frame: face.frame });
+      const read = face.found ? await readPicture(face.image) : null;
       setBase(face.rig);
       restart(read ? (await fitAll(face.rig, read, stopped)).rig : face.rig);
       setNote(
         face.found
-          ? "Found the face. If a shape looks off, pick it and brush over the right spot."
+          ? "Found the face. If a shape looks off, pick it and pull its edge into place."
           : face.needsKey
-            ? "Pick each part below and brush over it. Add an AI key in Settings and I'll find them for you."
-            : "I couldn't find the face. Pick each part below and brush over it.",
+            ? `${PLACE_HEAD} Add an AI key in Settings and I'll find faces for you.`
+            : `I couldn't find the face. ${PLACE_HEAD}`,
       );
+      if (!face.found) setSelected({ kind: "head" });
     } catch {
+      setNote(`I couldn't look for the face. ${PLACE_HEAD}`);
+      setSelected({ kind: "head" });
+    } finally {
+      setFitting(false);
+    }
+  }
+
+  // Cuts the picture anew around the head, as the user has marked it, and
+  // brings the rest of the face along.
+  async function cropToHead() {
+    if (!photo || busy) return;
+    const { all, frame } = photo;
+    const near = headFrame(all, frame, withoutStock(rig));
+    const image = cutPhoto(all, near);
+    setFitting(true);
+    setNote(null);
+    setClose(null);
+    try {
+      setUpload(image);
+      setPhoto({ all, frame: near });
+      const face = await find.mutateAsync({ image }).catch(() => null);
+      const [mine, start] = face?.found
+        ? [withoutStock(rig), withoutStock(base)]
+        : [rig, base];
+      const carry = (from: AvatarRig) =>
+        reframe(followHead(from, start), frame, near);
+      const next = face?.found
+        ? mergeFound(carry(mine), face.rig, carry({ ...start, head: rig.head }))
+        : carry(mine);
+      const read = await readPicture(image);
+      setBase(next);
+      restart(read ? (await fitAll(next, read, stopped)).rig : next);
       setNote(
-        "I couldn't look for the face. Pick each part below and brush over it.",
+        face?.found
+          ? "Found the face. If a shape looks off, pick it and pull its edge into place."
+          : "Now pick any part that is off and pull it into place.",
       );
     } finally {
       setFitting(false);
@@ -312,7 +368,7 @@ export function AvatarEditorDialog({
           <DialogTitle>{avatar ? "Adjust avatar" : "New avatar"}</DialogTitle>
           <DialogDescription>
             {src
-              ? "Pick a part and brush over it, and its shape snaps into place. Then save."
+              ? "Pick a part, then pull its edge to exactly where you want it. Then save."
               : "Upload a picture of anyone or anything with a face, and it comes to life."}
           </DialogDescription>
         </DialogHeader>
@@ -373,17 +429,17 @@ export function AvatarEditorDialog({
                       rig={rig}
                       selected={selected}
                       zoom={zoom}
-                      faint={tool !== "move" && !!picked}
+                      faint={tool !== "shape" && !!picked}
                       onSelect={setSelected}
                       onDragStart={() => {
                         mark();
-                        setTool("move");
+                        setTool("shape");
                         setNote(null);
                       }}
                       onChange={setRig}
                     />
                   )}
-                  {!busy && tool !== "move" && selected && picked && (
+                  {!busy && tool !== "shape" && selected && picked && (
                     <AvatarShapeBrush
                       rig={rig}
                       part={selected}
@@ -421,17 +477,18 @@ export function AvatarEditorDialog({
                   selected={selected}
                   tool={tool}
                   brush={brush}
-                  zoomed={!!close}
                   canUndo={canUndo}
                   waiting={busy || !picture}
-                  onFitAll={() => void autoFit()}
-                  onFit={fitSelected}
-                  onSelect={select}
-                  onTool={setTool}
-                  onBrush={setBrush}
+                  zoomed={!!close}
                   onZoom={() =>
                     setClose(close ? null : selected && closeUp(selected))
                   }
+                  onFitAll={() => void autoFit()}
+                  onFit={fitSelected}
+                  onCrop={photo ? () => void cropToHead() : undefined}
+                  onSelect={select}
+                  onTool={setTool}
+                  onBrush={setBrush}
                   onUndo={stepBack}
                   onChange={(next, typing) =>
                     typing ? setRig(next) : change(next)

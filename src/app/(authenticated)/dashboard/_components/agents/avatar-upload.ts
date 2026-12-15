@@ -1,40 +1,59 @@
+import type { Frame } from "./avatar-frame";
+
 // The side, in pixels, of the square an uploaded picture is kept at.
 export const AVATAR_SIDE = 512;
 
 // Where an uploaded avatar's picture is served from.
 export const avatarSrc = (id: string) => `/api/avatar/${id}`;
 
-// Turns a picture the user chose into what gets stored: a square cut from
-// its middle (a little above the middle of a tall one, where faces tend to
-// be), scaled to AVATAR_SIDE, as a data URL.
-export async function readAvatarFile(file: File): Promise<string> {
+// A picture the user chose, the right way up.
+export type Photo = HTMLCanvasElement;
+
+// Photos are kept no larger than this while they are being worked on; a
+// phone's are far larger than a face needs.
+const MOST = 2560;
+
+function sheetOf(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("No canvas");
+  context.imageSmoothingQuality = "high";
+  return { canvas, context };
+}
+
+export async function readPhoto(file: File): Promise<Photo> {
   const bitmap = await createImageBitmap(file);
   try {
-    const side = Math.min(bitmap.width, bitmap.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = AVATAR_SIDE;
-    canvas.height = AVATAR_SIDE;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("No canvas");
-    context.imageSmoothingQuality = "high";
-    context.drawImage(
-      bitmap,
-      (bitmap.width - side) / 2,
-      (bitmap.height - side) * 0.3,
-      side,
-      side,
-      0,
-      0,
-      AVATAR_SIDE,
-      AVATAR_SIDE,
+    const scale = Math.min(1, MOST / Math.max(bitmap.width, bitmap.height));
+    const { canvas, context } = sheetOf(
+      Math.max(1, Math.round(bitmap.width * scale)),
+      Math.max(1, Math.round(bitmap.height * scale)),
     );
-    const webp = canvas.toDataURL("image/webp", 0.92);
-    return webp.startsWith("data:image/webp")
-      ? webp
-      : canvas.toDataURL("image/png");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas;
   } finally {
     bitmap.close();
   }
+}
+
+// Cuts a square out of a photo and turns it into what gets stored: scaled to
+// AVATAR_SIDE, as a data URL.
+export function cutPhoto(photo: Photo, { x, y, side }: Frame): string {
+  const { canvas, context } = sheetOf(AVATAR_SIDE, AVATAR_SIDE);
+  const scale = AVATAR_SIDE / side;
+  context.drawImage(
+    photo,
+    -x * scale,
+    -y * scale,
+    photo.width * scale,
+    photo.height * scale,
+  );
+  const webp = canvas.toDataURL("image/webp", 0.92);
+  return webp.startsWith("data:image/webp")
+    ? webp
+    : canvas.toDataURL("image/png");
 }
 
 // A saved avatar's picture as a data URL, the form the face finder takes.

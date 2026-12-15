@@ -9,4 +9,7 @@ export const saveAvatarInput = z.object({
   // and ignored for an existing one, whose picture never changes.
   image: z.string().max(1_000_000).optional(),
   rig: avatarRigSchema,
+  // Set when the page fitted the shapes by itself: what the user has saved
+  // since then stays.
+  unlessFitted: z.boolean().optional(),
 });

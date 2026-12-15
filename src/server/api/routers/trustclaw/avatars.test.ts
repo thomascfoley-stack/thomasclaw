@@ -4,6 +4,7 @@ import { DEFAULT_RIG } from "~/lib/live-avatar/rig";
 const mocks = vi.hoisted(() => ({
   instanceFindUnique: vi.fn(),
   avatarFindMany: vi.fn(),
+  avatarFindFirst: vi.fn(),
   avatarCount: vi.fn(),
   avatarCreate: vi.fn(),
   avatarUpdateMany: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("~/server/clients/db", () => ({
     composioClawInstance: { findUnique: mocks.instanceFindUnique },
     customAvatar: {
       findMany: mocks.avatarFindMany,
+      findFirst: mocks.avatarFindFirst,
       count: mocks.avatarCount,
       create: mocks.avatarCreate,
       updateMany: mocks.avatarUpdateMany,
@@ -158,6 +160,25 @@ describe("saveAvatar", () => {
 });
 
 describe("deleteAvatar", () => {
+  it("fits a saved avatar by itself, unless the user has saved it since", async () => {
+    const fitting = {
+      id: ID,
+      name: "Rex",
+      rig: DEFAULT_RIG,
+      unlessFitted: true,
+    };
+    mocks.avatarUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.avatarFindFirst.mockResolvedValue({ rig: DEFAULT_RIG });
+    await expect(caller.saveAvatar(fitting)).resolves.toEqual({ id: ID });
+    expect(mocks.avatarUpdateMany).toHaveBeenCalledTimes(1);
+
+    mocks.avatarFindFirst.mockResolvedValue({
+      rig: { ...DEFAULT_RIG, fitted: true },
+    });
+    await expect(caller.saveAvatar(fitting)).resolves.toEqual({ id: ID });
+    expect(mocks.avatarUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
   it("deletes the user's avatar and gives agents that wore it the default look", async () => {
     await expect(caller.deleteAvatar({ id: ID })).resolves.toEqual({
       agentsReset: 2,

@@ -1,4 +1,11 @@
-import { hullOf, plugged, type Outline } from "~/lib/live-avatar/outline";
+import { mendPicture } from "~/lib/live-avatar/mend";
+import {
+  boxOf,
+  hullOf,
+  ovalRing,
+  plugged,
+  type Outline,
+} from "~/lib/live-avatar/outline";
 import { distanceTo, fillOutline } from "~/lib/live-avatar/raster";
 import {
   cutOrder,
@@ -65,15 +72,7 @@ const UNEVEN = 1.3;
 const overlaps = (a: Oval, b: Oval) =>
   Math.hypot((a.cx - b.cx) / (a.rx + b.rx), (a.cy - b.cy) / (a.ry + b.ry)) < 1;
 
-function ring({ cx, cy, rx, ry }: Oval): Outline {
-  const points = 48;
-  return [
-    Array.from({ length: points }, (_, i) => {
-      const turn = (i / points) * Math.PI * 2;
-      return [cx + rx * Math.cos(turn), cy + ry * Math.sin(turn)];
-    }).flat(),
-  ];
-}
+const ring = (oval: Oval): Outline => [ovalRing(oval)];
 
 const hintOf = (outline: Outline): Hint => ({
   mask: fillOutline(outline, SHEET).map((cover) => (cover >= 0.5 ? 1 : 0)),
@@ -215,12 +214,35 @@ export function snapPart(
   return { ...best, outline: withLine(picture, best.outline, covers) };
 }
 
-function find(rig: AvatarRig, part: RigPart, picture: Picture) {
+type Found = NonNullable<ReturnType<typeof snapPart>>;
+
+// How many times smaller a picture is looked at when it is too poor to see a
+// part's edge in as it is (see mendPicture).
+const SMALLER = [1, 2, 3];
+
+// The edge of a part on the first version of the picture that shows a good
+// one: as it is, else in better light, else smaller as well. Null when none
+// does.
+function findGood(
+  rig: AvatarRig,
+  part: RigPart,
+  picture: Picture,
+  good: (found: Found) => boolean,
+): Found | null {
   const oval = ovalOf(rig, part);
-  return (
-    oval &&
-    snapPart(rig, part, picture, hintOf(oval.outline ?? ring(oval)), null)
-  );
+  if (!oval) return null;
+  const outline = oval.outline ?? ring(oval);
+  const look = (at: Picture) => {
+    const found = snapPart(rig, part, at, hintOf(outline), null);
+    return found && good(found) ? found : null;
+  };
+  const asIs = look(picture);
+  if (asIs) return asIs;
+  for (const times of SMALLER) {
+    const found = look(mendPicture(picture, boxOf(outline), times));
+    if (found) return found;
+  }
+  return null;
 }
 
 // Pulls a part's shape onto the edge of what it lies on. Null when nothing
@@ -230,11 +252,10 @@ export function fitPart(
   part: RigPart,
   picture: Picture,
 ): AvatarRig | null {
-  const oval = ovalOf(rig, part);
-  const found = oval && find(rig, part, picture);
-  return found && found.filled > 0.3
-    ? setOutline(rig, part, found.outline, !oval.outline)
-    : null;
+  const found = findGood(rig, part, picture, ({ filled }) => filled > 0.3);
+  return (
+    found && setOutline(rig, part, found.outline, !ovalOf(rig, part)?.outline)
+  );
 }
 
 // Does the same for every part that is still a plain oval, leaving alone the
@@ -262,20 +283,22 @@ export async function fitAll(
     if (kind === "head") continue;
     await new Promise((done) => setTimeout(done));
     if (stopped?.()) return { rig, fitted: [] };
-    const shape = find(next, part, picture);
     const enough =
       part.kind === "nose" && rig.eyes.some((eye) => overlaps(eye, rig.nose!))
         ? OVER_EYE
         : ENOUGH[kind];
-    if (
-      !shape ||
-      shape.match < enough.match ||
-      shape.clear < enough.clear ||
-      shape.filled < enough.filled ||
-      shape.missed > enough.missed ||
-      shape.rings > enough.rings
-    )
-      continue;
+    const shape = findGood(
+      next,
+      part,
+      picture,
+      (found) =>
+        found.match >= enough.match &&
+        found.clear >= enough.clear &&
+        found.filled >= enough.filled &&
+        found.missed <= enough.missed &&
+        found.rings <= enough.rings,
+    );
+    if (!shape) continue;
     next = setOutline(next, part, shape.outline, true);
     if (part.kind !== "eye") beforeEyes = next;
     fitted.push(part);
@@ -305,6 +328,16 @@ const moved = (mine: Oval, was: Oval | null | undefined) =>
   mine.rx !== was.rx ||
   mine.ry !== was.ry;
 
+// The rig without the hair it started with, which marks nothing on the
+// picture.
+export const withoutStock = (rig: AvatarRig): AvatarRig => ({
+  ...rig,
+  sways: rig.sways.filter(
+    (sway) =>
+      !!sway.outline || DEFAULT_RIG.sways.every((stock) => moved(sway, stock)),
+  ),
+});
+
 // Brings what was just found on the picture into a rig the user may have
 // worked on: what they drew, moved or took off since `base` stays that way,
 // the other ovals move to where the face is, and what was missing is added.
@@ -320,11 +353,8 @@ export function mergeFound(
   const ownEyes =
     rig.eyes.length !== base.eyes.length ||
     rig.eyes.some((eye, e) => !!eye.outline || moved(eye, base.eyes[e]));
-  // The hair of the starting rig marks nothing on this picture.
-  const real = (sway: Oval) =>
-    !!sway.outline || DEFAULT_RIG.sways.every((stock) => moved(sway, stock));
-  const mine = rig.sways.filter(real);
-  const known = [...mine, ...base.sways.filter(real)];
+  const mine = withoutStock(rig).sways;
+  const known = [...mine, ...withoutStock(base).sways];
   const covered = (oval: Oval) =>
     known.some(
       (sway) =>
