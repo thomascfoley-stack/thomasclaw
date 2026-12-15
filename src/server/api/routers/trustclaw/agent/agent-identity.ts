@@ -21,10 +21,41 @@ export const AGENT_COLOR_KEYS = Object.keys(AGENT_COLORS) as [
 export const AGENT_SHAPES = ["blob", "circle", "tile", "drop", "hex"] as const;
 export type AgentShape = (typeof AGENT_SHAPES)[number];
 
+// The cast: original animated character heads (drawn in agents/face.tsx).
+export const AGENT_FACES = [
+  { key: "pip", label: "Pip the fox" },
+  { key: "mochi", label: "Mochi the panda" },
+  { key: "bolt", label: "Bolt the robot" },
+  { key: "zuzu", label: "Zuzu the alien" },
+  { key: "otto", label: "Otto the octopus" },
+  { key: "pebble", label: "Pebble the penguin" },
+  { key: "lily", label: "Lily the frog" },
+  { key: "bruno", label: "Bruno the bear" },
+  { key: "miso", label: "Miso the cat" },
+  { key: "biscuit", label: "Biscuit the dog" },
+  { key: "clover", label: "Clover the bunny" },
+  { key: "ember", label: "Ember the dragon" },
+  { key: "nova", label: "Nova the unicorn" },
+  { key: "koko", label: "Koko the koala" },
+  { key: "axel", label: "Axel the axolotl" },
+  { key: "prickle", label: "Prickle the cactus" },
+  { key: "luna", label: "Luna the moon" },
+  { key: "drift", label: "Drift the cloud" },
+  { key: "gourdy", label: "Gourdy the pumpkin" },
+  { key: "saffron", label: "Saffron the tiger" },
+  { key: "nori", label: "Nori the narwhal" },
+  { key: "honey", label: "Honey the bee" },
+  { key: "mellow", label: "Mellow the sloth" },
+  { key: "sunny", label: "Sunny the lion" },
+] as const;
+export type AgentFace = (typeof AGENT_FACES)[number]["key"];
+// What a new agent looks like until someone picks.
+export const DEFAULT_AGENT_LOOK = "face:pip";
+
 // What an owl can wear. An agent's look is stored in one string
-// (Conversation.agentShape): a comma-separated outfit for an owl,
-// "blob:<shape>" for a simple character, or "icon:<key>" for one of the
-// app's existing avatar icons.
+// (Conversation.agentShape): "face:<key>" for one of the cast, a
+// comma-separated outfit for an owl, "blob:<shape>" for a simple character,
+// or "icon:<key>" for one of the app's existing avatar icons.
 export const AGENT_OUTFITS = [
   { key: "tophat", label: "Top hat", group: "head" },
   { key: "cap", label: "Cap", group: "head" },
@@ -37,11 +68,13 @@ export const AGENT_OUTFITS = [
 ] as const;
 export type AgentOutfit = (typeof AGENT_OUTFITS)[number]["key"];
 
+const FACE_PREFIX = "face:";
 const ICON_PREFIX = "icon:";
 const BLOB_PREFIX = "blob:";
 const ICON_KEY = /^[a-z0-9-]{1,60}$/;
 
 export type AgentLook =
+  | { kind: "face"; key: AgentFace }
   | { kind: "owl"; outfit: AgentOutfit[] }
   | { kind: "blob"; shape: AgentShape }
   | { kind: "icon"; key: string };
@@ -54,6 +87,11 @@ export function agentColor(key: string | null | undefined): string {
 // Anything unrecognised is a plain owl.
 export function parseAgentLook(value: string | null | undefined): AgentLook {
   const raw = value?.trim() ?? "";
+  if (raw.startsWith(FACE_PREFIX)) {
+    const key = raw.slice(FACE_PREFIX.length);
+    const face = AGENT_FACES.find((item) => item.key === key);
+    if (face) return { kind: "face", key: face.key };
+  }
   if (raw.startsWith(ICON_PREFIX)) {
     const key = raw.slice(ICON_PREFIX.length);
     if (ICON_KEY.test(key)) return { kind: "icon", key };
@@ -73,6 +111,7 @@ export function parseAgentLook(value: string | null | undefined): AgentLook {
 }
 
 export function formatAgentLook(look: AgentLook): string {
+  if (look.kind === "face") return `${FACE_PREFIX}${look.key}`;
   if (look.kind === "icon") return `${ICON_PREFIX}${look.key}`;
   if (look.kind === "blob") return `${BLOB_PREFIX}${look.shape}`;
   return look.outfit.join(",");

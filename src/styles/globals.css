@@ -247,6 +247,270 @@
   }
 }
 
+/* The cast (agents/face.tsx): character heads that are alive at rest. Each
+   breathes, tilts its head, blinks, glances around and now and then breaks
+   into a grin, and its eyes follow the pointer (--face-x and --face-y, set
+   by useFaceGaze). Working reads along a line, alert goes wide-eyed, and
+   pointing at a character or the row it sits in makes it beam. */
+@keyframes face-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.012, 1.028); }
+}
+@keyframes face-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  16% { transform: rotate(2.6deg); }
+  34% { transform: rotate(0.4deg); }
+  58% { transform: rotate(-2.2deg); }
+  78% { transform: rotate(0.8deg); }
+}
+@keyframes face-blink {
+  0%, 43%, 49%, 85%, 96%, 100% { transform: translateY(var(--lid-rest, -100%)); }
+  46%, 88%, 93.5% { transform: translateY(0); }
+  91% { transform: translateY(var(--lid-rest, -100%)); }
+}
+@keyframes face-dart {
+  0%, 13%, 33%, 51%, 72%, 100% { transform: translate(0, 0); }
+  16%, 30% {
+    transform: translate(calc(var(--eye, 1) * -2.3px), calc(var(--eye, 1) * 0.5px));
+  }
+  54%, 69% {
+    transform: translate(calc(var(--eye, 1) * 2px), calc(var(--eye, 1) * -1.3px));
+  }
+}
+@keyframes face-glance {
+  0%, 13%, 33%, 51%, 72%, 100% { transform: translate(0, 0); }
+  16%, 30% { transform: translate(-1px, 0.2px); }
+  54%, 69% { transform: translate(0.9px, -0.6px); }
+}
+@keyframes face-read {
+  0%, 100% {
+    transform: translate(calc(var(--eye, 1) * -2.2px), calc(var(--eye, 1) * 1.5px));
+  }
+  50% {
+    transform: translate(calc(var(--eye, 1) * 2.2px), calc(var(--eye, 1) * 1.5px));
+  }
+}
+@keyframes face-beam-grin {
+  0%, 70%, 93%, 100% { opacity: 0; transform: scaleY(0.2); }
+  74%, 89% { opacity: 1; transform: scaleY(1); }
+}
+@keyframes face-beam-smile {
+  0%, 70%, 93%, 100% { opacity: 1; }
+  73%, 90% { opacity: 0; }
+}
+@keyframes face-beam-squint {
+  0%, 70%, 93%, 100% { transform: translateY(0); }
+  74%, 89% { transform: translateY(-25%); }
+}
+@keyframes face-beam-cheek {
+  0%, 70%, 93%, 100% { opacity: 0.6; transform: translateY(0) scale(1); }
+  74%, 89% { opacity: 1; transform: translateY(-1.2px) scale(1.18); }
+}
+@keyframes face-beam-brow {
+  0%, 70%, 93%, 100% { transform: translateY(0); }
+  74%, 89% { transform: translateY(-1.5px); }
+}
+@keyframes face-ear {
+  0%, 40%, 53%, 100% { transform: rotate(0deg); }
+  43.5% { transform: rotate(-10deg); }
+  48% { transform: rotate(5deg); }
+}
+@keyframes face-sway {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+@keyframes face-flutter {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0.62); }
+}
+@keyframes face-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@keyframes face-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-5deg); }
+  60% { transform: rotate(4deg); }
+  82% { transform: rotate(-2deg); }
+}
+
+.agent-face {
+  transform-origin: 50% 92%;
+  animation: face-breathe 3.8s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-face .face-head {
+  transform-origin: 50px 90px;
+  animation: face-tilt 11.3s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-face :is(.face-eye, .face-lid, .face-squint, .face-smile, .face-grin, .face-cheek, .face-brow, .face-ear, .face-fin, .face-flop, .face-sway, .face-flutter) {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-delay: var(--agent-delay, 0s);
+}
+
+/* Where it looks. The outer groups follow the pointer; the inner ones
+   (face-dart, face-glance) wander on their own until it comes near. The
+   face slides one way and the ears the other, which reads as a turn. */
+.agent-face :is(.face-look, .face-gaze, .face-back) {
+  transition: transform 0.16s ease-out;
+}
+.agent-face .face-look {
+  transform: translate(calc(var(--face-x, 0) * 1.5px), calc(var(--face-y, 0) * 1.1px));
+}
+.agent-face .face-gaze {
+  transform: translate(
+    calc(var(--face-x, 0) * var(--eye, 1) * 2.3px),
+    calc(var(--face-y, 0) * var(--eye, 1) * 1.9px)
+  );
+}
+.agent-face .face-back {
+  transform: translate(calc(var(--face-x, 0) * -0.9px), calc(var(--face-y, 0) * -0.6px));
+}
+.agent-face .face-dart {
+  animation: face-dart 9.7s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-face .face-glance {
+  animation: face-glance 9.7s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+.agent-face[data-tracking] :is(.face-dart, .face-glance) {
+  animation: none;
+}
+
+.agent-face .face-lid {
+  transform: translateY(var(--lid-rest, -100%));
+  animation: face-blink 6.4s ease-in-out infinite;
+}
+
+/* The grin: mouth, lower lids, cheeks and brows share one clock. */
+.agent-face :is(.face-smile, .face-grin, .face-squint, .face-cheek, .face-brow) {
+  transition: transform 0.18s ease-out, opacity 0.18s ease-out;
+}
+.agent-face :is(.face-smile, .face-grin) {
+  transform-origin: 50% 0%;
+}
+.agent-face .face-smile {
+  animation: face-beam-smile 15.3s ease-in-out infinite;
+}
+.agent-face .face-grin {
+  opacity: 0;
+  transform: scaleY(0.2);
+  animation: face-beam-grin 15.3s ease-in-out infinite;
+}
+.agent-face .face-squint {
+  animation: face-beam-squint 15.3s ease-in-out infinite;
+}
+.agent-face .face-cheek {
+  opacity: 0.6;
+  animation: face-beam-cheek 15.3s ease-in-out infinite;
+}
+.agent-face .face-brow {
+  animation: face-beam-brow 15.3s ease-in-out infinite;
+}
+
+/* The parts only some characters have. */
+.agent-face .face-ear {
+  transform-origin: 50% 92%;
+  animation: face-ear 7.9s ease-in-out infinite;
+}
+.agent-face .face-fin {
+  transform-origin: 100% 50%;
+  animation: face-ear 6.7s ease-in-out infinite;
+}
+.agent-face .face-flop {
+  transform-origin: 60% 4%;
+  animation: face-sway 5.3s ease-in-out infinite;
+}
+.agent-face .face-sway {
+  transform-origin: 50% 100%;
+  animation: face-sway 4.6s ease-in-out infinite;
+}
+.agent-face .face-flutter {
+  transform-origin: 100% 60%;
+  animation: face-flutter 0.16s ease-in-out infinite alternate;
+}
+.agent-face .face-pulse {
+  animation: face-pulse 2.4s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+
+/* Working: eyes down and reading, brows set, no grinning. */
+.agent-char[data-mood="working"] .face-dart {
+  animation: face-read 1.8s ease-in-out infinite;
+}
+.agent-char[data-mood="working"] .face-glance {
+  animation: none;
+}
+.agent-char[data-mood="working"] :is(.face-smile, .face-grin, .face-squint, .face-cheek, .face-brow) {
+  animation: none;
+}
+.agent-char[data-mood="working"] .face-smile {
+  transform: scaleX(0.6);
+}
+.agent-char[data-mood="working"] .face-brow-l {
+  transform: translateY(1.2px) rotate(9deg);
+}
+.agent-char[data-mood="working"] .face-brow-r {
+  transform: translateY(1.2px) rotate(-9deg);
+}
+
+/* Alert: wide eyes, raised brows and a round mouth. */
+.agent-char[data-mood="alert"] :is(.face-lid, .face-smile, .face-grin, .face-squint, .face-cheek, .face-brow) {
+  animation: none;
+}
+.agent-char[data-mood="alert"] .face-eye {
+  transform: scale(1.12);
+}
+.agent-char[data-mood="alert"] .face-lid {
+  transform: translateY(-100%);
+}
+.agent-char[data-mood="alert"] .face-brow {
+  transform: translateY(-2.6px);
+}
+.agent-char[data-mood="alert"] .face-smile {
+  opacity: 0;
+}
+.agent-char[data-mood="alert"] .face-grin {
+  opacity: 1;
+  transform: scale(0.5, 0.82);
+}
+
+/* Pointed at: a full grin, whatever it was doing. */
+:is(a, button, .agent-char):hover .agent-face :is(.face-smile, .face-grin, .face-squint, .face-cheek, .face-brow) {
+  animation: none;
+}
+:is(a, button, .agent-char):hover .agent-face .face-smile {
+  opacity: 0;
+}
+:is(a, button, .agent-char):hover .agent-face .face-grin {
+  opacity: 1;
+  transform: scaleY(1);
+}
+:is(a, button, .agent-char):hover .agent-face .face-squint {
+  transform: translateY(-25%);
+}
+:is(a, button, .agent-char):hover .agent-face .face-cheek {
+  opacity: 1;
+  transform: translateY(-1.2px) scale(1.18);
+}
+:is(a, button, .agent-char):hover .agent-face .face-brow {
+  transform: translateY(-1.5px);
+}
+:is(a, button, .agent-char):hover .agent-face .face-head {
+  animation: face-wiggle 0.7s ease-in-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-face,
+  .agent-face * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 @keyframes fade-in-up {
   from {
     opacity: 0;

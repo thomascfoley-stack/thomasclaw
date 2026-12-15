@@ -5,8 +5,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { cn } from "~/lib/utils";
 import {
   AGENT_COLOR_KEYS,
+  AGENT_FACES,
   AGENT_OUTFITS,
   AGENT_SHAPES,
+  DEFAULT_AGENT_LOOK,
   formatAgentLook,
   parseAgentLook,
   toggleOutfit,
@@ -27,8 +29,8 @@ interface AgentLookPickerProps {
   onLook: (look: string) => void;
 }
 
-// Choose an agent's character: an owl to dress up, a simple coloured
-// shape, or one of the app's avatar icons.
+// Choose an agent's character: one of the cast, an owl to dress up, a
+// simple coloured shape, or one of the app's avatar icons.
 export function AgentLookPicker({
   color,
   look,
@@ -60,6 +62,7 @@ export function AgentLookPicker({
       value={parsed.kind}
       onValueChange={(kind) => {
         if (kind === parsed.kind) return;
+        if (kind === "face") onLook(DEFAULT_AGENT_LOOK);
         if (kind === "owl") onLook("");
         if (kind === "blob") onLook(formatAgentLook({ kind, shape: "blob" }));
         if (kind === "icon") {
@@ -69,10 +72,41 @@ export function AgentLookPicker({
       className="gap-3"
     >
       <TabsList className="w-full">
+        <TabsTrigger value="face">Cast</TabsTrigger>
         <TabsTrigger value="owl">Owl</TabsTrigger>
         <TabsTrigger value="blob">Character</TabsTrigger>
         <TabsTrigger value="icon">Icon</TabsTrigger>
       </TabsList>
+
+      <TabsContent value="face">
+        <div className="border-border grid max-h-60 grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-1 overflow-y-auto rounded-xl border p-1.5">
+          {AGENT_FACES.map((face) => {
+            const value = formatAgentLook({ kind: "face", key: face.key });
+            return (
+              <button
+                key={face.key}
+                type="button"
+                aria-label={face.label}
+                title={face.label}
+                aria-pressed={look === value}
+                onClick={() => onLook(value)}
+                className={cn(
+                  SWATCH,
+                  "size-13 md:size-13",
+                  picked(look === value),
+                )}
+              >
+                <AgentAvatar
+                  color={color}
+                  look={value}
+                  size={36}
+                  seed={face.key}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </TabsContent>
 
       <TabsContent value="owl" className="space-y-3">
         {colors(look)}

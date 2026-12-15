@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_FACES,
+  DEFAULT_AGENT_LOOK,
   agentColor,
   agentLabel,
   buildHeartbeatPrompt,
@@ -39,6 +41,21 @@ describe("agent look", () => {
     }
   });
 
+  it("reads one of the cast, and treats an unknown member as a plain owl", () => {
+    expect(parseAgentLook("face:mochi")).toEqual({
+      kind: "face",
+      key: "mochi",
+    });
+    expect(parseAgentLook(DEFAULT_AGENT_LOOK).kind).toBe("face");
+    expect(parseAgentLook("face:nobody")).toEqual({ kind: "owl", outfit: [] });
+  });
+
+  it("names every member of the cast once", () => {
+    const keys = AGENT_FACES.map((face) => face.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.every((key) => /^[a-z]+$/.test(key))).toBe(true);
+  });
+
   it("reads a simple character, including the bare shape an early version stored", () => {
     expect(parseAgentLook("blob:drop")).toEqual({ kind: "blob", shape: "drop" });
     expect(parseAgentLook("hex")).toEqual({ kind: "blob", shape: "hex" });
@@ -46,6 +63,7 @@ describe("agent look", () => {
 
   it("round-trips through its stored form", () => {
     for (const value of [
+      "face:sunny",
       "tophat,monocle",
       "icon:retro-powerup-09",
       "blob:hex",

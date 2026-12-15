@@ -39,6 +39,7 @@ import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
+import { DEFAULT_AGENT_LOOK } from "~/server/api/routers/trustclaw/agent/agent-identity";
 import { agentFields } from "~/server/api/routers/trustclaw/createAgent.schema";
 import {
   DEFAULT_HEARTBEAT_SCHEDULE,
@@ -55,7 +56,7 @@ const BLANK: AgentForm = {
   name: "",
   role: "",
   color: "pink",
-  look: "",
+  look: DEFAULT_AGENT_LOOK,
   instructions: "",
   heartbeat: true,
   heartbeatEveryHours: DEFAULT_HEARTBEAT_SCHEDULE.everyHours,

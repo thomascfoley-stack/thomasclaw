@@ -8,6 +8,7 @@ import {
   parseAgentLook,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
 import { Blob } from "./blob";
+import { Face } from "./face";
 import { Owl } from "./owl";
 
 export type AgentMood = "idle" | "working" | "alert";
@@ -24,7 +25,8 @@ function delayFor(seed: string): string {
 
 interface AgentAvatarProps {
   color: string | null | undefined;
-  // The stored look: an owl's outfit or "icon:<key>" (see parseAgentLook).
+  // The stored look: "face:<key>", an owl's outfit, "blob:<shape>" or
+  // "icon:<key>" (see parseAgentLook).
   look: string | null | undefined;
   size?: number;
   // What the agent is doing: working flaps, alert hops.
@@ -34,9 +36,10 @@ interface AgentAvatarProps {
   className?: string;
 }
 
-// An agent's character: an owl in its colour and outfit, a simple coloured
-// shape, or one of the app's avatar icons. Both breathe and react to the agent's state; the
-// motion lives in globals.css (.agent-char) and stops under reduced motion.
+// An agent's character: one of the cast, an owl in its colour and outfit, a
+// simple coloured shape, or one of the app's avatar icons. All react to the
+// agent's state; the motion lives in globals.css (.agent-char, .agent-face)
+// and stops under reduced motion.
 export function AgentAvatar({
   color,
   look,
@@ -61,7 +64,11 @@ export function AgentAvatar({
       )}
       style={style}
     >
-      {parsed.kind === "icon" ? (
+      {parsed.kind === "face" ? (
+        // Drawn larger than its box, as the owl is: ears and horns need
+        // headroom in the artwork.
+        <Face face={parsed.key} size={Math.round(size * 1.25)} />
+      ) : parsed.kind === "icon" ? (
         <span className="agent-icon flex overflow-hidden rounded-[28%]">
           <PersonalityAvatar avatarKey={parsed.key} size={size / 1.1} />
         </span>

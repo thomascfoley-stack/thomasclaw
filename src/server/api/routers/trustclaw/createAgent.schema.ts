@@ -7,7 +7,8 @@ export const agentFields = {
   name: z.string().trim().min(1, "Give the agent a name").max(60),
   role: z.string().trim().max(60),
   color: z.enum(AGENT_COLOR_KEYS),
-  // An owl's outfit ("tophat,monocle") or "icon:<key>"; see parseAgentLook.
+  // "face:<key>", an owl's outfit ("tophat,monocle"), "blob:<shape>" or
+  // "icon:<key>"; see parseAgentLook.
   look: z.string().max(120),
   instructions: z.string().trim().max(8000),
   // Wakes on a schedule to check its own work and flag what needs you.
