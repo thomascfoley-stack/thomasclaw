@@ -18,12 +18,14 @@ interface TelegramStepProps {
   onBack: () => void;
   onSkip: () => void;
   onComplete: () => void;
+  finishing: boolean;
 }
 
 export function TelegramStep({
   onBack,
   onSkip,
   onComplete,
+  finishing,
 }: TelegramStepProps) {
   const [commandCopied, setCommandCopied] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
@@ -77,6 +79,7 @@ export function TelegramStep({
       onNext={telegramLinked ? onComplete : undefined}
       onBack={onBack}
       onSkip={onSkip}
+      busy={finishing}
     >
       <motion.div variants={itemVariants}>
         {telegramLinked ? (

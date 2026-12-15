@@ -8,7 +8,7 @@ import {
 } from "./generate-image.schema";
 
 const NO_KEY =
-  "Pictures are drawn with the user's own OpenAI key and they haven't added one. They can connect ChatGPT in Settings, under Models and keys.";
+  "Pictures are drawn with the user's own OpenAI key and they haven't added one. They can connect OpenAI in Settings, under Models and keys.";
 
 // Images are stored in the DB and served via /api/image/[id]. The serverless
 // filesystem is read-only (and per-lambda), so a file written here would be

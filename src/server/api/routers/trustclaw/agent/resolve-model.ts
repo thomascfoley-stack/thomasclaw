@@ -404,7 +404,7 @@ export async function resolveAgentModel(
   const claudeKey = await instanceClaudeKey(instanceId);
   if (!claudeKey) {
     missingKey(
-      "Add your Claude key in Settings to start chatting, or pick a model you have a key for.",
+      "Add an AI key in Settings to start chatting, or pick a model you have a key for.",
     );
   }
   return claudeModel(claudeKey.apiKey, modelId);

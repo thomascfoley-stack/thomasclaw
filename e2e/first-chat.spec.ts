@@ -1,7 +1,6 @@
 /*
- * First-run happy path: register -> onboarding (free house model, zero
- * integrations) -> first chat message with the model MOCKED at the network
- * layer.
+ * First-run happy path: register -> onboarding (AI key and tools both added
+ * later) -> first chat message with the model MOCKED at the network layer.
  *
  * REQUIREMENTS (this spec is skipped-by-hand tonight; it has NOT been run):
  *   - A reachable Postgres with migrations applied (docker-compose.yml ships
@@ -26,13 +25,11 @@ function cannedUiMessageStream(text: string): string {
     { type: "start" },
     { type: "start-step" },
     { type: "text-start", id: "txt-1" },
-    ...text
-      .split(" ")
-      .map((word, i, words) => ({
-        type: "text-delta",
-        id: "txt-1",
-        delta: i < words.length - 1 ? `${word} ` : word,
-      })),
+    ...text.split(" ").map((word, i, words) => ({
+      type: "text-delta",
+      id: "txt-1",
+      delta: i < words.length - 1 ? `${word} ` : word,
+    })),
     { type: "text-end", id: "txt-1" },
     { type: "finish-step" },
     { type: "finish" },
@@ -63,7 +60,7 @@ async function mockChatEndpoint(page: Page): Promise<void> {
   });
 }
 
-test("register, onboard with the free house model, and get a first reply", async ({
+test("register, finish setup without any keys, and get a first reply", async ({
   page,
 }) => {
   const unique = Date.now().toString(36);
@@ -93,9 +90,7 @@ test("register, onboard with the free house model, and get a first reply", async
   await page.getByRole("button", { name: "Continue" }).click();
 
   // 3. Personality
-  await page
-    .getByRole("button", { name: "your personal cheerleader" })
-    .click();
+  await page.getByRole("button", { name: "your personal cheerleader" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
 
   // 4. Emoji
@@ -105,31 +100,29 @@ test("register, onboard with the free house model, and get a first reply", async
   // 5. Lore is optional
   await page.getByRole("button", { name: "Skip" }).click();
 
-  // 6. Model: pick the free house model explicitly, then continue.
-  await page.getByRole("button", { name: /Kimi K3/ }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
+  // 6. Model: six choices; the key can wait.
+  await expect(page.getByRole("radio")).toHaveText([
+    "OpenAI",
+    "DeepSeek",
+    "Kimi",
+    "Gemini",
+    "Claude",
+    "Other",
+  ]);
+  await page.getByRole("button", { name: "Add it later" }).click();
 
-  // 7. Integrations: zero integrations - skip. When TELEGRAM_BOT_TOKEN is set
-  //    a Telegram step follows; skip that too. Completion runs a mutation +
-  //    router.refresh() (a server roundtrip), so wait between clicks instead
-  //    of hammering Skip while the step is still transitioning.
-  for (let i = 0; i < 3; i++) {
-    const composer = page.getByPlaceholder("Ask me anything...");
-    const appeared = await composer
-      .waitFor({ state: "visible", timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (appeared) break;
-    await page
-      .getByRole("button", { name: /^Skip/ })
-      .first()
-      .click();
-  }
+  // 7. Tools: the Composio key can wait too. When TELEGRAM_BOT_TOKEN is set a
+  //    Telegram step follows; skip that.
+  await expect(page.getByText("Connect my tools!")).toBeVisible();
+  await page.getByRole("button", { name: "Add it later" }).click();
+  const composer = page.getByPlaceholder(/^Ask anything/);
+  const telegramSkip = page.getByRole("button", { name: /^Skip/ });
+  await expect(composer.or(telegramSkip)).toBeVisible({ timeout: 30_000 });
+  if (await telegramSkip.isVisible()) await telegramSkip.click();
 
   // ---- First chat message against the mocked model ----
   await mockChatEndpoint(page);
 
-  const composer = page.getByPlaceholder("Ask me anything...");
   await expect(composer).toBeVisible({ timeout: 15_000 });
   await composer.fill("Hello, are you alive?");
   await composer.press("Enter");

@@ -27,10 +27,9 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import {
   CONNECTABLE_PROVIDERS,
+  MIN_PROVIDER_KEY_LENGTH,
   type ConnectableProvider,
 } from "~/server/api/routers/trustclaw/connectProvider.schema";
-
-const MIN_KEY_LENGTH = 20;
 
 // One key and you're chatting: the model is picked for you. Anything more
 // specific goes in under Custom models.
@@ -52,14 +51,15 @@ export function ConnectProviderSettings() {
   const chosen =
     CONNECTABLE_PROVIDERS.find((p) => p.id === provider) ??
     CONNECTABLE_PROVIDERS[0];
-  const canSave = apiKey.trim().length >= MIN_KEY_LENGTH && !connect.isPending;
+  const canSave =
+    apiKey.trim().length >= MIN_PROVIDER_KEY_LENGTH && !connect.isPending;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <KeyRound className="h-4 w-4" />
-          ChatGPT, Gemini, Kimi or DeepSeek key
+          OpenAI, DeepSeek, Kimi or Gemini key
         </CardTitle>
         <CardDescription>
           Paste a key and your agent switches to that provider&apos;s newest

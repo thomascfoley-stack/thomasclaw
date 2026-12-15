@@ -1,19 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 
-import type { z } from "zod";
 import { trpc } from "~/clients/trpc";
-import {
-  showTrpcErrorToast,
-  trpcToastOnError,
-} from "~/components/core/toast-notifications";
+import { trpcToastOnError } from "~/components/core/toast-notifications";
 import { ErrorBoundary } from "~/components/core/error-boundary";
-import {
-  DEFAULT_MODEL,
-  onboardingModelSchema,
-} from "~/server/api/routers/trustclaw/createInstance.schema";
 import {
   STEP_ORDER,
   WRITING_STYLES,
@@ -30,12 +22,10 @@ import { WritingStyleStep } from "./writing-style-step";
 import { PersonalityStep } from "./personality-step";
 import { EmojiStep } from "./emoji-step";
 import { LoreStep } from "./lore-step";
-import { ModelStep, type BrainProvider } from "./model-step";
+import { ModelStep } from "./model-step";
 import { IntegrationsStep } from "./integrations-step";
 import { TelegramStep } from "./telegram-step";
 import { ProgressDots } from "./progress-dots";
-import { containerVariants, itemVariants } from "./onboarding.variants";
-import { Spinner } from "~/components/ui/spinner";
 
 type AnimationState =
   | "idle"
@@ -51,10 +41,6 @@ interface OnboardingWizardState {
   personality: PersonalityKey | null;
   emoji: string | null;
   lore: string;
-  anthropicModel: z.infer<typeof onboardingModelSchema>;
-  provider: BrainProvider;
-  // In-memory only - never persisted to onboardingState (it's a secret).
-  apiKey: string;
 }
 
 function getAnimationState(step: Step): AnimationState {
@@ -86,11 +72,12 @@ interface SavedOnboardingState {
   personality: string | null;
   emoji: string | null;
   lore: string;
-  anthropicModel: string;
 }
 
 interface OnboardingProps {
   onComplete: () => void;
+  // The finished setup is being applied; the dashboard replaces this next.
+  finishing: boolean;
   hasExistingInstance?: boolean;
   savedState?: SavedOnboardingState | null;
 }
@@ -101,48 +88,33 @@ function isValidStep(s: string): s is Step {
 
 export function Onboarding({
   onComplete,
+  finishing,
   hasExistingInstance = false,
   savedState,
 }: OnboardingProps) {
-  const initialStep: Step =
-    savedState?.currentStep && isValidStep(savedState.currentStep)
-      ? savedState.currentStep
-      : "name";
-
-  const [step, setStep] = useState<Step>(initialStep);
-  const [wizardState, setWizardState] = useState<OnboardingWizardState>(() => {
-    const parsedModel = onboardingModelSchema.safeParse(
-      savedState?.anthropicModel,
-    );
-    return {
-      name: savedState?.name ?? "",
-      writingStyle:
-        WRITING_STYLES.find((s) => s.key === savedState?.writingStyle)?.key ??
-        null,
-      funWritingStyle:
-        WRITING_STYLES.find((s) => s.key === savedState?.funWritingStyle)
-          ?.key ?? null,
-      personality:
-        PERSONALITIES.find((p) => p.key === savedState?.personality)?.key ??
-        null,
-      emoji: savedState?.emoji ?? null,
-      lore: savedState?.lore ?? "",
-      anthropicModel: parsedModel.success ? parsedModel.data : DEFAULT_MODEL,
-      provider:
-        parsedModel.success && parsedModel.data.startsWith("company/")
-          ? "company"
-          : "anthropic",
-      apiKey: "",
-    };
+  const [step, setStep] = useState<Step>(() => {
+    const saved = savedState?.currentStep;
+    if (!saved || !isValidStep(saved)) return "name";
+    // The steps after "model" set up an agent, so there has to be one.
+    return !hasExistingInstance &&
+      STEP_ORDER.indexOf(saved) > STEP_ORDER.indexOf("model")
+      ? "model"
+      : saved;
   });
-
-  const savedStepIndex =
-    savedState?.currentStep && isValidStep(savedState.currentStep)
-      ? STEP_ORDER.indexOf(savedState.currentStep)
-      : -1;
-  const [instanceCreated, setInstanceCreated] = useState(
-    hasExistingInstance || savedStepIndex > STEP_ORDER.indexOf("model"),
-  );
+  const [wizardState, setWizardState] = useState<OnboardingWizardState>(() => ({
+    name: savedState?.name ?? "",
+    writingStyle:
+      WRITING_STYLES.find((s) => s.key === savedState?.writingStyle)?.key ??
+      null,
+    funWritingStyle:
+      WRITING_STYLES.find((s) => s.key === savedState?.funWritingStyle)?.key ??
+      null,
+    personality:
+      PERSONALITIES.find((p) => p.key === savedState?.personality)?.key ?? null,
+    emoji: savedState?.emoji ?? null,
+    lore: savedState?.lore ?? "",
+  }));
+  const [instanceCreated, setInstanceCreated] = useState(hasExistingInstance);
 
   const utils = trpc.useUtils();
 
@@ -151,44 +123,11 @@ export function Onboarding({
   // telegram step on a deployment without a bot renders a blank dead end.
   const telegramConfigured = statusData?.telegramConfigured ?? false;
 
-  // Whether a key is actually on the instance - instanceCreated is NOT a
-  // proxy for this (key validation can fail after the instance exists, and
-  // the wizard would then falsely show "already saved" and let the user
-  // finish keyless on a Claude model).
-  const { data: keyStatus } = trpc.trustclaw.getAnthropicKeyStatus.useQuery();
-  const { data: customData } = trpc.trustclaw.getCustomModels.useQuery();
-  // The model already connected for the chosen provider, when re-running setup.
-  const connected = customData?.models.find(
-    (m) => m.provider === wizardState.provider && m.hasKey,
-  );
-  const keyAlreadySet =
-    wizardState.provider === "anthropic"
-      ? (keyStatus?.hasKey ?? false)
-      : !!connected;
-
   const createInstance = trpc.trustclaw.createInstance.useMutation({
     onSuccess: () => {
       void utils.trustclaw.getInstance.invalidate();
       void utils.trustclaw.getPersonalities.invalidate();
     },
-  });
-
-  const setAnthropicKey = trpc.trustclaw.setAnthropicApiKey.useMutation({
-    onSuccess: () => {
-      void utils.trustclaw.getAnthropicKeyStatus.invalidate();
-      void utils.trustclaw.getClaudeModels.invalidate();
-    },
-  });
-
-  const connectProvider = trpc.trustclaw.connectProvider.useMutation({
-    onSuccess: () => {
-      void utils.trustclaw.getCustomModels.invalidate();
-      void utils.trustclaw.getInstance.invalidate();
-    },
-  });
-
-  const updateModel = trpc.trustclaw.updateSettings.useMutation({
-    onSuccess: () => void utils.trustclaw.getInstance.invalidate(),
   });
 
   // Persists are fire-and-forget (void persistState) - without onError a
@@ -197,99 +136,37 @@ export function Onboarding({
     onError: trpcToastOnError,
   });
 
-  const persistState = async (
-    nextStep: Step,
-    currentWizardState: OnboardingWizardState,
-  ) => {
-    await saveState.mutateAsync({
-      currentStep: nextStep,
-      name: currentWizardState.name,
-      writingStyle: currentWizardState.writingStyle,
-      funWritingStyle: currentWizardState.funWritingStyle,
-      personality: currentWizardState.personality,
-      emoji: currentWizardState.emoji,
-      lore: currentWizardState.lore,
-      anthropicModel: currentWizardState.anthropicModel,
-    });
-  };
+  const persistState = (currentStep: Step) =>
+    saveState.mutateAsync({ currentStep, ...wizardState });
 
   const goToStep = (nextStep: Step) => {
     setStep(nextStep);
-    void persistState(nextStep, wizardState);
+    void persistState(nextStep);
   };
 
   const goBack = () => {
-    const currentIndex = STEP_ORDER.indexOf(step);
-    if (currentIndex > 0) {
-      const prevStep = STEP_ORDER[currentIndex - 1]!;
-      setStep(prevStep);
-      void persistState(prevStep, wizardState);
-    }
+    const prevStep = STEP_ORDER[STEP_ORDER.indexOf(step) - 1];
+    if (prevStep) goToStep(prevStep);
   };
 
-  const handleModelNext = async () => {
-    const { provider } = wizardState;
-    const apiKey = wizardState.apiKey.trim();
+  const ensureAgent = async () => {
+    if (instanceCreated) return;
+    // The agent is written from the saved answers, so they must COMMIT first -
+    // the per-step saves are fire-and-forget and can lose the race on slow
+    // connections.
+    await persistState("model");
+    await createInstance.mutateAsync({});
+    setInstanceCreated(true);
+  };
+
+  // Finishing writes the agent from the saved answers, so a save still on its
+  // way has to land first.
+  const finish = async () => {
     try {
-      if (!instanceCreated) {
-        // The instance bakes identity/soul prompts from onboardingState, so
-        // the state write must COMMIT first - the per-step persists are
-        // fire-and-forget and can lose the race on slow connections.
-        await persistState("model", wizardState);
-        await createInstance.mutateAsync({
-          anthropicModel: wizardState.anthropicModel,
-        });
-        setInstanceCreated(true);
-      }
-      // Keys are checked with the provider before they are saved. Returning to
-      // this step with one already saved keeps it and only syncs the model.
-      if (provider === "anthropic" || provider === "company") {
-        if (provider === "anthropic" && apiKey) {
-          await setAnthropicKey.mutateAsync({ apiKey });
-        }
-        await updateModel.mutateAsync({
-          anthropicModel: wizardState.anthropicModel,
-        });
-      } else if (apiKey) {
-        await connectProvider.mutateAsync({ provider, apiKey });
-      } else if (connected) {
-        await updateModel.mutateAsync({ anthropicModel: connected.modelId });
-      }
-      setWizardState((prev) => ({ ...prev, apiKey: "" }));
-      goToStep("integrations");
-    } catch (error) {
-      showTrpcErrorToast(error);
+      await persistState(step);
+    } catch {
+      return; // Toasted by saveState.
     }
-  };
-
-  // "Add it later": the agent exists but can't answer until a key is added
-  // (useSetupNotices says so). If the instance already exists, skipping moves
-  // on without touching its model.
-  const handleModelSkip = async () => {
-    try {
-      if (!instanceCreated) {
-        const nextState: OnboardingWizardState = {
-          ...wizardState,
-          anthropicModel: DEFAULT_MODEL,
-          provider: "anthropic",
-          apiKey: "",
-        };
-        // Commit the wizard state before the instance bakes prompts from it.
-        await persistState("model", nextState);
-        await createInstance.mutateAsync({ anthropicModel: DEFAULT_MODEL });
-        setInstanceCreated(true);
-        setWizardState(nextState);
-        setStep("integrations");
-        void persistState("integrations", nextState);
-        return;
-      }
-      goToStep("integrations");
-    } catch (error) {
-      showTrpcErrorToast(error);
-    }
-  };
-
-  const handleComplete = () => {
     onComplete();
   };
 
@@ -315,33 +192,6 @@ export function Onboarding({
   const personalityOutfit = wizardState.personality
     ? (PERSONALITY_OUTFIT_MAP[wizardState.personality] ?? null)
     : null;
-
-  const checkingKey = setAnthropicKey.isPending || connectProvider.isPending;
-  if (createInstance.isPending || checkingKey) {
-    return (
-      <div className="flex h-full items-start justify-center p-4 pt-12 md:pt-20">
-        <div className="w-full max-w-lg">
-          <motion.div
-            variants={containerVariants}
-            initial="hidden"
-            animate="visible"
-            exit="hidden"
-            className="space-y-6 text-center"
-          >
-            <motion.div variants={itemVariants}>
-              <Spinner className="text-primary mx-auto size-10" />
-              <h2 className="mt-4 text-xl font-semibold tracking-tight">
-                Setting things up...
-              </h2>
-              <p className="text-muted-foreground mt-1 text-sm">
-                {checkingKey ? "Checking your key" : "Creating your agent"}
-              </p>
-            </motion.div>
-          </motion.div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="relative flex min-h-full items-start justify-center p-4 pt-12 md:pt-20">
@@ -431,41 +281,9 @@ export function Onboarding({
           {step === "model" && (
             <ModelStep
               key="model"
-              provider={wizardState.provider}
-              onProviderChange={(provider) =>
-                setWizardState((prev) => ({
-                  ...prev,
-                  provider,
-                  apiKey: "",
-                  anthropicModel:
-                    provider === "anthropic"
-                      ? DEFAULT_MODEL
-                      : prev.anthropicModel,
-                }))
-              }
-              model={wizardState.anthropicModel}
-              onModelChange={(value) => {
-                const model = onboardingModelSchema.safeParse(value);
-                if (!model.success) return;
-                setWizardState((prev) => ({
-                  ...prev,
-                  anthropicModel: model.data,
-                }));
-              }}
-              apiKey={wizardState.apiKey}
-              onApiKeyChange={(apiKey) =>
-                setWizardState((prev) => ({ ...prev, apiKey }))
-              }
-              keyAlreadySet={keyAlreadySet}
-              saving={
-                createInstance.isPending ||
-                updateModel.isPending ||
-                setAnthropicKey.isPending ||
-                connectProvider.isPending
-              }
-              onNext={() => void handleModelNext()}
+              ensureAgent={ensureAgent}
+              onNext={() => goToStep("integrations")}
               onBack={goBack}
-              onSkip={() => void handleModelSkip()}
             />
           )}
 
@@ -474,12 +292,11 @@ export function Onboarding({
               <IntegrationsStep
                 key="integrations"
                 onNext={() =>
-                  telegramConfigured ? goToStep("telegram") : handleComplete()
+                  telegramConfigured ? goToStep("telegram") : void finish()
                 }
                 onBack={goBack}
-                onSkip={() =>
-                  telegramConfigured ? goToStep("telegram") : handleComplete()
-                }
+                isLast={!telegramConfigured}
+                finishing={finishing}
               />
             </ErrorBoundary>
           )}
@@ -488,10 +305,9 @@ export function Onboarding({
             <TelegramStep
               key="telegram"
               onBack={goBack}
-              onSkip={() => {
-                void handleComplete();
-              }}
-              onComplete={() => void handleComplete()}
+              onSkip={() => void finish()}
+              onComplete={() => void finish()}
+              finishing={finishing}
             />
           )}
         </AnimatePresence>

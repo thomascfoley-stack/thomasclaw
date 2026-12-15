@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { MotionConfig } from "framer-motion";
 import { trpc } from "~/clients/trpc";
@@ -23,10 +24,12 @@ export function OnboardingClient({
     enabled: hasOnboardingState,
   });
 
-  // Clears the "Re-run setup" flag; a no-op on a fresh first run.
+  // Clears the "Re-run setup" flag and applies the answers to the agent.
   const completeOnboarding = trpc.trustclaw.completeOnboarding.useMutation({
     onError: trpcToastOnError,
   });
+
+  const [finishing, setFinishing] = useState(false);
 
   if (hasOnboardingState && isLoading) {
     return <OnboardingSkeleton />;
@@ -40,13 +43,16 @@ export function OnboardingClient({
       <Onboarding
         hasExistingInstance={hasExistingInstance}
         savedState={data?.onboardingState ?? null}
+        finishing={finishing}
         onComplete={() => {
           void (async () => {
+            setFinishing(true);
             try {
               await completeOnboarding.mutateAsync();
             } catch {
               // Toasted by onError; stay on the wizard rather than refreshing
               // into a loop where the redo flag is still set.
+              setFinishing(false);
               return;
             }
             void utils.trustclaw.getStatus.invalidate();

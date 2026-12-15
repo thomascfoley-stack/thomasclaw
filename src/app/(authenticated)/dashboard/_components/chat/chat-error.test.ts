@@ -6,11 +6,11 @@ describe("chatErrorNotice", () => {
     expect(
       chatErrorNotice(
         new Error(
-          "Add your Claude key in Settings to start chatting, or pick a model you have a key for.",
+          "Add an AI key in Settings to start chatting, or pick a model you have a key for.",
         ),
       ),
     ).toEqual({
-      text: "Add your Claude key in Settings to start chatting, or pick a model you have a key for.",
+      text: "Add an AI key in Settings to start chatting, or pick a model you have a key for.",
       fixInSettings: true,
     });
     expect(

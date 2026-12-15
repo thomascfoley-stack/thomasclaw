@@ -21,7 +21,11 @@ export function RerunSetup() {
 
   const restart = trpc.trustclaw.restartOnboarding.useMutation({
     onSuccess: async () => {
-      await utils.trustclaw.getStatus.invalidate();
+      // getInstance holds the saved step: a stale copy opens setup at the end.
+      await Promise.all([
+        utils.trustclaw.getStatus.invalidate(),
+        utils.trustclaw.getInstance.invalidate(),
+      ]);
       router.push("/dashboard");
       router.refresh();
     },

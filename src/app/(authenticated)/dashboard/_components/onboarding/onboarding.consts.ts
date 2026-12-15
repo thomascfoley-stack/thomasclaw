@@ -56,10 +56,6 @@ export const CURATED_EMOJIS = [
   "\u{1F308}",
 ] as const;
 
-// Model lists aren't kept here: Claude models come live from Anthropic
-// (trpc.trustclaw.getClaudeModels) and the company models from their providers
-// (getCompanyModels), so new releases appear on their own.
-
 export const INTEGRATION_DESCRIPTIONS: Record<string, string> = {
   gmail: "Read and send emails",
   github: "Manage repos and issues",

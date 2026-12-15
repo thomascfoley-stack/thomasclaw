@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
 import { keepPreviousData } from "@tanstack/react-query";
 import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { ErrorBoundary } from "~/components/core/error-boundary";
+import { Button } from "~/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { ToolkitCard } from "./toolkit-card";
 import { ToolkitSearch } from "./toolkit-search";
@@ -23,6 +25,9 @@ export function ToolkitsClient() {
   // show the full catalog as if it matched), so hold the search back until
   // the debounced query is long enough and hint at the threshold instead.
   const searchReady = search.length >= 3;
+
+  const { data: keyStatus } = trpc.trustclaw.getComposioKeyStatus.useQuery();
+  const needsKey = keyStatus?.hasKey === false;
 
   const {
     data,
@@ -43,6 +48,7 @@ export function ToolkitsClient() {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       placeholderData: keepPreviousData,
       refetchOnMount: "always",
+      enabled: !needsKey,
     },
   );
 
@@ -82,6 +88,27 @@ export function ToolkitsClient() {
     },
     [],
   );
+
+  if (needsKey) {
+    return (
+      <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-6">
+        <h1 className="text-foreground text-xl font-bold md:text-2xl">
+          Toolkits
+        </h1>
+        <div className="space-y-4">
+          <p className="text-muted-foreground text-sm">
+            Connect Gmail, Slack, GitHub and 500+ more apps through your own
+            Composio account.
+          </p>
+          <Button asChild variant="brand">
+            <Link href="/dashboard/settings?tab=models#tools">
+              Add your Composio key
+            </Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return <ToolkitsClientSkeleton />;

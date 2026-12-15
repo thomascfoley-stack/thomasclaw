@@ -4,7 +4,7 @@ import { db } from "~/server/clients/db";
 import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import { addCustomModelInput } from "./addCustomModel.schema";
-import { CONNECTABLE_PROVIDERS } from "./connectProvider.schema";
+import { providerCompany } from "./connectProvider.schema";
 
 // Model-listing endpoints per OpenAI-compatible provider. Mirrors the base
 // URLs in agent/resolve-model.ts so validation hits the same host chat will.
@@ -25,8 +25,7 @@ export async function validateProviderKey(
   provider: string,
   apiKey: string,
 ): Promise<void> {
-  const name =
-    CONNECTABLE_PROVIDERS.find((p) => p.id === provider)?.company ?? provider;
+  const name = providerCompany(provider);
   let res: Response;
   try {
     if (provider === "anthropic") {

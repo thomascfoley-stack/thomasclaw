@@ -252,7 +252,7 @@ describe("Claude keys", () => {
       resolveAgentModel("inst_1", "claude-sonnet-5-5"),
     );
     expect(refused.code).toBe("PRECONDITION_FAILED");
-    expect(refused.message).toContain("Add your Claude key");
+    expect(refused.message).toContain("Add an AI key");
     expect(anthropicKeysSeen).toEqual([]);
 
     mocks.instance = { anthropicApiKey: "enc:sk-ant-own-3", user: OUTSIDER };

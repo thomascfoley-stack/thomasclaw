@@ -12,19 +12,22 @@ import {
 import { IntegrationsStepSkeleton } from "./integrations-step.skeleton";
 import Image from "next/image";
 import { INTEGRATION_DESCRIPTIONS } from "./onboarding.consts";
+import { ComposioKeyStep } from "./composio-key-step";
 import { StepLayout, itemVariants } from "./step-layout";
 import { Spinner } from "~/components/ui/spinner";
 
 interface IntegrationsStepProps {
   onNext: () => void;
   onBack: () => void;
-  onSkip: () => void;
+  isLast: boolean;
+  finishing: boolean;
 }
 
 export function IntegrationsStep({
   onNext,
   onBack,
-  onSkip,
+  isLast,
+  finishing,
 }: IntegrationsStepProps) {
   const [pendingToolkits, setPendingToolkits] = useState<Set<string>>(
     new Set(),
@@ -78,10 +81,12 @@ export function IntegrationsStep({
   if (error) {
     return (
       <StepLayout
+        key="error"
         title="Connect my tools!"
-        subtitle="Something went wrong loading integrations."
+        subtitle="Something went wrong loading your apps."
         onBack={onBack}
-        onSkip={onSkip}
+        onSkip={onNext}
+        busy={finishing}
       >
         <motion.div variants={itemVariants} className="flex justify-center">
           <Button variant="outline" onClick={() => void refetch()}>
@@ -94,19 +99,7 @@ export function IntegrationsStep({
 
   if (data?.keyMissing) {
     return (
-      <StepLayout
-        title="Connect my tools!"
-        subtitle="Gmail, Slack, GitHub & 1000+ more - once your key is set."
-        onNext={onNext}
-        onBack={onBack}
-      >
-        <motion.div variants={itemVariants} className="space-y-2 text-center">
-          <p className="text-muted-foreground text-sm">
-            Add a Composio API key in Settings after setup and your tools light
-            up right here. No key needed to finish - let&apos;s keep going.
-          </p>
-        </motion.div>
-      </StepLayout>
+      <ComposioKeyStep onBack={onBack} onSkip={onNext} finishing={finishing} />
     );
   }
 
@@ -144,8 +137,9 @@ export function IntegrationsStep({
       title="Connect my tools!"
       subtitle="These let me work with your favorite services"
       onNext={onNext}
+      nextLabel={isLast ? "Finish" : undefined}
       onBack={onBack}
-      onSkip={onSkip}
+      busy={finishing}
     >
       <motion.div variants={itemVariants} className="text-center">
         <p className="text-sm font-medium">
@@ -218,7 +212,7 @@ export function IntegrationsStep({
 
       <motion.div variants={itemVariants}>
         <p className="text-muted-foreground text-center text-xs">
-          I support 1000+ more tools - just ask me in the chat later
+          I support 500+ more apps. Just ask me in the chat later.
         </p>
       </motion.div>
     </StepLayout>

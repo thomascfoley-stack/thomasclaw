@@ -39,16 +39,18 @@ function familyOf(modelId: string): Family {
   return FAMILIES.find((f) => modelId.startsWith(`claude-${f}-`)) ?? "legacy";
 }
 
-// Every Claude model the caller's Anthropic key can use, live from Anthropic's
-// Models API - new releases show up on their own. The key is the caller's own,
-// else the company's for a company member (claudeKeyFor); it never leaves the
-// server, only which one it is. Without a key (or if Anthropic is
-// unreachable) this is the static fallback list.
+// The Claude models worth picking from: the newest of each family the caller's
+// Anthropic key can use, live from Anthropic's Models API, so new releases show
+// up on their own. The key is the caller's own, else the company's for a
+// company member (claudeKeyFor); it never leaves the server, only which one it
+// is. Models the agent is already set to are always listed; without a key they
+// are all that is. Any other version goes in as a custom model.
 export const getClaudeModels = protectedProcedure.query(async ({ ctx }) => {
   const instance = await db.composioClawInstance.findUnique({
     where: { userId: ctx.session.user.id },
-    select: { id: true },
+    select: { id: true, anthropicModel: true, agentAModel: true },
   });
+  const inUse = [instance?.anthropicModel, instance?.agentAModel];
   const personalKey = instance ? await instanceAnthropicKey(instance.id) : null;
   const claudeKey = claudeKeyFor(ctx.session.user, personalKey);
   const catalog = await getClaudeCatalog(claudeKey?.apiKey ?? null);
@@ -60,10 +62,12 @@ export const getClaudeModels = protectedProcedure.query(async ({ ctx }) => {
   );
 
   const seenFamilies = new Set<Family>();
-  const models = sorted.map((m) => {
+  const models = sorted.flatMap((m) => {
     const family = familyOf(m.id);
     const isNewest = !seenFamilies.has(family);
     seenFamilies.add(family);
+    const offered = !!claudeKey && isNewest && family !== "legacy";
+    if (!offered && !inUse.includes(m.id)) return [];
     return {
       value: m.id,
       label: m.label,

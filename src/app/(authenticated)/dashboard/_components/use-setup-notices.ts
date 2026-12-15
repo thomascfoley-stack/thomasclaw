@@ -49,7 +49,7 @@ export function useSetupNotices(): SetupNotice[] {
       tone: "error",
       title: "Add your AI key",
       detail:
-        "Chat is off until you do. Usage bills to your own account, and you can use Claude, ChatGPT, Gemini, Kimi or DeepSeek.",
+        "Chat is off until you do. Usage bills to your own account, and you can use OpenAI, DeepSeek, Kimi, Gemini, Claude and others.",
       href: "/dashboard/settings?tab=models#ai-key",
       action: "Add key",
     });
@@ -62,7 +62,7 @@ export function useSetupNotices(): SetupNotice[] {
       title: "No Composio API key",
       detail:
         "Tools and integrations are disabled until you add one. Stored encrypted; only this instance can read it.",
-      href: "/dashboard/settings",
+      href: "/dashboard/settings?tab=models#tools",
       action: "Add key",
     });
   }

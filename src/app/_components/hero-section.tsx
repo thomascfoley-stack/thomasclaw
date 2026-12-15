@@ -110,9 +110,9 @@ export function HeroSection() {
           </h1>
 
           <p className="text-muted-foreground max-w-[65ch] text-base text-pretty md:text-lg">
-            A personal AI agent that runs on your own key: Claude, ChatGPT,
-            Gemini, Kimi or DeepSeek. Keep your data in your own Postgres, and
-            read every line of the open codebase.
+            A personal AI agent that runs on your own key: OpenAI, DeepSeek,
+            Kimi, Gemini, Claude and others. Keep your data in your own
+            Postgres, and read every line of the open codebase.
           </p>
 
           <div className="flex flex-col items-center gap-4 sm:flex-row">

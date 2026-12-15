@@ -123,7 +123,7 @@ const SIMPLE_FEATURES: SimpleFeature[] = [
     icon: KeyRound,
     title: "Your keys, encrypted",
     description:
-      "Bring a key for Claude, ChatGPT, Gemini, Kimi or DeepSeek. Keys are encrypted with AES-256-GCM before they ever touch the database.",
+      "Bring a key for OpenAI, DeepSeek, Kimi, Gemini, Claude and others. Keys are encrypted with AES-256-GCM before they ever touch the database.",
   },
   {
     icon: BrainCircuit,

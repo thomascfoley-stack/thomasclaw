@@ -12,7 +12,9 @@ import {
 } from "./agent/house-model-line";
 import {
   connectProviderInput,
+  providerCompany,
   type ConnectableProvider,
+  type OtherProvider,
 } from "./connectProvider.schema";
 
 // What each provider starts on: the newest model of this line the key can use,
@@ -43,20 +45,52 @@ const STARTERS: Record<
   },
 };
 
+const OTHER_BASE_URLS: Record<OtherProvider, string> = {
+  openrouter: "https://openrouter.ai/api/v1",
+  xai: "https://api.x.ai/v1",
+  groq: "https://api.groq.com/openai/v1",
+  together: "https://api.together.xyz/v1",
+  fireworks: "https://api.fireworks.ai/inference/v1",
+};
+
+// Empty when the list can't be read.
+function availableModels(baseURL: string, apiKey: string): Promise<string[]> {
+  return fetchProviderModelIds(baseURL, apiKey).catch((): string[] => []);
+}
+
+// The model as its provider lists it. Also takes the "openrouter/..." form the
+// custom model settings use. A typo fails here, not at the first chat message.
+async function namedModel(
+  provider: OtherProvider,
+  apiKey: string,
+  typed: string,
+): Promise<string> {
+  const available = await availableModels(OTHER_BASE_URLS[provider], apiKey);
+  const bare = typed.startsWith(`${provider}/`)
+    ? typed.slice(provider.length + 1)
+    : typed;
+  const listed = [typed, bare].find((id) => available.includes(id));
+  if (listed) return listed;
+  if (available.length === 0) return typed;
+  throw new TRPCError({
+    code: "BAD_REQUEST",
+    message: `${providerCompany(provider)} has no model called "${typed}". Copy the name from its model list.`,
+  });
+}
+
 async function starterModel(
   provider: ConnectableProvider,
   apiKey: string,
 ): Promise<string> {
   const { baseURL, model, line } = STARTERS[provider];
-  const available = await fetchProviderModelIds(baseURL, apiKey).catch(
-    (): string[] => [],
-  );
+  const available = await availableModels(baseURL, apiKey);
   return replaceRetired(newestInLine(model, line, available), line, available);
 }
 
-// Checks a provider key, saves it with that provider's best starting model,
-// and makes it the agent's main model. A key for a provider already connected
-// replaces the old one on all of that provider's models.
+// Checks a provider key, saves it with that provider's best starting model (or
+// the model the user named), and makes it the agent's main model. A key for a
+// provider already connected replaces the old one on all of that provider's
+// models.
 export const connectProvider = protectedProcedure
   .input(connectProviderInput)
   .mutation(async ({ ctx, input }) => {
@@ -70,7 +104,10 @@ export const connectProvider = protectedProcedure
     }
 
     await validateProviderKey(provider, apiKey);
-    const model = await starterModel(provider, apiKey);
+    const model =
+      "model" in input
+        ? await namedModel(input.provider, apiKey, input.model)
+        : await starterModel(input.provider, apiKey);
     const modelId = `${provider}/${model}`;
     const label = houseModelLabel(model);
     const providerApiKey = encryptSecret(apiKey);

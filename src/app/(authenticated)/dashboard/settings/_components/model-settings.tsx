@@ -127,19 +127,23 @@ export function ModelSettings({
           ))}
         </SelectGroup>
       )}
-      <SelectGroup>
-        <SelectLabel>
-          {claudeData?.keyLabel ? `Claude · ${claudeData.keyLabel}` : "Claude"}
-        </SelectLabel>
-        {claudeModels.map((m) => (
-          <SelectItem key={m.value} value={m.value}>
-            <span>{m.label}</span>
-            <span className="text-muted-foreground ml-2">
-              - {m.description}
-            </span>
-          </SelectItem>
-        ))}
-      </SelectGroup>
+      {claudeModels.length > 0 && (
+        <SelectGroup>
+          <SelectLabel>
+            {claudeData?.keyLabel
+              ? `Claude · ${claudeData.keyLabel}`
+              : "Claude · needs a key"}
+          </SelectLabel>
+          {claudeModels.map((m) => (
+            <SelectItem key={m.value} value={m.value}>
+              <span>{m.label}</span>
+              <span className="text-muted-foreground ml-2">
+                - {m.description}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      )}
       {company && companyModels.length > 0 && (
         <SelectGroup>
           <SelectLabel>On the {company} key</SelectLabel>
@@ -155,7 +159,7 @@ export function ModelSettings({
       )}
       {customModels.length > 0 && (
         <SelectGroup>
-          <SelectLabel>Custom · your keys</SelectLabel>
+          <SelectLabel>Your other models</SelectLabel>
           {customModels.map((m) => (
             <SelectItem key={m.id} value={m.modelId}>
               <span>{m.label}</span>

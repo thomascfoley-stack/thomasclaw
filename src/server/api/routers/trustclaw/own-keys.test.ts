@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   getSession: vi.fn(),
   synthesizeSpeech: vi.fn(),
+  onboardingFindUnique: vi.fn(),
+  onboardingUpdateMany: vi.fn(),
   fetch: vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(),
 }));
 
@@ -27,6 +29,11 @@ vi.mock("~/server/auth", () => ({
   auth: { api: { getSession: mocks.getSession } },
 }));
 vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
+vi.mock("~/server/company/access", () => ({
+  companyName: () => "Company",
+  isCompanyMember: () => false,
+  isCompanyUserId: () => Promise.resolve(false),
+}));
 vi.mock("~/server/clients/crypto", () => ({
   encryptSecret: (value: string) => `enc(${value})`,
   decryptSecret: (value: string) => value.slice(4, -1),
@@ -48,6 +55,10 @@ vi.mock("~/server/clients/db", () => ({
       upsert: mocks.customModelUpsert,
       updateMany: mocks.customModelUpdateMany,
     },
+    onboardingState: {
+      findUnique: mocks.onboardingFindUnique,
+      updateMany: mocks.onboardingUpdateMany,
+    },
     $transaction: mocks.transaction,
   },
 }));
@@ -61,15 +72,22 @@ import {
   resolveImageModel,
   usesChatCompletions,
 } from "./agent/resolve-model";
+import { completeOnboarding } from "./completeOnboarding";
 import { connectProvider } from "./connectProvider";
 import { createInstanceInput, DEFAULT_MODEL } from "./createInstance.schema";
+import { getClaudeModels } from "./getClaudeModels";
 import { setAnthropicApiKey } from "./setAnthropicApiKey";
 
 type Session = NonNullable<
   Awaited<ReturnType<typeof createTRPCContext>>["session"]
 >;
 const caller = createCallerFactory(
-  router({ connectProvider, setAnthropicApiKey }),
+  router({
+    completeOnboarding,
+    connectProvider,
+    getClaudeModels,
+    setAnthropicApiKey,
+  }),
 )({
   headers: new Headers(),
   session: { user: { id: "user_1" } } as Session,
@@ -179,6 +197,99 @@ describe("connectProvider", () => {
     });
     expect(mocks.transaction).not.toHaveBeenCalled();
     expect(mocks.customModelUpsert).not.toHaveBeenCalled();
+  });
+
+  it("runs any other provider on the model the user named", async () => {
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(models("moonshotai/kimi-k3", "openrouter/auto")),
+    );
+    const connect = (model: string) =>
+      caller.connectProvider({ provider: "openrouter", apiKey: KEY, model });
+
+    for (const typed of ["moonshotai/kimi-k3", "openrouter/moonshotai/kimi-k3"])
+      await expect(connect(typed)).resolves.toMatchObject({
+        modelId: "openrouter/moonshotai/kimi-k3",
+      });
+    // OpenRouter's own models carry its name.
+    await expect(connect("openrouter/auto")).resolves.toMatchObject({
+      modelId: "openrouter/openrouter/auto",
+    });
+  });
+
+  it("catches a misspelled model before it is saved", async () => {
+    mocks.fetch.mockImplementation(() => Promise.resolve(models("grok-4.7")));
+    await expect(
+      caller.connectProvider({
+        provider: "xai",
+        apiKey: KEY,
+        model: "grok-47",
+      }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message:
+        'xAI has no model called "grok-47". Copy the name from its model list.',
+    });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Claude models offered", () => {
+  const offered = async () =>
+    (await caller.getClaudeModels()).models.map((m) => m.value);
+
+  it("are the newest of each kind, plus the one in use", async () => {
+    mocks.instanceFindUnique.mockResolvedValue({
+      id: "inst_1",
+      anthropicModel: "claude-opus-5",
+      agentAModel: null,
+      anthropicApiKey: `enc(sk-ant-${KEY})`,
+    });
+    mocks.fetch.mockResolvedValue(
+      Response.json({
+        data: [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-opus-5",
+          "claude-sonnet-5",
+          "claude-3-haiku-20240307",
+        ].map((id) => ({ id, display_name: id })),
+        has_more: false,
+      }),
+    );
+    await expect(offered()).resolves.toEqual([
+      "claude-opus-5-5",
+      "claude-opus-5",
+      "claude-sonnet-5-5",
+    ]);
+  });
+
+  it("are only the one in use without a Claude key", async () => {
+    mocks.instanceFindUnique.mockResolvedValue({
+      id: "inst_1",
+      anthropicModel: DEFAULT_MODEL,
+      agentAModel: null,
+      anthropicApiKey: null,
+    });
+    await expect(offered()).resolves.toEqual([DEFAULT_MODEL]);
+  });
+});
+
+describe("finishing setup", () => {
+  it("makes the agent who the answers say it is", async () => {
+    mocks.onboardingFindUnique.mockResolvedValue({
+      name: "Ziggy",
+      writingStyle: "professional",
+      funWritingStyle: null,
+      personality: "sassy",
+      emoji: "💎",
+      lore: null,
+    });
+    await caller.completeOnboarding();
+    const { data } = mocks.instanceUpdate.mock.calls[0]?.[0] as {
+      data: { identityPrompt: string; soulPrompt: string };
+    };
+    expect(data.identityPrompt).toContain("**Name:** Ziggy");
+    expect(data.soulPrompt).toContain("You are Ziggy 💎, a sassy & bold");
   });
 });
 

@@ -65,6 +65,9 @@ export function ModelPicker() {
   const customModels = customData?.models ?? [];
   const claudeModels = claudeData?.models ?? [];
   const companyModels = companyData?.models ?? [];
+  // Set to Claude without a Claude key: nothing answers until one is added.
+  const noKey =
+    !!claudeData && !claudeData.keySource && !current.includes("/");
   const [open, setOpen] = useState(false);
   // A failed fetch would otherwise show the default model as selected and an
   // empty Custom section - indistinguishable from having none.
@@ -117,12 +120,14 @@ export function ModelPicker() {
           size="sm"
           className="text-muted-foreground hover:text-foreground h-7 gap-1 rounded-lg px-2 text-xs font-medium"
         >
-          {shortLabel(current, claudeModels, companyModels, customModels)}
+          {noKey
+            ? "Add an AI key"
+            : shortLabel(current, claudeModels, companyModels, customModels)}
           <ChevronDown className="size-3 opacity-60" />
         </Button>
       </PopoverTrigger>
-      {/* The catalog outgrew the viewport (every live Claude model + customs) -
-          cap the height and scroll instead of clipping. */}
+      {/* Customs can outgrow the viewport - cap the height and scroll instead
+          of clipping. */}
       <PopoverContent
         align="start"
         side="top"
@@ -145,9 +150,13 @@ export function ModelPicker() {
             </button>
           </div>
         )}
-        <div className="text-muted-foreground px-2 py-1.5 text-xs font-semibold">
-          {claudeData?.keyLabel ? `Claude · ${claudeData.keyLabel}` : "Claude"}
-        </div>
+        {claudeModels.length > 0 && (
+          <div className="text-muted-foreground px-2 py-1.5 text-xs font-semibold">
+            {claudeData?.keyLabel
+              ? `Claude · ${claudeData.keyLabel}`
+              : "Claude · needs a key"}
+          </div>
+        )}
         {claudeLoading && <ModelPickerRowsSkeleton />}
         {claudeModels.map((m) => (
           <button
@@ -207,7 +216,7 @@ export function ModelPicker() {
         {customModels.length > 0 && (
           <>
             <div className="text-muted-foreground mt-1 px-2 py-1.5 text-xs font-semibold">
-              Custom · your keys
+              Your other models
             </div>
             {customModels.map((m) => (
               <button
