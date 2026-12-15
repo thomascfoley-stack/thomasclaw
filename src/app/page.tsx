@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { LandingNav } from "./_components/landing-nav";
 import { HeroSection } from "./_components/hero-section";
 import { FeaturesSection } from "./_components/features-section";
@@ -50,6 +51,12 @@ export default function Page() {
           <div className="text-muted-foreground mx-auto flex max-w-6xl flex-col items-center gap-2 text-center text-xs">
             <TrustClawBrand size="sm" />
             <p>Self-hosted. Your keys, your data, your agent.</p>
+            <Link
+              href="/privacy"
+              className="hover:text-foreground underline underline-offset-4"
+            >
+              Privacy
+            </Link>
           </div>
         </footer>
       </div>
