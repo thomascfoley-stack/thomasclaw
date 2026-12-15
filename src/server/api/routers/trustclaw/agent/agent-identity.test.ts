@@ -57,8 +57,19 @@ describe("agent look", () => {
   });
 
   it("reads a simple character, including the bare shape an early version stored", () => {
-    expect(parseAgentLook("blob:drop")).toEqual({ kind: "blob", shape: "drop" });
+    expect(parseAgentLook("blob:drop")).toEqual({
+      kind: "blob",
+      shape: "drop",
+    });
     expect(parseAgentLook("hex")).toEqual({ kind: "blob", shape: "hex" });
+  });
+
+  it("reads a picture the user uploaded by its id, and nothing else as one", () => {
+    const id = "3f0c1a52-9d1e-4a6b-8c77-0f1b2a3c4d5e";
+    expect(parseAgentLook(`custom:${id}`)).toEqual({ kind: "custom", id });
+    expect(formatAgentLook({ kind: "custom", id })).toBe(`custom:${id}`);
+    expect(parseAgentLook("custom:../../etc").kind).toBe("owl");
+    expect(parseAgentLook("custom:").kind).toBe("owl");
   });
 
   it("round-trips through its stored form", () => {

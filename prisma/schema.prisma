@@ -319,6 +319,7 @@ model ComposioClawInstance {
   skills            Skill[]
   mcpServers        McpServer[]
   generatedImages   GeneratedImage[]
+  customAvatars     CustomAvatar[]
   knowledgeSources  KnowledgeSource[]
   assistantSources  AssistantSource[]
   channelIdentities ChannelIdentity[]
@@ -334,6 +335,24 @@ model ComposioClawInstance {
 // Agent-generated images. Stored in the DB because the serverless filesystem
 // is read-only (and per-lambda) - a file written by the generating function
 // is invisible to the lambda serving /api/image/[id].
+// A picture the user uploaded to be an agent's face, and the rig the avatar
+// engine animates it by (src/lib/live-avatar/rig.ts).
+model CustomAvatar {
+  id         String   @id @default(uuid())
+  instanceId String
+  name       String
+  mimeType   String
+  data       Bytes
+  rig        Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId])
+  @@map("composio_claw_custom_avatar")
+}
+
 model GeneratedImage {
   id         String   @id @default(uuid())
   instanceId String

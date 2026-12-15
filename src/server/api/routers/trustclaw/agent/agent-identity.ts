@@ -71,10 +71,15 @@ export type AgentOutfit = (typeof AGENT_OUTFITS)[number]["key"];
 const FACE_PREFIX = "face:";
 const ICON_PREFIX = "icon:";
 const BLOB_PREFIX = "blob:";
+const CUSTOM_PREFIX = "custom:";
+const CUSTOM_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ICON_KEY = /^[a-z0-9-]{1,60}$/;
 
 export type AgentLook =
   | { kind: "face"; key: AgentFace }
+  // A picture the user uploaded (a CustomAvatar row), by its id.
+  | { kind: "custom"; id: string }
   | { kind: "owl"; outfit: AgentOutfit[] }
   | { kind: "blob"; shape: AgentShape }
   | { kind: "icon"; key: string };
@@ -91,6 +96,10 @@ export function parseAgentLook(value: string | null | undefined): AgentLook {
     const key = raw.slice(FACE_PREFIX.length);
     const face = AGENT_FACES.find((item) => item.key === key);
     if (face) return { kind: "face", key: face.key };
+  }
+  if (raw.startsWith(CUSTOM_PREFIX)) {
+    const id = raw.slice(CUSTOM_PREFIX.length);
+    if (CUSTOM_ID.test(id)) return { kind: "custom", id };
   }
   if (raw.startsWith(ICON_PREFIX)) {
     const key = raw.slice(ICON_PREFIX.length);
@@ -112,6 +121,7 @@ export function parseAgentLook(value: string | null | undefined): AgentLook {
 
 export function formatAgentLook(look: AgentLook): string {
   if (look.kind === "face") return `${FACE_PREFIX}${look.key}`;
+  if (look.kind === "custom") return `${CUSTOM_PREFIX}${look.id}`;
   if (look.kind === "icon") return `${ICON_PREFIX}${look.key}`;
   if (look.kind === "blob") return `${BLOB_PREFIX}${look.shape}`;
   return look.outfit.join(",");

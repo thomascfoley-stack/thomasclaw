@@ -8,6 +8,7 @@ import {
   parseAgentLook,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
 import { Blob } from "./blob";
+import { CustomAvatar } from "./custom-avatar";
 import { Face } from "./face";
 import { Owl } from "./owl";
 
@@ -25,8 +26,8 @@ function delayFor(seed: string): string {
 
 interface AgentAvatarProps {
   color: string | null | undefined;
-  // The stored look: "face:<key>", an owl's outfit, "blob:<shape>" or
-  // "icon:<key>" (see parseAgentLook).
+  // The stored look: "face:<key>", "custom:<id>", an owl's outfit,
+  // "blob:<shape>" or "icon:<key>" (see parseAgentLook).
   look: string | null | undefined;
   size?: number;
   // What the agent is doing: working flaps, alert hops.
@@ -36,8 +37,9 @@ interface AgentAvatarProps {
   className?: string;
 }
 
-// An agent's character: one of the cast, an owl in its colour and outfit, a
-// simple coloured shape, or one of the app's avatar icons. All react to the
+// An agent's character: one of the cast, a picture the user uploaded, an owl
+// in its colour and outfit, a simple coloured shape, or one of the app's
+// avatar icons. All react to the
 // agent's state; the motion lives in globals.css (.agent-char, .agent-face)
 // and stops under reduced motion.
 export function AgentAvatar({
@@ -49,10 +51,11 @@ export function AgentAvatar({
   className,
 }: AgentAvatarProps) {
   const parsed = parseAgentLook(look);
+  const delay = delayFor(seed);
   const style: CSSProperties & { "--agent-delay": string } = {
     width: size,
     height: size,
-    "--agent-delay": delayFor(seed),
+    "--agent-delay": delay,
   };
   return (
     <span
@@ -68,6 +71,12 @@ export function AgentAvatar({
         // Drawn larger than its box, as the owl is: ears and horns need
         // headroom in the artwork.
         <Face face={parsed.key} size={Math.round(size * 1.25)} />
+      ) : parsed.kind === "custom" ? (
+        <CustomAvatar
+          id={parsed.id}
+          size={size}
+          offset={-parseInt(delay, 10) / 1000}
+        />
       ) : parsed.kind === "icon" ? (
         <span className="agent-icon flex overflow-hidden rounded-[28%]">
           <PersonalityAvatar avatarKey={parsed.key} size={size / 1.1} />

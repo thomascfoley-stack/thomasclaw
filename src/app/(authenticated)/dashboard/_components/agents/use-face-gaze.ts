@@ -6,7 +6,7 @@ const REACH = 220;
 // around on their own.
 const REST_MS = 2600;
 
-const faces = new Set<SVGSVGElement>();
+const faces = new Set<HTMLElement | SVGElement>();
 let pointer: { x: number; y: number } | null = null;
 let frame = 0;
 let rest: ReturnType<typeof setTimeout> | undefined;
@@ -49,10 +49,10 @@ function lookAway() {
 }
 
 // Makes a face's eyes follow the pointer by setting --face-x and --face-y
-// (each -1 to 1) on it, which the gaze rules in globals.css read. Every
-// face on the page shares one listener, and none is added under reduced
-// motion.
-export function useFaceGaze(ref: RefObject<SVGSVGElement | null>) {
+// (each -1 to 1) on it, and data-tracking while the pointer is about. The
+// cast reads them in globals.css, a live avatar on every frame. Every face
+// on the page shares one listener, and none is added under reduced motion.
+export function useFaceGaze(ref: RefObject<HTMLElement | SVGElement | null>) {
   useEffect(() => {
     const face = ref.current;
     if (!face || typeof window.matchMedia !== "function") return;

@@ -46,6 +46,7 @@ import { getAgentReview } from "./getAgentReview";
 import { setAgentTeamSettings } from "./setAgentTeamSettings";
 import { rejectInstructionProposal } from "./rejectInstructionProposal";
 import { deleteAgent } from "./deleteAgent";
+import { deleteAvatar } from "./deleteAvatar";
 import { restoreAgent } from "./restoreAgent";
 import { getDeletedAgents } from "./getDeletedAgents";
 import { getAgentActivity } from "./getAgentActivity";
@@ -93,7 +94,10 @@ import { addMcpServer } from "./addMcpServer";
 import { removeMcpServer } from "./removeMcpServer";
 import { saveConversationToBucket } from "./saveConversationToBucket";
 import { getSkills } from "./getSkills";
+import { findAvatarFace } from "./findAvatarFace";
 import { generateSkill } from "./generateSkill";
+import { getAvatars } from "./getAvatars";
+import { saveAvatar } from "./saveAvatar";
 import { createSkill } from "./createSkill";
 import { updateSkill } from "./updateSkill";
 import { deleteSkill } from "./deleteSkill";
@@ -147,6 +151,7 @@ export const trustclawRouter = router({
   getHandoff,
   getAgentActivity,
   deleteAgent,
+  deleteAvatar,
   restoreAgent,
   getDeletedAgents,
   getNeedsYou,
@@ -194,7 +199,10 @@ export const trustclawRouter = router({
   removeMcpServer,
   saveConversationToBucket,
   getSkills,
+  findAvatarFace,
   generateSkill,
+  getAvatars,
+  saveAvatar,
   createSkill,
   updateSkill,
   deleteSkill,

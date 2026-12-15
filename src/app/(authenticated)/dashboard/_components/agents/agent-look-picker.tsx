@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { PERSONALITY_AVATARS } from "~/app/_components/personality-avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { cn } from "~/lib/utils";
@@ -15,6 +16,7 @@ import {
   type AgentColor,
 } from "~/server/api/routers/trustclaw/agent/agent-identity";
 import { AgentAvatar } from "./agent-avatar";
+import { AgentLookYours } from "./agent-look-yours";
 
 const SWATCH =
   "flex size-11 items-center justify-center rounded-xl border transition-colors md:size-10";
@@ -29,8 +31,9 @@ interface AgentLookPickerProps {
   onLook: (look: string) => void;
 }
 
-// Choose an agent's character: one of the cast, an owl to dress up, a
-// simple coloured shape, or one of the app's avatar icons.
+// Choose an agent's character: one of the cast, a picture of the user's own
+// brought to life, an owl to dress up, a simple coloured shape, or one of
+// the app's avatar icons.
 export function AgentLookPicker({
   color,
   look,
@@ -38,6 +41,9 @@ export function AgentLookPicker({
   onLook,
 }: AgentLookPickerProps) {
   const parsed = parseAgentLook(look);
+  // "Yours" can be open before any of the user's avatars is picked, which
+  // no look can say; every other tab follows the look.
+  const [yours, setYours] = useState(false);
   const outfit = parsed.kind === "owl" ? parsed.outfit : [];
 
   const colors = (lookFor: string) => (
@@ -59,8 +65,9 @@ export function AgentLookPicker({
 
   return (
     <Tabs
-      value={parsed.kind}
+      value={yours ? "custom" : parsed.kind}
       onValueChange={(kind) => {
+        setYours(kind === "custom");
         if (kind === parsed.kind) return;
         if (kind === "face") onLook(DEFAULT_AGENT_LOOK);
         if (kind === "owl") onLook("");
@@ -73,6 +80,7 @@ export function AgentLookPicker({
     >
       <TabsList className="w-full">
         <TabsTrigger value="face">Cast</TabsTrigger>
+        <TabsTrigger value="custom">Yours</TabsTrigger>
         <TabsTrigger value="owl">Owl</TabsTrigger>
         <TabsTrigger value="blob">Character</TabsTrigger>
         <TabsTrigger value="icon">Icon</TabsTrigger>
@@ -106,6 +114,10 @@ export function AgentLookPicker({
             );
           })}
         </div>
+      </TabsContent>
+
+      <TabsContent value="custom">
+        <AgentLookYours look={look} onLook={onLook} />
       </TabsContent>
 
       <TabsContent value="owl" className="space-y-3">

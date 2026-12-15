@@ -503,9 +503,20 @@
   animation: face-wiggle 0.7s ease-in-out 1;
 }
 
+/* An uploaded picture (agents/live-avatar.tsx). The avatar engine moves
+   its face on a canvas; all this adds is the breath. */
+.agent-live {
+  display: block;
+  border-radius: 28%;
+  transform-origin: 50% 92%;
+  animation: face-breathe 3.8s ease-in-out infinite;
+  animation-delay: var(--agent-delay, 0s);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .agent-face,
-  .agent-face * {
+  .agent-face *,
+  .agent-live {
     animation: none !important;
     transition: none !important;
   }
