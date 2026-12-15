@@ -7,7 +7,7 @@ import { resolveAgentModel } from "./agent/resolve-model";
 import { decodeAvatarImage } from "./avatar-image";
 import { findAvatarFaceInput, foundFaceSchema } from "./findAvatarFace.schema";
 
-const PROMPT = `This picture is about to become an animated avatar: its eyes will blink and look around, its mouth will smile, its head will turn. Find the face of whoever or whatever it shows (a person, a pet, a statue, a cartoon, a toy, anything with a face) and mark its parts as ovals.
+const PROMPT = `This picture is about to become an animated avatar: its eyes will blink and look around, its mouth will smile, its head will turn, its hands will wave. Find the face of whoever or whatever it shows (a person, a pet, a statue, a cartoon, a toy, anything with a face) and mark its parts as ovals.
 
 Every number is a fraction of the picture: across from 0 at the left edge to 1 at the right, down from 0 at the top to 1 at the bottom. Be exact; an eye marked a little off will blink in the wrong place.
 
@@ -71,7 +71,12 @@ export const findAvatarFace = protectedProcedure
           eyes: object.eyes,
           mouth: object.mouth,
           nose: object.nose,
-          sways: object.sways,
+          sways: [
+            ...object.sways.slice(0, 4),
+            ...object.hands
+              .slice(0, 2)
+              .map((hand) => ({ ...hand, hand: true })),
+          ],
           energy: 1,
         }),
       };

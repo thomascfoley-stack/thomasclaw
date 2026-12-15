@@ -8,7 +8,7 @@ import {
   type AvatarMood,
   type AvatarPose,
 } from "~/lib/live-avatar/pose";
-import type { AvatarRig } from "~/lib/live-avatar/rig";
+import { wavesOf, type AvatarRig } from "~/lib/live-avatar/rig";
 import { onAvatarFrame } from "./live-avatar-loop";
 import { loadAvatarPixels } from "./live-avatar-pixels";
 import { useFaceGaze } from "./use-face-gaze";
@@ -64,6 +64,7 @@ export function LiveAvatar({
       const frame = context.createImageData(side, side);
       const host = canvas.closest("a, button, .agent-char");
       const character = canvas.closest(".agent-char");
+      const waves = wavesOf(rig);
       let pose: AvatarPose | null = null;
       const draw = (seconds: number) => {
         const worn = character?.getAttribute("data-mood");
@@ -80,6 +81,7 @@ export function LiveAvatar({
             : null,
           beaming: host?.matches(":hover") ?? false,
           sways: rig.sways.length,
+          waves,
           energy: rig.energy,
         });
         pose = pose ? settlePose(pose, next) : next;

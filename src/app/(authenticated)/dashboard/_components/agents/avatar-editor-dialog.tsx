@@ -1,9 +1,15 @@
 "use client";
 
-import { useState, type DragEvent } from "react";
-import { ImageUp, Plus, X } from "lucide-react";
-import { toast } from "sonner";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
+import { ImageUp } from "lucide-react";
 import { trpc } from "~/clients/trpc";
+import { trpcToastOnError } from "~/components/core/toast-notifications";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -17,34 +23,50 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
 import type { AvatarMood } from "~/lib/live-avatar/pose";
-import { DEFAULT_RIG, type AvatarRig } from "~/lib/live-avatar/rig";
+import { DEFAULT_RIG, fitRig, type AvatarRig } from "~/lib/live-avatar/rig";
 import { cn } from "~/lib/utils";
+import type { Picture } from "~/lib/live-avatar/snap";
+import { fitAll, fitPart, mergeFound } from "./avatar-fit";
 import { AvatarRigOverlay } from "./avatar-rig-overlay";
 import {
-  addPart,
-  canAdd,
-  listParts,
-  PART_COLOURS,
-  partKey,
-  removePart,
-  renameSway,
+  hasShapes,
+  ovalOf,
+  partAt,
   samePart,
   type RigPart,
 } from "./avatar-rig-parts";
-import { avatarSrc, readAvatarFile } from "./avatar-upload";
+import { AvatarRigTools, type RigTool } from "./avatar-rig-tools";
+import { AvatarShapeBrush } from "./avatar-shape-brush";
+import {
+  AVATAR_SIDE,
+  avatarSrc,
+  readAvatarFile,
+  savedAvatarImage,
+} from "./avatar-upload";
 import { LiveAvatar } from "./live-avatar";
+import { loadAvatarPixels } from "./live-avatar-pixels";
+import { useRigHistory } from "./use-rig-history";
 
 const MOODS: { mood: AvatarMood; label: string }[] = [
   { mood: "idle", label: "At rest" },
   { mood: "working", label: "Working" },
   { mood: "alert", label: "Needs you" },
 ];
-const ADDABLE = [
-  { kind: "eye", label: "Eye" },
-  { kind: "mouth", label: "Mouth" },
-  { kind: "nose", label: "Nose" },
-  { kind: "sway", label: "Moving part" },
-] as const;
+// How close the editor comes to a part: enough for it to fill much of the
+// picture, whatever its size.
+const zoomFor = (size: number) => Math.min(6, Math.max(1.3, 0.3 / size));
+
+// How long the rig has to rest before the previews play it. Cutting its parts
+// out takes too long to do at every step of a drag.
+const REST = 150;
+
+const fittedNote = (count: number) =>
+  `Fitted ${count === 1 ? "one shape" : `${count} shapes`} to the picture.`;
+
+async function readPicture(src: string): Promise<Picture | null> {
+  const pixels = await loadAvatarPixels(src, AVATAR_SIDE);
+  return pixels && { pixels, side: AVATAR_SIDE };
+}
 
 interface AvatarEditorDialogProps {
   open: boolean;
@@ -56,7 +78,8 @@ interface AvatarEditorDialogProps {
 
 // Turns a picture into a living avatar. The user uploads anyone or anything
 // with a face; the face is found for them and marked on the picture, and
-// they can drag any mark that landed wrong while the result plays beside it.
+// each mark snaps to the edge of what it lies on. They can brush over, trace
+// or drag any that landed wrong while the result plays beside it.
 export function AvatarEditorDialog({
   open,
   onOpenChange,
@@ -65,9 +88,26 @@ export function AvatarEditorDialog({
 }: AvatarEditorDialogProps) {
   const utils = trpc.useUtils();
   const [upload, setUpload] = useState<string | null>(null);
-  const [rig, setRig] = useState<AvatarRig>(avatar?.rig ?? DEFAULT_RIG);
+  const { rig, setRig, mark, undo, canUndo, restart } = useRigHistory(
+    avatar?.rig ?? DEFAULT_RIG,
+  );
+  // The rig as it was before the user changed anything, to tell what they did.
+  const [base, setBase] = useState(rig);
+  const [played, setPlayed] = useState(rig);
+  useEffect(() => {
+    const rest = setTimeout(() => setPlayed(rig), REST);
+    return () => clearTimeout(rest);
+  }, [rig]);
   const [name, setName] = useState(avatar?.name ?? "");
   const [selected, setSelected] = useState<RigPart | null>(null);
+  const [tool, setTool] = useState<RigTool>("select");
+  const [brush, setBrush] = useState(0.035);
+  // Where the editor is zoomed in, or null for the whole picture.
+  const [close, setClose] = useState<{
+    x: number;
+    y: number;
+    zoom: number;
+  } | null>(null);
   const [mood, setMood] = useState<AvatarMood>("idle");
   const [note, setNote] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -79,39 +119,177 @@ export function AvatarEditorDialog({
       onSaved(id);
       onOpenChange(false);
     },
-    onError: (error) => toast.error(error.message),
+    onError: trpcToastOnError,
   });
 
   const src = avatar ? avatarSrc(avatar.id) : upload;
-  const addable = canAdd(rig);
+  const [picture, setPicture] = useState<Picture | null>(null);
+  const [fitting, setFitting] = useState(false);
+  const busy = find.isPending || fitting;
+  const unsaved =
+    !!upload || rig !== base || name.trim() !== (avatar?.name ?? "");
+  const looked = useRef(false);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+  const stopped = () => closed.current;
+  useEffect(() => {
+    if (!src) return;
+    let gone = false;
+    void readPicture(src).then((read) => {
+      if (!gone) setPicture(read);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [src]);
+  const picked = selected && ovalOf(rig, selected);
+  const zoom = close?.zoom ?? 1;
+  const closeUp = (part: RigPart) => {
+    const oval = ovalOf(rig, part);
+    if (!oval) return null;
+    const zoom = zoomFor(Math.max(oval.rx, oval.ry));
+    // Where to zoom in on so that the part ends up in the middle, as far as
+    // the picture still fills the frame.
+    const origin = (centre: number) =>
+      Math.min(1, Math.max(0, (centre * zoom - 0.5) / (zoom - 1)));
+    return { x: origin(oval.cx), y: origin(oval.cy), zoom };
+  };
+
+  function change(next: AvatarRig) {
+    mark();
+    setRig(next);
+    setNote(null);
+  }
+
+  function stepBack() {
+    undo();
+    setNote(null);
+  }
+
+  function select(part: RigPart | null) {
+    setSelected(part);
+    setClose((current) => current && part && closeUp(part));
+  }
+
+  function tap(x: number, y: number) {
+    const part = partAt(rig, x, y);
+    if (part && !samePart(part, selected)) select(part);
+  }
+
+  // Closing by accident would lose everything that was drawn.
+  function keepOpen(event: Event) {
+    if (!unsaved) return;
+    event.preventDefault();
+    setNote("Save your changes, or press Cancel to drop them.");
+  }
+
+  function keyDown(event: KeyboardEvent) {
+    const typing =
+      event.target instanceof HTMLInputElement && event.target.type !== "range";
+    if (typing || event.shiftKey || event.key.toLowerCase() !== "z") return;
+    if (!event.metaKey && !event.ctrlKey) return;
+    event.preventDefault();
+    if (!busy) stepBack();
+  }
 
   async function pick(file: File | undefined) {
     if (!file) return;
-    let picture: string;
+    let image: string;
     try {
-      picture = await readAvatarFile(file);
+      image = await readAvatarFile(file);
     } catch {
       setNote("That picture couldn't be read. Try a PNG, JPEG or WebP.");
       return;
     }
-    setUpload(picture);
+    setUpload(image);
     setNote(null);
     setName(
       (current) => current || file.name.replace(/\.[^.]+$/, "").slice(0, 40),
     );
     try {
-      const face = await find.mutateAsync({ image: picture });
-      setRig(face.rig);
+      const face = await find.mutateAsync({ image });
+      const read = face.found ? await readPicture(image) : null;
+      setFitting(true);
+      setBase(face.rig);
+      restart(read ? (await fitAll(face.rig, read, stopped)).rig : face.rig);
       setNote(
         face.found
-          ? "Found the face. If a shape looks off, drag it into place."
+          ? "Found the face. If a shape looks off, pick it and brush over the right spot."
           : face.needsKey
-            ? "Drag each shape onto the face. Add an AI key in Settings and I'll place them for you."
-            : "I couldn't find the face. Drag each shape onto it.",
+            ? "Pick each part below and brush over it. Add an AI key in Settings and I'll find them for you."
+            : "I couldn't find the face. Pick each part below and brush over it.",
       );
     } catch {
-      setNote("I couldn't look for the face. Drag each shape onto it.");
+      setNote(
+        "I couldn't look for the face. Pick each part below and brush over it.",
+      );
+    } finally {
+      setFitting(false);
     }
+  }
+
+  // An avatar from before shapes could follow their edges gets that the first
+  // time it is opened.
+  async function fitSaved() {
+    if (!avatar || looked.current) return;
+    if (avatar.rig.fitted || hasShapes(avatar.rig)) return;
+    looked.current = true;
+    const read = await readPicture(avatarSrc(avatar.id));
+    if (!read) return;
+    setFitting(true);
+    const { rig: next, fitted } = await fitAll(avatar.rig, read, stopped);
+    setFitting(false);
+    if (fitted.length === 0) return;
+    change(next);
+    setBase(next);
+    setNote(`${fittedNote(fitted.length)} Save to keep it.`);
+  }
+
+  // Looks for the face again and snaps every shape the user hasn't drawn
+  // themselves to its edges. Without a model that can look, the shapes snap
+  // from where they are.
+  async function autoFit() {
+    if (!src || !picture || busy) return;
+    setFitting(true);
+    setNote(null);
+    try {
+      const image = avatar ? await savedAvatarImage(avatar.id) : src;
+      const face = await find.mutateAsync({ image }).catch(() => null);
+      const placed = face?.found ? mergeFound(rig, face.rig, base) : rig;
+      const { rig: next, fitted } = await fitAll(placed, picture, stopped);
+      if (placed !== rig || fitted.length > 0) change(next);
+      setNote(
+        fitted.length > 0
+          ? fittedNote(fitted.length)
+          : face?.found
+            ? "Every shape is in place."
+            : face?.needsKey
+              ? "Nothing new to fit. Move each shape close to its spot first, or add an AI key in Settings and I'll find them for you."
+              : face
+                ? "Nothing new to fit. Move each shape close to its spot first, or brush over it with Select."
+                : "I couldn't look for the face. Move each shape close to its spot, then try again.",
+      );
+    } catch {
+      setNote("That didn't work. Try again in a moment.");
+    } finally {
+      setFitting(false);
+    }
+  }
+
+  function fitSelected() {
+    if (!selected || !picture) return;
+    const next = fitPart(rig, selected, picture);
+    if (next) change(next);
+    setNote(
+      next
+        ? null
+        : "No clear edge there. Brush over it with Select, or trace it.",
+    );
   }
 
   function drop(event: DragEvent) {
@@ -120,14 +298,21 @@ export function AvatarEditorDialog({
     void pick(event.dataTransfer.files[0]);
   }
 
+  const progress = find.isPending ? "Finding the face…" : "Fitting the shapes…";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent
+        onKeyDown={keyDown}
+        onEscapeKeyDown={keepOpen}
+        onInteractOutside={keepOpen}
+        className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl"
+      >
         <DialogHeader>
           <DialogTitle>{avatar ? "Adjust avatar" : "New avatar"}</DialogTitle>
           <DialogDescription>
             {src
-              ? "Line the shapes up with the face, then save. Drag a shape to move it, or its dots to resize it."
+              ? "Pick a part and brush over it, and its shape snaps into place. Then save."
               : "Upload a picture of anyone or anything with a face, and it comes to life."}
           </DialogDescription>
         </DialogHeader>
@@ -162,37 +347,105 @@ export function AvatarEditorDialog({
           </label>
         ) : (
           <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_15rem]">
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div className="bg-muted relative aspect-square w-full overflow-hidden rounded-xl">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a data URL or the user's own upload; nothing for the optimiser to do */}
-                <img
-                  src={src}
-                  alt=""
-                  draggable={false}
-                  className="size-full object-cover"
-                />
-                {find.isPending ? (
-                  <div className="bg-background/70 absolute inset-0 flex items-center justify-center gap-2 text-sm">
-                    <Spinner /> Finding the face…
-                  </div>
-                ) : (
-                  <AvatarRigOverlay
-                    rig={rig}
-                    selected={selected}
-                    onSelect={setSelected}
-                    onChange={setRig}
+                <div
+                  className="absolute inset-0 transition-transform duration-200 motion-reduce:transition-none"
+                  style={
+                    close
+                      ? {
+                          transform: `scale(${zoom})`,
+                          transformOrigin: `${close.x * 100}% ${close.y * 100}%`,
+                        }
+                      : undefined
+                  }
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a data URL or the user's own upload; nothing for the optimiser to do */}
+                  <img
+                    src={src}
+                    alt=""
+                    draggable={false}
+                    onLoad={() => void fitSaved()}
+                    className="size-full object-cover"
                   />
+                  {!busy && (
+                    <AvatarRigOverlay
+                      rig={rig}
+                      selected={selected}
+                      zoom={zoom}
+                      faint={tool !== "move" && !!picked}
+                      onSelect={setSelected}
+                      onDragStart={() => {
+                        mark();
+                        setTool("move");
+                        setNote(null);
+                      }}
+                      onChange={setRig}
+                    />
+                  )}
+                  {!busy && tool !== "move" && selected && picked && (
+                    <AvatarShapeBrush
+                      rig={rig}
+                      part={selected}
+                      tool={tool}
+                      brush={brush / zoom}
+                      picture={picture}
+                      onChange={change}
+                      onTap={tap}
+                    />
+                  )}
+                </div>
+                {busy && (
+                  <div className="bg-background/70 absolute inset-0 flex items-center justify-center gap-2 text-sm">
+                    <Spinner /> {progress}
+                  </div>
                 )}
               </div>
-              {note && <p className="text-muted-foreground text-sm">{note}</p>}
+              <p
+                role="status"
+                className={cn(
+                  "text-muted-foreground text-sm",
+                  (busy || !note) && "sr-only",
+                )}
+              >
+                {busy ? progress : note}
+              </p>
+              {/* Kept on the page while it waits, so the keyboard doesn't lose its place. */}
+              <div
+                aria-busy={busy}
+                onClickCapture={(event) => busy && event.stopPropagation()}
+                className={cn("transition-opacity", busy && "opacity-50")}
+              >
+                <AvatarRigTools
+                  rig={rig}
+                  selected={selected}
+                  tool={tool}
+                  brush={brush}
+                  zoomed={!!close}
+                  canUndo={canUndo}
+                  waiting={busy || !picture}
+                  onFitAll={() => void autoFit()}
+                  onFit={fitSelected}
+                  onSelect={select}
+                  onTool={setTool}
+                  onBrush={setBrush}
+                  onZoom={() =>
+                    setClose(close ? null : selected && closeUp(selected))
+                  }
+                  onUndo={stepBack}
+                  onChange={(next, typing) =>
+                    typing ? setRig(next) : change(next)
+                  }
+                />
+              </div>
             </div>
 
             <div className="space-y-4">
               <div className="space-y-2 text-center">
                 <p className="text-muted-foreground text-sm">Live preview</p>
                 <div className="flex items-end justify-center gap-4">
-                  <LiveAvatar src={src} rig={rig} size={128} mood={mood} />
-                  <LiveAvatar src={src} rig={rig} size={40} mood={mood} />
+                  <LiveAvatar src={src} rig={played} size={128} mood={mood} />
+                  <LiveAvatar src={src} rig={played} size={40} mood={mood} />
                 </div>
               </div>
               <div className="flex gap-1">
@@ -221,111 +474,22 @@ export function AvatarEditorDialog({
                 />
               </div>
 
-              <details className="group rounded-lg border px-3 py-2">
-                <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-sm select-none">
-                  More controls
-                </summary>
-                <div className="space-y-4 pt-3">
-                  <div className="space-y-1.5">
-                    <Label>Parts</Label>
-                    <ul className="space-y-0.5">
-                      {listParts(rig).map(({ part, label }) => (
-                        <li
-                          key={partKey(part)}
-                          className={cn(
-                            "flex items-center gap-2 rounded-md pr-1 pl-2",
-                            samePart(part, selected) && "bg-accent",
-                          )}
-                        >
-                          <span
-                            className="size-2.5 shrink-0 rounded-full border border-black/40"
-                            style={{ background: PART_COLOURS[part.kind] }}
-                          />
-                          {part.kind === "sway" ? (
-                            <Input
-                              value={label}
-                              maxLength={24}
-                              aria-label="Name of this moving part"
-                              onFocus={() => setSelected(part)}
-                              onChange={(event) =>
-                                setRig(
-                                  renameSway(
-                                    rig,
-                                    part.index,
-                                    event.target.value,
-                                  ),
-                                )
-                              }
-                              className="h-8 flex-1 border-transparent bg-transparent px-1 shadow-none"
-                            />
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setSelected(part)}
-                              className="min-h-8 flex-1 px-1 text-left text-sm"
-                            >
-                              {label}
-                            </button>
-                          )}
-                          {part.kind !== "head" && (
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              aria-label={`Remove ${label}`}
-                              onClick={() => {
-                                setRig(removePart(rig, part));
-                                setSelected(null);
-                              }}
-                              className="size-7"
-                            >
-                              <X className="size-3.5" />
-                            </Button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="flex flex-wrap gap-1">
-                      {ADDABLE.filter((item) => addable[item.kind]).map(
-                        (item) => (
-                          <Button
-                            key={item.kind}
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              const added = addPart(rig, item.kind);
-                              if (!added) return;
-                              setRig(added.rig);
-                              setSelected(added.part);
-                            }}
-                            className="h-7 gap-1 px-2 text-xs"
-                          >
-                            <Plus className="size-3" />
-                            {item.label}
-                          </Button>
-                        ),
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="avatar-energy">Liveliness</Label>
-                    <input
-                      id="avatar-energy"
-                      type="range"
-                      min={0.3}
-                      max={1.8}
-                      step={0.1}
-                      value={rig.energy}
-                      onChange={(event) =>
-                        setRig({ ...rig, energy: Number(event.target.value) })
-                      }
-                      className="accent-primary w-full"
-                    />
-                  </div>
-                </div>
-              </details>
+              <div className="space-y-1.5">
+                <Label htmlFor="avatar-energy">Liveliness</Label>
+                <input
+                  id="avatar-energy"
+                  type="range"
+                  min={0.3}
+                  max={1.8}
+                  step={0.1}
+                  disabled={busy}
+                  value={rig.energy}
+                  onChange={(event) =>
+                    setRig({ ...rig, energy: Number(event.target.value) })
+                  }
+                  className="accent-primary w-full"
+                />
+              </div>
             </div>
           </div>
         )}
@@ -340,14 +504,16 @@ export function AvatarEditorDialog({
           </Button>
           <Button
             type="button"
-            disabled={!src || !name.trim() || find.isPending || save.isPending}
+            disabled={!src || !name.trim() || busy || save.isPending}
             onClick={() =>
-              save.mutate({
-                id: avatar?.id,
-                name: name.trim(),
-                image: avatar ? undefined : (upload ?? undefined),
-                rig,
-              })
+              void save
+                .mutateAsync({
+                  id: avatar?.id,
+                  name: name.trim(),
+                  image: avatar ? undefined : (upload ?? undefined),
+                  rig: { ...fitRig(rig), fitted: true },
+                })
+                .catch(() => undefined)
             }
           >
             {save.isPending && <Spinner />}

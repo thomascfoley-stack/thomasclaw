@@ -36,3 +36,19 @@ export async function readAvatarFile(file: File): Promise<string> {
     bitmap.close();
   }
 }
+
+// A saved avatar's picture as a data URL, the form the face finder takes.
+export async function savedAvatarImage(id: string): Promise<string> {
+  const response = await fetch(avatarSrc(id));
+  if (!response.ok) throw new Error("The picture couldn't be loaded");
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === "string"
+        ? resolve(reader.result)
+        : reject(new Error("The picture couldn't be read"));
+    reader.onerror = () => reject(new Error("The picture couldn't be read"));
+    reader.readAsDataURL(blob);
+  });
+}

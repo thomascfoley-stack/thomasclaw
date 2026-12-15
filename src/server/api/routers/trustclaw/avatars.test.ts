@@ -41,6 +41,7 @@ import type { createTRPCContext } from "~/server/api/trpc";
 import { MAX_AVATARS } from "./avatar-image";
 import { deleteAvatar } from "./deleteAvatar";
 import { findAvatarFace } from "./findAvatarFace";
+import { foundFaceSchema } from "./findAvatarFace.schema";
 import { getAvatars } from "./getAvatars";
 import { saveAvatar } from "./saveAvatar";
 
@@ -188,6 +189,17 @@ describe("findAvatarFace", () => {
     mouth: { cx: 0.5, cy: 0.55, rx: 0.1, ry: 0.03 },
     nose: null,
     sways: [],
+    hands: [
+      {
+        label: "Right hand",
+        cx: 0.85,
+        cy: 0.7,
+        rx: 0.1,
+        ry: 0.15,
+        ax: 0.75,
+        ay: 0.9,
+      },
+    ],
   };
 
   it("sends the picture to the model and returns the face it found, pulled into range", async () => {
@@ -197,9 +209,19 @@ describe("findAvatarFace", () => {
     expect(result.rig.eyes).toHaveLength(2);
     expect(result.rig.head.ry).toBe(0.6);
     expect(result.rig.energy).toBe(1);
+    expect(result.rig.sways).toEqual([{ ...face.hands[0], hand: true }]);
     const sent = JSON.stringify(mocks.generateObject.mock.calls[0]?.[0]);
     expect(sent).toContain('"type":"image"');
     expect(sent).toContain('"mediaType":"image/png"');
+  });
+
+  it("uses the first two hands of a picture that shows more", async () => {
+    const hands = [0.1, 0.3, 0.6, 0.9].map((cx) => ({ ...face.hands[0]!, cx }));
+    const seen = { ...face, hands };
+    expect(foundFaceSchema.safeParse(seen).success).toBe(true);
+    mocks.generateObject.mockResolvedValue({ object: seen });
+    const { rig } = await caller.findAvatarFace({ image: PNG });
+    expect(rig.sways.map((sway) => sway.cx)).toEqual([0.1, 0.3]);
   });
 
   it("looks with the user's own model, and keeps Kimi from overthinking", async () => {

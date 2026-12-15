@@ -81,4 +81,19 @@ describe("avatar pose", () => {
       expect(pose.sways.every((value) => Math.abs(value) <= 1)).toBe(true);
     }
   });
+
+  it("waves a raised hand hello, and keeps waving when the user is needed", () => {
+    const reach = (input: Partial<PoseInput>, from: number, to: number) => {
+      let most = 0;
+      for (let time = from; time < to; time += 0.05)
+        most = Math.max(most, Math.abs(at({ ...input, time }).sways[0] ?? 0));
+      return most;
+    };
+    const raised = { sways: 1, waves: [1] };
+    expect(reach(raised, 0, 3)).toBeLessThan(0.2);
+    expect(reach(raised, 4, 6)).toBeGreaterThan(0.8);
+    expect(reach({ ...raised, mood: "alert" }, 0, 3)).toBeGreaterThan(0.8);
+    expect(reach({ ...raised, beaming: true }, 0, 3)).toBeGreaterThan(0.8);
+    expect(reach({ sways: 1, waves: [0.35] }, 4, 6)).toBeLessThan(0.5);
+  });
 });

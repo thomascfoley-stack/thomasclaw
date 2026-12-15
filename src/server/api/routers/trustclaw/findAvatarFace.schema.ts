@@ -13,8 +13,9 @@ const oval = z.object({
 });
 
 // What the model is asked to mark on the picture. Loose on purpose: the
-// numbers are pulled into range afterwards (fitRig), so a face found a
-// little outside the limits is still used.
+// numbers are pulled into range afterwards (fitRig) and anything past the
+// count asked for is dropped, so a face found a little outside the limits is
+// still used.
 export const foundFaceSchema = z.object({
   hasFace: z
     .boolean()
@@ -22,9 +23,8 @@ export const foundFaceSchema = z.object({
   head: oval.describe("The whole head, hair and ears included"),
   eyes: z
     .array(oval)
-    .max(2)
     .describe(
-      "Each visible eye, the left one in the picture first: the opening between the lids and no more",
+      "Up to two: each visible eye, the left one in the picture first: the opening between the lids and no more",
     ),
   mouth: oval
     .nullable()
@@ -40,8 +40,18 @@ export const foundFaceSchema = z.object({
         ay: z.number().describe("Where it is attached, down"),
       }),
     )
-    .max(4)
     .describe(
-      "Up to four parts that would swing when the head moves: a lock of hair, a braid, an ear, an antenna, a tassel, whiskers",
+      "Up to four parts that would swing when the head moves: a lock of hair, a braid, an ear, an antenna, a tassel, whiskers. No hands here",
+    ),
+  hands: z
+    .array(
+      oval.extend({
+        label: z.string().describe("Left hand or Right hand, as seen here"),
+        ax: z.number().describe("Its shoulder, elbow or sleeve, across"),
+        ay: z.number().describe("Its shoulder, elbow or sleeve, down"),
+      }),
+    )
+    .describe(
+      "Up to two: each hand, paw or wing in view, with as much of its bare arm as shows, up to the sleeve or the shoulder. Empty if there are none",
     ),
 });

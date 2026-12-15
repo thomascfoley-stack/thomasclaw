@@ -43,6 +43,8 @@ export interface PoseInput {
   // Pointed at: a full smile.
   beaming: boolean;
   sways: number;
+  // How readily each swaying part waves, 0 to 1: above 0 only for hands.
+  waves?: readonly number[];
   energy: number;
 }
 
@@ -69,6 +71,24 @@ function blinkAt(at: number, start: number) {
   if (since < 0.09) return ease(since / 0.09);
   if (since < 0.13) return 1;
   return ease((0.27 - since) / 0.14);
+}
+
+// A hand: it waves hello now and then, keeps waving when the user is needed
+// or pointing at it, taps along while the agent works, and otherwise drifts.
+function waveAt(input: PoseInput, index: number, ready: number) {
+  const { time, mood } = input;
+  const eager = mood === "alert" || input.beaming;
+  const tapping = mood === "working" && !eager;
+  const hello = eager
+    ? 1
+    : tapping
+      ? 0
+      : during((time + index * 5.3) % 11.9, 3.6, 6.4, 0.3);
+  return (
+    0.16 * Math.sin((time * TAU) / 4.3 + index * 2.1) +
+    (tapping ? 0.16 * Math.sin((time * TAU) / 0.5 + index * 1.6) : 0) +
+    0.84 * hello * ready * Math.sin(time * TAU * 1.6)
+  );
 }
 
 // The pose at a moment. Nothing here is random: the loops have lengths
@@ -134,16 +154,16 @@ export function poseAt(input: PoseInput): AvatarPose {
     turnY: clamp(turnY, -1, 1),
     nose: Math.sin(time * TAU * 5) * sniff * Math.min(1, energy),
     brow,
-    sways: Array.from({ length: input.sways }, (_, index) =>
-      clamp(
-        (0.55 * Math.sin((time * TAU) / (3.1 + 0.7 * index) + index * 1.9) +
-          0.3 * Math.sin((time * TAU) / (1.3 + 0.3 * index) + index) -
-          0.5 * turnX) *
-          energy,
-        -1,
-        1,
-      ),
-    ),
+    sways: Array.from({ length: input.sways }, (_, index) => {
+      const ready = input.waves?.[index] ?? 0;
+      const swing =
+        ready > 0
+          ? waveAt(input, index, ready)
+          : 0.55 * Math.sin((time * TAU) / (3.1 + 0.7 * index) + index * 1.9) +
+            0.3 * Math.sin((time * TAU) / (1.3 + 0.3 * index) + index) -
+            0.5 * turnX;
+      return clamp(swing * energy, -1, 1);
+    }),
   };
 }
 
