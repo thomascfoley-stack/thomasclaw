@@ -1,4 +1,4 @@
-// Where the viewer is, as far as the HydraSpace Mac app goes. Pure, so the
+// Where the viewer is, as far as the Claw Mac app goes. Pure, so the
 // install card's wording follows from these rules alone.
 export type MacAppPlace =
   // Already inside the app added to the Dock (or any installed web app).

@@ -31,7 +31,7 @@ What changed from the original:
 - `scripts/build.ts`: adapted from `scripts/compile.ts`. Same parsing and
   packing; it writes a compact frame table for a plain canvas instead of a
   PixiJS spritesheet, and drops the emissive-only frames.
-- `src/hydrabot/`: new sprites drawn for HydraSpace in the same palette and
+- `src/hydrabot/`: new sprites drawn for Claw in the same palette and
   style (bed, server rack, bathroom stall and sink, dumpster), and
   `task-cabinet`, which is Oddboro's `filing-cabinet` with an added
   open-drawer frame.

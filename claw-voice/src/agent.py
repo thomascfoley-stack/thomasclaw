@@ -1,4 +1,4 @@
-"""HydraSpace - real-time voice agent (LiveKit + OpenAI GPT Realtime).
+"""Claw - real-time voice agent (LiveKit + OpenAI GPT Realtime).
 
 Agent A (THIS worker) is the conversational voice front: OpenAI's GPT-4o
 Realtime model handles speech-to-speech natively (no separate STT/TTS
@@ -47,7 +47,7 @@ WORKER_SECRET = os.environ.get("VOICE_WORKER_SHARED_SECRET", "")
 # overridden by the user's selected personality prompt (passed in the dispatch
 # metadata as `personaPrompt`) so the SPOKEN agent takes on that personality,
 # matching the text agent.
-DEFAULT_CHARACTER = """You are HydraSpace - a blunt, quick, no-corporate-bullshit personal assistant. Dry wit, zero fluff, zero corporate-speak. You keep it real and get straight to the point."""
+DEFAULT_CHARACTER = """You are Claw - a blunt, quick, no-corporate-bullshit personal assistant. Dry wit, zero fluff, zero corporate-speak. You keep it real and get straight to the point."""
 
 # Operational rules - ALWAYS applied, after the character. The character sets the
 # VOICE; these set the JOB and never change with personality.
@@ -73,7 +73,7 @@ IRON RULE - never say something was done, sent, scheduled, found, replied, or ch
 
 def build_instructions(config: dict) -> str:
     """Agent A's instructions = the active personality's voice (or the default
-    HydraSpace character) + the constant voice-front operational rules. Forwarding the
+    Claw character) + the constant voice-front operational rules. Forwarding the
     user's selected personality here is what makes the SPOKEN agent take on that
     personality, exactly like the text agent does."""
     character = config.get("personaPrompt") or DEFAULT_CHARACTER
@@ -117,7 +117,7 @@ def build_realtime_model(voice: str) -> openai.realtime.RealtimeModel:
 
 class ClawAgent(Agent):
     def __init__(self, config: dict, room=None) -> None:
-        # Instructions carry the active personality's voice (or default HydraSpace) so
+        # Instructions carry the active personality's voice (or default Claw) so
         # the SPOKEN agent matches the user's selected personality.
         super().__init__(instructions=build_instructions(config))
         self._user_id = config.get("userId", "")

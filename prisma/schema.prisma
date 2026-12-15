@@ -1083,7 +1083,7 @@ model OnboardingState {
 
 // ─── Competitor Deal Radar ──────────────────────────────────────────────────
 // Operational tables for the sales team's competitor radar
-// (docs/competitor-radar.md). Entirely separate from the HydraSpace tables:
+// (docs/competitor-radar.md). Entirely separate from the Claw tables:
 // no relation leaves the radar_* set (RadarSettings.slackSenderUserId is a
 // plain string, not a relation to User). Every kind/status column is a String;
 // the allowed values are listed inline and exported as const tuples from

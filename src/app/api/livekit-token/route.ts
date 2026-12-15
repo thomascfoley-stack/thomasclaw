@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   // but still inherits the shared, instance-level memory at run time.
   //
   // Personality: its prompt drives Agent A's SPOKEN voice - without it, the
-  // voice front falls back to the default HydraSpace character while the text agent
+  // voice front falls back to the default Claw character while the text agent
   // uses the personality. Forwarded in the dispatch metadata so voice matches
   // text.
   const [conversation, activePersonality] = await Promise.all([

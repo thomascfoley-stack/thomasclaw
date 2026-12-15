@@ -18,27 +18,25 @@ const code = Geist_Mono({
 });
 
 const DESCRIPTION =
-  "Run a team of AI agents on one shared context graph. Built on HydraDB, so nothing you or your agents learn gets lost.";
+  "Your always-on AI agent that reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools - all from one chat.";
 
-// Titles read "<page> · HydraSpace". The share card is
-// src/app/opengraph-image.png (and twitter-image.png), drawn to the brand
-// kit's banner layout; Next sets their absolute URLs from the deployment.
+// Titles read "<page> · Claw".
 export const metadata: Metadata = {
-  title: { default: "HydraSpace", template: "%s · HydraSpace" },
+  title: { default: "Claw", template: "%s · Claw" },
   description: DESCRIPTION,
-  applicationName: "HydraSpace",
+  applicationName: "Claw",
   openGraph: {
     type: "website",
-    siteName: "HydraSpace",
-    title: "HydraSpace",
+    siteName: "Claw",
+    title: "Claw",
     description: DESCRIPTION,
   },
   twitter: {
-    card: "summary_large_image",
-    title: "HydraSpace",
+    card: "summary",
+    title: "Claw",
     description: DESCRIPTION,
   },
-  // The brand kit's favicon: the orange emblem, no background. The per-prospect demo landings
+  // Neutral default favicon for the shared app. The per-prospect demo landings
   // (/ford, /gm, …) override this with their own brand mark via route metadata
   // in src/app/[brand]/page.tsx.
   icons: [

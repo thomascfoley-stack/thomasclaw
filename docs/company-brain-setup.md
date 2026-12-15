@@ -1,6 +1,6 @@
-# HydraSpace at HydraDB: setup
+# Claw at HydraDB: setup
 
-HydraSpace is HydraDB's internal assistant and company brain. Everyone gets their own assistant on their own accounts, and everyone can add to a shared company brain that every employee's agent reads.
+Claw is HydraDB's internal assistant and company brain. Everyone gets their own assistant on their own accounts, and everyone can add to a shared company brain that every employee's agent reads.
 
 ## For the owner (once)
 

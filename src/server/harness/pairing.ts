@@ -22,7 +22,7 @@ export function bearerPairingCode(header: string | null): string | null {
 
 // The line the user runs. Codex signs in into a throwaway home (so this is a
 // session of its own, not a copy of the one their CLI keeps refreshing), the
-// file goes to HydraSpace, and the throwaway home is removed either way.
+// file goes to Claw, and the throwaway home is removed either way.
 export function codexConnectCommand(origin: string, code: string): string {
   return (
     [

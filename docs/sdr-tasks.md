@@ -2,7 +2,7 @@
 
 > **Moving to its own feature.** The SDR is being rebuilt as its own feature, like Radar (`docs/sdr.md`, decision O10). The new build has fixed tools per lane, caps and a ledger in code, its own Monaco and Linear keys, and a command center at `/dashboard/sdr`. The four tasks below stay live until each new lane passes its canary. The owner then pauses each old task, and finally deletes the four tasks and the two MCP servers (`docs/sdr.md`, "Migration from the prompt jobs"). The prompts below are the reference the new lanes were built from. The fixed ids are the defaults of the new build's settings. Change ids in the command center, not here.
 
-The SDR runs as HydraSpace scheduled tasks. Monaco does all sending; Linear (team GOT) holds the leads and the rules; HydraSpace only picks people, enrolls them and keeps Linear current. Thomas approves nothing. Every task uses the `America/Los_Angeles` time zone and the active `HydraDB SDR` personality.
+The SDR runs as Claw scheduled tasks. Monaco does all sending; Linear (team GOT) holds the leads and the rules; Claw only picks people, enrolls them and keeps Linear current. Thomas approves nothing. Every task uses the `America/Los_Angeles` time zone and the active `HydraDB SDR` personality.
 
 Campaign 3 (Tier 2 agentic companies, LinkedIn from Thomas's seat) and the daily email lane (SDR 1, ramping 20, 30, 40, then 50 new people a weekday from Nov 23) are live. Campaign 2 (named competitors) waits for the two avatar accounts.
 
@@ -82,7 +82,7 @@ Task: SDR 4 of 5, daily SDR report.
 
 2. From the Linear project "Agent natives outreach: warm and direct" (id 89d4f3eb-407d-4a48-a9a9-1f08727adad1): the number of To contact cards assigned to Thomas, and cards moved to Contacted or Interested today.
 
-3. From HydraSpace: whether each SDR task ran today (SDR 1 of 5 at least once since 6:10 AM, SDR 3 of 5 at least once since 6 AM, SDR 5 of 5 at least once since 7 AM). A task that did not run is "MISSED".
+3. From Claw: whether each SDR task ran today (SDR 1 of 5 at least once since 6:10 AM, SDR 3 of 5 at least once since 6 AM, SDR 5 of 5 at least once since 7 AM). A task that did not run is "MISSED".
 
 4. Post one project status update on that project titled "SDR daily <date>" with those numbers, the LinkedIn campaign and the email lane in separate sections, health On track when every task ran and nothing errored, At risk otherwise. Do not edit the project description.
 
@@ -91,6 +91,6 @@ Task: SDR 4 of 5, daily SDR report.
 
 ## Proving it works
 
-- Scheduled fires reach HydraSpace through QStash (`POST /api/cron/qstash` in the production logs at the scheduled minute). Vercel's daily 14:00 UTC sweep stays on as the backstop.
+- Scheduled fires reach Claw through QStash (`POST /api/cron/qstash` in the production logs at the scheduled minute). Vercel's daily 14:00 UTC sweep stays on as the backstop.
 - Run history (Settings, Scheduled tasks) shows one row per fire. "Succeeded" alone is not proof of work; the Linear notes and Monaco sequences are.
 - A task that fails 3 times in a row pauses itself. The daily report lists any task that did not run.

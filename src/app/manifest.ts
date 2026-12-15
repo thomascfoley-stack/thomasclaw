@@ -8,10 +8,10 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/dashboard",
-    name: "HydraSpace",
-    short_name: "HydraSpace",
+    name: "Claw",
+    short_name: "Claw",
     description:
-      "Run a team of AI agents on one shared context graph. Built on HydraDB, so nothing you or your agents learn gets lost.",
+      "Your always-on AI agent that reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools - all from one chat.",
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",

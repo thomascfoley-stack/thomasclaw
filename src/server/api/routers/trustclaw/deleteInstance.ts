@@ -40,7 +40,7 @@ export const deleteInstance = protectedProcedure.mutation(async ({ ctx }) => {
     if (!instance) {
       throw new TRPCError({
         code: "NOT_FOUND",
-        message: "HydraSpace instance not found",
+        message: "Claw instance not found",
       });
     }
 

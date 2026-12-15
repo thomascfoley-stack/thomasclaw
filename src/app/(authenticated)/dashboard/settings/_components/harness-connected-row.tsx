@@ -40,7 +40,7 @@ export function HarnessConnectedRow({
         </Button>
         <AlertDialog
           title={`Disconnect ${name}?`}
-          description={`HydraSpace deletes its copy and stops using your ${name} plan. ${revokeHint}`}
+          description={`Claw deletes its copy and stops using your ${name} plan. ${revokeHint}`}
           confirmLabel="Disconnect"
           onConfirm={onDisconnect}
           isPending={isPending}

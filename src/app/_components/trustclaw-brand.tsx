@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { HydraLogo } from "./hydra-logo";
+import { OpenClawLogo } from "./openclaw-logo";
 
 interface TrustClawBrandProps {
   size?: "sm" | "md" | "lg";
@@ -32,12 +32,11 @@ const SIZES = {
   },
 } as const;
 
-// The product lockup, set like the brand kit's: the orange emblem, then the
-// name in Geist Medium at -3% tracking.
+// The product lockup: the claw logo, then the name and its tagline.
 export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
   const s = SIZES[size];
 
-  const logo = <HydraLogo size={s.logo} />;
+  const logo = <OpenClawLogo size={s.logo} />;
 
   return (
     <div className={`flex min-w-0 items-center ${s.gap}`}>
@@ -53,12 +52,12 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
       )}
       <div className="flex min-w-0 flex-col leading-tight">
         <span
-          className={`${s.text} text-foreground font-heading truncate font-medium tracking-[-0.03em]`}
+          className={`${s.text} text-gradient font-heading truncate font-semibold tracking-tight`}
         >
-          HydraSpace
+          Claw
         </span>
         <span className={`${s.by} ${s.tagline} text-muted-foreground truncate`}>
-          by HydraDB
+          Self-hosted AI agent
         </span>
       </div>
     </div>

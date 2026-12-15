@@ -9,20 +9,15 @@ import { TrustClawBrand } from "./_components/trustclaw-brand";
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  name: "HydraSpace",
+  name: "Claw",
   description:
-    "Run a team of AI agents on one shared context graph. Built on HydraDB, so nothing you or your agents learn gets lost.",
+    "Self-hostable personal AI agent with vector memory, 500+ tool integrations, scheduled tasks, and a Telegram bot. Your keys, your data, your infrastructure.",
   applicationCategory: "Productivity",
   operatingSystem: "Web",
   offers: {
     "@type": "Offer",
     price: "0",
     priceCurrency: "USD",
-  },
-  creator: {
-    "@type": "Organization",
-    name: "HydraDB",
-    url: "https://hydradb.com",
   },
 };
 

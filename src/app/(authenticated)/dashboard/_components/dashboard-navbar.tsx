@@ -23,7 +23,7 @@ import {
   TooltipTrigger,
 } from "~/components/ui/tooltip";
 import { ThemeToggle } from "~/components/core/theme-toggle";
-import { HydraLogo } from "~/app/_components/hydra-logo";
+import { OpenClawLogo } from "~/app/_components/openclaw-logo";
 import { cn } from "~/lib/utils";
 import { trpc } from "~/clients/trpc";
 import { authClient } from "~/clients/auth/react";
@@ -174,10 +174,10 @@ export function DashboardNavbar({
       )}
       <Link
         href="/dashboard"
-        aria-label="HydraSpace home"
+        aria-label="Claw home"
         className="duration-fast ease-out-quad hidden shrink-0 transition-opacity hover:opacity-80 md:block"
       >
-        <HydraLogo size={26} />
+        <OpenClawLogo size={26} />
       </Link>
 
       <nav

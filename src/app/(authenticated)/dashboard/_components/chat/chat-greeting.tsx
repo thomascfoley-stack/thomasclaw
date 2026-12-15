@@ -2,7 +2,7 @@
 
 import dayjs from "~/lib/dayjs";
 import { authClient } from "~/clients/auth/react";
-import { HydraLogo } from "~/app/_components/hydra-logo";
+import { OpenClawLogo } from "~/app/_components/openclaw-logo";
 import { trpc } from "~/clients/trpc";
 import { AgentAvatar } from "../agents/agent-avatar";
 
@@ -49,7 +49,7 @@ export function ChatGreeting({ conversationId }: ChatGreetingProps) {
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-2 flex flex-col items-center gap-4 px-4 pb-6 text-center duration-500 md:pb-8">
-      <HydraLogo size={28} />
+      <OpenClawLogo size={28} />
       <div className="space-y-1.5">
         <h2 className="font-heading text-xl font-semibold tracking-tight text-balance md:text-2xl">
           {partOfDay(dayjs().hour())}

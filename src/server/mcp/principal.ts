@@ -46,7 +46,7 @@ export async function resolveMcpPrincipal(
       ok: false,
       status: 401,
       error: null,
-      description: "Sign in to HydraSpace to use this connector.",
+      description: "Sign in to Claw to use this connector.",
     };
   }
 
@@ -82,7 +82,7 @@ export async function resolveMcpPrincipal(
   if (row.client.disabled) return invalid("This client has been disabled.");
   const user = row.user;
   if (!userPassesSignInGate(user)) {
-    return invalid("This account can no longer sign in to HydraSpace.");
+    return invalid("This account can no longer sign in to Claw.");
   }
   const instance = user.instances[0];
   if (!instance) {
@@ -90,7 +90,7 @@ export async function resolveMcpPrincipal(
       ok: false,
       status: 403,
       error: null,
-      description: "Open HydraSpace once to finish setting up, then reconnect.",
+      description: "Open Claw once to finish setting up, then reconnect.",
     };
   }
 

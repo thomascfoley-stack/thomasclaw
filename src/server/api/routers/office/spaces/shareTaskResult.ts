@@ -41,7 +41,7 @@ export const shareTaskResult = protectedProcedure
       kind: "task_result",
       id: `space_result_${run.id}`,
       botId: `app:cron:${job.id}`,
-      bot: { name: title, via: "HydraSpace" },
+      bot: { name: title, via: "Claw" },
       title: `${title} (result)`,
       text: `Task: ${job.prompt}\n\nResult:\n${run.resultText}`,
     });

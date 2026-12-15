@@ -17,7 +17,7 @@ export const deleteCronJob = protectedProcedure
     if (!instance) {
       throw new TRPCError({
         code: "NOT_FOUND",
-        message: "HydraSpace instance not found",
+        message: "Claw instance not found",
       });
     }
 

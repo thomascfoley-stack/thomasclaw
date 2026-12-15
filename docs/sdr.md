@@ -1,6 +1,6 @@
 # The HydraDB SDR
 
-The SDR is its own feature in HydraSpace, built like Competitor Radar. It replaces the four SDR scheduled prompt jobs (`docs/sdr-tasks.md`), which ran as ordinary scheduled tasks with the Monaco and Linear MCP servers. Monaco still does all the sending. Linear still holds the leads. The SDR picks people, enrols them in Monaco and keeps Linear current. Thomas approves nothing.
+The SDR is its own feature in Claw, built like Competitor Radar. It replaces the four SDR scheduled prompt jobs (`docs/sdr-tasks.md`), which ran as ordinary scheduled tasks with the Monaco and Linear MCP servers. Monaco still does all the sending. Linear still holds the leads. The SDR picks people, enrols them in Monaco and keeps Linear current. Thomas approves nothing.
 
 This build implements decision O10 (`docs/assistant-mode-plan.md`, section 14.2b). SDR runs are not Assistant runs and not ordinary scheduled tasks, so Assistant mode's gate never reaches them and the Assistant keeps its floors with no exception.
 

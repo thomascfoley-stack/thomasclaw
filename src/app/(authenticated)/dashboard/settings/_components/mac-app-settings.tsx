@@ -17,7 +17,7 @@ import { settingsHref } from "./settings-tabs";
 const SESSION_NOTE =
   "It stays signed in as long as you open it at least once every 30 days.";
 
-// HydraSpace in the Mac Dock, through Safari's Add to Dock. Safari copies
+// Claw in the Mac Dock, through Safari's Add to Dock. Safari copies
 // the site's cookies into the app when it is added, so adding it while
 // signed in here is what makes it open signed in.
 export function MacAppSettings() {
@@ -46,7 +46,7 @@ export function MacAppSettings() {
           Mac app
         </CardTitle>
         <CardDescription>
-          HydraSpace in your Dock, in its own window. It needs macOS Sonoma or
+          Claw in your Dock, in its own window. It needs macOS Sonoma or
           later.
         </CardDescription>
       </CardHeader>
@@ -55,7 +55,7 @@ export function MacAppSettings() {
           <>
             <p className="flex items-center gap-2">
               <CheckCircle2 className="text-chart-2 h-4 w-4 shrink-0" />
-              You&apos;re using the HydraSpace app.
+              You&apos;re using the Claw app.
             </p>
             <p className="text-muted-foreground text-xs">
               {SESSION_NOTE} Signing out here doesn&apos;t sign you out of
@@ -76,7 +76,7 @@ export function MacAppSettings() {
                 <span className="font-medium">Add to Dock</span>, then{" "}
                 <span className="font-medium">Add</span>.
               </li>
-              <li>Open HydraSpace from the Dock. It opens signed in.</li>
+              <li>Open Claw from the Dock. It opens signed in.</li>
             </ol>
             <p className="text-muted-foreground text-xs">{SESSION_NOTE}</p>
           </>

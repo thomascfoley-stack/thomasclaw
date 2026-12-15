@@ -92,7 +92,7 @@ export function CodexConnection({ status }: { status: Codex }) {
         <div className="space-y-2 text-sm">
           <p>
             Run this in a terminal. Codex opens your browser to sign in, then
-            hands that sign-in to HydraSpace.
+            hands that sign-in to Claw.
           </p>
           <CopyCommand command={pairing.command} />
           <p className="text-muted-foreground flex items-center gap-2 text-xs">

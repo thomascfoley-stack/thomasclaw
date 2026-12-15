@@ -15,7 +15,7 @@ export const unlinkTelegram = protectedProcedure.mutation(async ({ ctx }) => {
     if (!instance) {
       throw new TRPCError({
         code: "NOT_FOUND",
-        message: "No HydraSpace instance found",
+        message: "No Claw instance found",
       });
     }
 

@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   });
   if (!result.ok) return text(result.error, result.status);
   return text(
-    `Codex connected${result.account ? ` as ${result.account}` : ""}. Go back to HydraSpace.`,
+    `Codex connected${result.account ? ` as ${result.account}` : ""}. Go back to Claw.`,
     200,
   );
 }

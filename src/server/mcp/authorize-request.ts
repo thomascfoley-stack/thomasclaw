@@ -57,7 +57,7 @@ export async function checkAuthorizeRequest(
     return {
       ok: false,
       description:
-        "This app isn't registered with HydraSpace. Start connecting again from the app.",
+        "This app isn't registered with Claw. Start connecting again from the app.",
       redirect: null,
     };
   }

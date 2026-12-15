@@ -132,7 +132,7 @@ Outside agents report with an **agent pass** (`src/server/office/agent-pass.ts`,
 
 ## Coworkers
 
-Every HydraSpace account has its own Office and its own **Bring an agent** card: a coworker signs in, opens Office, brings their own Grok Bot, and its bots land on their floor and in their memory. To work together they join a space: the owner invites them, they seat the bots they choose, and turn on sharing for the ones whose work the team should have.
+Every Claw account has its own Office and its own **Bring an agent** card: a coworker signs in, opens Office, brings their own Grok Bot, and its bots land on their floor and in their memory. To work together they join a space: the owner invites them, they seat the bots they choose, and turn on sharing for the ones whose work the team should have.
 
 ## Connecting Grok Bot
 

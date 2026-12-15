@@ -67,7 +67,7 @@ export function ComparisonSection() {
               <tr className="border-border border-b">
                 <th className="py-4 pr-4 text-left" />
                 <th className="text-foreground px-4 py-4 text-left text-sm font-semibold md:text-base">
-                  Self-hosted HydraSpace
+                  Self-hosted Claw
                 </th>
                 <th className="text-muted-foreground px-4 py-4 text-left text-sm font-semibold md:text-base">
                   Typical hosted assistant

@@ -82,7 +82,7 @@ function ChannelsCard({ index }: { index: number }) {
         <div className="flex flex-col gap-1.5">
           <h3 className="text-foreground font-semibold">Beyond the browser</h3>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Message HydraSpace from its Telegram bot, or talk to it on a realtime
+            Message Claw from its Telegram bot, or talk to it on a realtime
             voice call. Same agent, same memory, same tools.
           </p>
         </div>
@@ -129,13 +129,13 @@ const SIMPLE_FEATURES: SimpleFeature[] = [
     icon: BrainCircuit,
     title: "Remembers everything",
     description:
-      "Persistent vector memory in your own Postgres. HydraSpace recalls decisions, preferences, and context across every conversation.",
+      "Persistent vector memory in your own Postgres. Claw recalls decisions, preferences, and context across every conversation.",
   },
   {
     icon: CalendarClock,
     title: "Runs on a schedule",
     description:
-      "Cron-style scheduled tasks in your timezone: morning briefings, weekly digests, follow-up nudges. HydraSpace runs them while you are away.",
+      "Cron-style scheduled tasks in your timezone: morning briefings, weekly digests, follow-up nudges. Claw runs them while you are away.",
   },
 ];
 
