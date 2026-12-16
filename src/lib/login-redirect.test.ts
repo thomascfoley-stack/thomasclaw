@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { loginPathWithNext, safeNextPath } from "./login-redirect";
+import {
+  isSpaceInvitePath,
+  loginPathWithNext,
+  safeNextPath,
+} from "./login-redirect";
 
 describe("safeNextPath", () => {
   it("keeps paths on this site", () => {
@@ -31,5 +35,19 @@ describe("safeNextPath", () => {
     const path = "/dashboard/settings?tab=ai";
     const next = new URL(loginPathWithNext(path), "https://claw.test");
     expect(safeNextPath(next.searchParams.get("next"))).toBe(path);
+  });
+});
+
+describe("isSpaceInvitePath", () => {
+  it("knows an invite link on this site, and nothing else", () => {
+    expect(isSpaceInvitePath("/dashboard/office/join/join_abc")).toBe(true);
+    for (const path of [
+      "/dashboard/office",
+      "//evil.com/dashboard/office/join/join_abc",
+      "https://evil.com/dashboard/office/join/join_abc",
+      undefined,
+    ]) {
+      expect(isSpaceInvitePath(path)).toBe(false);
+    }
   });
 });

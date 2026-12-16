@@ -3,10 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   readAgentProfiles: vi.fn(),
+  hydra: { on: true },
 }));
 
 vi.mock("~/server/clients/db", () => ({
   db: { conversation: { findMany: mocks.findMany } },
+}));
+vi.mock("~/server/clients/hydradb", () => ({
+  isHydraConfigured: () => mocks.hydra.on,
 }));
 vi.mock("../agent-profile-service", () => ({
   readAgentProfiles: mocks.readAgentProfiles,
@@ -21,6 +25,7 @@ const row = (id: string, title: string, isAgent = true) => ({
   title,
   isAgent,
   agentRole: isAgent ? `${title} lead` : null,
+  agentInstructions: isAgent ? ` Look after ${title.toLowerCase()}. ` : null,
   personalityId: null,
   memoryBucket: title.toLowerCase(),
   lastMessageAt: new Date("2026-11-10T10:00:00Z"),
@@ -54,6 +59,12 @@ describe("listAgentsWithProfiles", () => {
     ]);
   });
 
+  it("says what its instructions say while it has no profile", () => {
+    expect(
+      listAgentsWithProfiles(agents, new Map(), false).map((a) => a.profile),
+    ).toEqual(["Look after finance.", "Look after legal.", null]);
+  });
+
   it("leads with the best fit when a topic was given, the rest in order", () => {
     expect(
       listAgentsWithProfiles(agents, profiles, true).map((agent) => agent.id),
@@ -62,6 +73,14 @@ describe("listAgentsWithProfiles", () => {
 });
 
 describe("list_agents", () => {
+  it.each([true, false])("offers a topic if it ranks them: %s", (on) => {
+    mocks.hydra.on = on;
+    const { description, inputSchema } = createListAgentsTool("inst_1", self);
+    mocks.hydra.on = true;
+    expect(description?.includes("topic")).toBe(on);
+    expect(JSON.stringify(inputSchema).includes('"topic"')).toBe(on);
+  });
+
   it("returns profiles read from this account, ranked by the topic", async () => {
     const result = await list("a contract to review");
     expect(mocks.readAgentProfiles).toHaveBeenCalledWith(
@@ -83,8 +102,8 @@ describe("list_agents", () => {
     expect(result).toMatchObject({
       profilesUnavailable: true,
       agents: [
-        { id: "c1", profile: null },
-        { id: "c2", profile: null },
+        { id: "c1", profile: "Look after finance." },
+        { id: "c2", profile: "Look after legal." },
         { id: "c3", profile: null },
       ],
     });

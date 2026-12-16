@@ -13,7 +13,7 @@ const TREND_WEEKS = 6;
 
 // The team at a glance: the standup and weekly review switches, and each
 // agent's latest scorecard with its score over recent weeks. Its first load
-// schedules the two jobs once the user has an agent.
+// schedules the ones that are on once the user has an agent.
 export const getAgentTeam = protectedProcedure.query(async ({ ctx }) => {
   const instance = await db.composioClawInstance.findUnique({
     where: { userId: ctx.session.user.id },

@@ -5,27 +5,29 @@ import { LoginPage } from "./_components/login-page";
 import { auth, loginGateConfig, signupRestrictionMessage } from "~/server/auth";
 import { db } from "~/server/clients/db";
 import { env } from "~/env";
-import { safeNextPath } from "~/lib/login-redirect";
+import { isSpaceInvitePath, safeNextPath } from "~/lib/login-redirect";
 import { ErrorDisplay } from "~/components/core/error-display";
 
 type PageProps = {
   searchParams: Promise<{ tab?: string; error?: string; next?: string }>;
 };
 
+function opensRegister({ tab, next }: { tab?: string; next?: string }) {
+  if (loginGateConfig().passwordSignUpDisabled) return false;
+  return tab === "register" || (!tab && isSpaceInvitePath(next));
+}
+
 export async function generateMetadata({
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { tab } = await searchParams;
-  const registering =
-    tab === "register" && !loginGateConfig().passwordSignUpDisabled;
+  const registering = opensRegister(await searchParams);
   return { title: registering ? "Create account" : "Sign in" };
 }
 
 export default async function Page({ searchParams }: PageProps) {
   const { tab, error, next } = await searchParams;
   const gate = loginGateConfig();
-  const defaultTab =
-    tab === "register" && !gate.passwordSignUpDisabled ? "register" : undefined;
+  const defaultTab = opensRegister({ tab, next }) ? "register" : undefined;
   let session;
   try {
     session = await auth.api.getSession({ headers: await headers() });

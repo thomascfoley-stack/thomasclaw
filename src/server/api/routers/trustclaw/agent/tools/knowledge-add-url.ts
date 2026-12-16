@@ -1,6 +1,7 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
 import { ingestUrl } from "../../knowledge-service";
+import { failureReason } from "./failure";
 import {
   knowledgeAddUrlSchema,
   type KnowledgeAddUrlInput,
@@ -14,6 +15,8 @@ type KnowledgeAddUrlResult =
       bucket: string;
       status: string;
       keepInSync: boolean;
+      // What the user should know about it, e.g. that only a part was kept.
+      note?: string;
     }
   | { ok: false; error: string };
 
@@ -39,6 +42,7 @@ export function createKnowledgeAddUrlTool(
           bucket: source.bucketSlug,
           status: source.status,
           keepInSync: source.syncDaily,
+          ...(source.error ? { note: source.error } : {}),
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : "unknown error";
@@ -46,7 +50,10 @@ export function createKnowledgeAddUrlTool(
           `[knowledge_add_url] instance=${instanceId} failed:`,
           message,
         );
-        return { ok: false, error: message };
+        return {
+          ok: false,
+          error: failureReason(err, "That link couldn't be saved just now."),
+        };
       }
     },
   };

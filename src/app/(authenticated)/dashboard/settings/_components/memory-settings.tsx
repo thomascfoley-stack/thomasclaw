@@ -12,6 +12,8 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
+import { useHydraOn } from "../../_components/use-hydra-on";
+import { MemoryUsage } from "./memory-usage";
 
 export function MemorySettings() {
   const { data, isLoading, error, refetch } =
@@ -19,18 +21,17 @@ export function MemorySettings() {
       { limit: 50 },
       { getNextPageParam: (lastPage) => lastPage.nextCursor },
     );
+  const hydraOn = useHydraOn();
   const first = data?.pages[0];
-  const configured = first?.configured ?? true;
   const total = first?.total ?? null;
   const loaded = first?.items.length ?? 0;
   const more = !!first?.nextCursor;
 
-  const summary = !configured
-    ? "Memory isn't set up on this site yet."
-    : total !== null
-      ? `${total} ${total === 1 ? "memory" : "memories"} saved.`
-      : loaded === 0
-        ? "Nothing remembered yet. Your agent saves things as you chat."
+  const summary =
+    loaded === 0
+      ? "Nothing remembered yet. Your agent saves things as you chat."
+      : total !== null
+        ? `${total.toLocaleString()} ${total === 1 ? "memory" : "memories"} saved.`
         : `${loaded}${more ? "+" : ""} ${loaded === 1 && !more ? "memory" : "memories"} saved.`;
 
   return (
@@ -42,7 +43,11 @@ export function MemorySettings() {
         </CardTitle>
         <CardDescription>
           What your agent remembers across conversations. Search, read and
-          delete memories, or explore how people, companies and topics connect.
+          delete memories, or explore how{" "}
+          {hydraOn
+            ? "people, companies and topics connect"
+            : "memories and files connect"}
+          .
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -60,6 +65,7 @@ export function MemorySettings() {
         ) : (
           <p className="text-foreground text-sm font-medium">{summary}</p>
         )}
+        <MemoryUsage />
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button asChild className="h-11 w-full sm:h-9 sm:w-auto">
             <Link href="/dashboard/graph?view=memories">

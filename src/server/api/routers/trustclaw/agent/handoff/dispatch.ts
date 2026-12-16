@@ -15,6 +15,8 @@ export type HandoffRunRequest = {
   segment: number;
   // The previous segment's claim on the receiving agent's run slot.
   claimedAt?: string;
+  // The request it came from had memory turned off; so does the work.
+  memoryOff?: boolean;
 };
 
 export type HandoffDispatch = "dispatched" | "refused" | "failed";

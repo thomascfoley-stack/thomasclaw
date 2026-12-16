@@ -25,7 +25,9 @@ export const getStatus = protectedProcedure.query(async ({ ctx }) => {
     // Nothing is deleted.
     redoOnboarding: !!instance && !!onboardingState?.redoRequested,
     telegramConfigured: isTelegramConfigured(),
-    // Memory and knowledge work here; without it the UI hides them.
-    memoryConfigured: isHydraConfigured(),
+    // The site has a HydraDB of its own, which the Lab, Radar's shared memory,
+    // connected sources and shared spaces' graphs need. Memory itself always
+    // works.
+    hydraConfigured: isHydraConfigured(),
   };
 });

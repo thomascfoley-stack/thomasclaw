@@ -13,7 +13,11 @@ export interface RunAgentInput {
   userMessageType?: "hidden";
   // Another agent is asking this one (ask_agent): answer only, no writes.
   // `hidden` keeps the exchange out of the answering agent's thread.
-  consult?: { from: string; hidden?: boolean };
+  consult?: { from: string; fromId?: string; hidden?: boolean };
+  // What recall looks for when the message has more in it than the question.
+  recallQuery?: string;
+  // The request it comes from had memory turned off; so has this run.
+  memoryOff?: boolean;
   // Lets a caller (e.g. a hung-up voice session) cancel an in-flight run.
   abortSignal?: AbortSignal;
   // Saved as the reply when abortSignal ends the run before it answered.

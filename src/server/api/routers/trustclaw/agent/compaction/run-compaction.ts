@@ -30,6 +30,9 @@ interface CompactionParams {
   cutAt: Date;
   previousSummary: string | null;
   compactionCount: number;
+  // False when the summary may hold a turn that had memory turned off: it stays
+  // this chat's own.
+  remember: boolean;
 }
 
 interface CompactionResult {
@@ -128,7 +131,7 @@ function stripLargeToolResults(
 export async function runCompaction(
   params: CompactionParams,
 ): Promise<CompactionResult | null> {
-  const { instanceId, conversationId, anthropicModel, messagesToCompact, cutAt, previousSummary, compactionCount } = params;
+  const { instanceId, conversationId, anthropicModel, messagesToCompact, cutAt, previousSummary, compactionCount, remember } = params;
 
   if (messagesToCompact.length === 0) return null;
 
@@ -202,12 +205,15 @@ export async function runCompaction(
   // The compacted turns leave the context window here. Mirror the summary
   // into the instance's HydraDB memories (infer: true lets HydraDB extract the
   // durable facts) so what was summarized away stays recallable in later
-  // conversations instead of surviving only as this one's rolling summary.
-  await rememberInHydra(
-    instanceId,
-    [`Summary of an earlier conversation:\n${summary}`],
-    { infer: true },
-  );
+  // conversations instead of surviving only as this one's rolling summary. The
+  // built-in store needs no copy: a search finds the messages themselves.
+  if (remember) {
+    await rememberInHydra(
+      instanceId,
+      [`Summary of an earlier conversation:\n${summary}`],
+      { infer: true },
+    );
+  }
 
   return {
     summary,

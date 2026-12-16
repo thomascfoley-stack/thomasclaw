@@ -5,6 +5,7 @@ import {
   hydraRadarCollection,
   type HydraSearchHit,
 } from "~/server/clients/hydradb";
+import { failureReason } from "../failure";
 import {
   radarSearchSchema,
   type RadarSearchInput,
@@ -35,7 +36,11 @@ export function createRadarSearchTool(): Tool<
       } catch (err) {
         const message = err instanceof Error ? err.message : "unknown error";
         console.error(`[radar_search] failed:`, message);
-        return { found: false, results: [], error: message };
+        return {
+          found: false,
+          results: [],
+          error: failureReason(err, "Radar couldn't be searched just now."),
+        };
       }
     },
   };

@@ -25,13 +25,15 @@ import {
 } from "~/components/ui/form";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
+import dayjs from "~/lib/dayjs";
 import {
   inviteToSpaceInput,
+  MAX_PEOPLE_PER_LINK,
   type InviteToSpaceInput,
 } from "~/server/api/routers/office/spaces/invite.schema";
 
-// Invite by email: the link is shown once, to paste into Slack. Only an
-// account with that email can accept it, for 7 days.
+// The owner makes a link and passes it on. It is shown only here: the server
+// keeps its hash.
 export function InviteDialog({
   open,
   onOpenChange,
@@ -45,40 +47,47 @@ export function InviteDialog({
 }) {
   const utils = trpc.useUtils();
   const invite = trpc.office.spaces.invite.useMutation();
-  const [result, setResult] = useState<{ email: string; url: string } | null>(
+  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(
     null,
   );
   const [copied, setCopied] = useState(false);
   const form = useForm<InviteToSpaceInput>({
     resolver: zodResolver(inviteToSpaceInput),
-    defaultValues: { spaceId, email: "" },
+    defaultValues: { spaceId, maxUses: 1 },
   });
+  const people = form.watch("maxUses");
 
   const handleOpenChange = (next: boolean) => {
     if (!next) {
-      setResult(null);
+      setLink(null);
       setCopied(false);
-      form.reset({ spaceId, email: "" });
+      form.reset({ spaceId, maxUses: 1 });
     }
     onOpenChange(next);
+  };
+
+  // A browser can refuse it; the link is on screen to copy by hand.
+  const copy = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
   };
 
   const onSubmit = async (values: InviteToSpaceInput) => {
     try {
       const created = await invite.mutateAsync(values);
-      setResult({ email: created.email, url: created.url });
-      await utils.office.spaces.get.invalidate({ spaceId });
+      setLink(created);
+      await copy(created.url);
+      await Promise.all([
+        utils.office.spaces.get.invalidate({ spaceId }),
+        utils.office.spaces.getLog.invalidate({ spaceId }),
+      ]);
     } catch (error) {
       showTrpcErrorToast(error);
     }
-  };
-
-  const message = result
-    ? `Join the ${spaceName} space in Claw (sign in as ${result.email}): ${result.url}`
-    : "";
-  const copy = async () => {
-    await navigator.clipboard.writeText(message);
-    setCopied(true);
   };
 
   return (
@@ -86,21 +95,24 @@ export function InviteDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {result ? "Paste this to them" : `Invite to ${spaceName}`}
+            {link ? "Invite link" : `Invite to ${spaceName}`}
           </DialogTitle>
           <DialogDescription>
-            {result
-              ? "The link works once, for that email, for 7 days. It's shown only here."
-              : "They sign in with that email (Google, or a verified account), open the link, and they're in."}
+            {link
+              ? `Send it to ${people === 1 ? "one person" : `up to ${people} people`}. It works until ${dayjs(link.expiresAt).format("MMM D, h:mm A")} and is shown only here.`
+              : "Whoever opens the link can join, and can create an account on the way. It works for 7 days."}
           </DialogDescription>
         </DialogHeader>
-        {result ? (
+        {link ? (
           <div className="flex min-w-0 flex-col gap-3">
             <pre className="bg-muted overflow-auto rounded-md p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
-              {message}
+              {link.url}
             </pre>
             <DialogFooter>
-              <Button onClick={() => void copy()} className="h-10 md:h-9">
+              <Button
+                onClick={() => void copy(link.url)}
+                className="h-10 md:h-9"
+              >
                 {copied ? (
                   <Check className="size-4" />
                 ) : (
@@ -118,16 +130,20 @@ export function InviteDialog({
             >
               <FormField
                 control={form.control}
-                name="email"
+                name="maxUses"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Their email</FormLabel>
+                    <FormLabel>How many people can use it</FormLabel>
                     <FormControl>
                       <Input
-                        type="email"
-                        placeholder="name@example.com"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={MAX_PEOPLE_PER_LINK}
                         autoFocus
                         {...field}
+                        value={Number.isNaN(field.value) ? "" : field.value}
+                        onChange={(e) => field.onChange(e.target.valueAsNumber)}
                       />
                     </FormControl>
                     <FormMessage />
@@ -140,8 +156,12 @@ export function InviteDialog({
                   disabled={invite.isPending}
                   className="h-10 md:h-9"
                 >
-                  {invite.isPending && <Spinner className="size-4" />}
-                  Make the link
+                  {invite.isPending ? (
+                    <Spinner className="size-4" />
+                  ) : (
+                    <Copy className="size-4" />
+                  )}
+                  Copy invite link
                 </Button>
               </DialogFooter>
             </form>

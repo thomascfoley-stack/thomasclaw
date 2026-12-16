@@ -42,7 +42,9 @@ export function TeamRituals({
   const utils = trpc.useUtils();
   const refresh = () => {
     void utils.trustclaw.getAgentTeam.invalidate();
+    void utils.trustclaw.getAgentReview.invalidate();
     void utils.trustclaw.getCronJobs.invalidate();
+    void utils.trustclaw.getAutoRuns.invalidate();
   };
   const keyNotice = useSetupNotices().find((notice) => notice.id === "ai-key");
   const save = trpc.trustclaw.setAgentTeamSettings.useMutation({
@@ -59,7 +61,7 @@ export function TeamRituals({
       key: "standup" as const,
       icon: CalendarCheck,
       title: "Morning standup",
-      what: "Weekdays at 8:30: each agent says what it did, what it will do today and what it needs from you, in the Standup room.",
+      what: "Weekdays at 8:30: each agent says what it did, what it will do today and what it needs from you, in the Standup room. Uses your AI key.",
       job: team.standup,
       running: standupRunning,
       // The review still scores the week without a key; the standup can't run.
@@ -70,7 +72,7 @@ export function TeamRituals({
       key: "review" as const,
       icon: ClipboardList,
       title: "Weekly review",
-      what: "Fridays at 3 PM: a scorecard and short review for each agent, and its suggested changes to its instructions.",
+      what: "Fridays at 3 PM: a scorecard and short review for each agent, and its suggested changes to its instructions. Uses your AI key.",
       job: team.review,
       running: reviewRunning,
       needsKey: undefined,

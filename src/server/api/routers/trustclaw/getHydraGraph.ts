@@ -19,6 +19,7 @@ import {
   type GetHydraGraphOutput,
   type MemorySourceKind,
 } from "./getHydraGraph.schema";
+import { builtInGraph } from "./memory-graph-load";
 import {
   buildMemoryGraph,
   sortUltraRuns,
@@ -180,17 +181,14 @@ export const getHydraGraph = protectedProcedure
       return spaceGraph(spaceCollection(membership), input.limit);
     }
 
-    if (!isHydraConfigured()) {
-      return { status: "disabled", ...EMPTY };
-    }
-
     const instance = await db.composioClawInstance.findUnique({
       where: { userId: ctx.session.user.id },
-      select: { id: true },
+      select: { id: true, activeMemoryBucket: true },
     });
     if (!instance) {
       return { status: "ok", ...EMPTY };
     }
+    if (!isHydraConfigured()) return builtInGraph(instance);
 
     // Memories and ingested knowledge share the instance's collection but are
     // separate corpora in HydraDB - draw both as one graph. Either call

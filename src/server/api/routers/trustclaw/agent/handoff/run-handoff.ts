@@ -2,6 +2,7 @@ import { db } from "~/server/clients/db";
 import { wrapHandoffMessage } from "../agent-directory";
 import { parseAgentError } from "../error-parser";
 import { generateSegment } from "../generate-segment";
+import { memoryOptOut } from "../memory-opt-out";
 import {
   handOffRun,
   isRunStopMarked,
@@ -14,6 +15,7 @@ import {
   SEGMENT_NOTICES,
   segmentStopConditions,
 } from "../run-segments";
+import { settleLastRequest } from "../last-request";
 import { prepareAgentRun } from "../setup";
 import { requestHandoffRun, type HandoffRunRequest } from "./dispatch";
 import { decideHandoffStep, isOpenHandoff } from "./handoff";
@@ -52,6 +54,7 @@ export async function startHandoffSegment(
       instanceId: true,
       status: true,
       brief: true,
+      fromConversationId: true,
       toConversationId: true,
       from: { select: { title: true, instanceId: true } },
       to: { select: { title: true, instanceId: true, deletedAt: true } },
@@ -66,12 +69,17 @@ export async function startHandoffSegment(
     return { kind: "not_found" };
   }
   if (!isOpenHandoff(handoff.status)) return { kind: "closed" };
+  const memoryOff = request.memoryOff === true;
   // Deleted between the handoff and this segment: it does no more work.
   if (handoff.to.deletedAt) {
-    await finishHandoff(handoff.id, {
-      status: "failed",
-      error: `${handoff.to.title} was deleted before it could finish.`,
-    });
+    await finishHandoff(
+      handoff.id,
+      {
+        status: "failed",
+        error: `${handoff.to.title} was deleted before it could finish.`,
+      },
+      { memoryOff },
+    );
     return { kind: "closed" };
   }
   const target = handoff.toConversationId;
@@ -82,10 +90,14 @@ export async function startHandoffSegment(
     if (handoff.status !== "queued") return { kind: "taken" };
     const claimed = await tryClaimRun(target);
     if (!claimed) {
-      await finishHandoff(handoff.id, {
-        status: "failed",
-        error: `${handoff.to.title} was busy with another run.`,
-      });
+      await finishHandoff(
+        handoff.id,
+        {
+          status: "failed",
+          error: `${handoff.to.title} was busy with another run.`,
+        },
+        { memoryOff },
+      );
       return { kind: "closed" };
     }
     const started = await db.agentHandoff.updateMany({
@@ -121,8 +133,9 @@ export async function startHandoffSegment(
         handoffId: handoff.id,
         instanceId: handoff.instanceId,
         target,
-        fromName: handoff.from.title,
+        from: { id: handoff.fromConversationId, name: handoff.from.title },
         brief: handoff.brief,
+        memoryOff,
         segment: request.segment,
         claim,
         previousClaimedAt,
@@ -135,8 +148,9 @@ async function runHandoffSegment(p: {
   handoffId: string;
   instanceId: string;
   target: string;
-  fromName: string;
+  from: { id: string; name: string };
   brief: string;
+  memoryOff: boolean;
   segment: number;
   claim: Claim;
   previousClaimedAt: Date | null;
@@ -154,18 +168,30 @@ async function runHandoffSegment(p: {
   }, STOP_POLL_MS);
   let closeMcp: () => Promise<void> = () => Promise.resolve();
   let handedOn = false;
+  // The brief can say it as well ("don't save this"), and so can the user in
+  // this thread while the work is being done.
+  let memoryOff = p.memoryOff || memoryOptOut(p.brief);
+  const readMemoryOff = async () => {
+    const request = await settleLastRequest(p.target).catch(() => null);
+    if (request?.memoryOff) memoryOff = true;
+  };
   try {
     const prepared = await prepareAgentRun({
       instanceId: p.instanceId,
       source: "web",
       conversationId: p.target,
-      handoff: { id: p.handoffId, from: p.fromName },
+      handoff: { id: p.handoffId, from: p.from.name, fromId: p.from.id },
       stopWhen: segmentStopConditions(p.invocationStartedAt),
       // Recall and skill selection match the work, not its wrapper.
       recallQuery: p.brief,
+      ...(memoryOff && { memoryOff: true }),
       ...(p.segment === 1
-        ? { userMessage: wrapHandoffMessage(p.fromName, p.brief) }
-        : { userMessage: CONTINUE_PROMPT, userMessageType: "hidden" as const }),
+        ? { userMessage: wrapHandoffMessage(p.from.name, p.brief) }
+        : {
+            userMessage: CONTINUE_PROMPT,
+            userMessageType: "hidden" as const,
+            continues: true,
+          }),
     });
     const { agent, messages, assistantMessageId, canResume } = prepared.result;
     closeMcp = prepared.result.closeMcp;
@@ -180,15 +206,17 @@ async function runHandoffSegment(p: {
       abortController: p.claim.controller,
       logPrefix: "[handoff] agent run",
     });
+    await readMemoryOff();
     const step = decideHandoffStep(segment);
     if (step.kind === "finish") {
-      await finishHandoff(p.handoffId, step.outcome);
+      await finishHandoff(p.handoffId, step.outcome, { memoryOff });
       return;
     }
     const dispatch = await requestHandoffRun({
       handoffId: p.handoffId,
       segment: p.segment + 1,
       claimedAt: p.claim.claimedAt.toISOString(),
+      ...(memoryOff && { memoryOff: true }),
     });
     // A request that timed out may still have landed: if the claim moved
     // on, the next segment owns the run.
@@ -199,19 +227,22 @@ async function runHandoffSegment(p: {
       handedOn = true;
       return;
     }
-    await finishHandoff(p.handoffId, {
-      status: "failed",
-      error: SEGMENT_NOTICES.handoffFailed,
-    });
+    await finishHandoff(
+      p.handoffId,
+      { status: "failed", error: SEGMENT_NOTICES.handoffFailed },
+      { memoryOff },
+    );
   } catch (error) {
     console.error(
       `[handoff] segment ${p.segment} of ${p.handoffId} failed:`,
       error instanceof Error ? error.message : error,
     );
-    await finishHandoff(p.handoffId, {
-      status: "failed",
-      error: parseAgentError(error),
-    }).catch(() => undefined);
+    await readMemoryOff();
+    await finishHandoff(
+      p.handoffId,
+      { status: "failed", error: parseAgentError(error) },
+      { memoryOff },
+    ).catch(() => undefined);
   } finally {
     clearInterval(stopPoll);
     await closeMcp().catch(() => undefined);

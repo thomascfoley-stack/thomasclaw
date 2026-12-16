@@ -93,7 +93,10 @@ export function MemoryExplorer() {
 
       <TabsContent value="graph" className="flex min-h-0 flex-1 flex-col">
         <ErrorBoundary key={graphScopeParam(scope)}>
-          <MemoryGraphView scope={scope} />
+          <MemoryGraphView
+            scope={scope}
+            onOpenMemories={() => setTab("memories")}
+          />
         </ErrorBoundary>
       </TabsContent>
       <TabsContent value="memories" className="min-h-0 flex-1 overflow-y-auto">

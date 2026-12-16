@@ -24,6 +24,8 @@ export async function listHydraDatabasesForKey(
   } catch {
     return { status: "unreachable" };
   }
+  // Too busy or broken says nothing about the key.
+  if (res.status === 429 || res.status >= 500) return { status: "unreachable" };
   if (!res.ok) return { status: "rejected" };
 
   let body: string;

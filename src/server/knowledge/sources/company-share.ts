@@ -197,6 +197,7 @@ export async function shareCompanyPage(params: {
           spaceId: writer.spaceId,
           spaceName: writer.spaceName,
           owner: writer.owner,
+          company: true,
           source: writer.source,
           at: params.now,
         },

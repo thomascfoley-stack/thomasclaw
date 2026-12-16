@@ -38,10 +38,6 @@ export function SpaceGraphCard({ spaceId }: { spaceId: string }) {
               Try again
             </button>
           </div>
-        ) : data.status === "disabled" ? (
-          <p className="text-muted-foreground text-xs">
-            Shared memory isn&apos;t set up on this site yet.
-          </p>
         ) : data.status === "error" ? (
           <div className="border-destructive/40 bg-destructive/5 flex items-start gap-2 rounded-lg border p-3">
             <TriangleAlert className="text-destructive mt-0.5 size-4 shrink-0" />

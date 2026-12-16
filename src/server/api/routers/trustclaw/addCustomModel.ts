@@ -4,7 +4,9 @@ import { db } from "~/server/clients/db";
 import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import { addCustomModelInput } from "./addCustomModel.schema";
+import { instanceClaudeKey } from "./agent/resolve-model";
 import { providerCompany } from "./connectProvider.schema";
+import { availableModels, listedName } from "./provider-model-names";
 
 // Model-listing endpoints per OpenAI-compatible provider. Mirrors the base
 // URLs in agent/resolve-model.ts so validation hits the same host chat will.
@@ -92,6 +94,39 @@ export async function validateProviderKey(
   }
 }
 
+// The id to save a newly typed model under. A misspelled name is refused here,
+// not at the first chat message, when the provider's list can be read. That
+// takes a key. A model already saved with one isn't questioned.
+async function checkedModelId(params: {
+  instanceId: string;
+  provider: string;
+  modelId: string;
+  apiKey: string | undefined;
+}): Promise<string> {
+  const { instanceId, provider, modelId } = params;
+  const saved = await db.customModel.findUnique({
+    where: { instanceId_modelId: { instanceId, modelId } },
+    select: { providerApiKey: true },
+  });
+  if (saved?.providerApiKey) return modelId;
+  const apiKey =
+    params.apiKey ??
+    (provider === "anthropic"
+      ? (await instanceClaudeKey(instanceId))?.apiKey
+      : undefined);
+  if (!apiKey) {
+    if (saved) return modelId;
+    throw new TRPCError({
+      code: "UNPROCESSABLE_CONTENT",
+      message: `Add your ${providerCompany(provider)} key first, so the name can be checked.`,
+    });
+  }
+  const available = await availableModels(provider, apiKey);
+  return available.length > 0
+    ? `${provider}/${listedName(provider, modelId, available)}`
+    : modelId;
+}
+
 export const addCustomModel = protectedProcedure
   .input(addCustomModelInput)
   .mutation(async ({ ctx, input }) => {
@@ -107,10 +142,10 @@ export const addCustomModel = protectedProcedure
     // gateway string, and the provider switch all agree on casing.
     const slash = input.modelId.indexOf("/");
     const provider = input.modelId.slice(0, slash).toLowerCase();
-    const modelId = `${provider}/${input.modelId.slice(slash + 1)}`;
+    const typedId = `${provider}/${input.modelId.slice(slash + 1)}`;
 
     // Label is optional in the UI - fall back to the model id itself.
-    const label = input.label?.length ? input.label : modelId;
+    const label = input.label?.length ? input.label : typedId;
 
     // "company/" is reserved for built-in models, and "house/" for the retired
     // free ones: resolve-model would never read a custom row with either.
@@ -168,6 +203,14 @@ export const addCustomModel = protectedProcedure
     if (input.providerApiKey) {
       await validateProviderKey(provider, input.providerApiKey);
     }
+    const modelId = input.anyway
+      ? typedId
+      : await checkedModelId({
+          instanceId: instance.id,
+          provider,
+          modelId: typedId,
+          apiKey: input.providerApiKey,
+        });
 
     const encryptedKey = input.providerApiKey
       ? encryptSecret(input.providerApiKey)

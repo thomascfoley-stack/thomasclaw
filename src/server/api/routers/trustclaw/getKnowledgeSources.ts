@@ -1,25 +1,24 @@
 import { protectedProcedure } from "~/server/api/trpc";
-import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
+import { getKnowledgeSourcesInput } from "./getKnowledgeSources.schema";
 import {
   instanceIdForUser,
-  knowledgeSourceSelect,
+  listKnowledgeSources,
   refreshPendingStatuses,
 } from "./knowledge-service";
 
-export const getKnowledgeSources = protectedProcedure.query(async ({ ctx }) => {
-  const instanceId = await instanceIdForUser(ctx.session.user.id);
+export const getKnowledgeSources = protectedProcedure
+  .input(getKnowledgeSourcesInput)
+  .query(async ({ ctx, input }) => {
+    const instanceId = await instanceIdForUser(ctx.session.user.id);
 
-  // Nudge anything still indexing forward before listing, so polling the
-  // list is all the client needs to watch a source reach "completed".
-  await refreshPendingStatuses(instanceId);
+    // Nudge anything still indexing forward before listing, so polling the
+    // list is all the client needs to watch a source reach "completed".
+    await refreshPendingStatuses(instanceId);
 
-  const sources = await db.knowledgeSource.findMany({
-    where: { instanceId },
-    select: knowledgeSourceSelect,
-    orderBy: { createdAt: "desc" },
-    take: 200,
+    return {
+      // Only HydraDB keeps the original of a file.
+      keepsOriginals: isHydraConfigured(),
+      ...(await listKnowledgeSources(instanceId, input.limit)),
+    };
   });
-
-  return { configured: isHydraConfigured(), sources };
-});

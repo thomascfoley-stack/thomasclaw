@@ -9,6 +9,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AnimateOnView } from "~/components/core/animate-on-view";
+import { isTelegramConfigured } from "~/server/clients/telegram";
 import { GradientCard } from "./gradient-card";
 
 function FeatureIcon({ icon: Icon }: { icon: LucideIcon }) {
@@ -75,6 +76,7 @@ function IntegrationsCard({ index }: { index: number }) {
 }
 
 function ChannelsCard({ index }: { index: number }) {
+  const telegram = isTelegramConfigured();
   return (
     <AnimateOnView delay={index * 0.1}>
       <GradientCard>
@@ -84,24 +86,29 @@ function ChannelsCard({ index }: { index: number }) {
             More ways to talk to it
           </h3>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Message Claw from its Telegram bot, or dictate in chat and have
-            replies read aloud. Same agent, same tools.
+            {telegram
+              ? "Message Claw from its Telegram bot, or dictate in chat."
+              : "Dictate in chat instead of typing."}{" "}
+            With your own Smallest.ai key it reads replies aloud too. Same
+            agent, same tools.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 pt-1">
-          <div className="border-border bg-background flex items-center gap-2 rounded-lg border px-3 py-2">
-            <Image
-              src="/images/logos/telegram.svg"
-              alt=""
-              aria-hidden
-              width={20}
-              height={20}
-              style={{ width: 20, height: 20 }}
-            />
-            <span className="text-muted-foreground text-sm font-medium">
-              Telegram
-            </span>
-          </div>
+          {telegram && (
+            <div className="border-border bg-background flex items-center gap-2 rounded-lg border px-3 py-2">
+              <Image
+                src="/images/logos/telegram.svg"
+                alt=""
+                aria-hidden
+                width={20}
+                height={20}
+                style={{ width: 20, height: 20 }}
+              />
+              <span className="text-muted-foreground text-sm font-medium">
+                Telegram
+              </span>
+            </div>
+          )}
           <div className="border-border bg-background flex items-center gap-2 rounded-lg border px-3 py-2">
             <AudioLines className="text-primary size-5 shrink-0" aria-hidden />
             <span className="text-muted-foreground text-sm font-medium">
@@ -173,9 +180,8 @@ function HostingCard({ index }: { index: number }) {
             Nothing to install
           </h3>
           <p className="text-muted-foreground max-w-[65ch] text-sm leading-relaxed">
-            Claw runs on Vercel with a Neon Postgres database, so you only
-            bring your keys. The codebase is open, so you can audit exactly
-            what your agent can do before you hand it your inbox.
+            Claw opens in your browser, on a computer or a phone. It runs on
+            Vercel with a Neon Postgres database, so you only bring your keys.
           </p>
         </div>
       </GradientCard>

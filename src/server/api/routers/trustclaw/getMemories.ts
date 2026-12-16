@@ -10,6 +10,12 @@ import {
   isHydraConfigured,
   type HydraMemoryItem,
 } from "~/server/clients/hydradb";
+import {
+  instanceOwner,
+  listMemories,
+  type MemoryItemInfo,
+  searchItems,
+} from "~/server/memory";
 import { ensureBucketsSeeded } from "./bucket-service";
 import {
   effectiveBucket,
@@ -17,9 +23,14 @@ import {
   searchMemories,
 } from "./agent/tools/hydra-memory";
 import { DEFAULT_MEMORY_BUCKET } from "./memory-buckets";
-import { getMemoriesInput, memoryRow } from "./getMemories.schema";
+import {
+  type GetMemoriesInput,
+  getMemoriesInput,
+  type MemoryRow,
+  memoryRow,
+  SEARCH_RESULTS,
+} from "./getMemories.schema";
 
-const SEARCH_RESULTS = 40;
 // HydraDB pages a filtered list may read in one request before handing the
 // rest to "Load more".
 const BUCKET_SCAN_PAGES = 5;
@@ -33,34 +44,58 @@ function hydraFailure(action: string, err: unknown): TRPCError {
   });
 }
 
-// Memories live in HydraDB. Failures are reported (BAD_GATEWAY), not hidden:
-// this list is where a broken memory layer should be visible.
+// The memories kept in the app's own database.
+async function builtInMemories(
+  instanceId: string,
+  { query, bucket, limit, page }: GetMemoriesInput & { page: number },
+) {
+  const owner = instanceOwner(instanceId);
+  const buckets = bucket ? [bucket] : undefined;
+  const toRow = (memory: MemoryItemInfo & { text: string }): MemoryRow => ({
+    id: memory.id,
+    content: memory.text,
+    category: memory.bucket ?? DEFAULT_MEMORY_BUCKET,
+    createdAt: memory.at,
+  });
+  if (query) {
+    const hits = await searchItems(owner, {
+      query,
+      kind: "memory",
+      buckets,
+      limit: SEARCH_RESULTS,
+    });
+    return { items: hits.map(toRow), nextCursor: undefined, total: null };
+  }
+  const { items, hasNext, total } = await listMemories(owner, {
+    buckets,
+    page,
+    limit,
+  });
+  return {
+    items: items.map(toRow),
+    nextCursor: hasNext ? String(page + 1) : undefined,
+    total,
+  };
+}
+
+// With HydraDB, failures are reported (BAD_GATEWAY), not hidden: this list is
+// where a broken memory layer should be visible.
 export const getMemories = protectedProcedure
   .input(getMemoriesInput)
   .query(async ({ ctx, input }) => {
-    if (!isHydraConfigured()) {
-      return {
-        configured: false,
-        items: [],
-        nextCursor: undefined,
-        total: null,
-      };
-    }
-
     const instance = await db.composioClawInstance.findUnique({
       where: { userId: ctx.session.user.id },
       select: { id: true },
     });
     if (!instance) {
-      return {
-        configured: true,
-        items: [],
-        nextCursor: undefined,
-        total: null,
-      };
+      return { items: [], nextCursor: undefined, total: null };
     }
 
     const page = input.cursor ? Number(input.cursor) : 1;
+    if (!isHydraConfigured()) {
+      return builtInMemories(instance.id, { ...input, page });
+    }
+
     // First visit after the switch brings any old Neon memories across. A
     // failure is logged and retried later; the list still shows what HydraDB has.
     await migrateLegacyMemories(instance.id).catch((err: Error) => {
@@ -120,7 +155,7 @@ export const getMemories = protectedProcedure
             : [],
         ),
       );
-      return { configured: true, items, nextCursor: undefined, total: null };
+      return { items, nextCursor: undefined, total: null };
     }
 
     // General has no tag of its own to filter on (it also holds untagged and
@@ -167,7 +202,6 @@ export const getMemories = protectedProcedure
     }
 
     return {
-      configured: true,
       items: z.array(memoryRow).parse(rows),
       nextCursor: hasNext ? String(nextPage) : undefined,
       // Only meaningful for the whole list; a filtered page can't know it.

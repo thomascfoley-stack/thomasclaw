@@ -3,15 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A self-hostable personal AI agent with vector memory, Composio tools, and Telegram.",
+  "description": "A self-hostable personal AI agent with memory, Composio tools, and Telegram.",
   "license": "MIT",
   "author": "Composio <sarah@composio.dev>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ComposioHQ/trustclaw.git"
+    "url": "git+https://github.com/thomascfoley-stack/thomasclaw.git"
   },
-  "homepage": "https://github.com/ComposioHQ/trustclaw#readme",
-  "bugs": "https://github.com/ComposioHQ/trustclaw/issues",
+  "homepage": "https://github.com/thomascfoley-stack/thomasclaw#readme",
+  "bugs": "https://github.com/thomascfoley-stack/thomasclaw/issues",
   "keywords": [
     "ai-agent",
     "composio",
@@ -74,6 +74,7 @@
     "clsx": "^2.1.1",
     "croner": "^10.0.1",
     "dayjs": "^1.11.21",
+    "fflate": "0.8.4",
     "framer-motion": "^12.33.0",
     "graphology": "0.26.0",
     "graphology-layout-forceatlas2": "0.10.1",
@@ -100,6 +101,7 @@
     "sonner": "^2.0.7",
     "superjson": "^2.2.1",
     "tailwind-merge": "^3.4.0",
+    "unpdf": "3.1.0",
     "zod": "^3.24.2",
     "zustand": "^5.0.11"
   },

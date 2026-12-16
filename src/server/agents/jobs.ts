@@ -11,8 +11,8 @@ import {
 } from "./schedule";
 
 // Keeps an instance's standup and weekly review jobs in step with its
-// settings. A job is created the first time the user has an agent, so a
-// user without agents never gets either.
+// settings. A job is created once its ritual is on and the user has an agent,
+// so a user without agents never gets either.
 export async function syncTeamJob(
   instanceId: string,
   kind: TeamJobKind,
@@ -100,7 +100,7 @@ export async function syncTeamJobs(
 }
 
 // Once per process per instance, from the roster's first load and from
-// agent saves: the jobs exist from the user's first agent onward.
+// agent saves: a ritual that is on has its job from the first agent onward.
 const ensured = new Set<string>();
 export function ensureTeamJobs(
   instanceId: string,

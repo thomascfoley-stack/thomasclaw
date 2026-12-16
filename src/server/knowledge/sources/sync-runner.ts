@@ -402,7 +402,7 @@ export async function syncSource(params: {
 
   try {
     if (!isHydraConfigured())
-      throw new SyncFailure("Memory isn't set up on this site yet.");
+      throw new SyncFailure("Connected sources aren't available on this site.");
     const kind = sourceKind.parse(source.kind);
     const adapter = adapterFor(kind);
     const exclusions = sourceExclusions.parse(source.exclusions ?? {});

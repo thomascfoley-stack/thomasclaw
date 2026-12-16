@@ -103,6 +103,13 @@ const config = {
   // Transpile packages if needed
   transpilePackages: [],
 
+  // PDFs are read on a thread that Node starts from this source file, so the
+  // file and the package it loads are shipped as they are, next to the bundle.
+  serverExternalPackages: ["unpdf"],
+  outputFileTracingIncludes: {
+    "/api/**/*": ["./src/server/knowledge/extract/pdf-text.mjs"],
+  },
+
   // Strict mode for better debugging
   typescript: {
     ignoreBuildErrors: false,

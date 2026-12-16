@@ -2,9 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
-import { Brain, Search, SearchX } from "lucide-react";
+import { Search } from "lucide-react";
 import { trpc } from "~/clients/trpc";
-import { EmptyState } from "~/components/core/empty-state";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { SearchInput } from "~/components/core/search-input";
 import {
@@ -20,16 +19,20 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
+import { SEARCH_RESULTS } from "~/server/api/routers/trustclaw/getMemories.schema";
 import { MemoryCard } from "./memory-card";
 import { groupByDate } from "./memory-date-groups";
+import { MemoryListEmpty } from "./memory-list-empty";
 import { MemoryListSkeleton } from "./memory-list.skeleton";
 
 const ALL_BUCKETS = "all";
 
-// The stored memories, easy to scan: search by meaning, filter by bucket,
-// newest first in timeline sections. HydraDB failures show, never hide.
+// The stored memories, easy to scan: search, filter by bucket, newest first in
+// timeline sections. Failures show, never hide.
 export function MemoryList() {
   const utils = trpc.useUtils();
+  // What is in the search box, and what is searched once the typing stops.
+  const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [bucket, setBucket] = useState(ALL_BUCKETS);
   const searching = query.trim().length > 0;
@@ -44,6 +47,7 @@ export function MemoryList() {
     data,
     isLoading,
     isFetching,
+    isPlaceholderData,
     error,
     refetch,
     hasNextPage,
@@ -65,6 +69,7 @@ export function MemoryList() {
     onSuccess: () => {
       showSuccessToast("Memory deleted");
       void utils.trustclaw.getMemories.invalidate();
+      void utils.trustclaw.getMemoryUsage.invalidate();
     },
     onError: trpcToastOnError,
   });
@@ -73,7 +78,6 @@ export function MemoryList() {
     () => data?.pages.flatMap((page) => page.items) ?? [],
     [data],
   );
-  const configured = data?.pages[0]?.configured ?? true;
   const total = data?.pages[0]?.total ?? null;
   const groups = useMemo(
     () =>
@@ -82,6 +86,18 @@ export function MemoryList() {
         : groupByDate(memories, (m) => m.createdAt),
     [memories, searching],
   );
+
+  const count = memories.length;
+  let status = `${count} ${count === 1 ? "memory" : "memories"}${hasNextPage ? " so far" : ""}, newest first`;
+  if (isPlaceholderData) status = "Searching…";
+  else if (count === 0) status = searching ? "No matches" : "No memories";
+  else if (searching && count >= SEARCH_RESULTS) {
+    status = `The ${SEARCH_RESULTS} best matches. Add a word to be more exact.`;
+  } else if (searching) {
+    status = `${count} ${count === 1 ? "match" : "matches"}, best first`;
+  } else if (total !== null) {
+    status = `${count} of ${total.toLocaleString()} memories, newest first`;
+  }
 
   if (isLoading) return <MemoryListSkeleton />;
   if (error) {
@@ -93,18 +109,6 @@ export function MemoryList() {
       />
     );
   }
-  if (!configured) {
-    return (
-      <EmptyState
-        icon={Brain}
-        title="Memory is off"
-        description="Memory isn't set up on this site yet."
-      />
-    );
-  }
-
-  const filtered = searching || bucket !== ALL_BUCKETS;
-
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -115,10 +119,12 @@ export function MemoryList() {
           />
           <SearchInput
             type="search"
-            placeholder="Search memories by meaning…"
+            placeholder="Search memories…"
             aria-label="Search memories"
             className="pl-9"
             debounceMs={350}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
             onSearch={setQuery}
           />
         </div>
@@ -144,25 +150,24 @@ export function MemoryList() {
         className="text-muted-foreground flex items-center gap-2 text-xs"
         aria-live="polite"
       >
-        {searching
-          ? `${memories.length} ${memories.length === 1 ? "match" : "matches"}, best first`
-          : total !== null
-            ? `${memories.length} of ${total} memories, newest first`
-            : `${memories.length} ${memories.length === 1 ? "memory" : "memories"}${hasNextPage ? " so far" : ""}, newest first`}
+        {status}
         {isFetching && !isFetchingNextPage && <Spinner className="size-3" />}
       </p>
 
-      {memories.length === 0 ? (
-        <EmptyState
-          icon={filtered ? SearchX : Brain}
-          title={filtered ? "Nothing matches" : "No memories yet"}
-          description={
-            filtered
-              ? "Try other words or another bucket."
-              : "Your agent will remember things as you chat."
+      {memories.length === 0 && !isPlaceholderData && (
+        <MemoryListEmpty
+          query={query.trim()}
+          bucketLabel={
+            bucket === ALL_BUCKETS ? null : (bucketLabels.get(bucket) ?? bucket)
           }
+          onClearSearch={() => {
+            setTyped("");
+            setQuery("");
+          }}
+          onAllBuckets={() => setBucket(ALL_BUCKETS)}
         />
-      ) : (
+      )}
+      {memories.length > 0 && (
         <div className="space-y-4">
           {groups.map((group) => (
             <section key={group.label || "results"} className="space-y-2">

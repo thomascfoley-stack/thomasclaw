@@ -21,10 +21,10 @@ import { Spinner } from "~/components/ui/spinner";
 import dayjs from "~/lib/dayjs";
 
 const REASONS: Record<string, string> = {
-  unknown: "This invite link isn't one we know. Ask for a fresh one.",
-  expired: "This invite expired. Ask for a fresh one.",
-  used: "This invite was already used.",
-  revoked: "This invite was withdrawn.",
+  unknown: "This invite link isn't one we know. Ask for a new one.",
+  expired: "This invite expired. Ask for a new one.",
+  used: "Everyone this invite was for has joined. Ask for a new one.",
+  revoked: "This invite was withdrawn. Ask for a new one.",
 };
 
 export function JoinSpace({ code }: { code: string }) {
@@ -80,11 +80,11 @@ export function JoinSpace({ code }: { code: string }) {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle className="font-heading text-2xl">
+            <CardTitle className="font-heading text-2xl wrap-anywhere">
               Join {data.spaceName}
             </CardTitle>
             <CardDescription>
-              {data.invitedBy} invited {data.email}. A space is a shared
+              {data.invitedBy} invited {data.email ?? "you"}. A space is a shared
               brain: members seat bots from their own office in it, share
               memory, and get its smoke break&apos;s ideas. Human chat never
               goes in.
@@ -93,7 +93,7 @@ export function JoinSpace({ code }: { code: string }) {
           <CardContent className="flex flex-col gap-4 text-sm">
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <Users className="text-muted-foreground size-4" />
+                <Users className="text-muted-foreground size-4 shrink-0" />
                 <span>
                   {data.members.map((m) => m.name).join(", ")}{" "}
                   <span className="text-muted-foreground">
@@ -103,7 +103,7 @@ export function JoinSpace({ code }: { code: string }) {
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <Armchair className="text-muted-foreground size-4" />
+                <Armchair className="text-muted-foreground size-4 shrink-0" />
                 <span>
                   {data.seatedBots} {data.seatedBots === 1 ? "bot" : "bots"}{" "}
                   seated. Each stays its owner&apos;s; you&apos;ll see names,
@@ -111,30 +111,37 @@ export function JoinSpace({ code }: { code: string }) {
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <Brain className="text-muted-foreground size-4" />
+                <Brain className="text-muted-foreground size-4 shrink-0" />
                 <span>
-                  Shared memory is kept in a collection only this space&apos;s
-                  members can read. Every item says who it came from.
+                  Only this space&apos;s members and their agents can read its
+                  shared memory. Every item says who it came from.
                 </span>
               </div>
             </div>
-            <p className="text-muted-foreground text-xs">
-              Link valid until {dayjs(data.expiresAt).format("MMM D, h:mm A")}.
-            </p>
+            {!data.alreadyMember && (
+              <p className="text-muted-foreground text-xs">
+                Link valid until {dayjs(data.expiresAt).format("MMM D, h:mm A")}
+                .
+              </p>
+            )}
             {data.alreadyMember ? (
-              <Button asChild>
-                <Link href={`/dashboard/office?space=${data.spaceId}`}>
-                  You&apos;re already in. Open {data.spaceName}
-                </Link>
-              </Button>
+              <div className="flex flex-col items-start gap-3">
+                <p>You&apos;re already in.</p>
+                <Button asChild>
+                  <Link href={`/dashboard/office?space=${data.spaceId}`}>
+                    Open the space
+                  </Link>
+                </Button>
+              </div>
             ) : !data.emailMatches ? (
               <div className="flex flex-col gap-2">
                 <Badge variant="destructive" className="self-start">
                   Wrong account
                 </Badge>
                 <p className="text-muted-foreground text-xs">
-                  This invite is for {data.email}. Sign out and sign in with
-                  that account to accept it.
+                  This invite is for another email address. Sign in with the
+                  account that has it, or ask {data.invitedBy} for an invite
+                  link.
                 </p>
               </div>
             ) : data.needsVerifiedEmail ? (
@@ -143,8 +150,8 @@ export function JoinSpace({ code }: { code: string }) {
                   Email not verified
                 </Badge>
                 <p className="text-muted-foreground text-xs">
-                  Sign in with Google (or verify your email) and open this link
-                  again.
+                  This invite needs a verified email. Ask {data.invitedBy} for an
+                  invite link instead.
                 </p>
               </div>
             ) : (
@@ -154,7 +161,7 @@ export function JoinSpace({ code }: { code: string }) {
                 disabled={accept.isPending}
               >
                 {accept.isPending && <Spinner className="size-4" />}
-                Join {data.spaceName}
+                Join
               </Button>
             )}
           </CardContent>

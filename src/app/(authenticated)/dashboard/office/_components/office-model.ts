@@ -98,7 +98,9 @@ export function shortTime(iso: string | null, nowMs: number): string {
 export function relative(iso: string | null | undefined, nowMs: number) {
   const ms = msOf(iso);
   if (ms === null || ms > nowMs + 60_000) return "";
-  return dayjs(ms).from(dayjs(nowMs));
+  // The page's clock is a little behind: what just happened isn't "in a few
+  // seconds".
+  return dayjs(Math.min(ms, nowMs)).from(dayjs(nowMs));
 }
 
 export function byNewest<T>(get: (x: T) => string | null) {

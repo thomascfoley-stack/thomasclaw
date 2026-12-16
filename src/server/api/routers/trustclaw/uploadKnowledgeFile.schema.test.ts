@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { uploadSpaceFileInput } from "../office/spaces/uploadFile.schema";
 import { uploadKnowledgeFileInput } from "./uploadKnowledgeFile.schema";
 
 function form(entries: Record<string, string | File>): FormData {
@@ -32,6 +33,18 @@ describe("uploadKnowledgeFileInput", () => {
       form({ bucket: "sales" }),
     );
     expect(result.success).toBe(false);
+  });
+
+  it("rejects a name no real file can have, here and in a space", () => {
+    const named = (length: number) => {
+      const file = new File(["hi"], `${"n".repeat(length - 3)}.md`);
+      const input = form({ file, spaceId: "space" });
+      return [uploadKnowledgeFileInput, uploadSpaceFileInput].map(
+        (schema) => schema.safeParse(input).success,
+      );
+    };
+    expect(named(255)).toEqual([true, true]);
+    expect(named(256)).toEqual([false, false]);
   });
 
   it("rejects a non-FormData body", () => {

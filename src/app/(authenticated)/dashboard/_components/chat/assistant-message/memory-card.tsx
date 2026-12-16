@@ -27,6 +27,9 @@ export function MemoryCard({ items, onOpenDetails }: MemoryCardProps) {
       : [],
   );
   const [pending, setPending] = useState(false);
+  const known = trpc.trustclaw.getBuckets.useQuery(undefined, {
+    staleTime: 60_000,
+  });
   const forget = trpc.trustclaw.deleteMemory.useMutation();
   const save = trpc.trustclaw.saveMemory.useMutation();
 
@@ -47,16 +50,24 @@ export function MemoryCard({ items, onOpenDetails }: MemoryCardProps) {
 
   const handleForget = () =>
     run(async () => {
-      await Promise.all(ids.map((id) => forget.mutateAsync({ id })));
+      const gone = await Promise.all(
+        ids.map((id) => forget.mutateAsync({ id })),
+      );
       setIds([]);
-      setRemembered(false);
+      // Without one under that id, the link to all of them takes the button's place.
+      if (gone.some(({ deleted }) => deleted)) setRemembered(false);
     });
 
   const handleUndo = () =>
     run(async () => {
+      // Under the ids they had: the chat knows no others when it is opened again.
       const stored = await Promise.all(
-        buckets.map((bucket) =>
-          save.mutateAsync({ content: first.content, bucket }),
+        items.map(({ id, bucket }) =>
+          save.mutateAsync({
+            content: first.content,
+            bucket,
+            ...(id ? { id } : {}),
+          }),
         ),
       );
       setIds(stored.map((memory) => memory.id));
@@ -71,11 +82,13 @@ export function MemoryCard({ items, onOpenDetails }: MemoryCardProps) {
           <span className="text-sm font-medium">
             {remembered ? "Saved to memory" : "Forgotten"}
           </span>
-          {buckets.map((bucket) => (
-            <Badge key={bucket} variant="secondary">
-              {bucket}
-            </Badge>
-          ))}
+          {!known.isLoading &&
+            buckets.map((slug) => (
+              <Badge key={slug} variant="secondary">
+                {known.data?.buckets.find((b) => b.slug === slug)?.label ??
+                  slug}
+              </Badge>
+            ))}
         </div>
         <button
           type="button"
@@ -87,6 +100,7 @@ export function MemoryCard({ items, onOpenDetails }: MemoryCardProps) {
       </div>
       <div className="space-y-2 px-3 py-3">
         <p
+          dir="auto"
           className={cn(
             "text-sm break-words whitespace-pre-wrap",
             !remembered && "text-muted-foreground line-through",

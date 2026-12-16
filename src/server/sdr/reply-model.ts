@@ -1,6 +1,7 @@
 import "server-only";
 
 import { generateText } from "ai";
+import { lightThinking } from "~/server/api/routers/trustclaw/agent/model-traits";
 import { resolveJudgeModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { SDR_REPLY_MODEL } from "./config";
 import type { ReplyModel } from "./reply";
@@ -22,6 +23,7 @@ export function getReplyModel(): ReplyModel | null {
         system,
         prompt,
         maxOutputTokens: SDR_REPLY_MODEL.maxOutputTokens,
+        ...lightThinking(house.providerModelId),
         maxRetries: 0,
         abortSignal: abortSignal ?? AbortSignal.timeout(SDR_REPLY_MODEL.callTimeoutMs),
       });

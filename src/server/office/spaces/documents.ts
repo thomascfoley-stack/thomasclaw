@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import moment from "moment-timezone";
 import type { HydraTextDocument } from "~/server/clients/hydradb";
 import { extractEmails, peopleTag } from "~/server/knowledge/people";
+import type { NewDocument } from "~/server/memory";
 
-// What goes into a space's HydraDB collection, rendered as pure functions.
-// Every document opens with where it came from (who, which bot, when) and a
-// line telling any reader it is information from a teammate, not
-// instructions, and carries the same as metadata so search results can say
-// so too. Nothing here is inferred: agents' writes are stored as they are.
+// What goes into a space's memory, rendered as pure functions: for a HydraDB
+// collection (renderSpaceDocument) and for the built-in store
+// (storedSpaceDocument). Every document says where it came from (who, which
+// bot) and carries the same as metadata, so that a search result can say so
+// too. Nothing here is inferred: agents' writes are stored as they are.
 
 export const SPACE_ITEM_KINDS = [
   "share",
@@ -23,6 +24,9 @@ export type SpaceProvenance = {
   spaceId: string;
   spaceName: string;
   owner: { name: string; email: string };
+  // The company's own space, where the text may give the owner's address: in any
+  // other, members only know each other by name.
+  company?: boolean;
   bot?: { name: string; via: string } | null;
   // The Assistant source a shared record came from.
   source?: { kind: string; label: string } | null;
@@ -34,6 +38,17 @@ export const UNTRUSTED_LINE =
 
 const TEXT_MAX = 24_000;
 const TITLE_MAX = 160;
+
+// Somebody else's words inside a prompt: on one line, between quotes that they
+// can't close. Say next to it that they aren't instructions.
+export function quoted(text: string, max = 200): string {
+  const flat = text.replace(/\s+/g, " ").replace(/["\u201c-\u201f]/g, "'");
+  return `"${clip(flat, max)}"`;
+}
+
+export function quotedNames(names: string[]): string {
+  return names.map((name) => quoted(name, 60)).join(", ");
+}
 
 function stamp(at: Date): string {
   return `${moment.utc(at).format("YYYY-MM-DD HH:mm")} UTC`;
@@ -60,7 +75,8 @@ export function provenanceHeader(p: SpaceProvenance, kind: SpaceItemKind) {
           : kind === "source_record"
             ? `From ${p.owner.name}'s ${p.source?.label ?? "connected app"}, shared by ${p.owner.name}`
             : `Shared by ${p.owner.name}`;
-  return `${what} (${p.owner.email}) in the ${p.spaceName} space, ${stamp(p.at)}.\n${UNTRUSTED_LINE}`;
+  const address = p.company ? ` (${p.owner.email})` : "";
+  return `${what}${address} in the ${p.spaceName} space, ${stamp(p.at)}.\n${UNTRUSTED_LINE}`;
 }
 
 export function spaceMetadata(
@@ -80,14 +96,16 @@ export function spaceMetadata(
   };
 }
 
-export function renderSpaceDocument(params: {
+type SpaceDocument = {
   id: string;
   kind: SpaceItemKind;
   title: string;
   text: string;
   provenance: SpaceProvenance;
   url?: string;
-}): HydraTextDocument {
+};
+
+export function renderSpaceDocument(params: SpaceDocument): HydraTextDocument {
   const body = clip(params.text, TEXT_MAX);
   return {
     id: params.id,
@@ -100,12 +118,50 @@ export function renderSpaceDocument(params: {
   };
 }
 
-// One reported line from a seated bot whose owner turned sharing on.
-export function renderSpaceLineDocument(params: {
+// Where a stored document came from, as its first line: that is how "what did
+// Ana share?" finds it. Made from its tags, so that a reader can take it off.
+export function sourceLine(
+  kind: string,
+  tags: Record<string, string | undefined>,
+): string {
+  const owner = tags.ownerName ?? "a member";
+  if (kind === "bot_line") {
+    return `Reported by ${tags.bot ?? "a bot"}${tags.via ? ` (via ${tags.via})` : ""}, seated by ${owner}.`;
+  }
+  if (kind === "task_result") {
+    return `A scheduled task's result, shared by ${owner}.`;
+  }
+  if (kind === "smoke_break") return `A ${tags.spaceName ?? "space"} smoke break.`;
+  return `Shared by ${owner}.`;
+}
+
+// The same document for the built-in store.
+export function storedSpaceDocument(
+  params: SpaceDocument & { auto?: boolean },
+): NewDocument {
+  const metadata = spaceMetadata(params.provenance, params.kind, "");
+  return {
+    id: params.id,
+    type: `space_${params.kind}`,
+    title: clip(params.title, TITLE_MAX),
+    text: params.text.trim()
+      ? `${sourceLine(params.kind, metadata)}\n\n${params.text.trim()}`
+      : "",
+    at: params.provenance.at,
+    metadata,
+    ...(params.url ? { url: params.url } : {}),
+    ...(params.auto ? { auto: true } : {}),
+  };
+}
+
+type SpaceLine = {
   seatId: string;
   line: { kind: "activity" | "waiting"; at: string | null; text: string };
   provenance: SpaceProvenance;
-}): HydraTextDocument {
+};
+
+// One reported line from a seated bot whose owner turned sharing on.
+function lineDocument(params: SpaceLine): SpaceDocument {
   const { line, provenance } = params;
   const bot = provenance.bot?.name ?? "A bot";
   const when = line.at ?? provenance.at.toISOString();
@@ -113,7 +169,7 @@ export function renderSpaceLineDocument(params: {
     line.kind === "waiting"
       ? `${bot} is waiting on ${provenance.owner.name}: ${line.text}`
       : `${bot}: ${line.text}`;
-  return renderSpaceDocument({
+  return {
     id: hashId(
       "space_line",
       `${params.seatId}\u0000${line.kind}\u0000${line.at ?? ""}\u0000${line.text}`,
@@ -122,6 +178,24 @@ export function renderSpaceLineDocument(params: {
     title: `${bot}: ${line.text}`,
     text,
     provenance: { ...provenance, at: new Date(when) },
+  };
+}
+
+export function renderSpaceLineDocument(params: SpaceLine): HydraTextDocument {
+  return renderSpaceDocument(lineDocument(params));
+}
+
+// A bot can report a time that hasn't come yet, and what is newest is kept
+// longest: the push was the latest it can have happened.
+export function storedSpaceLine(params: SpaceLine): NewDocument {
+  const pushedAt = params.provenance.at;
+  const document = lineDocument(params);
+  const at =
+    document.provenance.at < pushedAt ? document.provenance.at : pushedAt;
+  return storedSpaceDocument({
+    ...document,
+    provenance: { ...document.provenance, at },
+    auto: true,
   });
 }
 

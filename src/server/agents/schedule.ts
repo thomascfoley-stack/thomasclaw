@@ -1,8 +1,10 @@
 import moment from "moment-timezone";
 
 // The agents' two team rituals ride the cron contract as their own job
-// kinds, one of each per instance, created the first time the user has an
-// agent. Pure: the decisions here are tested; jobs.ts does the writes.
+// kinds, one of each per instance. Both are off until the user turns them on
+// (accounts from before that started with both on), and a job is made once its
+// ritual is on and the user has an agent. Pure: the decisions here are tested;
+// jobs.ts does the writes.
 
 export const STANDUP_JOB_KIND = "agent_standup";
 export const WEEKLY_REVIEW_JOB_KIND = "agent_weekly_review";

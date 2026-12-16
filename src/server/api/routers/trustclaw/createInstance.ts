@@ -68,8 +68,11 @@ export const createInstance = protectedProcedure
             userId,
             anthropicModel: input.anthropicModel,
             ...prompts,
-            // The nightly break runs on the user's own key, so they turn it on.
+            // These run by themselves on the user's own key, so they turn
+            // them on.
             smokeBreakEnabled: false,
+            standupEnabled: false,
+            agentReviewEnabled: false,
           },
           select: INSTANCE_SELECT,
         });

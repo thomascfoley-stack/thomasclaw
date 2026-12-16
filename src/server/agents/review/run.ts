@@ -2,6 +2,7 @@ import "server-only";
 import { generateText, type LanguageModel } from "ai";
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
+import { lightThinking } from "~/server/api/routers/trustclaw/agent/model-traits";
 import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { runPool } from "../bounded";
 import { reviewPeriod, safeTimezone } from "../schedule";
@@ -35,8 +36,10 @@ import type { AgentReview } from "./scorecard.schema";
 // no activity are skipped; a re-run recomputes the numbers and only calls
 // the model for agents without a review yet this week.
 
-export const REVIEW_TOKEN_CAP = 24_000;
-const REVIEW_MAX_OUTPUT = 3_000;
+// Thinking counts as output, so the limit is far above what a review needs, and
+// the cap leaves room for the retry after a first try that used all of it.
+export const REVIEW_TOKEN_CAP = 40_000;
+const REVIEW_MAX_OUTPUT = 16_000;
 const REVIEW_TIMEOUT_MS = 60_000;
 const CONCURRENCY = 3;
 // A review call that starts must be able to finish before the deadline; a
@@ -108,6 +111,7 @@ export async function runWeeklyReview(params: {
         timezone,
         period,
         model,
+        modelId: instance.anthropicModel,
         modelError,
         hasReview: reviewed.has(agent.id),
         deadlineAt: params.deadlineAt,
@@ -161,6 +165,7 @@ async function reviewAgent(p: {
   timezone: string;
   period: { start: Date; end: Date; weekKey: string };
   model: LanguageModel | null;
+  modelId: string;
   modelError: string;
   hasReview: boolean;
   deadlineAt: number;
@@ -230,7 +235,7 @@ async function reviewAgent(p: {
       .map(describeEdit),
   });
   const written = p.model
-    ? await writeReview(p.model, prompt, p.deadlineAt)
+    ? await writeReview(p.model, p.modelId, prompt, p.deadlineAt)
     : {
         parsed: { ok: false as const, error: p.modelError },
         inputTokens: 0,
@@ -305,6 +310,7 @@ async function reviewAgent(p: {
 
 async function writeReview(
   model: LanguageModel,
+  modelId: string,
   prompt: string,
   deadlineAt: number,
 ): Promise<{ parsed: ParsedReview; inputTokens: number; outputTokens: number }> {
@@ -329,6 +335,7 @@ async function writeReview(
           },
         ],
         maxOutputTokens: REVIEW_MAX_OUTPUT,
+        ...lightThinking(modelId),
         maxRetries: 1,
         abortSignal: AbortSignal.timeout(REVIEW_TIMEOUT_MS),
       });

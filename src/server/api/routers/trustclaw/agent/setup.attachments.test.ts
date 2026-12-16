@@ -88,7 +88,7 @@ vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
 vi.mock("~/server/company/access", () => ({ isCompanyMember: () => false }));
 vi.mock("~/server/lab/sample", () => ({ sampleLabComparison: vi.fn() }));
 vi.mock("~/server/office/spaces/access", () => ({
-  listSpacesForUser: vi.fn(),
+  listSpacesForUser: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("~/server/office/spaces/company", () => ({
   ensureCompanyMembership: vi.fn(),
@@ -107,16 +107,11 @@ vi.mock("./system-prompt", () => ({
   buildSystemPrompt: () => "system prompt",
 }));
 vi.mock("../activity-memory", () => ({ recordTurn: vi.fn() }));
-vi.mock("./tools", () => ({
-  createCustomTools: () => ({}),
-  searchMemoriesForContext: vi
-    .fn()
-    .mockResolvedValue({ memories: [], failed: false }),
-  getBucketMemories: vi.fn().mockResolvedValue([]),
-}));
-vi.mock("../bucket-service", () => ({
-  getAlwaysInjectBucketSlugs: vi.fn().mockResolvedValue([]),
-}));
+vi.mock("./tools", () => ({ createCustomTools: () => ({}) }));
+vi.mock("./turn-recall", () => {
+  const nothing = { relevant: [] };
+  return { NO_MEMORIES: nothing, recallForTurn: () => nothing };
+});
 vi.mock("../skill-service", () => ({
   getEnabledSkills: vi.fn().mockResolvedValue([]),
 }));
@@ -131,7 +126,12 @@ vi.mock("./shared-recall", () => ({
 }));
 vi.mock("./agent-profile-service", () => ({ refreshAgentProfile: vi.fn() }));
 vi.mock("./room-decision", () => ({ saveRoomDecision: vi.fn() }));
+vi.mock("./last-request", () => ({
+  readLastRequest: vi.fn().mockResolvedValue(null),
+  settleLastRequest: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("./steer", () => ({
+  isPending: () => false,
   steerPrompt: (text: string) => text,
   takePendingSteers: vi.fn().mockResolvedValue([]),
   withInjections: <T>(messages: T[]) => messages,

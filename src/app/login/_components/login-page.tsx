@@ -7,7 +7,7 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { authClient } from "~/clients/auth/react";
-import { safeNextPath } from "~/lib/login-redirect";
+import { isSpaceInvitePath, safeNextPath } from "~/lib/login-redirect";
 import { showErrorToast } from "~/components/core/toast-notifications";
 import {
   USERNAME_HINT,
@@ -276,6 +276,14 @@ export function LoginPage({
           <div className="bg-destructive/10 text-destructive mb-4 rounded-xl px-4 py-3 text-sm">
             {authErrorMessage(errorCode, restrictionMessage, allowedDomainsLabel)}
           </div>
+        )}
+
+        {isSpaceInvitePath(next) && (
+          <p className="mb-4 text-center text-sm">
+            {passwordSignUpDisabled
+              ? "You're invited to a shared space. Sign in to join it."
+              : "You're invited to a shared space. Create an account, or sign in if you have one, to join it."}
+          </p>
         )}
 
         <div className="glass elevated rounded-2xl p-6 sm:p-7">

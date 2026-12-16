@@ -1,8 +1,8 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { encryptSecret } from "~/server/clients/crypto";
 import { listHydraDatabasesForKey } from "~/server/clients/hydradb-user-key";
+import { connectOwnIndex } from "~/server/memory";
 import { recordActivity } from "./activity-memory";
 import { setHydraApiKeyInput } from "./setHydraApiKey.schema";
 
@@ -49,17 +49,16 @@ export const setHydraApiKey = protectedProcedure
       });
     }
 
-    await db.composioClawInstance.update({
-      where: { userId },
-      data: {
-        hydraApiKey: encryptSecret(input.apiKey),
-        hydraDatabase: input.database,
-      },
-    });
+    const { apiKey, database, copyMemory = false, deleteOldCopy } = input;
+    const { leftCollection } = await connectOwnIndex(
+      instance.id,
+      { apiKey, database },
+      { copyMemory, deleteOldCopy },
+    );
     recordActivity(instance.id, {
       kind: "integration",
-      title: `Set a HydraDB API key for Ultra Agent (database ${input.database})`,
+      title: `Set a HydraDB API key (database ${input.database})`,
     });
 
-    return { ok: true as const };
+    return { ok: true as const, leftCollection };
   });

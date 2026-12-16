@@ -22,6 +22,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Spinner } from "~/components/ui/spinner";
+import dayjs from "~/lib/dayjs";
 import { InviteDialog } from "./invite-dialog";
 import { relative } from "./office-model";
 
@@ -93,7 +94,7 @@ export function SpaceMembersCard({
           <Users className="size-4" />
           Members
         </CardTitle>
-        {data && !data.company && (
+        {data?.role === "owner" && !data.company && (
           <Button
             size="sm"
             variant="outline"
@@ -144,7 +145,8 @@ export function SpaceMembersCard({
                       </Badge>
                     </div>
                     <div className="text-muted-foreground truncate text-xs">
-                      {m.email} · joined {relative(m.joinedAt, nowMs)}
+                      {m.email ? `${m.email} · ` : ""}joined{" "}
+                      {relative(m.joinedAt, nowMs)}
                     </div>
                   </div>
                   {data.role === "owner" &&
@@ -176,13 +178,17 @@ export function SpaceMembersCard({
                       key={inv.id}
                       className="flex items-center justify-between gap-2"
                     >
-                      <span className="truncate">
-                        {inv.email}
-                        <span className="text-muted-foreground">
-                          {" "}
-                          · expires {relative(inv.expiresAt, nowMs)}
-                        </span>
-                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate">
+                          {inv.email ?? `Link ending in ${inv.codeHint}`}
+                        </div>
+                        <div className="text-muted-foreground">
+                          {inv.email
+                            ? ""
+                            : `${inv.useCount} of ${inv.maxUses} joined · `}
+                          expires {dayjs(inv.expiresAt).format("MMM D")}
+                        </div>
+                      </div>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -228,7 +234,9 @@ export function SpaceMembersCard({
             <AlertDialogTitle>Remove {removing?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               Their access ends on their next request and their bots leave the
-              floor. What they already shared stays until you delete it.
+              floor. What they already shared stays until you delete it. All of
+              this space&apos;s invite links stop working too, so that they
+              can&apos;t come back with one.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -244,8 +252,8 @@ export function SpaceMembersCard({
           <AlertDialogHeader>
             <AlertDialogTitle>Leave {spaceName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your bots leave the floor and stop sharing. You&apos;d need a new
-              invite to come back.
+              Your bots leave the floor and stop sharing. What you already
+              shared stays. You&apos;d need an invite link to come back.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

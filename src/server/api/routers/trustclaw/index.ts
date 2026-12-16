@@ -6,15 +6,18 @@ import { updateSettings } from "./updateSettings";
 import { deleteInstance } from "./deleteInstance";
 import { linkTelegram } from "./linkTelegram";
 import { unlinkTelegram } from "./unlinkTelegram";
+import { getAutoRuns } from "./getAutoRuns";
 import { getCronJobs } from "./getCronJobs";
 import { getCronRuns } from "./getCronRuns";
 import { toggleCronJob } from "./toggleCronJob";
 import { createCronJob } from "./createCronJob";
 import { deleteCronJob } from "./deleteCronJob";
 import { runCronJobNow } from "./runCronJobNow";
+import { runCronJobOnce } from "./runCronJobOnce";
 import { getHistory } from "./getHistory";
 import { getStreamingMessage } from "./getStreamingMessage";
 import { getMemories } from "./getMemories";
+import { getMemoryUsage } from "./getMemoryUsage";
 import { deleteMemory } from "./deleteMemory";
 import { saveMemory } from "./saveMemory";
 import { getHydraGraph } from "./getHydraGraph";
@@ -71,6 +74,7 @@ import { clearAnthropicApiKey } from "./clearAnthropicApiKey";
 import { getHydraKeyStatus } from "./getHydraKeyStatus";
 import { setHydraApiKey } from "./setHydraApiKey";
 import { clearHydraApiKey } from "./clearHydraApiKey";
+import { startHydraCopy } from "./startHydraCopy";
 import { getHarnessConnections } from "./getHarnessConnections";
 import { connectClaudeCode } from "./connectClaudeCode";
 import { disconnectHarness } from "./disconnectHarness";
@@ -111,15 +115,18 @@ export const trustclawRouter = router({
   deleteInstance,
   linkTelegram,
   unlinkTelegram,
+  getAutoRuns,
   getCronJobs,
   getCronRuns,
   toggleCronJob,
   createCronJob,
   deleteCronJob,
   runCronJobNow,
+  runCronJobOnce,
   getHistory,
   getStreamingMessage,
   getMemories,
+  getMemoryUsage,
   deleteMemory,
   saveMemory,
   getHydraGraph,
@@ -176,6 +183,7 @@ export const trustclawRouter = router({
   getHydraKeyStatus,
   setHydraApiKey,
   clearHydraApiKey,
+  startHydraCopy,
   getHarnessConnections,
   connectClaudeCode,
   disconnectHarness,

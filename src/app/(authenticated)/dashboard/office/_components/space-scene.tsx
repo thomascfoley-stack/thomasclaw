@@ -119,6 +119,7 @@ export function SpaceScene({ data }: { data: SpaceData }) {
       space={{
         id: space.id,
         name: space.name,
+        botId: bot.botId,
         owner: bot.owner,
         via: bot.via,
         shared: bot.shared,
@@ -178,7 +179,9 @@ export function SpaceScene({ data }: { data: SpaceData }) {
                   : null
             }
             toolbarEnd={
-              <FreeTimeButton live={liveNight !== null} spaceId={space.id} />
+              (liveNight !== null || space.role === "owner") && (
+                <FreeTimeButton live={liveNight !== null} spaceId={space.id} />
+              )
             }
           />
         }
@@ -220,14 +223,14 @@ export function SpaceScene({ data }: { data: SpaceData }) {
               replaying={replayNight !== null}
               onReplay={(night) => setReplayId(night.id)}
               onStopReplay={() => setReplayId(null)}
-              space={{ id: space.id, name: space.name, role: space.role }}
+              space={space}
             />
             <SpaceMembersCard
               spaceId={space.id}
               spaceName={space.name}
               nowMs={nowMs}
             />
-            <SpaceGraphCard spaceId={space.id} />
+            {space.graph && <SpaceGraphCard spaceId={space.id} />}
             <SpaceLogCard spaceId={space.id} nowMs={nowMs} />
           </>
         }

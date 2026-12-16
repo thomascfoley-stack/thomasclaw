@@ -119,6 +119,25 @@ describe("htmlToText", () => {
       "€5 — &bogus;",
     );
   });
+
+  it("decodes the letters and signs that editors write by name", () => {
+    expect(
+      htmlToText(
+        "<title>Caf&eacute; M&uuml;ller</title><p>&Uuml;ber gr&uuml;ne &Eacute;tudes, &szlig; &Ntilde; &yuml;: &euro;79 &amp; &pound;5 &frac12; m&sup2; &copy;&nbsp;&AMP; &alpha;&Omega;&sigmaf; Donau&shy;dampf &bogus1;</p>",
+      ),
+    ).toEqual({
+      title: "Café Müller",
+      text: "Über grüne Études, ß Ñ ÿ: €79 & £5 ½ m² © & αΩς Donaudampf &bogus1;",
+    });
+  });
+
+  it("takes time in proportion to the page, whatever is left open in it", () => {
+    const started = Date.now();
+    for (const piece of ["<!--", "<script ", "<title>", "<a <", "&#"]) {
+      htmlToText(piece.repeat(1_000_000));
+    }
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
 });
 
 describe("fetchPublicPage", () => {
@@ -138,7 +157,17 @@ describe("fetchPublicPage", () => {
     });
   });
 
-  it("returns a PDF as a file for HydraDB to parse", async () => {
+  it("says when a page has more text than is returned", async () => {
+    transport.mockResolvedValueOnce(page("<p>Short</p>"));
+    expect(
+      await fetchPublicPage("https://example.com/a", transport),
+    ).toMatchObject({ clipped: false });
+    transport.mockResolvedValueOnce(page(`<p>${"word ".repeat(70_000)}</p>`));
+    const long = await fetchPublicPage("https://example.com/b", transport);
+    expect(long).toMatchObject({ clipped: true });
+  });
+
+  it("returns a PDF as a file, with its text still in it", async () => {
     transport.mockResolvedValueOnce(page("%PDF-1.7", "application/pdf"));
     const result = await fetchPublicPage(
       "https://example.com/files/deck.pdf",

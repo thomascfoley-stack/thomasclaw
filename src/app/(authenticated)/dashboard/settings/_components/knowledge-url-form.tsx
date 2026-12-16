@@ -18,6 +18,7 @@ import {
   FormMessage,
 } from "~/components/ui/form";
 import {
+  showInfoToast,
   showSuccessToast,
   showTrpcErrorToast,
 } from "~/components/core/toast-notifications";
@@ -30,13 +31,7 @@ import {
 // parsed type handleSubmit delivers.
 type AddKnowledgeUrlFormInput = z.input<typeof addKnowledgeUrlInput>;
 
-export function KnowledgeUrlForm({
-  bucket,
-  disabled,
-}: {
-  bucket: string;
-  disabled: boolean;
-}) {
+export function KnowledgeUrlForm({ bucket }: { bucket: string }) {
   const utils = trpc.useUtils();
   const form = useForm<AddKnowledgeUrlFormInput, unknown, AddKnowledgeUrlInput>(
     {
@@ -49,6 +44,7 @@ export function KnowledgeUrlForm({
     onSuccess: () => {
       void utils.trustclaw.getKnowledgeSources.invalidate();
       void utils.trustclaw.getHydraGraph.invalidate();
+      void utils.trustclaw.getMemoryUsage.invalidate();
     },
   });
 
@@ -56,6 +52,7 @@ export function KnowledgeUrlForm({
     try {
       const source = await addUrl.mutateAsync({ ...values, bucket });
       showSuccessToast(`Added "${source.title}"`);
+      if (source.error) showInfoToast(source.error);
       form.reset({ url: "", syncDaily: values.syncDaily });
     } catch (error) {
       showTrpcErrorToast(error);
@@ -79,7 +76,7 @@ export function KnowledgeUrlForm({
                     type="url"
                     inputMode="url"
                     placeholder="https://example.com/pricing"
-                    disabled={disabled || addUrl.isPending}
+                    disabled={addUrl.isPending}
                     {...field}
                   />
                 </FormControl>
@@ -89,7 +86,7 @@ export function KnowledgeUrlForm({
           />
           <Button
             type="submit"
-            disabled={disabled || addUrl.isPending}
+            disabled={addUrl.isPending}
             className="h-11 sm:h-9"
           >
             {addUrl.isPending ? (
@@ -109,7 +106,6 @@ export function KnowledgeUrlForm({
                 <Switch
                   checked={field.value ?? false}
                   onCheckedChange={field.onChange}
-                  disabled={disabled}
                 />
               </FormControl>
               <FormLabel className="text-muted-foreground text-xs font-normal">

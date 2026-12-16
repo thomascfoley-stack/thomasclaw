@@ -192,3 +192,43 @@ describe("an account with no credit", () => {
     expect(parseAgentError(thrown)).toContain("out of credit");
   });
 });
+
+describe("a model that writes less than the limit asked for", () => {
+  const refusal = (message: string) =>
+    Response.json({ error: { message } }, { status: 400 });
+  const ask = async (modelId: string) =>
+    generateText({
+      model: await resolveAgentModel("inst_1", modelId),
+      prompt: "Review the week",
+      maxOutputTokens: 16_000,
+    });
+
+  it("is asked again without one, so it uses its own", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      refusal("`max_completion_tokens` must be less than or equal to `8192`"),
+    );
+    const { text } = await ask("groq/llama-4-scout");
+    expect(text).toBe("Hello");
+    expect(sentBody(0)).toMatchObject({ max_tokens: 16_000 });
+    expect(sentBody(1)).not.toHaveProperty("max_tokens");
+  });
+
+  it.each([
+    ["openai/gpt-4-turbo", "Invalid 'max_output_tokens': 16000"],
+    ["google/gemini-flash", "it has a maxOutputTokens value of 16000"],
+  ])("is asked again on %s too", async (id, message) => {
+    mocks.fetch.mockImplementation(() => Promise.resolve(refusal(message)));
+    await expect(ask(id)).rejects.toThrow();
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(sentBody(0))).toContain("16000");
+    expect(JSON.stringify(sentBody(1))).not.toContain("16000");
+  });
+
+  it("is left alone when something else was wrong", async () => {
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(refusal("Unknown model")),
+    );
+    await expect(ask("groq/llama-4-scout")).rejects.toThrow("Unknown model");
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
+});

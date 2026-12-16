@@ -88,10 +88,17 @@ export const env = createEnv({
     LIVEKIT_API_SECRET: z.string().optional(),
     VOICE_WORKER_SHARED_SECRET: z.string().optional(),
 
-    // HydraDB (optional). When BOTH the key and the database are set, the agent
-    // gets its memory (HydraDB is the only memory store), the hydra_search /
-    // hydra_relations tools, and knowledge ingestion. Without them memory is off. Base
-    // URL and collection are optional overrides. See server/clients/hydradb.ts.
+    // How much of the database everybody's memory together may take, in MB
+    // (src/server/memory/limits.ts, default 250). Over it, new files and
+    // links are refused; single memories still save for another 75 MB, and
+    // chats always do.
+    MEMORY_SITE_LIMIT_MB: z.coerce.number().min(0).optional(),
+
+    // Site-wide HydraDB (optional). Memory is built into the app's database
+    // and needs none of this. When BOTH the key and the database are set, memory
+    // and knowledge live in HydraDB instead, with the hydra_search /
+    // hydra_relations tools. Base URL and collection are optional overrides. See
+    // server/clients/hydradb.ts.
     HYDRADB_API_KEY: z.string().optional(),
     HYDRADB_DATABASE: z.string().optional(),
     HYDRADB_COLLECTION: z.string().optional(),
@@ -205,6 +212,7 @@ export const env = createEnv({
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     GOOGLE_GENERATIVE_AI_API_KEY: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
     COMPOSIO_API_KEY: process.env.COMPOSIO_API_KEY,
+    MEMORY_SITE_LIMIT_MB: process.env.MEMORY_SITE_LIMIT_MB,
     // `hydradb` is accepted as an alias: Vercel Secrets can't be renamed once
     // created, and the production key was saved under that name.
     HYDRADB_API_KEY: process.env.HYDRADB_API_KEY ?? process.env.hydradb,

@@ -2,6 +2,7 @@ import { generateImage, zodSchema } from "ai";
 import type { Tool } from "ai";
 import { db } from "~/server/clients/db";
 import { resolveImageModel } from "../resolve-model";
+import { isDatabaseError } from "./failure";
 import {
   generateImageSchema,
   type GenerateImageInput,
@@ -48,9 +49,14 @@ export function createGenerateImageTool(
 
         return { url: `/api/image/${row.id}`, prompt };
       } catch (error) {
+        console.error(
+          `[generate_image] instance=${instanceId} failed:`,
+          error instanceof Error ? error.message : "unknown error",
+        );
         return {
-          error:
-            error instanceof Error
+          error: isDatabaseError(error)
+            ? "The picture couldn't be saved just now."
+            : error instanceof Error
               ? error.message
               : "Image generation failed",
         };

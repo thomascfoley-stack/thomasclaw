@@ -37,7 +37,7 @@ function answering(text: string) {
   return model;
 }
 
-const compact = () =>
+const compact = (remember = true) =>
   runCompaction({
     instanceId: "inst_1",
     conversationId: "conv_1",
@@ -49,6 +49,7 @@ const compact = () =>
     cutAt: new Date("2030-01-01T00:00:00Z"),
     previousSummary: "Earlier: they plan a launch.",
     compactionCount: 1,
+    remember,
   });
 
 describe("runCompaction", () => {
@@ -68,6 +69,14 @@ describe("runCompaction", () => {
     expect(model.doGenerateCalls[0]?.providerOptions).toEqual({
       openai: { reasoningEffort: "low" },
     });
+  });
+
+  it("remembers the summary only when nobody turned memory off", async () => {
+    answering("The code word is PELICAN-42.");
+    await compact();
+    expect(mocks.rememberInHydra).toHaveBeenCalledTimes(1);
+    await expect(compact(false)).resolves.not.toBeNull();
+    expect(mocks.rememberInHydra).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the history when the model ran out of room before writing", async () => {

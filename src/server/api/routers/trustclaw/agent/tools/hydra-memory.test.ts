@@ -15,6 +15,10 @@ type QueryArgs = {
   additionalMetadataFilter?: Record<string, string>;
 };
 type MemoryWrite = { id: string; text: string; bucket: string };
+type Stored = MemoryWrite & {
+  metadata: Record<string, string>;
+  updatedAt?: Date;
+};
 
 const hydra = vi.hoisted(() => {
   class HydraError extends Error {
@@ -44,8 +48,24 @@ const hydra = vi.hoisted(() => {
     db: {
       memoryBucket: { findMany: vi.fn() },
       composioClawInstance: { findUnique: vi.fn(), update: vi.fn() },
-      memory: { findMany: vi.fn() },
     },
+    // This database's own memories (src/server/memory), in id order.
+    stored: [] as Stored[],
+    memoriesAfter:
+      vi.fn<
+        (
+          owner: { instanceId: string },
+          page: { after?: string; changedSince?: Date; limit: number },
+        ) => Promise<Stored[]>
+      >(),
+    removeItems:
+      vi.fn<
+        (
+          owner: { instanceId: string },
+          kind: string,
+          ids: string[],
+        ) => Promise<number>
+      >(),
   };
 });
 
@@ -61,11 +81,16 @@ vi.mock("~/server/clients/hydradb", () => ({
   hydraDeleteMemories: hydra.deleteMemories,
 }));
 vi.mock("~/server/clients/db", () => ({ db: hydra.db }));
+vi.mock("~/server/memory", () => ({
+  MAX_MEMORY_CHARS: 8_000,
+  instanceOwner: (instanceId: string) => ({ instanceId }),
+  memoriesAfter: hydra.memoriesAfter,
+  removeItems: hydra.removeItems,
+}));
 vi.mock("../../bucket-service", () => ({ ensureBucketsSeeded: vi.fn() }));
 
 import {
   effectiveBucket,
-  mergeRecall,
   migrateLegacyMemories,
   rememberInHydra,
   removeMemory,
@@ -73,9 +98,28 @@ import {
   storeMemory,
 } from "./hydra-memory";
 
+const stored = (id: string, text: string, bucket: string): Stored => ({
+  id,
+  text,
+  bucket,
+  metadata: {},
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   hydra.configured = true;
+  hydra.stored = [];
+  hydra.memoriesAfter.mockImplementation(
+    (_owner, { after = "", changedSince, limit }) =>
+      Promise.resolve(
+        hydra.stored
+          .filter((m) => m.id > after)
+          .filter(
+            (m) => !changedSince || (m.updatedAt ?? new Date()) > changedSince,
+          )
+          .slice(0, limit),
+      ),
+  );
   hydra.db.memoryBucket.findMany.mockResolvedValue([
     { slug: "general" },
     { slug: "sales" },
@@ -120,15 +164,7 @@ describe("storeMemory", () => {
     });
     hydra.saveOne.mockResolvedValueOnce("mem_x");
     await storeMemory("i1", "x", "general");
-    expect(hydra.db.memory.findMany).not.toHaveBeenCalled();
-  });
-
-  it("fails loudly without HydraDB (there is no fallback store)", async () => {
-    hydra.configured = false;
-    await expect(storeMemory("i1", "x", "general")).rejects.toThrow(
-      "Memory isn't set up on this site yet.",
-    );
-    expect(hydra.saveOne).not.toHaveBeenCalled();
+    expect(hydra.memoriesAfter).not.toHaveBeenCalled();
   });
 
   it("refuses an empty memory", async () => {
@@ -336,11 +372,23 @@ describe("removeMemory", () => {
     });
   });
 
+  it("removes it from this database first, so the copy can't bring it back", async () => {
+    hydra.deleteMemories.mockRejectedValueOnce(
+      new hydra.HydraError("down", 503),
+    );
+    await expect(removeMemory("i1", "mem_1")).rejects.toThrow("down");
+    expect(hydra.removeItems).toHaveBeenCalledWith(
+      { instanceId: "i1" },
+      "memory",
+      ["mem_1"],
+    );
+  });
+
   it("treats already-deleted as done", async () => {
     hydra.deleteMemories.mockRejectedValueOnce(
       new hydra.HydraError("nope", 404),
     );
-    await expect(removeMemory("i1", "mem_1")).resolves.toBeUndefined();
+    await expect(removeMemory("i1", "mem_1")).resolves.toBe(true);
   });
 });
 
@@ -370,23 +418,59 @@ describe("rememberInHydra", () => {
 
 describe("migrateLegacyMemories", () => {
   it("does nothing once the instance is migrated", async () => {
+    hydra.stored = [
+      { ...stored("mem_a", "one", "sales"), updatedAt: new Date("2026-01-01") },
+    ];
     await migrateLegacyMemories("i1");
-    expect(hydra.db.memory.findMany).not.toHaveBeenCalled();
+    expect(hydra.saveMany).not.toHaveBeenCalled();
+    expect(hydra.db.composioClawInstance.update).not.toHaveBeenCalled();
   });
 
-  it("copies every Neon memory in batches with stable ids, saving progress, then marks it done", async () => {
+  it("brings what was saved while HydraDB was off, and nothing else again", async () => {
+    const lastCopy = new Date("2026-06-01");
+    hydra.db.composioClawInstance.findUnique.mockResolvedValueOnce({
+      hydraMemoryMigratedAt: lastCopy,
+      hydraMemoryMigrationCursor: null,
+    });
+    const at = (id: string, day: string) => ({
+      ...stored(id, `text of ${id}`, "general"),
+      updatedAt: new Date(day),
+    });
+    hydra.stored = [
+      at("mem_a", "2026-05-01"),
+      at("mem_b", "2026-07-01"),
+      at("mem_c", "2026-05-02"),
+      at("mem_d", "2026-07-02"),
+      at("mem_e", "2026-07-03"),
+    ];
+    hydra.saveMany.mockResolvedValue({
+      ids: ["x"],
+      errors: [],
+      unacknowledged: 0,
+    });
+    const before = new Date();
+    await migrateLegacyMemories("i1");
+    expect(
+      hydra.saveMany.mock.calls.flatMap((c) => c[0].items.map((i) => i.id)),
+    ).toEqual(["mem_b", "mem_d", "mem_e"]);
+    const last = hydra.db.composioClawInstance.update.mock.lastCall![0] as {
+      data: { hydraMemoryMigratedAt: Date };
+    };
+    expect(last.data.hydraMemoryMigratedAt.getTime()).toBeGreaterThanOrEqual(
+      before.getTime(),
+    );
+  });
+
+  it("copies every stored memory in batches with its id, bucket and tags, saving progress, then marks it done", async () => {
     hydra.db.composioClawInstance.findUnique.mockResolvedValueOnce({
       hydraMemoryMigratedAt: null,
       hydraMemoryMigrationCursor: null,
     });
-    hydra.db.memory.findMany
-      .mockResolvedValueOnce([
-        { id: "a", content: "one", category: "sales" },
-        { id: "b", content: "two", category: "general" },
-      ])
-      .mockResolvedValueOnce([
-        { id: "c", content: "three", category: "product" },
-      ]);
+    hydra.stored = [
+      { ...stored("mem_a", "one", "sales"), metadata: { source: "chat" } },
+      stored("mem_b", "two", "general"),
+      stored("mem_c", "three", "product"),
+    ];
     hydra.saveMany.mockResolvedValue({
       ids: ["x"],
       errors: [],
@@ -397,43 +481,50 @@ describe("migrateLegacyMemories", () => {
 
     expect(hydra.saveMany.mock.calls.map((c) => c[0].items)).toEqual([
       [
-        { id: "mem_a", text: "one", bucket: "sales" },
-        { id: "mem_b", text: "two", bucket: "general" },
+        {
+          id: "mem_a",
+          text: "one",
+          bucket: "sales",
+          metadata: { source: "chat" },
+        },
+        stored("mem_b", "two", "general"),
       ],
-      [{ id: "mem_c", text: "three", bucket: "product" }],
+      [stored("mem_c", "three", "product")],
     ]);
-    expect(hydra.db.memory.findMany.mock.calls[1]![0]).toMatchObject({
-      cursor: { id: "b" },
-      skip: 1,
-    });
+    for (const [owner] of hydra.memoriesAfter.mock.calls) {
+      expect(owner).toEqual({ instanceId: "i1" });
+    }
     const updates = hydra.db.composioClawInstance.update.mock.calls.map(
       (c) => (c[0] as { data: Record<string, string | Date | null> }).data,
     );
     // Progress after each batch, then done with the cursor cleared.
-    expect(updates[0]).toEqual({ hydraMemoryMigrationCursor: "b" });
-    expect(updates[1]).toEqual({ hydraMemoryMigrationCursor: "c" });
+    expect(updates[0]).toEqual({ hydraMemoryMigrationCursor: "mem_b" });
+    expect(updates[1]).toEqual({ hydraMemoryMigrationCursor: "mem_c" });
     expect(updates[2]!.hydraMemoryMigratedAt).toBeInstanceOf(Date);
     expect(updates[2]!.hydraMemoryMigrationCursor).toBeNull();
   });
 
-  it("resumes from the saved cursor instead of starting over", async () => {
+  // The second is a cursor from before the built-in store: that copy starts over.
+  it.each([
+    ["mem_b", ["mem_c"]],
+    ["cm3old", ["mem_a", "mem_b", "mem_c"]],
+  ])("resumes from the saved cursor %s", async (cursor, copied) => {
     hydra.db.composioClawInstance.findUnique.mockResolvedValueOnce({
       hydraMemoryMigratedAt: null,
-      hydraMemoryMigrationCursor: "b",
+      hydraMemoryMigrationCursor: cursor,
     });
-    hydra.db.memory.findMany.mockResolvedValueOnce([
-      { id: "c", content: "three", category: "general" },
-    ]);
-    hydra.saveMany.mockResolvedValueOnce({
+    hydra.stored = ["mem_a", "mem_b", "mem_c"].map((id) =>
+      stored(id, `text of ${id}`, "general"),
+    );
+    hydra.saveMany.mockResolvedValue({
       ids: ["x"],
       errors: [],
       unacknowledged: 0,
     });
     await migrateLegacyMemories("i1");
-    expect(hydra.db.memory.findMany.mock.calls[0]![0]).toMatchObject({
-      cursor: { id: "b" },
-      skip: 1,
-    });
+    expect(
+      hydra.saveMany.mock.calls.flatMap((c) => c[0].items.map((i) => i.id)),
+    ).toEqual(copied);
   });
 
   it("stops at its time budget, leaving the cursor for the next call", async () => {
@@ -441,8 +532,9 @@ describe("migrateLegacyMemories", () => {
       hydraMemoryMigratedAt: null,
       hydraMemoryMigrationCursor: null,
     });
+    hydra.stored = [stored("mem_a", "one", "sales")];
     await migrateLegacyMemories("i1", -1);
-    expect(hydra.db.memory.findMany).not.toHaveBeenCalled();
+    expect(hydra.saveMany).not.toHaveBeenCalled();
     expect(hydra.db.composioClawInstance.update).not.toHaveBeenCalled();
   });
 
@@ -451,9 +543,7 @@ describe("migrateLegacyMemories", () => {
       hydraMemoryMigratedAt: null,
       hydraMemoryMigrationCursor: null,
     });
-    hydra.db.memory.findMany.mockResolvedValueOnce([
-      { id: "a", content: "one", category: "sales" },
-    ]);
+    hydra.stored = [stored("mem_a", "one", "sales")];
     hydra.saveMany.mockResolvedValueOnce({
       ids: [],
       errors: [],
@@ -478,9 +568,7 @@ describe("migrateLegacyMemories", () => {
     hydra.db.composioClawInstance.findUnique.mockResolvedValueOnce({
       hydraMemoryMigratedAt: null,
     });
-    hydra.db.memory.findMany.mockResolvedValueOnce([
-      { id: "a", content: "one", category: "sales" },
-    ]);
+    hydra.stored = [stored("mem_a", "one", "sales")];
     hydra.saveMany.mockResolvedValueOnce({
       ids: [],
       errors: ["too long"],
@@ -496,26 +584,10 @@ describe("migrateLegacyMemories", () => {
     hydra.db.composioClawInstance.findUnique.mockResolvedValueOnce({
       hydraMemoryMigratedAt: null,
     });
-    hydra.db.memory.findMany.mockResolvedValueOnce([
-      { id: "a", content: "one", category: "sales" },
-    ]);
+    hydra.stored = [stored("mem_a", "one", "sales")];
     hydra.saveMany.mockRejectedValueOnce(new hydra.HydraError("down", 503));
 
     await expect(migrateLegacyMemories("i1")).rejects.toThrow("down");
     expect(hydra.db.composioClawInstance.update).not.toHaveBeenCalled();
-  });
-});
-
-describe("mergeRecall", () => {
-  it("keeps primary order, drops near-duplicates, and caps the total", () => {
-    expect(mergeRecall(["A", "b"], [" a ", "C", "D"], 3)).toEqual([
-      "A",
-      "b",
-      "C",
-    ]);
-  });
-
-  it("ignores blank entries", () => {
-    expect(mergeRecall(["", "  "], ["x"], 5)).toEqual(["x"]);
   });
 });

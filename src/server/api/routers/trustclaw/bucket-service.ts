@@ -35,6 +35,28 @@ export async function listInstanceBuckets(instanceId: string) {
   });
 }
 
+// The bucket somebody means, by its slug or its name; null when there is none.
+export async function findBucketSlug(
+  instanceId: string,
+  name: string | undefined,
+): Promise<string | null> {
+  const wanted = name?.trim();
+  if (!wanted) return null;
+  await ensureBucketsSeeded(instanceId);
+  const rows = await db.memoryBucket.findMany({
+    where: {
+      instanceId,
+      OR: [
+        { slug: wanted },
+        { label: { equals: wanted, mode: "insensitive" } },
+      ],
+    },
+    select: { slug: true },
+  });
+  const match = rows.find((row) => row.slug === wanted) ?? rows[0];
+  return match?.slug ?? null;
+}
+
 // Slugs of buckets whose memories are injected into every turn's context.
 export async function getAlwaysInjectBucketSlugs(
   instanceId: string,

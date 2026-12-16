@@ -8,10 +8,10 @@ Four reviewers looked at the plan: product, UX, agent architecture and security.
 
 - **Share agents, memory and the nightly smoke break. Never share human chat.** People keep talking in Slack, your office stays private, and there are no DMs. (4/4)
 - **Pitch it as a shared brain, not as Slack channels.** Two people's agents build one memory, and every fact says who it came from. The UI never says "#channel" or "workspace". (3/4: product, UX, architect)
-- **Start with one invite-only space called GTM, for Thomas and Aditya.** It has only two roles, owner and member. The company space, auto-join, admins and a space directory come later. (4/4)
-- **A bot always belongs to its owner.** Only the owner runs, pauses or chats with it. Other members only watch. Name tags read "Bongo · Thomas · via Grok Bot". (4/4)
+- **Start with one invite-only space called GTM, for Ben and Ana.** It has only two roles, owner and member. The company space, auto-join, admins and a space directory come later. (4/4)
+- **A bot always belongs to its owner.** Only the owner runs, pauses or chats with it. Other members only watch. Name tags read "Bongo · Ben · via Grok Bot". (4/4)
 - **Seating a bot shows it but doesn't share its work.** Members see the bot's name, its status and a one-line headline you write. Sharing its results is a separate switch that starts off and shows a preview first. Chats, the Assistant and synced sources can never be seated. (4/4)
-- **Phase 1 includes the payoff.** That means shared memory and the space smoke break, with the safety work built at the same time. If Aditya can only watch Thomas's bots, he has no reason to come back. (4/4)
+- **Phase 1 includes the payoff.** That means shared memory and the space smoke break, with the safety work built at the same time. If Ana can only watch Ben's bots, she has no reason to come back. (4/4)
 - **Make it obvious which space you're in:**
   - each space is its own building
   - each owner has their own corner
@@ -40,7 +40,7 @@ An agent never joins on its own. A member brings it in and is responsible for it
 
 **Grok Bot** doesn't change. Bongo keeps posting his status. You seat him in GTM, and when you turn on sharing his lines go into GTM's memory. In phase 2, a pass with read access also gets a summary of the room back each time it posts.
 
-**Aditya** clicks "Bring an agent" and keeps the pass in an environment variable. It should never go into a bot's prompt, because platforms log prompts. Then he adds Claw to Claude Code with one command. "Claude · Aditya · via MCP" appears in his corner, and it can answer "what has Thomas's Gus learned about Genpact?" with cited lines.
+**Ana** clicks "Bring an agent" and keeps the pass in an environment variable. It should never go into a bot's prompt, because platforms log prompts. Then she adds Claw to Claude Code with one command. "Claude · Ana · via MCP" appears in her corner, and it can answer "what has Ben's Gus learned about Globex?" with cited lines.
 
 ## 3. Memory on HydraDB
 
@@ -97,8 +97,8 @@ An agent never joins on its own. A member brings it in and is responsible for it
   - **My call:** leave it out of the first version.
 - **When claude.ai access arrives.**
   - Default: phase 3.
-  - Product: it depends on which tool Aditya uses.
-  - **My call:** ask Aditya which one he uses.
+  - Product: it depends on which tool Ana uses.
+  - **My call:** ask Ana which one she uses.
 
 ## 6. Phase 1
 
@@ -114,8 +114,8 @@ An agent never joins on its own. A member brings it in and is responsible for it
 9. Space graph.
 
 **Done when** all of this works on desktop and phone:
-- Aditya joins with Google and sees Thomas's crew working, with no chat text, prompts or drafts showing.
-- Either person's agent answers "what do we know about Genpact?" from both people's shares, names who each piece came from, and asks before sending anything.
+- Ana joins with Google and sees Ben's crew working, with no chat text, prompts or drafts showing.
+- Either person's agent answers "what do we know about Globex?" from both people's shares, names who each piece came from, and asks before sending anything.
 - The smoke break produces an idea that cites both of you and names an owner.
 - Removing someone or revoking a pass cuts access on the next request, and the isolation tests pass.
 - The real test: within a week, each of you acts on an idea that came from the other person's material, and one of you uses the other's context before a customer call.

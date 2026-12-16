@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { OPERATOR_NAME } from "~/lib/operator";
 import { OpenClawLogo } from "./openclaw-logo";
 
 interface TrustClawBrandProps {
@@ -58,7 +59,7 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
           Claw
         </span>
         <span className={`${s.by} ${s.tagline} text-muted-foreground truncate`}>
-          by Thomas Foley
+          by {OPERATOR_NAME}
         </span>
       </div>
     </div>

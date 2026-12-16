@@ -32,7 +32,14 @@ export class PrivateAddressError extends WebFetchError {
 }
 
 export type FetchedPage =
-  | { kind: "text"; finalUrl: string; title: string; text: string }
+  | {
+      kind: "text";
+      finalUrl: string;
+      title: string;
+      text: string;
+      // The page has more than this.
+      clipped: boolean;
+    }
   | {
       kind: "file";
       finalUrl: string;
@@ -345,6 +352,7 @@ export async function fetchPublicPage(
         finalUrl,
         title: title || url.hostname,
         text: text.slice(0, MAX_TEXT_CHARS),
+        clipped: text.length > MAX_TEXT_CHARS,
       };
     }
 
@@ -358,6 +366,7 @@ export async function fetchPublicPage(
         finalUrl,
         title: lastSegment.length > 0 ? lastSegment : url.hostname,
         text: body.slice(0, MAX_TEXT_CHARS),
+        clipped: body.length > MAX_TEXT_CHARS,
       };
     }
 
@@ -367,34 +376,73 @@ export async function fetchPublicPage(
   }
 }
 
+// Left out with everything in them.
+const HIDDEN_TAGS = new Set(
+  "script style noscript svg template iframe head title nav footer".split(" "),
+);
+// A new line where one of these ends.
+const BLOCK_TAGS = new Set(
+  "p div section article header main aside li tr h1 h2 h3 h4 h5 h6 blockquote pre table ul ol".split(
+    " ",
+  ),
+);
+
+// Goes through the page once, from front to back: a page made to be slow (a
+// million tags that never end) costs no more than an ordinary one.
+function withoutTags(html: string): string {
+  const out: string[] = [];
+  const neverClosed = new Set<string>();
+  let at = 0;
+  while (at < html.length) {
+    const open = html.indexOf("<", at);
+    const close = open < 0 ? -1 : html.indexOf(">", open + 1);
+    if (close < 0) break;
+    out.push(html.slice(at, open));
+    at = close + 1;
+
+    const comment = html.startsWith("<!--", open);
+    const [, slash, word = ""] =
+      /^<(\/?)([a-z][a-z0-9-]*)/i.exec(
+        html.slice(open, Math.min(close, open + 40)),
+      ) ?? [];
+    const name = comment ? "!--" : word.toLowerCase();
+    if (
+      (comment || (!slash && HIDDEN_TAGS.has(name))) &&
+      !neverClosed.has(name)
+    ) {
+      const end = comment ? /-->/g : new RegExp(`</${name}\\s*>`, "gi");
+      end.lastIndex = comment ? open + 4 : at;
+      if (end.test(html)) at = end.lastIndex;
+      else neverClosed.add(name);
+      out.push(" ");
+    } else if (slash) {
+      out.push(BLOCK_TAGS.has(name) ? "\n" : " ");
+    } else if (/^h[1-6]$/.test(name)) {
+      out.push(`\n${"#".repeat(Number(name[1]))} `);
+    } else if (name === "li") {
+      out.push("\n- ");
+    } else {
+      out.push(name === "br" || name === "hr" ? "\n" : " ");
+    }
+  }
+  out.push(html.slice(at));
+  return out.join("");
+}
+
+function titleOf(html: string): string {
+  const open = html.search(/<title[\s>]/i);
+  const start = open < 0 ? -1 : html.indexOf(">", open) + 1;
+  if (start <= 0) return "";
+  const length = html.slice(start).search(/<\/title/i);
+  return length < 0 ? "" : html.slice(start, start + length);
+}
+
 // Readable text from HTML. Not a sanitizer: the output is only ever indexed
 // as plain text, never rendered, so a rough structural pass is enough.
 export function htmlToText(html: string): { title: string; text: string } {
-  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const title = decodeEntities(titleMatch?.[1] ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  const stripped = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(
-      /<(script|style|noscript|svg|template|iframe|head|title|nav|footer)\b[\s\S]*?<\/\1>/gi,
-      " ",
-    )
-    .replace(
-      /<h([1-6])\b[^>]*>/gi,
-      (_m, level: string) => `\n${"#".repeat(Number(level))} `,
-    )
-    .replace(/<li\b[^>]*>/gi, "\n- ")
-    .replace(/<(br|hr)\b[^>]*>/gi, "\n")
-    .replace(
-      /<\/(p|div|section|article|header|main|aside|li|tr|h[1-6]|blockquote|pre|table|ul|ol)>/gi,
-      "\n",
-    )
-    .replace(/<[^>]+>/g, " ");
-
-  const text = decodeEntities(stripped)
-    .replace(/[ \t\f\v ]+/g, " ")
+  const title = decodeEntities(titleOf(html)).replace(/\s+/g, " ").trim();
+  const text = decodeEntities(withoutTags(html))
+    .replace(/[ \t\f\v\u00a0]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -402,25 +450,73 @@ export function htmlToText(html: string): { title: string; text: string } {
   return { title, text };
 }
 
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-  mdash: "—",
-  ndash: "–",
-  hellip: "…",
-  rsquo: "’",
-  lsquo: "‘",
-  rdquo: "”",
-  ldquo: "“",
-};
+// Names of characters that follow each other in Unicode, from the first one on.
+const inOrder = (first: string, names: string): [string, string][] =>
+  names
+    .split(" ")
+    .map((name, i) => [name, String.fromCodePoint(first.codePointAt(0)! + i)]);
 
-function decodeEntities(input: string): string {
+// The ones an editor writes for what people type: every letter of Western
+// Europe, Greek, and the usual signs.
+const NAMED_ENTITIES = new Map<string, string>([
+  ...inOrder(
+    "¡",
+    "iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml",
+  ),
+  ...inOrder(
+    "Α",
+    "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho",
+  ),
+  ...inOrder("Σ", "Sigma Tau Upsilon Phi Chi Psi Omega"),
+  ...inOrder(
+    "α",
+    "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigmaf sigma tau upsilon phi chi psi omega",
+  ),
+  ...Object.entries({
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+    ensp: " ",
+    emsp: " ",
+    thinsp: " ",
+    // Where a word may be broken.
+    shy: "",
+    OElig: "Œ",
+    oelig: "œ",
+    Scaron: "Š",
+    scaron: "š",
+    Yuml: "Ÿ",
+    euro: "€",
+    trade: "™",
+    bull: "•",
+    mdash: "—",
+    ndash: "–",
+    hellip: "…",
+    rsquo: "’",
+    lsquo: "‘",
+    sbquo: "‚",
+    rdquo: "”",
+    ldquo: "“",
+    bdquo: "„",
+    rsaquo: "›",
+    lsaquo: "‹",
+    larr: "←",
+    rarr: "→",
+    minus: "−",
+    le: "≤",
+    ge: "≥",
+    ne: "≠",
+    asymp: "≈",
+    infin: "∞",
+  }),
+]);
+
+export function decodeEntities(input: string): string {
   return input.replace(
-    /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
+    /&(#x[0-9a-f]+|#\d+|[a-z][a-z\d]*);/gi,
     (match, body: string) => {
       if (body.startsWith("#")) {
         const code =
@@ -431,7 +527,13 @@ function decodeEntities(input: string): string {
           ? String.fromCodePoint(code)
           : match;
       }
-      return NAMED_ENTITIES[body.toLowerCase()] ?? match;
+      // Their case says which letter it is (Uuml, uuml); a few are also written
+      // in capitals only (AMP).
+      return (
+        NAMED_ENTITIES.get(body) ??
+        NAMED_ENTITIES.get(body.toLowerCase()) ??
+        match
+      );
     },
   );
 }

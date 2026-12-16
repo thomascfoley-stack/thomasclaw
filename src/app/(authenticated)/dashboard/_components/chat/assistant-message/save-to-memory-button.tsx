@@ -8,7 +8,6 @@ import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
-import { useMemoryOn } from "../../use-memory-on";
 
 const MEMORY_TEXT_MAX = 8000;
 
@@ -18,7 +17,6 @@ interface SaveToMemoryButtonProps {
 
 export function SaveToMemoryButton({ getText }: SaveToMemoryButtonProps) {
   const utils = trpc.useUtils();
-  const memoryOn = useMemoryOn();
   const [saved, setSaved] = useState(false);
   const save = trpc.trustclaw.saveMemory.useMutation({
     onError: trpcToastOnError,
@@ -28,7 +26,6 @@ export function SaveToMemoryButton({ getText }: SaveToMemoryButtonProps) {
       void utils.trustclaw.getMemories.invalidate();
     },
   });
-  if (!memoryOn) return null;
 
   return (
     <button

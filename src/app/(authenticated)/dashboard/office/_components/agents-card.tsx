@@ -86,11 +86,11 @@ export function AgentsCard({ nowMs }: { nowMs: number }) {
       <CardContent className="flex flex-col gap-3 px-4 text-sm">
         {passes.length === 0 ? (
           <p className="text-muted-foreground text-xs">
-            Bring bots from another platform onto the floor. Grok Bot&apos;s
-            Bot Office already writes status.json every 30 minutes; give it a
-            pass and each refresh lands here and in your memory, along with
-            everything else that happens inside it (messages, routine results,
-            files, failures), and in any space you seat its bots in.
+            Bring bots from another platform onto the floor. Give another
+            agent a pass and each update it sends lands here and in your
+            memory, along with everything else that happens inside it
+            (messages, routine results, files, failures), and in any space you
+            seat its bots in.
           </p>
         ) : (
           <ul className="flex flex-col gap-1.5">
@@ -139,7 +139,7 @@ export function AgentsCard({ nowMs }: { nowMs: number }) {
               </b>
             </span>
             <span>
-              In your memory from {feed.name}:{" "}
+              Sent to your memory by {feed.name}:{" "}
               <b className="text-foreground">
                 {feed.memoryCount === 0
                   ? "nothing yet"
@@ -163,7 +163,6 @@ export function AgentsCard({ nowMs }: { nowMs: number }) {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         endpoint={data.endpoint}
-        defaultName={passes.length ? "" : "Grok Bot"}
       />
       <AlertDialog
         open={!!revoking}

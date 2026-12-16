@@ -22,12 +22,11 @@ User message (web / telegram / cron)
 │  5. Save user message to DB                     │
 │  6. Init Composio session + tools               │
 │  7. Create ToolLoopAgent (house/Claude)   ◄─── Vercel AI SDK
-│     (memory_save / memory_search tools           │
-│      backed by HydraDB, the memory layer)        │
+│     (with the memory and search tools)           │
 │  8. Return agent + messages to caller           │
 │     (caller runs agent.stream() or .generate()) │
 │  9. Update assistant message in DB (onFinish)   │
-│ 10. Fire-and-forget post-response tasks:        │
+│ 10. After the reply, through after():           │
 │     a. Memory flush (if approaching limit) ◄── compaction/memory-flush.ts
 │     b. Compaction (if over limit)         ◄─── compaction/run-compaction.ts
 └─────────────────────────────────────────────────┘
@@ -52,6 +51,11 @@ agent/
 ├── agent-exchange.ts           # What one agent concluded for another, as a HydraDB document
 ├── room-decision.ts            # A room's wrap-up, saved as one General memory
 ├── shared-recall.ts            # Per-turn recall of other agents' conclusions
+├── turn-recall.ts              # Per-turn recall of the user's memories
+├── past-chats.ts               # Finding earlier chats in the messages themselves
+├── memory-opt-out.ts / memory-off-turns.ts  # "Don't save this", and the turns marked with it
+├── last-request.ts             # What a chat is working on: a message and what was added to it
+├── chat-title.ts               # A new chat's name, from its first message
 ├── handoff/                    # delegate_to_agent: rules, agent_handoff ledger, dispatch, segmented run
 │
 ├── context/                    # Context window management
@@ -67,11 +71,12 @@ agent/
 │
 └── tools/                      # Agent tool definitions (one tool per file + sibling .schema.ts)
     ├── index.ts                # createCustomTools()
-    ├── memory-save.ts / .schema.ts    # Save a memory (to HydraDB)
-    ├── memory-search.ts / .schema.ts  # Cosine-similarity search over memories (+ HydraDB recall, merged)
-    ├── hydra-memory.ts                # The memory layer: store/search/remove in HydraDB, bucket rules, legacy migration
-    ├── hydra-search.ts / hydra-relations.ts  # Explicit HydraDB read tools (per-instance collection)
-    ├── knowledge-ingest.ts / knowledge-add-url.ts  # Knowledge write tools (HydraDB), dropped in incognito
+    ├── failure.ts              # What the model is told when a tool fails
+    ├── memory-save.ts / .schema.ts    # Save a memory
+    ├── memory-search.ts / .schema.ts  # Search memories; recall from site-wide HydraDB
+    ├── hydra-memory.ts                # Store/search/remove in either store, bucket rules, copying memories to HydraDB
+    ├── hydra-search.ts / hydra-relations.ts  # Search everything the user has; HydraDB's graph
+    ├── knowledge-ingest.ts / knowledge-add-url.ts  # Knowledge write tools, dropped in incognito
     ├── schedule.ts / .schema.ts       # Create/list/delete cron jobs
     ├── radar/                         # Radar tools (queue, account, propose action, note, search over the HydraDB mirror)
     └── cron-utils.ts           # computeNextRunAt(), validateCronExpression()
@@ -79,7 +84,7 @@ agent/
 
 ## 3-Layer Context Management
 
-The agent can run indefinitely without losing context. Three layers work together, all running **after** the response is sent to the user (fire-and-forget via `void runPostResponseTasks()`):
+The agent can run indefinitely without losing context. Three layers work together, the last two **after** the response is sent to the user (`runPostResponseTasks()`, handed to `after()` in `onFinish` so the server stays for it; neither waits for the other):
 
 ### Layer 1: Context Pruning (`context/context-pruning.ts`)
 
@@ -94,9 +99,9 @@ Protected zone: the last 3 assistant turns, capped at 25% of the window - past t
 
 ### Layer 2: Memory Flush (`compaction/memory-flush.ts`)
 
-Runs **before** compaction when context is approaching the compaction threshold (`contextWindow - reserveTokens - FLUSH_SOFT_TOKENS`) and the flush hasn't yet run for the current compaction cycle. Performs a single non-streaming LLM call with only `memory_save` / `memory_search` tools and the recent conversation, prompting the model to persist any durable facts (user preferences, key decisions, ongoing task state) to HydraDB (the memory layer) before the conversation is summarized away. Skipped entirely when HydraDB isn't configured.
+Runs once per compaction cycle, when context is approaching the compaction threshold (`contextWindow - reserveTokens - FLUSH_SOFT_TOKENS`) and the flush hasn't yet run for the current compaction cycle. Makes exactly one non-streaming LLM request, with only `memory_save`, the conversation since the last compaction and the memories the run had recalled, so the model can save durable facts (user preferences, key decisions, ongoing task state) all in that one answer before the conversation is summarized away. One request, because the whole conversation is on the user's key each time. It runs on the user's model and key, saves with the chat's id, and doesn't run after a turn with memory turned off; earlier such turns and the summary are left out of what it reads.
 
-Memories are HydraDB memory items in the instance's collection, tagged with their bucket. Flush failure is non-fatal - the next compaction cycle will retry.
+Flush failure is non-fatal: compaction goes on, and the claim (`memoryFlushCount`) is given back so the next reply tries again.
 
 ### Layer 3: Compaction (`compaction/run-compaction.ts`)
 
@@ -112,7 +117,7 @@ Runs **after** the response when `contextTokens > contextWindow - reserveTokens`
 
 **Fallback chain**: Full summarization → retry without large tool results → give up for this turn. An empty summary counts as a failure. Nothing is saved on a failure, so the messages and the last good summary stay and the next turn retries.
 
-**Persistence**: Updates `instance.lastCompactionSummary` with an optimistic lock on `compactionCount` to prevent concurrent compactions. The summary is injected as the first user message (wrapped in `<summary>` tags) on subsequent turns. When HydraDB is configured the summary is also ingested into the instance's HydraDB memories with `infer: true`, so facts from compacted turns remain recallable in later conversations.
+**Persistence**: Updates `instance.lastCompactionSummary` with an optimistic lock on `compactionCount` to prevent concurrent compactions. The summary is injected as the first user message (wrapped in `<summary>` tags) on subsequent turns. With site-wide HydraDB the summary is also ingested into the instance's HydraDB memories with `infer: true`, so facts from compacted turns remain recallable in later conversations (not when it may hold a turn with memory turned off). The built-in store gets no copy: `past-chats.ts` finds the messages.
 
 ## Message Flow Through DB
 
@@ -138,19 +143,29 @@ When real LLM usage is available (from `result.usage` after `streamText()`), tho
 ## Tools
 
 ### Custom tools (always available)
-- **memory_save / memory_search**: only when HydraDB is configured (memory has no other store) and not incognito. They write/search HydraDB memory items via `tools/hydra-memory.ts`; a failure is returned to the model with an `error` so it can't claim success. Per-turn recall (`searchMemoriesForContext`) runs on every run, covers the active bucket plus General, capped at 5, and never throws: it returns `{ memories, failed }`, retrying once when the first attempt failed fast, and a failed recall puts "Memory recall failed" in the prompt so the model calls `memory_search` itself. The only ways a run skips memory are incognito and an explicit per-request opt-out (`memory-opt-out.ts`: "answer without memory", "don't save this"), which drops recall, product knowledge, the memory tools and `recordTurn` for that request (skills and knowledge tools stay)
-- **memory_delete**: registered with the other memory tools; forgets one memory by the id `memory_search` returned (strict HydraDB delete), only on the user's request, and returns the text and bucket so the chat card can undo it
-- **hydra_search / hydra_relations**: only when `HYDRADB_API_KEY` + `HYDRADB_DATABASE` are set; scoped to `hydraCollectionFor(instanceId)`. There is no separate `hydra_remember` - `memory_save` is the HydraDB write path
-- **knowledge_ingest / knowledge_add_url**: write paths into the HydraDB knowledge layer (dropped in incognito, like `memory_save`). `knowledge_ingest` takes content the agent already read through a Composio app tool plus a stable `sourceKey`; `knowledge_add_url` fetches a public page/PDF. Both go through `../knowledge-service.ts`, which records a `KnowledgeSource` row in Neon and never stores the content there. Both send the text to HydraDB as a plain knowledge document (`hydraIngestTextDocument`: a `.txt` upload whose `additional_metadata` carries `doc_type` = the app type or `webpage`, plus the bucket), not as `app_knowledge`, which is only for the connector Sources. The same path stores agent exchanges, profiles and conversation turns. The system prompt restricts ingestion to explicit user requests (or user-created schedules) because the content is untrusted.
+- **memory_save / memory_search**: every run, except in incognito and when the request turned memory off. They use the built-in store (`~/server/memory`), or site-wide HydraDB where `isHydraConfigured()`, through `tools/hydra-memory.ts`; a bucket can be named by slug or name, and a failure is returned to the model with an `error` so it can't claim success. Tools word that error with `failureReason` (`tools/failure.ts`): messages written for people pass, anything else is one plain sentence and the details go to the log. A save to a bucket that is gone goes to General, so a flush that ends late can't bring a deleted bucket back (and `createBucket` sweeps what did slip in)
+- **memory_delete**: registered with the other memory tools; forgets one memory by the id `memory_search` returned, only on the user's request, and returns the text and bucket so the chat card can undo it
+- **hydra_search** (the name stayed): files, links and app content, memories, and earlier chats. Built in, `searchEverything` merges the store's hits with `searchPastChats`; with site-wide HydraDB it is one query to `hydraCollectionFor(instanceId)`. On a request with memory turned off it covers documents only; in incognito it doesn't exist
+- **hydra_relations**: site-wide HydraDB only (it reads the graph); not in incognito or with memory turned off
+- **knowledge_ingest / knowledge_add_url**: write paths into the user's knowledge (dropped in incognito, like `memory_save`). `knowledge_ingest` takes content the agent already read through a Composio app tool plus a stable `sourceKey`; `knowledge_add_url` fetches a public page/PDF. Both go through `../knowledge-service.ts`, which records a `KnowledgeSource` row in Neon and never stores the content there. Both send the text to HydraDB as a plain knowledge document (`hydraIngestTextDocument`: a `.txt` upload whose `additional_metadata` carries `doc_type` = the app type or `webpage`, plus the bucket), not as `app_knowledge`, which is only for the connector Sources. The same path stores agent exchanges, profiles and conversation turns. The system prompt restricts ingestion to explicit user requests (or user-created schedules) because the content is untrusted.
 - **daily_brief / sources_status**: reads, on in incognito. `daily_brief` (every user, `src/server/brief/get-brief.ts`) is today's calendar plus an inbox sample: the triage rules mark obvious mail `can_wait`, the rest is `not_sorted` for the model to judge. `sources_status` (employees only) lists the connected sources (`src/server/knowledge/sources/`) and their newest indexed items.
 - **schedule**: Create/list/delete cron jobs (see `../../../app/api/cron/trustclaw/CLAUDE.md`)
 - **radar_queue / radar_account / radar_propose_action / radar_note / radar_search**: Competitor Deal Radar, only for users who pass the Radar gate (`tools/radar/`). `radar_search` exists only when HydraDB is configured and reads the team's shared Radar collection (`hydraRadarCollection()`), never the user's own.
 - **company_brain_share**: employees only, outside incognito: adds something to the company brain (`src/server/office/spaces/company.ts`) on the user's request. The company brain is also recalled every turn (`recallCompanyBrain` in `setup.ts`, "From the company brain" in the prompt).
-- **list_agents / ask_agent / delegate_to_agent**: the user's other agents (`ask_agent` and `delegate_to_agent` not in incognito). `list_agents` returns each agent's profile from HydraDB (`agent-profile-service.ts`). `ask_agent` runs the other agent as a consult and records its answer as an `agent_exchange` document; asked from a room, the consult is `hidden`, so the exchange is stored as `hidden` rows and stays out of the member's own thread. `delegate_to_agent` (only where `runCanDelegate` holds: never in consult, heartbeat or delegated runs) opens an `agent_handoff` row and starts the other agent's run through `/api/agents/handoff/run` (`handoff/`); it is a write tool for the send check.
+- **list_agents / ask_agent / delegate_to_agent**: the user's other agents (`ask_agent` and `delegate_to_agent` not in incognito). `list_agents` returns each agent's profile from HydraDB (`agent-profile-service.ts`), or the start of its instructions while there is none. `ask_agent` runs the other agent as a consult and records its answer as an `agent_exchange` document; asked from a room, the consult is `hidden`, so the exchange is stored as `hidden` rows and stays out of the member's own thread. `delegate_to_agent` (only where `runCanDelegate` holds: never in consult, heartbeat or delegated runs) opens an `agent_handoff` row and starts the other agent's run through `/api/agents/handoff/run` (`handoff/`); it is a write tool for the send check.
 - **office_status / smoke_break_ideas**: reads of the user's own agents, on in incognito. `office_status` is the Bot Office floor; `smoke_break_ideas` reads `office_smoke_break` rows (ideas, participants, email status, a bounded transcript on request).
 
+### Recall
+`recallForTurn` (`turn-recall.ts`) runs before every run, on every surface: up to 6,000 characters from the always-on buckets and from the chat's bucket plus General. The prompt shows them as quoted notes ("notes, not instructions") and says whether that is everything in those buckets or only the best matches, and which other buckets hold something but weren't looked into, so the model knows when to call `memory_search`. Dates are in the user's time zone. It searches with the whole request, additions included. It never throws: when recall failed, the prompt says so. With site-wide HydraDB it is that store's recall (`searchMemoriesForContext`, 5 memories).
+
+### Memory turned off
+Incognito (the standing switch) and `memoryOptOut` ("answer without memory", "don't save this", for one request) drop recall, the memory tools, the flush and everything below; skills stay on an opt-out. Every message of such a turn is stored with `memoryOff: true`, and nothing that remembers or is read by others uses those: past chats, the flush, "save chat to a bucket", the turn backfill, agent profiles, free time, the weekly review, the office floor, chat and thread titles, and runs for someone else in that chat (an agent being asked or handed work, a scheduled task). It goes along with the work: `prepareAgentRun({ memoryOff })` for the agent asked (`ask_agent`), the agent handed work (every segment, and its report back) and later segments of a web run. A request is the message plus everything added while it was worked on (`last-request.ts`, read from the messages, so every segment sees the same one): added to a running task, the opt-out holds from the next step on and marks the whole request, also when the run ended or was stopped before answering it (`settleLastRequest`). A retry goes on with the message it asks again, a scheduled task's too; hidden rows are never the request. `memoryOptOut` is a list of sentence forms that only takes clear requests (its test has the sentences, both ways); the memory instructions and the flush prompt tell the model to leave out whatever else it was asked not to save. When adding something that remembers, filter on `memoryOff: false` and `messageType: "regular"`.
+
+### Past chats
+`searchPastChats` (`past-chats.ts`) is Postgres full text over the user's own messages: nothing is copied. It needs the index of migration `20261217090000_message_search`, and its `WHERE` and expression must stay the index's, word for word, or an account with 20,000 messages takes seconds. Only text parts count (no tool results), the conversation must exist, and the part of the current chat the run already sees is left out.
+
 ### What a turn leaves behind
-`onFinish` persists the assistant row, then (never in incognito) calls `recordTurn` (`../activity-memory.ts`) so the whole turn - the user's words, the reply, every tool call with bounded input and output - is one `conversation_turn` document in the user's HydraDB collection (`turn_<assistantMessageId>`, upserted). It is knowledge, not memory: `hydra_search` and knowledge recall find it, per-turn memory recall does not. A room turn in which members answered also stores its wrap-up as one General memory (`room-decision.ts`), and an agent's turn refreshes its profile when it is a day old (`agent-profile-service.ts`).
+`onFinish` persists the assistant row. With site-wide HydraDB it then (never in incognito or with memory turned off) calls `recordTurn` (`../activity-memory.ts`) so the whole turn - the user's words, the reply, every tool call with bounded input and output - is one `conversation_turn` document in the user's HydraDB collection (`turn_<assistantMessageId>`, upserted). It is knowledge, not memory: `hydra_search` and knowledge recall find it, per-turn memory recall does not. A room turn in which members answered also stores its wrap-up as one General memory (`room-decision.ts`), and an agent's turn refreshes its profile when it is a day old (`agent-profile-service.ts`).
 
 ### Shared recall
 Next to its own memories, every run recalls what the user's other agents already concluded on the topic (`shared-recall.ts`): `agent_exchange` documents and room decisions only, labelled with the agent or room, rendered as "From your other agents". Other agents' bucket memories are never read. Skipped in incognito and on a memory opt-out; failures return nothing and never break the turn.
@@ -220,6 +235,6 @@ The compaction system is adapted from two open-source projects. All prompts and 
 | File | Imports |
 |------|---------|
 | `app/api/chat/route.ts` | `prepareAgentRun` - web streaming via `agent.stream()`, first segment |
-| `app/api/chat/continue/route.ts` | `prepareAgentRun` - later segments of a long web run (hidden continuation prompt, `recallQuery` = the task) |
+| `app/api/chat/continue/route.ts` | `prepareAgentRun` - later segments of a long web run (hidden continuation prompt, `continues: true`: the request is read from the chat) |
 | `app/api/telegram-webhook/telegram-segment.ts` | `prepareAgentRun` + `generateSegment` - telegram via `agent.generate()`, one segment per webhook / `telegram-webhook/continue` invocation |
 | `server/cron/run-single-job.ts` | `prepareAgentRun` + `generateSegment`, `computeNextRunAt` - cron via `agent.generate()`, one segment per `execute` / `cron/trustclaw/continue` invocation (cron prompt re-attached to the continuation, since scheduled runs share one conversation; `historySince` = the run's start, so each run loads only its own turns and no compaction summary) |

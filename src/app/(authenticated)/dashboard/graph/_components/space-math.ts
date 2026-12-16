@@ -29,6 +29,10 @@ export function add(a: Vec3, b: Vec3, scale = 1): Vec3 {
   return [a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale];
 }
 
+export function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
 export function distance(a: Vec3, b: Vec3): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
@@ -93,7 +97,6 @@ export function viewProjection(
   const r = rightOf(camera.yaw);
   const u = upOf(camera.yaw, camera.pitch);
   const p = camera.position;
-  const dot = (a: Vec3) => a[0] * p[0] + a[1] * p[1] + a[2] * p[2];
   const focal = 1 / Math.tan(FIELD_OF_VIEW / 2);
   const sx = focal / aspect;
   const sz = (far + near) / (near - far);
@@ -114,10 +117,10 @@ export function viewProjection(
     focal * u[2],
     sz * vz(f[2]),
     f[2],
-    -sx * dot(r),
-    -focal * dot(u),
-    sz * dot(f) + tz,
-    -dot(f),
+    -sx * dot(r, p),
+    -focal * dot(u, p),
+    sz * dot(f, p) + tz,
+    -dot(f, p),
   ]);
 }
 

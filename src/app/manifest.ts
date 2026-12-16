@@ -1,4 +1,8 @@
 import type { MetadataRoute } from "next";
+import { isHydraConfigured } from "~/server/clients/hydradb";
+
+// The shortcuts depend on how the running site is set up, not the build.
+export const dynamic = "force-dynamic";
 
 // The web app manifest. Safari on macOS reads it when someone chooses
 // File > Add to Dock: the name, the icon (the PNGs, not apple-touch-icon),
@@ -33,7 +37,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "Chat", url: "/dashboard" },
       { name: "Context graph", url: "/dashboard/graph" },
-      { name: "Lab", url: "/dashboard/lab" },
+      ...(isHydraConfigured() ? [{ name: "Lab", url: "/dashboard/lab" }] : []),
       { name: "Settings", url: "/dashboard/settings" },
     ],
   };

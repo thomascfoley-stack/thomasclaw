@@ -1,17 +1,19 @@
 import { after, NextResponse } from "next/server";
 import { db } from "~/server/clients/db";
+import { isHydraConfigured } from "~/server/clients/hydradb";
 import { authenticateAgentPass } from "~/server/office/agent-pass";
 import { MAX_FEED_BYTES } from "~/server/office/feed-payload";
 import { bearerOfficeToken } from "~/server/office/feed-token";
 import { mirrorOfficeBots } from "~/server/office/hydra-mirror";
 import { ingestFeedPush } from "~/server/office/ingest-feed";
+import { keepOfficeBots } from "~/server/office/keep-in-memory";
 import { mirrorLinesIntoSpaces } from "~/server/office/spaces/bot-lines";
 
 // Bot Office feed (docs/bot-office.md): an outside agent pushes its
 // status.json here with its agent pass (Office > Agents you brought). The
-// floor reads the stored snapshot; after the reply, changed bots are mirrored
-// into the owner's HydraDB collection and new lines into every space where
-// the owner seated the bot with work sharing on.
+// floor reads the stored snapshot. What the bots did goes into the owner's
+// memory (the site's own HydraDB gets it after the reply), and new lines into
+// every space where the owner seated the bot with work sharing on.
 
 export async function POST(request: Request) {
   const token = bearerOfficeToken(request.headers.get("authorization"));
@@ -31,12 +33,19 @@ export async function POST(request: Request) {
     );
   }
 
+  const inHydra = isHydraConfigured();
+  const kept = inHydra
+    ? null
+    : await keepOfficeBots({ ...result, bots: result.current });
+
   if (result.changed.length || result.lines.length) {
     after(async () => {
-      const instance = await db.composioClawInstance.findUnique({
-        where: { userId: result.userId },
-        select: { id: true },
-      });
+      const instance = inHydra
+        ? await db.composioClawInstance.findUnique({
+            where: { userId: result.userId },
+            select: { id: true },
+          })
+        : null;
       if (instance) {
         await mirrorOfficeBots({
           instanceId: instance.id,
@@ -60,7 +69,8 @@ export async function POST(request: Request) {
     ok: true,
     bots: result.bots,
     changed: result.changed.length,
-    remembered: result.lines.length,
+    remembered: kept ? kept.written : result.lines.length,
+    ...(kept?.note ? { note: kept.note } : {}),
     receivedAt: result.receivedAt.toISOString(),
   });
 }

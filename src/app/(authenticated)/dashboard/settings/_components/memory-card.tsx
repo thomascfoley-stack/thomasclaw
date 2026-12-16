@@ -42,7 +42,8 @@ export function MemoryCard({
   return (
     <li className="group border-border bg-card hover:border-primary/30 rounded-lg border p-3 transition-colors sm:p-4">
       <p
-        className={`text-foreground text-sm leading-relaxed break-words whitespace-pre-line ${
+        dir="auto"
+        className={`text-foreground text-start text-sm leading-relaxed break-words whitespace-pre-line ${
           long && !expanded ? "line-clamp-4" : ""
         }`}
       >

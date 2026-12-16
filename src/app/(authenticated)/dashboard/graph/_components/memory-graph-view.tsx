@@ -18,8 +18,14 @@ import {
 } from "~/components/ui/sheet";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import type { MemorySourceKind } from "~/server/api/routers/trustclaw/getHydraGraph.schema";
+import { AddKnowledgeDialog } from "../../_components/add-knowledge-dialog";
 import { settingsHref } from "../../settings/_components/settings-tabs";
-import { typeColorIndex, typeDotClass, typeHex } from "./graph-colors";
+import {
+  OTHER_DOT_CLASS,
+  typeColorIndex,
+  typeDotClass,
+  typeHex,
+} from "./graph-colors";
 import {
   formatCount,
   indexGraph,
@@ -37,6 +43,7 @@ import { MemoryGraphOverview } from "./memory-graph-overview";
 import { MemoryGraphTooltip } from "./memory-graph-tooltip";
 import { MemoryGraphViewSkeleton } from "./memory-graph-view.skeleton";
 import { MemoryGraphZoom } from "./memory-graph-zoom";
+import { MemoryItemPanel } from "./memory-item-panel";
 import { SpaceHint } from "./space-hint";
 import {
   applyRunFilter,
@@ -67,10 +74,17 @@ const MOBILE_LIMIT = 75;
 const OVERVIEW_TOP = 12;
 const HYDRA_KEY_HREF = settingsHref("models", "hydradb-key");
 
-// The memory explorer's graph tab: HydraDB's entities and links, drawn with
-// the strongest first, filterable, searchable, and explained in a side panel.
+// The memory explorer's graph tab: HydraDB's entities and links, or without one
+// what is saved here and the words it shares (data.builtIn), drawn with the
+// strongest first, filterable, searchable, and explained in a side panel.
 // Unlike the agent's recall, a HydraDB failure here is shown, not swallowed.
-export function MemoryGraphView({ scope }: { scope: GraphScope }) {
+export function MemoryGraphView({
+  scope,
+  onOpenMemories,
+}: {
+  scope: GraphScope;
+  onOpenMemories: () => void;
+}) {
   const ultra = scope.kind === "ultra";
   const scopeInput = graphScopeInput(scope);
   const isMobile = useIsMobile();
@@ -82,21 +96,28 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
   // Two passes. HydraDB takes about 15 s for a few hundred relation groups
   // and most of a minute for a few thousand, so asking for everything at
   // once left the page on a skeleton and then on an error. The first pass
-  // draws the newest part; the second swaps in the rest when it arrives.
+  // draws the newest part; the second swaps in the rest when it arrives. The
+  // built-in graph comes whole, and quickly enough to never show an old one.
   const first = trpc.trustclaw.getHydraGraph.useQuery(
     { limit: FIRST_PASS, ...scopeInput },
-    { staleTime: 5 * 60_000 },
+    {
+      staleTime: (query) => (query.state.data?.builtIn ? 0 : 5 * 60_000),
+    },
   );
   const full = trpc.trustclaw.getHydraGraph.useQuery(
     { limit: FULL_PASS, ...scopeInput },
     {
       staleTime: 5 * 60_000,
-      enabled: first.data?.status === "ok" && first.data.truncated,
+      enabled:
+        first.data?.status === "ok" &&
+        first.data.truncated &&
+        !first.data.builtIn,
       retry: false,
     },
   );
   const fullReady = full.data?.status === "ok";
   const data = fullReady ? full.data : first.data;
+  const builtIn = data?.builtIn ?? false;
   const { isLoading, error, refetch } = first;
   const fullFailed =
     !fullReady && (full.isError || full.data?.status === "error");
@@ -160,6 +181,11 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
   );
   const index = useMemo(() => indexGraph(nodes, edges), [nodes, edges]);
   const colorIndex = useMemo(() => typeColorIndex(data?.types ?? []), [data]);
+  // The kinds without a colour of their own share one and a name.
+  const restLabel = useMemo(() => {
+    const rest = (data?.types ?? []).filter((t) => !colorIndex.has(t.type));
+    return rest.length > 1 ? "other" : rest[0]?.type;
+  }, [data, colorIndex]);
 
   const visible = useMemo(
     () =>
@@ -199,14 +225,17 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
       label: type.charAt(0).toUpperCase() + type.slice(1),
       color: typeHex(colorIndex, palette, type),
     }));
-    const hasOther = (data?.types ?? []).some((t) => !colorIndex.has(t.type));
-    return hasOther
+    return restLabel
       ? [
           ...named,
-          { key: "other", label: "Other", color: palette.mutedForeground },
+          {
+            key: "other",
+            label: restLabel.charAt(0).toUpperCase() + restLabel.slice(1),
+            color: palette.mutedForeground,
+          },
         ]
       : named;
-  }, [colorIndex, palette, data]);
+  }, [colorIndex, palette, restLabel]);
 
   const select = useCallback((id: string | null) => {
     setSelected(id);
@@ -278,8 +307,8 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
       <div className="p-4">
         <EmptyState
           icon={Network}
-          title="The memory graph is off"
-          description="Memory isn't set up on this site yet."
+          title="Shared spaces have no graph here"
+          description="Your own graph has what you and your agents saved."
         />
       </div>
     );
@@ -329,6 +358,20 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
     );
   }
 
+  if (allNodes.length === 0 && builtIn) {
+    return (
+      <div className="p-4">
+        <EmptyState
+          icon={Network}
+          title={
+            data.totals.evidence === 0 ? "Nothing saved yet" : "No links yet"
+          }
+          description="This page draws what your agent remembers: your memories and files, who saved them, and the words they have in common."
+          action={<AddKnowledgeDialog label="Add a file or link" />}
+        />
+      </div>
+    );
+  }
   if (allNodes.length === 0) {
     return (
       <div className="p-4">
@@ -350,7 +393,17 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
   const selectedNode = selected ? index.byId.get(selected) : undefined;
   const hoverNode = hover ? index.byId.get(hover.id) : undefined;
   const topNodes = visibleNodes.slice(0, OVERVIEW_TOP);
-  const panel = selectedNode ? (
+  const panel = !selectedNode ? null : builtIn ? (
+    <MemoryItemPanel
+      key={selectedNode.id}
+      node={selectedNode}
+      index={index}
+      dotClassOf={dotClassOf}
+      bucketLabels={bucketLabels}
+      onPick={pick}
+      onClose={() => setSelected(null)}
+    />
+  ) : (
     <MemoryEntityPanel
       key={selectedNode.id}
       node={selectedNode}
@@ -361,16 +414,30 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
       onPick={pick}
       onClose={() => setSelected(null)}
     />
-  ) : null;
+  );
   const legendEntries = [
     ...[...colorIndex.keys()].map((type) => ({
       type,
       dotClass: typeDotClass(colorIndex, type),
     })),
-    ...(data.types.some((t) => !colorIndex.has(t.type))
-      ? [{ type: "other", dotClass: typeDotClass(colorIndex, "other") }]
-      : []),
+    ...(restLabel ? [{ type: restLabel, dotClass: OTHER_DOT_CLASS }] : []),
   ];
+  const totals = shownTotals ?? data.totals;
+  const newestOnly = builtIn && data.truncated;
+  const stats = builtIn
+    ? [
+        { label: "Saved", value: totals.evidence },
+        { label: "Links", value: totals.relations },
+        {
+          label: "Shared words",
+          value: data.types.find((t) => t.type === "shared word")?.count ?? 0,
+        },
+      ]
+    : [
+        { label: "Entities", value: totals.entities },
+        { label: "Links", value: totals.relations },
+        { label: "Evidence", value: totals.evidence },
+      ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -421,8 +488,10 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
           <div className="pointer-events-auto flex w-full gap-2 sm:w-auto">
             <MemoryEntitySearch
               nodes={nodes}
+              builtIn={builtIn}
               dotClassOf={dotClassOf}
               onPick={pick}
+              onSearchAll={newestOnly ? onOpenMemories : undefined}
             />
             <MemoryGraphFilters
               types={data.types}
@@ -489,11 +558,12 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
             total={data.totals.entities}
             links={visible.edges.length}
             truncated={data.truncated}
+            builtIn={builtIn}
           />
         </div>
 
         {viewMode === "space" && !explored && visibleNodes.length > 0 && (
-          <div className="pointer-events-none absolute inset-x-3 bottom-24 flex justify-center">
+          <div className="pointer-events-none absolute inset-x-3 bottom-16 flex justify-center">
             <SpaceHint />
           </div>
         )}
@@ -520,6 +590,7 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
             x={hover.x}
             y={hover.y}
             dotClass={dotClassOf(hoverNode)}
+            builtIn={builtIn}
           />
         )}
 
@@ -547,8 +618,9 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
         ) : (
           <MemoryGraphOverview
             topNodes={topNodes}
-            totals={shownTotals ?? data.totals}
+            stats={stats}
             sources={data.sources}
+            newestOnly={newestOnly ? totals.evidence : null}
             dotClassOf={dotClassOf}
             onPick={pick}
           />
@@ -566,10 +638,10 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
             className="bg-card max-h-[75dvh] overflow-y-auto p-4 pt-5 backdrop-blur-none"
           >
             <SheetTitle className="sr-only">
-              {selectedNode?.label ?? "Entity"}
+              {selectedNode?.label ?? "Details"}
             </SheetTitle>
             <SheetDescription className="sr-only">
-              Links, sources and mentions for this entity
+              What links to it and where it is mentioned
             </SheetDescription>
             {panel}
           </SheetContent>

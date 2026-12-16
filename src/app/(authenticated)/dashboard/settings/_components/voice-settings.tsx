@@ -4,6 +4,7 @@ import { VoiceSettingsSkeleton } from "./voice-settings.skeleton";
 import { useState, useRef, useEffect } from "react";
 import { CheckCircle2, Volume2 } from "lucide-react";
 import { trpc } from "~/clients/trpc";
+import { env } from "~/env";
 import {
   VOICE_SPEEDS,
   getVoiceSpeed,
@@ -38,6 +39,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { UnsavedHint } from "./unsaved-hint";
 
 export function VoiceSettings() {
+  const liveCalls = !!env.NEXT_PUBLIC_LIVEKIT_URL;
   const utils = trpc.useUtils();
   const { data, isLoading, error, refetch } =
     trpc.trustclaw.getVoiceKeyStatus.useQuery();
@@ -145,8 +147,8 @@ export function VoiceSettings() {
           Voice
         </CardTitle>
         <CardDescription>
-          Choose how your assistant sounds on live calls and when it reads
-          replies aloud.
+          Choose how your assistant sounds{" "}
+          {liveCalls && "on live calls and "}when it reads replies aloud.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -308,7 +310,7 @@ export function VoiceSettings() {
               <p className="text-muted-foreground text-xs">
                 {setVoice.isPending
                   ? "Saving…"
-                  : "Saved as soon as you pick one. Live calls use this voice as is. Test and read-aloud play its closest match."}
+                  : `Saved as soon as you pick one. ${liveCalls ? "Live calls use this voice as is. " : ""}Test and read-aloud play its closest Smallest.ai match.`}
               </p>
             </div>
 

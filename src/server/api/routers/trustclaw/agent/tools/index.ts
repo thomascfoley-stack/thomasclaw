@@ -28,15 +28,17 @@ import { createRadarNoteTool } from "./radar/radar-note";
 import { createRadarProposeActionTool } from "./radar/radar-propose-action";
 import { createRadarQueueTool } from "./radar/radar-queue";
 import { createRadarSearchTool } from "./radar/radar-search";
-export { searchMemoriesForContext, getBucketMemories } from "./memory-search";
 
 interface CustomToolOptions {
   activeBucket?: string;
-  // When true, memory tools are omitted entirely (incognito chats neither
-  // recall nor write to the long-term memory store).
+  // The chat this run is in, and from when on its messages are in the run's
+  // context: memories are saved with it, and a search leaves those out.
+  chat?: { conversationId: string; since: Date };
+  // When true, everything that saves to or searches the user's memory, files
+  // and earlier chats is omitted.
   incognito?: boolean;
-  // False when this request explicitly turned memory off (memoryOptOut):
-  // the memory tools go, everything else stays.
+  // False when this request explicitly turned memory off (memoryOptOut): the
+  // memory tools go, and hydra_search covers only documents.
   memory?: boolean;
   // Override for tests. Defaults to isHydraConfigured() (env-driven).
   hydra?: boolean;
@@ -50,6 +52,7 @@ interface CustomToolOptions {
     userName: string;
     spaces: { id: string; name: string; company: boolean }[];
     onRead: () => void;
+    isPrivate: () => boolean;
   } | null;
   // The account the run belongs to: adds daily_brief (today's calendar and
   // an inbox sample sorted by the triage rules, read with the user's own
@@ -84,6 +87,7 @@ export function createCustomTools(
 ): ToolSet {
   const {
     activeBucket,
+    chat,
     incognito = false,
     memory = true,
     radar = null,
@@ -133,31 +137,37 @@ export function createCustomTools(
     }
   }
 
-  // Memory lives in HydraDB, so without it there is no memory to offer -
-  // advertising the tools would only produce failed saves.
-  if (hydra && !incognito && memory) {
-    tools.memory_save = createMemorySaveTool(instanceId, activeBucket);
-    tools.memory_search = createMemorySearchTool(instanceId, activeBucket);
-    tools.memory_delete = createMemoryDeleteTool(instanceId);
+  // Incognito reads and writes none of this.
+  if (!incognito) {
+    if (memory) {
+      tools.memory_save = createMemorySaveTool(
+        instanceId,
+        activeBucket,
+        chat?.conversationId,
+      );
+      tools.memory_search = createMemorySearchTool(
+        instanceId,
+        activeBucket,
+        userTimezone,
+      );
+      tools.memory_delete = createMemoryDeleteTool(instanceId);
+      // The graph, which only HydraDB has, connects memories too.
+      if (hydra) tools.hydra_relations = createHydraRelationsTool(instanceId);
+    }
+    tools.hydra_search = createHydraSearchTool(instanceId, {
+      memory,
+      seen: chat,
+    });
+    tools.knowledge_ingest = createKnowledgeIngestTool(instanceId);
+    tools.knowledge_add_url = createKnowledgeAddUrlTool(instanceId);
   }
 
-  // HydraDB tools exist only when the deploy is configured for it. Search and
-  // graph traversal are read-only and stay on in incognito; the knowledge
-  // write paths follow the same rule as memory_save and are dropped there.
-  if (hydra) {
-    tools.hydra_search = createHydraSearchTool(instanceId);
-    tools.hydra_relations = createHydraRelationsTool(instanceId);
-    if (spaces && spaces.spaces.length > 0) {
-      tools.space_search = createSpaceSearchTool(spaces);
-    }
-    if (!incognito) {
-      // Knowledge ingestion is a write path - same incognito rule as memory.
-      tools.knowledge_ingest = createKnowledgeIngestTool(instanceId);
-      tools.knowledge_add_url = createKnowledgeAddUrlTool(instanceId);
-      if (companyMember) {
-        tools.company_brain_share = createCompanyBrainShareTool(companyMember);
-      }
-    }
+  // Shared memory doesn't need HydraDB. Sharing is a write.
+  if (spaces && spaces.spaces.length > 0) {
+    tools.space_search = createSpaceSearchTool(spaces);
+  }
+  if (companyMember && !incognito) {
+    tools.company_brain_share = createCompanyBrainShareTool(companyMember);
   }
 
   // Radar reads are fine in incognito (the dataset is the team's, not the
@@ -184,8 +194,8 @@ function createRadarReadTools(hydra: boolean): ToolSet {
     radar_account: createRadarAccountTool(),
     radar_competitors: createRadarCompetitorsTool(),
   };
-  // Radar's HydraDB mirror (the team's shared collection) - a read, so it
-  // stays on in incognito like hydra_search.
+  // Radar's HydraDB mirror (the team's shared collection, nothing personal): a
+  // read, so it stays on in incognito.
   if (hydra) tools.radar_search = createRadarSearchTool();
   return tools;
 }

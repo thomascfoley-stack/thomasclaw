@@ -38,6 +38,10 @@ export const CONTINUE_PROMPT =
 export const STEER_CONTINUE_PROMPT =
   "[Automatic continuation: the user sent the message above while you were finishing your last reply, so you haven't dealt with it yet. Do that now, building on the work already done: extend or correct it, and don't repeat what you already said.]";
 
+export function isContinuePrompt(text: string): boolean {
+  return text.startsWith("[Automatic continuation:");
+}
+
 export type SegmentEnd =
   // Finished, failed or stopped - nothing more to do.
   | { kind: "done" }

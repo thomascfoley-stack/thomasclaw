@@ -89,7 +89,7 @@ describe("searchSpace", () => {
           {
             spaceId: "space1",
             spaceName: "GTM",
-            owner: { email: "ana@example.com", name: "" },
+            owner: { email: "ana@example.com", name: "Ana" },
             bot: { name: "Gus", via: "grok-bot" },
             at: new Date("2026-11-01T00:00:00Z"),
           },
@@ -102,11 +102,23 @@ describe("searchSpace", () => {
     const hits = await searchSpace({ membership, query: "pricing" });
 
     expect(hits[0]?.from).toEqual({
-      owner: "ana@example.com",
+      owner: "Ana",
       bot: "Gus",
       via: "grok-bot",
       kind: "share",
     });
+  });
+
+  it("never falls back to the owner's email address", async () => {
+    respondWithChunks([
+      {
+        id: "x",
+        chunk_content: "Hello",
+        additional_metadata: { owner: "ana@example.com" },
+      },
+    ]);
+    const hits = await searchSpace({ membership, query: "hello" });
+    expect(JSON.stringify(hits)).not.toContain("ana@");
   });
 
   it("falls back to a member when the chunk carries no tags", async () => {

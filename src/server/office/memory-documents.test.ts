@@ -9,7 +9,7 @@ const item: MemoryItem = {
   kind: "message",
   at: "2026-10-29T16:00:00.000Z",
   author: "Thomas",
-  text: "Brief the room on Linear. Contact: priya@genpact.com",
+  text: "Brief the room on Linear. Contact: priya@globex.example",
   url: null,
 };
 const receivedAt = new Date("2026-10-29T17:00:00Z");
@@ -33,7 +33,7 @@ describe("renderMemoryItemDocument", () => {
       room: "Outbound",
       kind: "message",
     });
-    expect(doc.additionalMetadata?.people).toContain("priya@genpact.com");
+    expect(doc.additionalMetadata?.people).toContain("priya@globex.example");
   });
 
   it("falls back to the push time when the item has none", () => {

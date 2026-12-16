@@ -133,6 +133,7 @@ export async function backfillTurns(params: {
         instanceId: params.instanceId,
         role: "assistant",
         messageType: "regular",
+        memoryOff: false,
         conversationId: { not: null },
         ...(cursor
           ? {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sampleLabComparison } from "~/server/lab/sample";
+import { after } from "next/server";
 import { ToolLoopAgent, stepCountIs } from "ai";
 import type {
   ModelMessage,
@@ -19,14 +20,17 @@ import {
 import { buildSystemPrompt } from "./system-prompt";
 import { isRadarUser } from "~/server/radar/access";
 import { recordTurn, type TurnPart } from "../activity-memory";
-import {
-  createCustomTools,
-  searchMemoriesForContext,
-  getBucketMemories,
-} from "./tools";
-import type { TurnRecall } from "./tools/memory-search";
+import { createCustomTools } from "./tools";
+import type { AskAgentContext } from "./tools/ask-agent";
+import { isDatabaseError } from "./tools/failure";
 import { memoryOptOut } from "./memory-opt-out";
-import { getAlwaysInjectBucketSlugs } from "../bucket-service";
+import {
+  fromChat,
+  hasMemoryOffTurns,
+  lastReplyMemoryOff,
+  markMemoryOff,
+} from "./memory-off-turns";
+import { NO_MEMORIES, recallForTurn } from "./turn-recall";
 import { getEnabledSkills } from "../skill-service";
 import { selectSkillsForTurn } from "../skill-retrieval";
 import { getContextWindow } from "./context/context-window";
@@ -61,11 +65,14 @@ import { acceptsImages } from "./model-traits";
 import { connectedAppsNote, loadConnectedApps } from "./connected-apps";
 import { messagePreview } from "../message-preview";
 import {
+  isPending,
   steerPrompt,
   takePendingSteers,
   withInjections,
   type SteerInjection,
 } from "./steer";
+import { UNTITLED, titleFrom } from "./chat-title";
+import { readLastRequest, settleLastRequest } from "./last-request";
 import { isQuietHeartbeat } from "./agent-identity";
 import { refreshAgentProfile } from "./agent-profile-service";
 import { runCanDelegate } from "./handoff/handoff";
@@ -82,6 +89,19 @@ const HEARTBEAT_HELD_MESSAGE =
 const CONSULT_HELD_MESSAGE =
   "Held: another agent asked you this, not the user, so you can't send, schedule, save or change anything in this turn. Answer from what you know and can read, and say what you would do so the asking agent can put it to the user.";
 import type { ReconstructedMessage } from "./types";
+
+// What is taken away when the user turns memory off while a run is working.
+const MEMORY_TOOLS = new Set([
+  "memory_save",
+  "memory_search",
+  "memory_delete",
+  "hydra_search",
+  "hydra_relations",
+]);
+
+// A server function lives 300 seconds (maxDuration of the routes that run
+// agents); this much of it can be used.
+const MAX_RUN_MS = 290_000;
 
 // Messages between two mentions that connected apps can't be used.
 const APPS_NOTICE_EVERY = 10;
@@ -107,7 +127,11 @@ function sanitizeToolResults(tools: ToolSet): ToolSet {
           const result = await settleOnAbort(
             originalExecute(...args),
             args[1]?.abortSignal,
-          );
+          ).catch((error: unknown) => {
+            if (!isDatabaseError(error)) throw error;
+            console.error(`[agent] ${name} failed: ${error.message}`);
+            throw new Error("That couldn't be done just now. Try again.");
+          });
           // eslint-disable-next-line @typescript-eslint/no-unsafe-return
           return deepSanitize(result);
         },
@@ -135,13 +159,14 @@ interface PrepareAgentRunParams {
   // answers only: every write tool is held and it can't ask onward. `hidden`
   // keeps the exchange out of this thread (a room's asks stay in the room):
   // both rows are stored hidden, so neither the chat nor later turns see it.
-  consult?: { from: string; hidden?: boolean };
+  // `fromId` is the asking agent's chat.
+  consult?: { from: string; fromId?: string; hidden?: boolean };
   // The agent's own periodic check (kind "agent_heartbeat"): it may read,
   // draft and flag, but every write is held.
   heartbeat?: boolean;
   // Another of the user's agents handed this one work (delegate_to_agent).
   // The run acts with its normal tools but cannot hand the work onward.
-  handoff?: { id: string; from: string };
+  handoff?: { id: string; from: string; fromId?: string };
   // Pins the run to a specific session (validated against the instance). The
   // web client sends this so a sidebar switch in another tab can't reroute an
   // in-flight message to the wrong conversation.
@@ -157,12 +182,20 @@ interface PrepareAgentRunParams {
   // the DB, so don't persist it again or append it to the built context (the
   // loaded history already ends with it). The caller removes the old reply.
   regenerate?: boolean;
+  // A later segment of a long run: it goes on with the chat's last request,
+  // what the user added to it included.
+  continues?: boolean;
   // Replaces the default step cap - the web chat bounds each segment of a
   // long run by time as well (see run-segments.ts).
   stopWhen?: Array<StopCondition<ToolSet>>;
   // What memory recall and skill selection match against, when the turn's
-  // message isn't the user's words (a continuation segment's hidden prompt).
+  // message isn't the user's words (a scheduled task's tags). A retry and a
+  // later segment use the whole request when it is left out.
   recallQuery?: string;
+  // Memory was turned off for the request this run is part of: by the agent
+  // that asks or hands over, or in an earlier segment. The run's own text is
+  // checked either way.
+  memoryOff?: boolean;
   // Loads only history written at or after this time, and no compaction
   // summary. Scheduled runs pass their own start time, so a run sees its task
   // (and its earlier segments) instead of every past run in the shared
@@ -202,10 +235,12 @@ export async function prepareAgentRun(
     dedicatedConversationTitle,
     attachments = [],
     regenerate = false,
+    continues = false,
     stopWhen = [stepCountIs(100)],
-    recallQuery = userMessage,
     historySince,
   } = params;
+
+  const startedAt = Date.now();
 
   // Select only what this function reads - the full row drags every prompt
   // blob and encrypted key across the wire on EVERY agent turn.
@@ -241,16 +276,12 @@ export async function prepareAgentRun(
   const employee =
     user !== null &&
     isCompanyMember({ email: user.email, emailVerified: user.emailVerified });
-  if (employee && isHydraConfigured()) {
+  if (employee) {
     await ensureCompanyMembership({ id: instance.userId, ...user }).catch(
       (error: Error) =>
         console.error(`[company-brain] join failed: ${error.message}`),
     );
   }
-  const spaces = isHydraConfigured()
-    ? await listSpacesForUser(instance.userId).catch(() => [])
-    : [];
-  const companySpace = spaces.find((s) => s.company) ?? null;
   // Radar tools only for users who pass the Radar gate (D12).
   const radarUser =
     user !== null &&
@@ -260,11 +291,13 @@ export async function prepareAgentRun(
   // and depend on memory/knowledge injection - a forgotten ghost toggle must
   // not silently gut scheduled tasks or hide their output.
   const incognito = instance.incognitoMode && source !== "cron";
-  // Every run recalls and writes HydraDB memory unless the user explicitly
-  // said otherwise: incognito, or this request telling it not to.
-  const memoryOptedOut = !incognito && memoryOptOut(recallQuery);
-  const memoryOff = incognito || memoryOptedOut;
-
+  // Every read of a space is logged there with its question, so in incognito
+  // there are none. With HydraDB they stay on, as they were.
+  const spaces =
+    incognito && !isHydraConfigured()
+      ? []
+      : await listSpacesForUser(instance.userId).catch(() => []);
+  const companySpace = spaces.find((s) => s.company) ?? null;
   // Resolve which session this run writes to, in priority order:
   //   1. explicit pin from the caller (web client pins what it's viewing)
   //   2. dedicated named session (cron/telegram - never touches the active one)
@@ -286,6 +319,7 @@ export async function prepareAgentRun(
     memoryFlushCount: true,
     lastCompactionSummary: true,
     lastCompactionAt: true,
+    activeRunStartedAt: true,
   } as const;
 
   let conversation = pinnedConversationId
@@ -319,7 +353,7 @@ export async function prepareAgentRun(
     // unset; the loser of a concurrent race re-reads the winner's conversation
     // and deletes its own orphan.
     const created = await db.conversation.create({
-      data: { instanceId, title: "New chat" },
+      data: { instanceId, title: UNTITLED },
       select: conversationSelect,
     });
     const claimed = await db.composioClawInstance.updateMany({
@@ -357,6 +391,35 @@ export async function prepareAgentRun(
     }
   }
   const conversationId = conversation.id;
+
+  // A retry and a later segment go on with the chat's last request. Anything
+  // else starts one of its own, and what was added before this run began still
+  // belongs to the last one.
+  const goesOn = regenerate || continues;
+  const lastRequest = incognito
+    ? null
+    : await settleLastRequest(
+        conversationId,
+        goesOn ? undefined : (conversation.activeRunStartedAt ?? undefined),
+        regenerate,
+      );
+  const request = goesOn ? lastRequest : null;
+  const recallQuery =
+    params.recallQuery ?? ((request?.text ?? "") || userMessage);
+  // Every run recalls and saves memories unless the user explicitly said
+  // otherwise: incognito, or this request telling it not to. Something they add
+  // while it is working can still turn it off.
+  let memoryOptedOut =
+    !incognito &&
+    (params.memoryOff === true ||
+      request?.memoryOff === true ||
+      (continues && (await lastReplyMemoryOff(conversationId))) ||
+      memoryOptOut(recallQuery));
+  const memoryOff = incognito || memoryOptedOut;
+  // Someone else's question, or a task: what was said here with memory turned
+  // off isn't for them.
+  const forOthers = Boolean(consult) || Boolean(handoff) || source === "cron";
+  const leaveOutPrivate = forOthers && !memoryOff;
 
   // A thread is a side chat off another chat. It keeps its own history and
   // borrows its parent's identity: an agent's thread still speaks as that
@@ -456,42 +519,41 @@ export async function prepareAgentRun(
           .replace(/^\*\*Writing Style:\*\*.*$/gm, "")
       : instance.identityPrompt;
 
-  // Memory recall, always-inject product knowledge, and enabled skills are
-  // independent reads that all feed buildSystemPrompt() - fetch them
-  // concurrently instead of serially. Incognito chats skip all recall; a
-  // request that opted out of memory still gets its skills.
-  const [recall, productKnowledge, skills, companyRecall, otherAgents] =
-    await Promise.all([
-      memoryOff
-        ? Promise.resolve<TurnRecall>({ memories: [], failed: false })
-        : searchMemoriesForContext(instanceId, recallQuery, activeBucket),
-      memoryOff
-        ? Promise.resolve<string[]>([])
-        : getAlwaysInjectBucketSlugs(instanceId).then((buckets) =>
-            Promise.all(
-              buckets.map((bucket) =>
-                getBucketMemories(instanceId, bucket, recallQuery),
-              ),
-            ).then((lists) => lists.flat()),
-          ),
-      incognito
-        ? Promise.resolve([])
-        : getEnabledSkills(instanceId).then((enabled) =>
-            selectSkillsForTurn(enabled, instanceId, recallQuery),
-          ),
-      memoryOff || !companySpace
-        ? Promise.resolve<CompanyRecall | null>(null)
-        : recallCompanyBrain(instance.userId, recallQuery),
-      // What the user's other agents already concluded on this (answers to
-      // each other, handoff results, room decisions). Never throws.
-      memoryOff
-        ? Promise.resolve<SharedRecallHit[]>([])
-        : recallFromOtherAgents({
-            instanceId,
-            selfConversationId: conversationId,
-            query: recallQuery,
-          }),
-    ]);
+  const compactionSummary =
+    incognito ||
+    historySince ||
+    (leaveOutPrivate &&
+      conversation.lastCompactionAt &&
+      (await hasMemoryOffTurns(conversationId, conversation.lastCompactionAt)))
+      ? null
+      : conversation.lastCompactionSummary;
+
+  // Memory recall and enabled skills are independent reads that all feed
+  // buildSystemPrompt() - fetch them concurrently instead of serially.
+  // Incognito chats skip all recall; a request that opted out of memory still
+  // gets its skills.
+  const [memories, skills, companyRecall, otherAgents] = await Promise.all([
+    memoryOff
+      ? Promise.resolve(NO_MEMORIES)
+      : recallForTurn(instanceId, recallQuery, activeBucket),
+    incognito
+      ? Promise.resolve([])
+      : getEnabledSkills(instanceId).then((enabled) =>
+          selectSkillsForTurn(enabled, instanceId, recallQuery),
+        ),
+    memoryOff || !companySpace
+      ? Promise.resolve<CompanyRecall | null>(null)
+      : recallCompanyBrain(instance.userId, recallQuery),
+    // What the user's other agents already concluded on this (answers to
+    // each other, handoff results, room decisions). Never throws.
+    memoryOff
+      ? Promise.resolve<SharedRecallHit[]>([])
+      : recallFromOtherAgents({
+          instanceId,
+          selfConversationId: conversationId,
+          query: recallQuery,
+        }),
+  ]);
   // The Lab re-runs a share of these recalls both ways, in the background.
   if (!memoryOff && !heartbeat) {
     sampleLabComparison({
@@ -513,7 +575,10 @@ export async function prepareAgentRun(
       });
     }
   }
-  const sharedRecall = withoutRecalled(otherAgents, recall.memories);
+  const sharedRecall = withoutRecalled(
+    otherAgents,
+    memories.relevant.map((note) => note.text),
+  );
   // Handing work to another agent is for an ordinary run only.
   const canDelegate = runCanDelegate({
     consult: Boolean(consult),
@@ -528,11 +593,9 @@ export async function prepareAgentRun(
       identityPrompt: effectiveIdentityPrompt,
       userPrompt: instance.userPrompt,
       activePersonalityName,
-      relevantMemories: recall.memories,
-      recallFailed: recall.failed,
-      productKnowledge,
+      memories,
       skills,
-      hasCompactionSummary: !!conversation.lastCompactionSummary,
+      hasCompactionSummary: !!compactionSummary,
       userTimezone,
       incognito,
       memoryOptOut: memoryOptedOut,
@@ -602,20 +665,15 @@ export async function prepareAgentRun(
   const loadedMessages = incognito
     ? []
     : await loadContextMessages(conversationId, historyFrom);
-  // Anything the user added to a run that has since ended is in the
-  // transcript just loaded, so it is no longer waiting to be picked up.
   const steerable = source === "web" && !incognito && !consult && !heartbeat;
-  if (steerable) {
-    await takePendingSteers(conversationId).catch((error: Error) =>
-      console.error(
-        `[steer] settling loaded additions failed: ${error.message}`,
-      ),
-    );
-  }
-  const dbMessages =
-    source === "cron"
-      ? dropUnansweredUserTurns(loadedMessages)
-      : loadedMessages;
+  const dbMessages = (
+    source === "cron" ? dropUnansweredUserTurns(loadedMessages) : loadedMessages
+  ).filter(
+    (row) =>
+      !(leaveOutPrivate && row.memoryOff) &&
+      // Added since this run began: it is folded in at the next step.
+      !isPending(row.content),
+  );
   const earlierFiles = await loadEarlierFiles(instanceId, dbMessages);
   // Chat Completions providers reject file parts.
   const hasPicture = [...files, ...earlierFiles.values()].some((file) =>
@@ -627,7 +685,7 @@ export async function prepareAgentRun(
   };
   const aiMessages = buildContext(
     dbMessages,
-    incognito || historySince ? null : conversation.lastCompactionSummary,
+    compactionSummary,
     // On regenerate the loaded history already ends with this user turn -
     // appending it again would send it to the model twice.
     regenerate ? null : withFiles(modelUserMessage, files, accepts),
@@ -636,6 +694,16 @@ export async function prepareAgentRun(
 
   const contextWindow = getContextWindow(instance.anthropicModel);
   const { messages: prunedMessages } = pruneContext(aiMessages, contextWindow);
+  // What may be remembered from this chat: what was said since it was last
+  // summed up, without the earlier turns that had memory turned off.
+  const rememberable = pruneContext(
+    buildContext(
+      dbMessages.filter((row) => !row.memoryOff),
+      null,
+      regenerate ? null : modelUserMessage,
+    ),
+    contextWindow,
+  ).messages;
 
   // Add cache breakpoint to last history message (before new user message)
   // so the conversation prefix is cached across turns
@@ -655,8 +723,11 @@ export async function prepareAgentRun(
   const offThread = incognito || Boolean(consult?.hidden);
   const effectiveMessageType = offThread ? "hidden" : userMessageType;
 
+  // When this request began.
+  let requestAt = request?.at ?? new Date();
+  const askedBy = consult?.fromId ?? handoff?.fromId;
   if (!regenerate) {
-    await db.message.create({
+    const stored = await db.message.create({
       data: {
         instanceId,
         conversationId,
@@ -671,6 +742,7 @@ export async function prepareAgentRun(
             mediaType,
             ...(offThread ? {} : { id, size: bytes.length }),
           })),
+          ...(askedBy && !continues ? [fromChat(askedBy)] : []),
         ],
         ...(files.length > 0 &&
           !offThread && {
@@ -686,8 +758,11 @@ export async function prepareAgentRun(
           }),
         source,
         ...(effectiveMessageType && { messageType: effectiveMessageType }),
+        ...(memoryOff && { memoryOff: true }),
       },
+      select: { createdAt: true },
     });
+    if (!request) requestAt = stored.createdAt;
   }
 
   // Title and recency update up front for visible user messages. The persona
@@ -697,17 +772,23 @@ export async function prepareAgentRun(
   // It moves forward in onFinish, after a reply actually landed.
   if (!incognito && !regenerate) {
     const isVisible = !effectiveMessageType;
-    const isFirstTitle = conversation.title === "New chat";
     if (isVisible) {
       await db.conversation.update({
         where: { id: conversationId },
-        data: {
-          lastMessageAt: new Date(),
-          ...(isFirstTitle && {
-            title: userMessage.trim().slice(0, 60) || "New chat",
-          }),
-        },
+        data: { lastMessageAt: new Date() },
       });
+      // A title is read in more places than the message it comes from, so a
+      // message with memory turned off doesn't give one, and the one it gave
+      // before that was said is gone by now.
+      if (
+        !memoryOff &&
+        (conversation.title === UNTITLED || lastRequest?.memoryOff)
+      ) {
+        await db.conversation.updateMany({
+          where: { id: conversationId, title: UNTITLED },
+          data: { title: titleFrom(userMessage) },
+        });
+      }
     }
   }
 
@@ -745,20 +826,23 @@ export async function prepareAgentRun(
         : undefined,
   );
   if (consult || heartbeat) sendCheck.arm();
+  const asAgent: AskAgentContext = {
+    conversationId: conversation.id,
+    name: conversation.title,
+    remember: !memoryOptedOut,
+    room: conversation.memberIds.length > 0,
+  };
   const customTools = createCustomTools(instanceId, userTimezone, {
     // A consulted agent answers; it doesn't ask onward (no chains or loops).
-    agents: consult
-      ? null
-      : {
-          conversationId: conversation.id,
-          name: conversation.title,
-          remember: !memoryOptedOut,
-          room: conversation.memberIds.length > 0,
-        },
+    agents: consult ? null : asAgent,
     delegate: canDelegate,
     agentThread:
       agentOwner && !consult ? { conversationId: agentOwner.id } : null,
     activeBucket,
+    chat: {
+      conversationId,
+      since: loadedMessages[0]?.createdAt ?? requestAt,
+    },
     incognito,
     memory: !memoryOptedOut,
     userId: instance.userId,
@@ -778,6 +862,7 @@ export async function prepareAgentRun(
               company: s.company,
             })),
             onRead: sendCheck.arm,
+            isPrivate: () => incognito || memoryOptedOut,
           }
         : null,
     companyMember:
@@ -811,6 +896,7 @@ export async function prepareAgentRun(
       content: toPrismaJson([]),
       source,
       ...(offThread && { messageType: "hidden" as const }),
+      ...(memoryOff && { memoryOff: true }),
       // What the weekly scorecard counts as "asked for again".
       ...(regenerate && { regenerated: true }),
       inputTokens: 0,
@@ -844,10 +930,10 @@ export async function prepareAgentRun(
     ...(steerable
       ? {
           prepareStep: async ({ messages }: { messages: ModelMessage[] }) => {
-            const added = await takePendingSteers(
-              conversationId,
-              assistantMessageRow.createdAt,
-            ).catch((error: Error) => {
+            const added = await takePendingSteers(conversationId, {
+              replyRowAt: assistantMessageRow.createdAt,
+              memoryOff: memoryOptedOut,
+            }).catch((error: Error) => {
               console.error(
                 `[steer] reading additions failed: ${error.message}`,
               );
@@ -859,9 +945,23 @@ export async function prepareAgentRun(
                 message: { role: "user", content: steerPrompt(text) },
               });
             }
-            return steerInjections.length > 0
-              ? { messages: withInjections(messages, steerInjections) }
-              : {};
+            // "Don't save this" counts from here on, for all of the request.
+            if (!memoryOptedOut && added.some(memoryOptOut)) {
+              memoryOptedOut = true;
+              asAgent.remember = false;
+              await markMemoryOff(conversationId, requestAt);
+            }
+            return {
+              ...(steerInjections.length > 0 && {
+                messages: withInjections(messages, steerInjections),
+              }),
+              ...(memoryOptedOut &&
+                !memoryOff && {
+                  activeTools: Object.keys(allTools).filter(
+                    (name) => !MEMORY_TOOLS.has(name),
+                  ),
+                }),
+            };
           },
         }
       : {}),
@@ -931,9 +1031,22 @@ export async function prepareAgentRun(
           return;
         }
 
+        // "Don't save this" may have come while the last words were written: the
+        // next segment answers it, but what is kept now must know.
+        if (!memoryOptedOut && steerable) {
+          const now = await readLastRequest(
+            conversationId,
+            undefined,
+            regenerate,
+          ).catch(() => null);
+          if (now?.memoryOff) memoryOptedOut = true;
+        }
+
         // Remember the whole turn (what was said, which tools ran and what
         // they touched) in HydraDB, next to the user's knowledge - unless
-        // the user told this request not to use memory.
+        // the user told this request not to use memory. Without site-wide
+        // HydraDB the three below do nothing: past chats are searched in the
+        // messages themselves.
         // A heartbeat that found nothing is not worth remembering: hourly
         // all-clears would bury the real turns in the knowledge layer.
         const quietHeartbeat =
@@ -971,13 +1084,13 @@ export async function prepareAgentRun(
           }
         }
 
-        const flushSafeMessages = prunedMessages.map((m) =>
+        const flushSafeMessages = rememberable.map((m) =>
           m.role === "user" && typeof m.content === "string"
             ? { ...m, content: m.content.replace(personaSwitchNoteRe, "") }
             : m,
         );
 
-        void runPostResponseTasks({
+        const left = runPostResponseTasks({
           instanceId,
           conversationId,
           conversation: {
@@ -989,8 +1102,22 @@ export async function prepareAgentRun(
           },
           contextTokens: totalContextTokens,
           settings,
-          prunedMessages: flushSafeMessages,
+          remember: memoryOptedOut
+            ? null
+            : {
+                messages: flushSafeMessages,
+                saved: [...memories.alwaysOn, ...memories.relevant].map(
+                  (note) => note.text,
+                ),
+              },
+          until: startedAt + MAX_RUN_MS,
         });
+        try {
+          // The server may stop once the reply has ended, and this goes on.
+          after(left);
+        } catch {
+          // Outside of a request nothing stops it.
+        }
       } catch (error) {
         console.error("[agent/onFinish] post-stream processing failed:", error);
       } finally {

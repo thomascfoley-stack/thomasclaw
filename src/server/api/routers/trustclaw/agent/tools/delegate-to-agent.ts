@@ -118,6 +118,7 @@ export function createDelegateToAgentTool(
         const dispatch = await requestHandoffRun({
           handoffId: handoff.id,
           segment: 1,
+          ...(self.remember === false && { memoryOff: true }),
         });
         if (dispatch !== "dispatched") {
           // A request that timed out may still have started the run.
@@ -126,10 +127,11 @@ export function createDelegateToAgentTool(
             select: { status: true },
           });
           if (row?.status === "queued") {
-            await finishHandoff(handoff.id, {
-              status: "failed",
-              error: "The handoff couldn't be started.",
-            });
+            await finishHandoff(
+              handoff.id,
+              { status: "failed", error: "The handoff couldn't be started." },
+              { memoryOff: self.remember === false },
+            );
           }
           if (row?.status !== "running") {
             return {
@@ -152,7 +154,7 @@ export function createDelegateToAgentTool(
         console.error(`[delegate_to_agent] ${target.id} failed: ${reason}`);
         return {
           delegated: false,
-          error: `The handoff to ${target.title} failed: ${reason}.`,
+          error: `The handoff to ${target.title} couldn't be started. Try again shortly.`,
         };
       }
     },

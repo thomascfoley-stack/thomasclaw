@@ -91,7 +91,7 @@ export function MemoryGraphFilters({
             ))}
           </div>
           <p className="text-muted-foreground text-xs">
-            The most connected entities. Selecting one always brings in its
+            The most connected ones. Selecting one always brings in its
             neighbours.
           </p>
         </section>
@@ -137,7 +137,9 @@ export function MemoryGraphFilters({
 
         <section className="space-y-2">
           <div className="flex items-center justify-between">
-            <h3 className="text-foreground text-sm font-medium">Sources</h3>
+            <h3 className="text-foreground text-sm font-medium">
+              Sources in this graph
+            </h3>
             {sourceFilter && (
               <Button
                 variant="link"

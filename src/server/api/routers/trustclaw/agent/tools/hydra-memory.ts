@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { TRPCError } from "@trpc/server";
 import { db } from "~/server/clients/db";
 import {
   HydraError,
@@ -13,18 +12,27 @@ import {
   hydraSaveMemory,
   isHydraConfigured,
 } from "~/server/clients/hydradb";
+import {
+  instanceOwner,
+  MAX_MEMORY_CHARS,
+  memoriesAfter,
+  removeItems,
+  saveMemoryItem,
+  searchItems,
+} from "~/server/memory";
 import { ensureBucketsSeeded } from "../../bucket-service";
 import { DEFAULT_MEMORY_BUCKET } from "../../memory-buckets";
 
-// HydraDB is the memory layer - the only place memories live. Each memory is
-// one HydraDB memory item in the instance's collection, tagged with its bucket
-// in additional_metadata. Neon keeps no copy.
+export { MAX_MEMORY_CHARS };
+
+// Saving, finding and forgetting a person's memories: in the app's own database
+// (src/server/memory), or in HydraDB where the whole site uses it. There each
+// memory is one item in the instance's collection, tagged with its bucket in
+// additional_metadata, and this database keeps no copy.
 //
 // Writes and explicit searches THROW so callers can tell the user a save or
 // lookup failed; per-turn recall swallows errors (a chat turn must still
-// answer), and Settings surfaces HydraDB failures instead.
-
-export const MAX_MEMORY_CHARS = 8000;
+// answer), and Settings surfaces the failures instead.
 
 // Memories written before bucket tags existed (the earlier mirror copies and
 // conversation summaries) carry no bucket, and a deleted bucket's memories
@@ -35,18 +43,6 @@ export function effectiveBucket(
   known: ReadonlySet<string>,
 ): string {
   return tag && known.has(tag) ? tag : DEFAULT_MEMORY_BUCKET;
-}
-
-// Shown to people as it is: nobody using the site can set this up.
-export const MEMORY_OFF_MESSAGE = "Memory isn't set up on this site yet.";
-
-export function requireMemoryLayer(): void {
-  if (!isHydraConfigured()) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message: MEMORY_OFF_MESSAGE,
-    });
-  }
 }
 
 async function knownBucketSlugs(instanceId: string): Promise<Set<string>> {
@@ -67,9 +63,23 @@ export async function storeMemory(
     // default is a fresh one.
     id?: string;
     metadata?: Omit<HydraMemoryMetadata, "bucket">;
+    // The chat it was said in.
+    conversationId?: string;
   } = {},
 ): Promise<string> {
-  requireMemoryLayer();
+  if (!isHydraConfigured()) {
+    const { id } = await saveMemoryItem(instanceOwner(instanceId), {
+      id: options.id ?? `mem_${randomUUID()}`,
+      text: content,
+      // Work that started before its bucket was deleted still has the old name.
+      bucket: effectiveBucket(bucket, await knownBucketSlugs(instanceId)),
+      ...(options.metadata ? { metadata: textTags(options.metadata) } : {}),
+      ...(options.conversationId
+        ? { conversationId: options.conversationId }
+        : {}),
+    });
+    return id;
+  }
   const text = content.trim().slice(0, MAX_MEMORY_CHARS);
   if (!text) throw new Error("Nothing to remember - the memory was empty.");
   // No migration here: saving a new memory doesn't depend on the old ones,
@@ -83,11 +93,23 @@ export async function storeMemory(
   });
 }
 
+// The tags that have a value. (Their type lets all of them be missing.)
+function textTags(
+  tags: Omit<HydraMemoryMetadata, "bucket">,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(tags).filter((tag): tag is [string, string] => !!tag[1]),
+  );
+}
+
+// Answers false when there was no such memory. (HydraDB doesn't say.)
 export async function removeMemory(
   instanceId: string,
   id: string,
-): Promise<void> {
-  requireMemoryLayer();
+): Promise<boolean> {
+  // Its copy in this database too, or migrateLegacyMemories could bring it back.
+  const removed = await removeItems(instanceOwner(instanceId), "memory", [id]);
+  if (!isHydraConfigured()) return removed > 0;
   try {
     await hydraDeleteMemories({
       collection: hydraCollectionFor(instanceId),
@@ -95,9 +117,9 @@ export async function removeMemory(
     });
   } catch (err) {
     // Already gone is the outcome the caller wanted.
-    if (err instanceof HydraError && err.status === 404) return;
-    throw err;
+    if (!(err instanceof HydraError && err.status === 404)) throw err;
   }
+  return true;
 }
 
 export interface RecalledMemory {
@@ -106,6 +128,8 @@ export interface RecalledMemory {
   bucket: string;
   relevance?: number;
   metadata?: HydraMemoryMetadata;
+  // When it was saved; the built-in store only.
+  at?: Date;
 }
 
 // How many extra candidates to pull when filtering happens here rather than
@@ -124,9 +148,23 @@ export async function searchMemories(params: {
   // absolute cutoff would be a guess.
   relativeFloor?: number;
 }): Promise<RecalledMemory[]> {
-  requireMemoryLayer();
   const { instanceId, query, limit, mode, relativeFloor } = params;
   const buckets = [...new Set(params.buckets)];
+  if (!isHydraConfigured()) {
+    const hits = await searchItems(instanceOwner(instanceId), {
+      query,
+      buckets,
+      limit,
+    });
+    return hits.map((hit) => ({
+      id: hit.id,
+      content: hit.text,
+      bucket: hit.bucket ?? DEFAULT_MEMORY_BUCKET,
+      relevance: hit.relevance,
+      at: hit.at,
+      metadata: hit.metadata,
+    }));
+  }
   const known = await knownBucketSlugs(instanceId);
   const collection = hydraCollectionFor(instanceId);
 
@@ -249,14 +287,17 @@ export async function rememberInHydra(
   }
 }
 
-// One-time copy of an instance's pre-HydraDB memories (the old pgvector rows
-// in Neon) into HydraDB, so switching stores loses nothing. The Neon rows are
-// left in place, untouched.
+// Copy of an instance's memories from this database (the built-in store,
+// src/server/memory) into the site-wide HydraDB, so turning HydraDB on brings
+// everybody's memories along. The stored ones are left in place. Turning it
+// off and on again copies only what was saved since the last copy began.
 //
 // Resumable: progress is saved after every batch (hydraMemoryMigrationCursor),
 // and each call stops starting batches after `budgetMs`, so a large history is
 // copied across several calls without re-sending what's done or stalling a
-// chat turn. Stable ids (mem_<row id>) make any overlap an idempotent upsert.
+// chat turn. Ids are kept, so any overlap is an idempotent upsert. (A cursor
+// saved before the built-in store is an id without "mem_": it sorts first, and
+// that copy starts over.)
 // Items HydraDB didn't confirm stop the run so that batch is retried; items it
 // explicitly rejected are logged and skipped (resending can't fix them).
 const inFlight = new Map<string, Promise<void>>();
@@ -284,33 +325,35 @@ async function copyLegacyMemories(
     where: { id: instanceId },
     select: { hydraMemoryMigratedAt: true, hydraMemoryMigrationCursor: true },
   });
-  if (!instance || instance.hydraMemoryMigratedAt) return;
+  if (!instance) return;
 
+  const lastCopy = instance.hydraMemoryMigratedAt;
   const collection = hydraCollectionFor(instanceId);
-  const stopAt = Date.now() + budgetMs;
+  const startedAt = new Date();
+  const stopAt = startedAt.getTime() + budgetMs;
   let cursor = instance.hydraMemoryMigrationCursor ?? undefined;
   for (;;) {
     // Out of budget: the saved cursor picks up here next time.
     if (Date.now() > stopAt) return;
 
-    const rows = await db.memory.findMany({
-      where: { instanceId },
-      select: { id: true, content: true, category: true },
-      orderBy: { id: "asc" },
-      take: HYDRA_MAX_MEMORY_BATCH,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    const memories = await memoriesAfter(instanceOwner(instanceId), {
+      limit: HYDRA_MAX_MEMORY_BATCH,
+      ...(cursor ? { after: cursor } : {}),
+      ...(lastCopy ? { changedSince: lastCopy } : {}),
     });
-    if (rows.length === 0) break;
+    if (memories.length === 0) {
+      if (lastCopy && !cursor) return;
+      break;
+    }
 
     const { errors, unacknowledged } = await hydraSaveMemories({
       collection,
-      items: rows
-        .filter((r) => r.content.trim().length > 0)
-        .map((r) => ({
-          id: `mem_${r.id}`,
-          text: r.content.slice(0, MAX_MEMORY_CHARS),
-          bucket: r.category,
-        })),
+      items: memories.map((memory) => ({
+        id: memory.id,
+        text: memory.text,
+        bucket: memory.bucket ?? DEFAULT_MEMORY_BUCKET,
+        metadata: memory.metadata,
+      })),
     });
     if (unacknowledged > 0) {
       throw new HydraError(
@@ -323,18 +366,18 @@ async function copyLegacyMemories(
       );
     }
 
-    cursor = rows[rows.length - 1]!.id;
+    cursor = memories[memories.length - 1]!.id;
     await db.composioClawInstance.update({
       where: { id: instanceId },
       data: { hydraMemoryMigrationCursor: cursor },
     });
-    if (rows.length < HYDRA_MAX_MEMORY_BATCH) break;
+    if (memories.length < HYDRA_MAX_MEMORY_BATCH) break;
   }
 
   await db.composioClawInstance.update({
     where: { id: instanceId },
     data: {
-      hydraMemoryMigratedAt: new Date(),
+      hydraMemoryMigratedAt: startedAt,
       hydraMemoryMigrationCursor: null,
     },
   });
@@ -342,23 +385,4 @@ async function copyLegacyMemories(
 
 function normalize(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-// Merge recall lists into one bounded, de-duplicated list. The primary list
-// wins ties; near-duplicates (same text modulo case/whitespace) are dropped.
-export function mergeRecall(
-  primary: string[],
-  secondary: string[],
-  max: number,
-): string[] {
-  const seen = new Set<string>();
-  const merged: string[] = [];
-  for (const text of [...primary, ...secondary]) {
-    const key = normalize(text);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    merged.push(text);
-    if (merged.length >= max) break;
-  }
-  return merged;
 }

@@ -1,7 +1,13 @@
 import { env } from "~/env";
 
+// Without the webhook secret the bot can send but never hears a message, so
+// linking could not finish.
 export function isTelegramConfigured(): boolean {
-  return !!env.TELEGRAM_BOT_TOKEN && !!env.TELEGRAM_BOT_USERNAME;
+  return (
+    !!env.TELEGRAM_BOT_TOKEN &&
+    !!env.TELEGRAM_BOT_USERNAME &&
+    !!env.TELEGRAM_WEBHOOK_SECRET
+  );
 }
 
 function getTelegramApiBase(): string {

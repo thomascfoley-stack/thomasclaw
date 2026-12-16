@@ -57,9 +57,9 @@ export function AgentReviewSection({ conversationId, name }: AgentReviewSectionP
           <AgentScorecard name={name} latest={data.latest} trend={data.trend} />
         ) : (
           <p className="text-muted-foreground text-sm">
-            No scorecard yet. Every Friday afternoon {name} gets one from the
-            week&apos;s runs, flags and messages, with a short review and
-            suggestions for its instructions.
+            {data.weeklyReviewOn
+              ? `No scorecard yet. Every Friday afternoon ${name} gets one from the week's runs, flags and messages, with a short review and suggestions for its instructions.`
+              : `No scorecard yet. Turn on the weekly review under Team and ${name} gets one every Friday.`}
           </p>
         )}
         {data.decided.length > 0 && (

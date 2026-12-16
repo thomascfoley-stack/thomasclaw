@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   canUseSources: vi.fn<(user: GateUser | null | undefined) => boolean>(),
   findMany: vi.fn<(args: { take: number }) => Promise<SourceRow[]>>(),
   syncSource: vi.fn<(params: { sourceId: string }) => Promise<SyncOutcome>>(),
+  isHydraConfigured: vi.fn(() => true),
 }));
 const canUseSources = mocks.canUseSources;
 vi.mock("~/server/knowledge/sources/access", () => ({
@@ -23,6 +24,7 @@ vi.mock("~/server/clients/db", () => ({
 }));
 vi.mock("~/server/clients/hydradb", () => ({
   hydraCollectionFor: (id: string) => id,
+  isHydraConfigured: mocks.isHydraConfigured,
 }));
 vi.mock("./sync-runner", () => ({
   processPendingDeletes: vi.fn(),
@@ -156,5 +158,15 @@ describe("syncDueAssistantSources", () => {
       sourceId: "member",
     });
     expect(mocks.findMany.mock.calls[0]![0].take).toBeGreaterThan(50);
+  });
+
+  it("leaves every source as it is on a site without HydraDB", async () => {
+    mocks.findMany.mockClear();
+    mocks.isHydraConfigured.mockReturnValueOnce(false);
+    expect(await syncDueAssistantSources(now, Date.now(), Date.now())).toEqual({
+      synced: 0,
+      purged: 0,
+    });
+    expect(mocks.findMany).not.toHaveBeenCalled();
   });
 });

@@ -14,6 +14,7 @@ import {
 import { runCompaction } from "../compaction/run-compaction";
 import { runMemoryFlush } from "../compaction/memory-flush";
 import { COMPACTION_SUMMARY_PREFIX } from "../compaction/prompts";
+import { hasMemoryOffTurns } from "../memory-off-turns";
 import { pastUserContent, type EarlierFiles } from "./attachments";
 
 const MESSAGE_SAFETY_CAP = 200;
@@ -122,6 +123,7 @@ export async function loadContextMessages(
       role: true,
       content: true,
       createdAt: true,
+      memoryOff: true,
     },
   });
   // Drop rows whose content never got filled (aborted/errored streams leave
@@ -148,7 +150,7 @@ export function dropUnansweredUserTurns<T extends { role: string }>(
 type UserContent = Extract<ReconstructedMessage, { role: "user" }>["content"];
 
 export function buildContext(
-  dbMessages: Awaited<ReturnType<typeof loadContextMessages>>,
+  dbMessages: Array<{ role: string; content: unknown }>,
   lastCompactionSummary: string | null,
   // null on regenerate: the loaded history already ends with the user turn.
   userContent: UserContent | null,
@@ -288,6 +290,8 @@ export function reconstructMessages(
   return result;
 }
 
+// What is left to do for a chat once its reply is there. Neither part waits for
+// the other, and neither throws.
 export async function runPostResponseTasks(params: {
   instanceId: string;
   conversationId: string;
@@ -300,80 +304,85 @@ export async function runPostResponseTasks(params: {
   };
   contextTokens: number;
   settings: CompactionSettings;
-  prunedMessages: ReconstructedMessage[];
+  // What may be remembered of the chat, and the memories the run was given.
+  // Null when this turn had memory turned off: it still compacts, which is the
+  // chat's own summary, but remembers nothing.
+  remember: { messages: ReconstructedMessage[]; saved: string[] } | null;
+  // When the server stops.
+  until: number;
 }): Promise<void> {
-  const {
-    instanceId,
-    conversationId,
-    conversation,
-    contextTokens,
-    settings,
-    prunedMessages,
-  } = params;
-
-  if (
+  const { conversation, contextTokens, settings, remember } = params;
+  await Promise.all([
+    remember &&
     shouldFlushMemory(
       contextTokens,
       settings,
       conversation.compactionCount,
       conversation.memoryFlushCount,
     )
-  ) {
-    try {
-      await runMemoryFlush({
-        instanceId,
-        conversationId,
-        anthropicModel: conversation.anthropicModel,
-        messages: prunedMessages,
-        compactionCount: conversation.compactionCount,
-      });
-    } catch {
-      // Flush failure is non-fatal
-    }
-  }
+      ? runMemoryFlush({
+          ...remember,
+          instanceId: params.instanceId,
+          conversationId: params.conversationId,
+          anthropicModel: conversation.anthropicModel,
+          compactionCount: conversation.compactionCount,
+          until: params.until,
+        })
+      : undefined,
+    shouldCompact(contextTokens, settings) ? compact(params) : undefined,
+  ]);
+}
 
-  if (shouldCompact(contextTokens, settings)) {
-    try {
-      const freshDbMessages = await loadContextMessages(
-        conversationId,
-        conversation.lastCompactionAt,
+async function compact({
+  instanceId,
+  conversationId,
+  conversation,
+  settings,
+}: Pick<
+  Parameters<typeof runPostResponseTasks>[0],
+  "instanceId" | "conversationId" | "conversation" | "settings"
+>): Promise<void> {
+  try {
+    const freshDbMessages = await loadContextMessages(
+      conversationId,
+      conversation.lastCompactionAt,
+    );
+
+    // Find the cut over DB rows (newest-first accumulation of ~chars/4
+    // estimates until keepRecentTokens). Rows before the cut are
+    // summarized; rows at/after it stay loadable. Storing the first KEPT
+    // row's createdAt as lastCompactionAt is what keeps the recent window
+    // alive - `new Date()` here would silently drop it (every existing
+    // message would predate the boundary).
+    let accumulated = 0;
+    let cutRowIndex = 0;
+    for (let i = freshDbMessages.length - 1; i >= 0; i--) {
+      accumulated += Math.ceil(
+        JSON.stringify(freshDbMessages[i]!.content).length / 4,
       );
-
-      // Find the cut over DB rows (newest-first accumulation of ~chars/4
-      // estimates until keepRecentTokens). Rows before the cut are
-      // summarized; rows at/after it stay loadable. Storing the first KEPT
-      // row's createdAt as lastCompactionAt is what keeps the recent window
-      // alive - `new Date()` here would silently drop it (every existing
-      // message would predate the boundary).
-      let accumulated = 0;
-      let cutRowIndex = 0;
-      for (let i = freshDbMessages.length - 1; i >= 0; i--) {
-        accumulated += Math.ceil(
-          JSON.stringify(freshDbMessages[i]!.content).length / 4,
-        );
-        if (accumulated >= settings.keepRecentTokens) {
-          cutRowIndex = i;
-          break;
-        }
+      if (accumulated >= settings.keepRecentTokens) {
+        cutRowIndex = i;
+        break;
       }
-      if (cutRowIndex <= 0) return;
-
-      const messagesToCompact = reconstructMessages(
-        freshDbMessages.slice(0, cutRowIndex),
-      );
-      const cutAt = freshDbMessages[cutRowIndex]!.createdAt;
-
-      await runCompaction({
-        instanceId,
-        conversationId,
-        anthropicModel: conversation.anthropicModel,
-        messagesToCompact,
-        cutAt,
-        previousSummary: conversation.lastCompactionSummary,
-        compactionCount: conversation.compactionCount,
-      });
-    } catch {
-      // Compaction failure is non-fatal - next turn will retry
     }
+    if (cutRowIndex <= 0) return;
+
+    const messagesToCompact = reconstructMessages(
+      freshDbMessages.slice(0, cutRowIndex),
+    );
+    const cutAt = freshDbMessages[cutRowIndex]!.createdAt;
+
+    await runCompaction({
+      instanceId,
+      conversationId,
+      anthropicModel: conversation.anthropicModel,
+      messagesToCompact,
+      cutAt,
+      previousSummary: conversation.lastCompactionSummary,
+      compactionCount: conversation.compactionCount,
+      remember: !(await hasMemoryOffTurns(conversationId, cutAt)),
+    });
+  } catch {
+    // Compaction failure is non-fatal - next turn will retry
   }
 }

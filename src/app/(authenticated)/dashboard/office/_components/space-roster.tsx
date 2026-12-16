@@ -35,7 +35,7 @@ export function SpaceRoster({
           Who&apos;s here
         </CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-3 px-4 md:grid-cols-2">
+      <CardContent className="grid gap-3 px-4 md:grid-cols-2 lg:grid-cols-1">
         {members.map((m) => {
           const mine = bots.filter((b) => b.owner.userId === m.userId);
           return (
@@ -74,9 +74,6 @@ export function SpaceRoster({
                           <span className="truncate font-medium">
                             {b.name.split(" · ")[0]}
                           </span>
-                          <span className="text-muted-foreground truncate text-xs">
-                            via {b.via}
-                          </span>
                           {b.shared && (
                             <Badge variant="outline" className="text-[10px]">
                               sharing
@@ -84,7 +81,7 @@ export function SpaceRoster({
                           )}
                         </div>
                         <div className="text-muted-foreground mt-0.5 truncate text-xs">
-                          {STATUS_SHORT[b.status]}
+                          {STATUS_SHORT[b.status]} · via {b.via}
                           {b.currentTask ? ` · ${b.currentTask}` : ""}
                           {b.lastActiveAt
                             ? ` · ${relative(b.lastActiveAt, nowMs)}`

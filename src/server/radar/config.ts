@@ -837,7 +837,9 @@ export const RADAR_QUALITY = {
   passReserveMs: 45_000,
   // Room for a reasoning model's thinking tokens before the JSON answer
   // (they count against the limit); the cost estimate uses actual usage.
-  maxOutputTokens: 1500,
+  // Every call reserves this much of maxCostUsdPerScan up front, so a full
+  // chunk (chunkSize) has to fit under the cap at this limit.
+  maxOutputTokens: 2_000,
   concurrency: 4,
   // Posts judged per pass (one call per post, cached per (post, author)).
   maxCallsPerPass: 150,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, X } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import dayjs from "~/lib/dayjs";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./graph-model";
 import type { GraphScope } from "./graph-scope";
 import { MemoryEntityMentions } from "./memory-entity-mentions";
+import { MemoryNodeHeader } from "./memory-node-header";
 import { SOURCE_META } from "./memory-sources";
 
 const FIRST_RELATIONS = 12;
@@ -42,29 +43,11 @@ export function MemoryEntityPanel({
 
   return (
     <div className="space-y-6">
-      <header className="flex items-start gap-3">
-        <span
-          className={`mt-2 size-3 shrink-0 rounded-full ${dotClassOf(node)}`}
-          aria-hidden="true"
-        />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-foreground text-lg leading-snug font-semibold break-words">
-            {node.label}
-          </h2>
-          <p className="text-muted-foreground text-sm capitalize">
-            {node.type}
-          </p>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-10 shrink-0 sm:size-8"
-          onClick={onClose}
-          aria-label="Close entity"
-        >
-          <X className="size-4" />
-        </Button>
-      </header>
+      <MemoryNodeHeader
+        node={node}
+        dotClass={dotClassOf(node)}
+        onClose={onClose}
+      />
 
       <dl className="grid grid-cols-3 gap-2">
         <div className="border-border bg-muted/30 rounded-lg border p-3">
@@ -191,7 +174,8 @@ export function MemoryEntityPanel({
           Mentioned in
         </h3>
         <MemoryEntityMentions
-          entity={node.label}
+          node={node}
+          builtIn={false}
           bucketLabels={bucketLabels}
           scope={scope}
         />

@@ -6,12 +6,13 @@ import {
   requireSpaceOwner,
 } from "~/server/office/spaces/access";
 import { companyOnlyRule } from "~/server/office/spaces/company";
+import { revokeInvitesOf } from "~/server/office/spaces/invites";
 import { firstName, logSpaceEvent } from "~/server/office/spaces/log";
 import { spaceMemberInput } from "./member.schema";
 
 // Owner only. The member's seats go with them (their bots leave the floor
 // and stop flowing into memory); what they already shared stays until the
-// owner deletes it.
+// owner deletes it. No open invite link lets them back in.
 export const removeMember = protectedProcedure
   .input(spaceMemberInput)
   .mutation(async ({ ctx, input }) => {
@@ -34,19 +35,19 @@ export const removeMember = protectedProcedure
     }
     const removed = await db.user.findUnique({
       where: { id: input.userId },
-      select: { name: true },
+      select: { id: true, name: true, email: true },
     });
-    const result = await db.$transaction([
-      db.officeSpaceSeat.deleteMany({
-        where: { spaceId: input.spaceId, userId: input.userId },
-      }),
-      db.officeSpaceMember.deleteMany({
-        where: { spaceId: input.spaceId, userId: input.userId },
-      }),
-    ]);
-    if (result[1].count === 0) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Not a member." });
-    }
+    await db.$transaction(async (tx) => {
+      if (removed) await revokeInvitesOf(tx, input.spaceId, removed);
+      const theirs = { spaceId: input.spaceId, userId: input.userId };
+      await tx.officeSpaceSeat.deleteMany({ where: theirs });
+      const { count } = await tx.officeSpaceMember.deleteMany({
+        where: theirs,
+      });
+      if (count === 0) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Not a member." });
+      }
+    });
     await logSpaceEvent(input.spaceId, {
       userId: ctx.session.user.id,
       kind: "removed",

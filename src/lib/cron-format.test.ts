@@ -3,7 +3,9 @@ import {
   formatCronDate,
   formatCronExpression,
   isOneTime,
+  isYearly,
   oneTimeOutcome,
+  runsOnceText,
 } from "./cron-format";
 
 const THIS_YEAR = new Date().getFullYear();
@@ -127,6 +129,30 @@ describe("formatCronExpression", () => {
     it("tells a one-time task from a repeating one", () => {
       expect(isOneTime("2026-12-20T15:30:00")).toBe(true);
       expect(isOneTime("30 15 20 12 *")).toBe(false);
+    });
+
+    it("tells a date that comes back every year from other schedules", () => {
+      expect(isYearly("30 15 20 12 *")).toBe(true);
+      for (const other of [
+        "2026-12-20T15:30:00",
+        "30 15 * * 1", // weekly
+        "30 15 20 * *", // monthly
+        "0 * 20 12 *", // every hour of one day
+        "30 15 20 12 1", // a date or a weekday
+        "30 15 20 12",
+      ]) {
+        expect(isYearly(other)).toBe(false);
+      }
+    });
+
+    it("says when a task set to run once runs, always with the year", () => {
+      const expression = `${THIS_YEAR}-12-20T15:30:00`;
+      expect(runsOnceText({ expression, enabled: true })).toBe(
+        `Runs once, on Dec 20, ${THIS_YEAR} at 3:30 PM, then turns off.`,
+      );
+      expect(runsOnceText({ expression, enabled: false })).toBe(
+        `Set to run once, on Dec 20, ${THIS_YEAR} at 3:30 PM. It's still paused.`,
+      );
     });
 
     it("says how a one-time task turned out", () => {

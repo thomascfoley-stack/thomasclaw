@@ -2,6 +2,7 @@
 
 import { AudioLines, Check } from "lucide-react";
 import { trpc } from "~/clients/trpc";
+import { env } from "~/env";
 import { Button } from "~/components/ui/button";
 import {
   Popover,
@@ -46,8 +47,8 @@ export function VoicePicker({ disabled }: { disabled?: boolean }) {
           Assistant voice
         </div>
         <p className="text-muted-foreground/80 px-2 pb-1.5 text-xs">
-          Live calls use it directly; read-aloud uses its closest Smallest.ai
-          match.
+          {env.NEXT_PUBLIC_LIVEKIT_URL && "Live calls use it directly. "}
+          Read-aloud uses its closest Smallest.ai match.
         </p>
         <div className="max-h-64 overflow-y-auto">
           {voices.map((voice) => {

@@ -7,12 +7,14 @@ export function MemoryGraphLegend({
   total,
   links,
   truncated,
+  builtIn,
 }: {
   entries: Array<{ type: string; dotClass: string }>;
   shown: number;
   total: number;
   links: number;
   truncated: boolean;
+  builtIn: boolean;
 }) {
   return (
     <div className="bg-background/90 border-border pointer-events-auto max-w-[calc(100vw-6rem)] space-y-1.5 rounded-lg border px-2.5 py-1.5 shadow-sm backdrop-blur sm:px-3 sm:py-2">
@@ -31,11 +33,11 @@ export function MemoryGraphLegend({
         ))}
       </ul>
       <p className="text-muted-foreground text-xs tabular-nums">
-        {formatCount(shown)} of {formatCount(total)} entities ·{" "}
-        {formatCount(links)} links
-        {truncated && (
-          <span className="hidden sm:inline"> · newest links only</span>
-        )}
+        {formatCount(shown)} of {formatCount(total)}{" "}
+        {builtIn ? "shown" : "entities"} · {formatCount(links)}{" "}
+        {links === 1 ? "link" : "links"}
+        {truncated &&
+          (builtIn ? " · newest memories and files" : " · newest links only")}
       </p>
     </div>
   );

@@ -1,6 +1,7 @@
 import { zodSchema, type Tool } from "ai";
 import { db } from "~/server/clients/db";
 import { kindInfo, sourceKind } from "~/server/knowledge/sources/kinds";
+import { failureReason } from "./failure";
 import {
   sourcesStatusToolInput,
   type SourcesStatusToolInput,
@@ -90,10 +91,17 @@ export function createSourcesStatusTool(
           }),
         };
       } catch (error) {
+        console.error(
+          `[sources_status] instance=${instanceId} failed:`,
+          error instanceof Error ? error.message : "unknown error",
+        );
         return {
           sources: [],
           recent: [],
-          error: error instanceof Error ? error.message : "unknown error",
+          error: failureReason(
+            error,
+            "The sources couldn't be looked up just now.",
+          ),
         };
       }
     },

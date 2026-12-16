@@ -6,16 +6,22 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { searchEntities, type GraphNode } from "./graph-model";
 
-// Find any entity by name, drawn or not; picking one selects it and flies
-// the camera there.
+// Find anything in the graph by name, drawn or not; picking one selects it and
+// flies the camera there.
 export function MemoryEntitySearch({
   nodes,
+  builtIn,
   dotClassOf,
   onPick,
+  onSearchAll,
 }: {
   nodes: GraphNode[];
+  builtIn: boolean;
   dotClassOf: (node: GraphNode) => string;
   onPick: (id: string) => void;
+  // Set when older memories are left out of the graph: goes to where all of
+  // them can be searched.
+  onSearchAll?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -37,8 +43,12 @@ export function MemoryEntitySearch({
       />
       <Input
         value={query}
-        placeholder="Find a person, company, topic…"
-        aria-label="Find an entity"
+        placeholder={
+          builtIn
+            ? "Find a memory, file or word…"
+            : "Find a person, company, topic…"
+        }
+        aria-label="Search the graph"
         role="combobox"
         aria-expanded={showList}
         aria-controls="memory-entity-results"
@@ -90,7 +100,21 @@ export function MemoryEntitySearch({
         >
           {results.length === 0 ? (
             <li className="text-muted-foreground px-3 py-2 text-sm">
-              No entity by that name
+              {onSearchAll ? (
+                <>
+                  Not among the newest memories.{" "}
+                  <button
+                    type="button"
+                    className="text-foreground underline underline-offset-4"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onSearchAll}
+                  >
+                    Search all of them
+                  </button>
+                </>
+              ) : (
+                "Nothing by that name"
+              )}
             </li>
           ) : (
             results.map((node, i) => (

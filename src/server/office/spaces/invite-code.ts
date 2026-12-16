@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 
-// Invite codes are pasted into Slack, so they are short, single-use and
-// stored only as a hash. The join URL carries the code; the row says which
-// email may accept it.
+// Invite codes are pasted into a chat, so they are short, and stored only as a
+// hash. The join URL carries the code; the row says how many people it is for
+// and until when.
 
 export const INVITE_CODE_PREFIX = "join_";
 export const INVITE_TTL_DAYS = 7;

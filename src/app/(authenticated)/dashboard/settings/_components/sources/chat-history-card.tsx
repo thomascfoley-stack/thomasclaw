@@ -47,16 +47,14 @@ export function ChatHistoryCard() {
         <CardDescription>
           {!data
             ? "Loading…"
-            : !data.hydraConfigured
-              ? "Memory isn't set up on this site yet."
-              : data.doneAt
-                ? `All ${data.replies} replies are in memory. New ones are added as they happen.`
-                : data.through
-                  ? `${data.replies} replies in all; copied through ${dayjs(data.through).format("D MMM YYYY")}. It keeps going in the background.`
-                  : `${data.replies} past replies are waiting to be copied into memory. This starts at the daily sync, or now.`}
+            : data.doneAt
+              ? `All ${data.replies} replies are in memory. New ones are added as they happen.`
+              : data.through
+                ? `${data.replies} replies in all; copied through ${dayjs(data.through).format("D MMM YYYY")}. It keeps going in the background.`
+                : `${data.replies} past replies are waiting to be copied into memory. This starts at the daily sync, or now.`}
         </CardDescription>
       </CardHeader>
-      {data && data.hydraConfigured && !data.doneAt ? (
+      {data && !data.doneAt ? (
         <CardFooter>
           <Button
             size="sm"

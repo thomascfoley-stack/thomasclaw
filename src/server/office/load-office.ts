@@ -156,7 +156,9 @@ async function loadAppBots(params: {
   // one small lookup for each agent the loaded messages don't cover.
   const spoke = new Set(
     messages
-      .filter((m) => m.role === "assistant" && messageText(m.content))
+      .filter(
+        (m) => m.role === "assistant" && !m.memoryOff && messageText(m.content),
+      )
       .map((m) => m.conversationId),
   );
   const olderReplies = new Map(
@@ -169,6 +171,7 @@ async function loadAppBots(params: {
               conversationId: a.id,
               role: "assistant",
               messageType: "regular",
+              memoryOff: false,
             },
             orderBy: { createdAt: "desc" },
             select: { content: true },

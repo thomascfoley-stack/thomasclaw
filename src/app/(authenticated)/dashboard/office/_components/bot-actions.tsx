@@ -130,6 +130,7 @@ export function BotActions({
       await Promise.all([
         utils.office.getOffice.invalidate(),
         utils.trustclaw.getCronJobs.invalidate(),
+        utils.trustclaw.getAutoRuns.invalidate(),
       ]);
     } catch (error) {
       showTrpcErrorToast(error);

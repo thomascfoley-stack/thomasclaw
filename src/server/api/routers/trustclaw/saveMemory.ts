@@ -1,9 +1,10 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { MemoryLimitError } from "~/server/memory";
 import { recordActivity } from "./activity-memory";
 import { DEFAULT_MEMORY_BUCKET } from "./memory-buckets";
-import { saveMemory as storeInBucket } from "./agent/tools/memory-save";
+import { storeMemory } from "./agent/tools/hydra-memory";
 import { saveMemoryInput } from "./saveMemory.schema";
 
 export const saveMemory = protectedProcedure
@@ -27,12 +28,19 @@ export const saveMemory = protectedProcedure
     }
 
     try {
-      const id = await storeInBucket(instance.id, input.content, bucket);
+      const id = await storeMemory(instance.id, input.content, bucket, {
+        id: input.id,
+      });
       recordActivity(instance.id, { kind: "memory", title: "Saved a memory" });
       return { id, bucket };
     } catch (err) {
-      // Memory is off here: already a sentence for the user.
-      if (err instanceof TRPCError) throw err;
+      // Already a sentence for the user.
+      if (err instanceof MemoryLimitError) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: err.message,
+        });
+      }
       throw new TRPCError({
         code: "BAD_GATEWAY",
         message: `Couldn't save that memory: ${

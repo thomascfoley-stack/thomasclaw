@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { uploadedFile } from "~/server/api/routers/trustclaw/knowledge-limits";
 
 // Multipart input, like the personal knowledge upload: FormData
 // { file, spaceId }.
@@ -10,7 +11,7 @@ export const uploadSpaceFileInput = z
   }))
   .pipe(
     z.object({
-      file: z.instanceof(File, { message: "Choose a file to upload." }),
+      file: uploadedFile,
       spaceId: z.string().min(1).max(100),
     }),
   );

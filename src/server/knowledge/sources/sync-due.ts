@@ -1,6 +1,9 @@
 import "server-only";
 import { db } from "~/server/clients/db";
-import { hydraCollectionFor } from "~/server/clients/hydradb";
+import {
+  hydraCollectionFor,
+  isHydraConfigured,
+} from "~/server/clients/hydradb";
 import { canUseSources } from "~/server/knowledge/sources/access";
 import { purgeCompanyCopies, sweepCompanyCopies } from "./company-share";
 import { kindInfo, sourceKind } from "./kinds";
@@ -56,11 +59,13 @@ export function pickSweepSources<T extends SweepSource>(
 // must go are removed (deletions run whatever the gate says). A removed
 // source's row goes once neither its own collection nor the company brain
 // holds anything of it. Never throws; each source records its own outcome.
+// All of it lives in the site's HydraDB: without one, nothing is touched.
 export async function syncDueAssistantSources(
   now: Date,
   startBy: number,
   hardDeadline: number,
 ): Promise<{ synced: number; purged: number }> {
+  if (!isHydraConfigured()) return { synced: 0, purged: 0 };
   let synced = 0;
   let purged = 0;
   const active = pickSweepSources(

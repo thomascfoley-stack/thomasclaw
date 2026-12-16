@@ -5,7 +5,12 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { recordActivity } from "./activity-memory";
 import { ensureBucketsSeeded } from "./bucket-service";
-import { slugifyBucket } from "./memory-buckets";
+import {
+  instanceOwner,
+  moveBucket,
+  withOwnerTransaction,
+} from "~/server/memory";
+import { DEFAULT_MEMORY_BUCKET, slugifyBucket } from "./memory-buckets";
 import { createBucketInput } from "./createBucket.schema";
 import {
   hydraCollectionFor,
@@ -56,6 +61,15 @@ function uniqueSlug(slug: string): string {
   return `${slug.slice(0, 32)}-${randomBytes(3).toString("hex")}`;
 }
 
+// A slug has no letters but a to z, so a name in another script leaves nothing
+// of itself in it, or no more than another bucket's name does.
+function slugFor(label: string): string {
+  const slug = slugifyBucket(label);
+  return /(?![a-z0-9])[\p{L}\p{N}]/iu.test(label)
+    ? uniqueSlug(slug || "bucket")
+    : slug;
+}
+
 export const createBucket = protectedProcedure
   .input(createBucketInput)
   .mutation(async ({ ctx, input }) => {
@@ -68,7 +82,7 @@ export const createBucket = protectedProcedure
     }
     await ensureBucketsSeeded(instance.id);
 
-    const baseSlug = slugifyBucket(input.label);
+    const baseSlug = slugFor(input.label);
     if (!baseSlug) {
       throw new TRPCError({
         code: "BAD_REQUEST",
@@ -98,23 +112,33 @@ export const createBucket = protectedProcedure
     const slug = await freshBucketSlug(instance.id, baseSlug);
 
     try {
-      const bucket = await db.memoryBucket.create({
-        data: {
-          instanceId: instance.id,
-          slug,
-          label: input.label,
-          description: input.description ?? null,
-          alwaysInject: input.alwaysInject,
-          isSystem: false,
-        },
-        select: {
-          id: true,
-          slug: true,
-          label: true,
-          description: true,
-          alwaysInject: true,
-          isSystem: true,
-        },
+      const owner = instanceOwner(instance.id);
+      const bucket = await withOwnerTransaction(owner, async (tx) => {
+        // What was saved to a bucket of this name while it was being deleted
+        // reads as General, and stays there.
+        await moveBucket(instance.id, slug, DEFAULT_MEMORY_BUCKET, tx);
+        await tx.knowledgeSource.updateMany({
+          where: { instanceId: instance.id, bucketSlug: slug },
+          data: { bucketSlug: DEFAULT_MEMORY_BUCKET },
+        });
+        return tx.memoryBucket.create({
+          data: {
+            instanceId: instance.id,
+            slug,
+            label: input.label,
+            description: input.description ?? null,
+            alwaysInject: input.alwaysInject,
+            isSystem: false,
+          },
+          select: {
+            id: true,
+            slug: true,
+            label: true,
+            description: true,
+            alwaysInject: true,
+            isSystem: true,
+          },
+        });
       });
       recordActivity(instance.id, {
         kind: "memory",

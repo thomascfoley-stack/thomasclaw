@@ -234,11 +234,18 @@ export class HydraError extends Error {
 }
 
 // A person's own HydraDB key and database (Settings → HydraDB key). Passed
-// to the few calls that read their own data; everything else runs on the
+// to the few calls that work on their own data; everything else runs on the
 // app's env key. Never logged, never sent to the browser.
 export interface HydraAuth {
   apiKey: string;
   database: string;
+}
+
+// What a call that can run on either takes beside its own parameters.
+export interface HydraCallOptions {
+  // The caller's own key and database instead of the app's.
+  auth?: HydraAuth;
+  timeoutMs?: number;
 }
 
 function requireConfig(auth?: HydraAuth): {
@@ -303,7 +310,9 @@ async function hydraFetch<T>(
         ? apiMessage
         : `The memory service returned an error (${res.status}, ${init.method ?? "GET"} ${path})`;
     const code = err.success ? err.data.error?.code : undefined;
-    throw new HydraError(message, res.status, code);
+    // An answer can repeat the key it refuses; the message ends up in logs and
+    // on screens.
+    throw new HydraError(message.replaceAll(apiKey, "…"), res.status, code);
   }
   return schema.parse(body);
 }
@@ -326,19 +335,19 @@ function parseJson(text: string): JsonValue {
 
 // --- Operations -----------------------------------------------------------
 
-export async function hydraQuery(params: {
-  query: string;
-  type?: HydraCorpus;
-  maxResults?: number;
-  collection?: string;
-  // "fast" for per-turn recall; omit for HydraDB's default (reranking +
-  // deeper graph traversal) on explicit tool calls.
-  mode?: "fast" | "thinking";
-  // Exact-match filter on our own free-form tags, e.g. { bucket: "sales" }.
-  additionalMetadataFilter?: Record<string, string>;
-  // The caller's own key and database instead of the app's.
-  auth?: HydraAuth;
-}): Promise<{ hits: HydraSearchHit[] }> {
+export async function hydraQuery(
+  params: {
+    query: string;
+    type?: HydraCorpus;
+    maxResults?: number;
+    collection?: string;
+    // "fast" for per-turn recall; omit for HydraDB's default (reranking +
+    // deeper graph traversal) on explicit tool calls.
+    mode?: "fast" | "thinking";
+    // Exact-match filter on our own free-form tags, e.g. { bucket: "sales" }.
+    additionalMetadataFilter?: Record<string, string>;
+  } & HydraCallOptions,
+): Promise<{ hits: HydraSearchHit[] }> {
   const { database } = requireConfig(params.auth);
   const maxResults = Math.min(
     Math.max(1, params.maxResults ?? 10),
@@ -349,6 +358,7 @@ export async function hydraQuery(params: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     auth: params.auth,
+    timeoutMs: params.timeoutMs,
     body: JSON.stringify({
       database,
       collection:
@@ -951,8 +961,9 @@ const COMMA_ID_ERROR = "Memory ids can't contain a comma";
 async function ingestTextDocuments(
   collection: string,
   documents: HydraTextDocument[],
+  { auth, timeoutMs = UPLOAD_TIMEOUT_MS }: HydraCallOptions = {},
 ): Promise<IngestEnvelope> {
-  const { database } = requireConfig();
+  const { database } = requireConfig(auth);
   const form = new FormData();
   form.set("type", "knowledge");
   form.set("database", database);
@@ -978,7 +989,8 @@ async function ingestTextDocuments(
   return hydraFetch("/context/ingest", ingestEnvelope, {
     method: "POST",
     body: form,
-    timeoutMs: UPLOAD_TIMEOUT_MS,
+    timeoutMs,
+    auth,
   });
 }
 
@@ -1032,12 +1044,14 @@ async function ingestBatch<T extends { id: string }>(
   });
 }
 
-export async function hydraIngestTextDocumentBatch(params: {
-  collection: string;
-  sources: HydraTextDocument[];
-}): Promise<HydraKnowledgeWriteResult[]> {
+export async function hydraIngestTextDocumentBatch(
+  params: {
+    collection: string;
+    sources: HydraTextDocument[];
+  } & HydraCallOptions,
+): Promise<HydraKnowledgeWriteResult[]> {
   return ingestBatch(params.sources, (documents) =>
-    ingestTextDocuments(params.collection, documents),
+    ingestTextDocuments(params.collection, documents, params),
   );
 }
 
@@ -1207,15 +1221,17 @@ const deleteEnvelope = z.object({
   error: envelopeError,
 });
 
-async function deleteContext(params: {
-  collection: string;
-  ids: string[];
-  type: Exclude<HydraCorpus, "all">;
-}): Promise<number> {
-  const { database } = requireConfig();
+type HydraDelete = { collection: string; ids: string[] } & HydraCallOptions;
+
+async function deleteContext(
+  params: HydraDelete & { type: Exclude<HydraCorpus, "all"> },
+): Promise<number> {
+  const { database } = requireConfig(params.auth);
   if (params.ids.length === 0) return 0;
   const parsed = await hydraFetch("/context", deleteEnvelope, {
     method: "DELETE",
+    auth: params.auth,
+    timeoutMs: params.timeoutMs,
     // Without strict mode HydraDB answers 200 even when nothing was removed
     // (e.g. a source still indexing). Strict turns that into 404 / 409 so a
     // delete that didn't happen can't be mistaken for one that did.
@@ -1233,17 +1249,11 @@ async function deleteContext(params: {
   return parsed.data?.deleted_count ?? 0;
 }
 
-export function hydraDeleteKnowledge(params: {
-  collection: string;
-  ids: string[];
-}): Promise<number> {
+export function hydraDeleteKnowledge(params: HydraDelete): Promise<number> {
   return deleteContext({ ...params, type: "knowledge" });
 }
 
-export function hydraDeleteMemories(params: {
-  collection: string;
-  ids: string[];
-}): Promise<number> {
+export function hydraDeleteMemories(params: HydraDelete): Promise<number> {
   return deleteContext({ ...params, type: "memory" });
 }
 
@@ -1299,11 +1309,13 @@ export interface HydraMemoryWrite {
 // landed; a per-item rejection is reported, not thrown.
 export const HYDRA_MAX_MEMORY_BATCH = 50;
 
-export async function hydraSaveMemories(params: {
-  collection: string;
-  items: HydraMemoryWrite[];
-}): Promise<{ ids: string[]; errors: string[]; unacknowledged: number }> {
-  const { database } = requireConfig();
+export async function hydraSaveMemories(
+  params: {
+    collection: string;
+    items: HydraMemoryWrite[];
+  } & HydraCallOptions,
+): Promise<{ ids: string[]; errors: string[]; unacknowledged: number }> {
+  const { database } = requireConfig(params.auth);
   if (params.items.length === 0)
     return { ids: [], errors: [], unacknowledged: 0 };
   const items = params.items.slice(0, HYDRA_MAX_MEMORY_BATCH);
@@ -1329,7 +1341,8 @@ export async function hydraSaveMemories(params: {
   const parsed = await hydraFetch("/context/ingest", ingestEnvelope, {
     method: "POST",
     body: form,
-    timeoutMs: UPLOAD_TIMEOUT_MS,
+    timeoutMs: params.timeoutMs ?? UPLOAD_TIMEOUT_MS,
+    auth: params.auth,
   });
   const results = parsed.data?.results ?? [];
   const ids: string[] = [];
@@ -1526,13 +1539,15 @@ export async function hydraListKnowledgeSources(params: {
 // indexing, which per-id deletes refuse. Returns false if it didn't exist.
 export async function hydraDeleteCollection(
   collection: string,
+  options: HydraCallOptions = {},
 ): Promise<boolean> {
-  const { database } = requireConfig();
+  const { database } = requireConfig(options.auth);
   try {
     await hydraFetch(
       "/databases/collections",
       z.object({ error: envelopeError }),
       {
+        ...options,
         method: "DELETE",
         query: { database, collection },
       },

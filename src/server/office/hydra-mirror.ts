@@ -42,13 +42,18 @@ export function renderOfficeBotDocument(params: {
   feedName: string;
   bot: OfficeBot;
   receivedAt: Date;
+  // Without the times that move with every push.
+  steady?: boolean;
 }): HydraTextDocument {
-  const { bot, feedName } = params;
+  const { bot, feedName, steady } = params;
+  const asOf = steady
+    ? ""
+    : `, as of ${stamp(params.receivedAt.toISOString())}`;
   const lines = [
-    `${bot.name} is a bot on ${feedName} (team ${bot.team}). Status: ${STATUS_LABEL[bot.status]}, as of ${stamp(params.receivedAt.toISOString())}.`,
+    `${bot.name} is a bot on ${feedName} (team ${bot.team}). Status: ${STATUS_LABEL[bot.status]}${asOf}.`,
     bot.role ? `Role: ${bot.role}` : null,
     bot.currentTask ? `Current task: ${bot.currentTask}` : null,
-    `Last active: ${stamp(bot.lastActiveAt)}`,
+    steady ? null : `Last active: ${stamp(bot.lastActiveAt)}`,
     bot.waitingOn.length
       ? `Waiting on you:\n${bot.waitingOn.map((w) => `- ${w.item} (since ${stamp(w.since)})`).join("\n")}`
       : null,
@@ -83,7 +88,7 @@ export type OfficeLine = {
   text: string;
 };
 
-const MAX_LINES_PER_PUSH = 200;
+export const MAX_LINES_PER_PUSH = 200;
 
 function lineKey(botId: string, kind: string, at: string | null, text: string) {
   return `${botId}\u0000${kind}\u0000${at ?? ""}\u0000${text}`;
@@ -93,6 +98,7 @@ function lineKey(botId: string, kind: string, at: string | null, text: string) {
 export function newOfficeLines(
   previous: OfficeBot[],
   next: OfficeBot[],
+  max = MAX_LINES_PER_PUSH,
 ): OfficeLine[] {
   const seen = new Set<string>();
   for (const b of previous) {
@@ -114,7 +120,7 @@ export function newOfficeLines(
       }
     }
   }
-  return lines.slice(0, MAX_LINES_PER_PUSH);
+  return lines.slice(0, max);
 }
 
 export function renderOfficeLineDocument(params: {
@@ -122,11 +128,14 @@ export function renderOfficeLineDocument(params: {
   feedName: string;
   line: OfficeLine;
   receivedAt: Date;
+  // One document a day for a line that comes back with another time.
+  daily?: boolean;
 }): HydraTextDocument {
   const { line, feedName } = params;
+  const keyAt = params.daily ? (line.at?.slice(0, 10) ?? null) : line.at;
   const id = createHash("sha256")
     .update(
-      lineKey(`${params.feedId}:${line.bot.id}`, line.kind, line.at, line.text),
+      lineKey(`${params.feedId}:${line.bot.id}`, line.kind, keyAt, line.text),
     )
     .digest("hex")
     .slice(0, 32);

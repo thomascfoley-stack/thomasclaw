@@ -24,12 +24,15 @@ export function AuthorizeConsent({
   clientName,
   redirectHost,
   email,
+  knowledge,
   companyBrain,
 }: {
   request: AuthorizeRequestInput;
   clientName: string;
   redirectHost: string;
   email: string;
+  // What a search of it finds on this site.
+  knowledge: string;
   companyBrain: string | null;
 }) {
   const router = useRouter();
@@ -53,10 +56,7 @@ export function AuthorizeConsent({
 
   const abilities = [
     { icon: Brain, text: "Search your saved memories" },
-    {
-      icon: BookOpen,
-      text: "Search your knowledge: synced email, Slack, meetings, files and past chats",
-    },
+    { icon: BookOpen, text: `Search your knowledge: ${knowledge}` },
     ...(companyBrain
       ? [{ icon: Building2, text: `Search the ${companyBrain} company brain` }]
       : []),

@@ -8,27 +8,43 @@ vi.mock("~/server/clients/db", () => ({ db: {} }));
 import { createCustomTools } from "./index";
 
 describe("createCustomTools", () => {
-  it("offers no memory tools without HydraDB, the only memory store", () => {
-    const tools = createCustomTools("instance-1", "UTC", { hydra: false });
-    expect(Object.keys(tools).sort()).toEqual([
+  it("offers memory and search without HydraDB, all but its graph", () => {
+    const names = (hydra: boolean) =>
+      Object.keys(createCustomTools("instance-1", "UTC", { hydra })).sort();
+    expect(names(false)).toEqual([
       "generate_image",
+      "hydra_search",
+      "knowledge_add_url",
+      "knowledge_ingest",
+      "memory_delete",
+      "memory_save",
+      "memory_search",
       "office_status",
       "schedule",
       "smoke_break_ideas",
     ]);
+    expect(names(true).filter((name) => !names(false).includes(name))).toEqual([
+      "hydra_relations",
+    ]);
   });
 
-  it("drops BOTH memory tools in incognito mode", () => {
-    // Advertising absent tools makes the model call undeclared names and
-    // hallucinate saves - incognito must remove them entirely, not stub them.
-    const tools = createCustomTools("instance-1", "UTC", {
-      incognito: true,
-      hydra: true,
-    });
-    expect(tools).not.toHaveProperty("knowledge_ingest");
-    expect(tools).not.toHaveProperty("memory_save");
-    expect(tools).not.toHaveProperty("memory_search");
-  });
+  it.each([true, false])(
+    "neither saves nor searches anything personal in incognito (hydra: %s)",
+    (hydra) => {
+      // Advertising absent tools makes the model call undeclared names and
+      // hallucinate saves - incognito must remove them entirely, not stub them.
+      const tools = createCustomTools("instance-1", "UTC", {
+        incognito: true,
+        hydra,
+      });
+      expect(Object.keys(tools).sort()).toEqual([
+        "generate_image",
+        "office_status",
+        "schedule",
+        "smoke_break_ideas",
+      ]);
+    },
+  );
 
   it("keeps memory tools when incognito is explicitly false", () => {
     const tools = createCustomTools("instance-1", "UTC", {
@@ -46,6 +62,8 @@ describe("createCustomTools", () => {
     });
     expect(tools).not.toHaveProperty("memory_save");
     expect(tools).not.toHaveProperty("memory_search");
+    // The graph connects memories as well as documents.
+    expect(tools).not.toHaveProperty("hydra_relations");
     expect(tools).toHaveProperty("hydra_search");
     expect(tools).toHaveProperty("knowledge_ingest");
   });
@@ -57,43 +75,39 @@ describe("createCustomTools", () => {
     }
   });
 
-  describe("HydraDB tools", () => {
-    it("are absent when hydra is off", () => {
-      const tools = createCustomTools("instance-1", "UTC", { hydra: false });
-      expect(tools).not.toHaveProperty("hydra_search");
-      expect(tools).not.toHaveProperty("hydra_relations");
-      expect(tools).not.toHaveProperty("knowledge_ingest");
-      expect(tools).not.toHaveProperty("memory_save");
-    });
-
-    it("adds search, relations and remember when configured", () => {
-      const tools = createCustomTools("instance-1", "UTC", { hydra: true });
-      expect(Object.keys(tools).sort()).toEqual([
-        "generate_image",
-        "hydra_relations",
-        "hydra_search",
-        "knowledge_add_url",
-        "knowledge_ingest",
-        "memory_delete",
-        "memory_save",
-        "memory_search",
-        "office_status",
-        "schedule",
-        "smoke_break_ideas",
-      ]);
-    });
-
-    it("keeps read-only hydra tools but drops the write path in incognito", () => {
+  it("searches shared memory with or without HydraDB, and shares only outside incognito", () => {
+    const people = {
+      spaces: {
+        userId: "ana",
+        userName: "Ana",
+        spaces: [{ id: "team", name: "Team", company: false }],
+        onRead: () => undefined,
+        isPrivate: () => false,
+      },
+      companyMember: {
+        id: "ana",
+        email: "ana@example.test",
+        emailVerified: true,
+        name: "Ana",
+      },
+    };
+    for (const hydra of [true, false]) {
       const tools = createCustomTools("instance-1", "UTC", {
-        hydra: true,
-        incognito: true,
+        hydra,
+        ...people,
       });
-      expect(tools).toHaveProperty("hydra_search");
-      expect(tools).toHaveProperty("hydra_relations");
-      expect(tools).not.toHaveProperty("knowledge_ingest");
-      expect(tools).not.toHaveProperty("knowledge_add_url");
-      expect(tools).not.toHaveProperty("memory_save");
-    });
+      expect(tools).toHaveProperty("space_search");
+      expect(tools).toHaveProperty("company_brain_share");
+      const incognito = createCustomTools("instance-1", "UTC", {
+        hydra,
+        incognito: true,
+        ...people,
+      });
+      expect(incognito).not.toHaveProperty("company_brain_share");
+    }
+    expect(
+      createCustomTools("instance-1", "UTC", { hydra: false }),
+    ).not.toHaveProperty("space_search");
   });
 
   it("returns real tool definitions with descriptions and input schemas", () => {

@@ -1,5 +1,7 @@
 import { protectedProcedure } from "~/server/api/trpc";
+import { isHydraConfigured } from "~/server/clients/hydradb";
 import { loadSpaceOffice } from "~/server/office/spaces/load-space";
+import { firstName } from "~/server/office/spaces/log";
 import { spaceIdInput } from "./space-id.schema";
 
 // The space's floor for this viewer: every member's seated bots, each in
@@ -15,6 +17,11 @@ export const getOffice = protectedProcedure
         id: floor.membership.space.id,
         name: floor.membership.space.name,
         role: floor.membership.role,
+        ownerName: firstName(
+          floor.members.find((member) => member.role === "owner")?.name,
+        ),
+        // Only HydraDB draws one.
+        graph: isHydraConfigured(),
       },
       members: floor.members,
       bots: floor.bots,

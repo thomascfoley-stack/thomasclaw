@@ -45,6 +45,21 @@ describe("space layout", () => {
     expect([...layout.positions].every(Number.isFinite)).toBe(true);
   });
 
+  it("makes no cloud of a single entity", () => {
+    const layout = createSpaceLayout(
+      [...nodes.slice(0, 4), { id: "lone", group: "place" }],
+      [],
+      [...groups, "place"],
+      new Map(),
+    );
+    expect(groupClouds(layout).map((c) => c?.count)).toEqual([
+      2,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("keeps entities apart from each other", () => {
     const layout = createSpaceLayout(nodes, edges, groups, new Map());
     settle(layout);

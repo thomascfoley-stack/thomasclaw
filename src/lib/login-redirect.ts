@@ -11,6 +11,11 @@ export function safeNextPath(
   return fallback;
 }
 
+// An invite to a shared space. Whoever follows one mostly has no account yet.
+export function isSpaceInvitePath(next: string | null | undefined): boolean {
+  return safeNextPath(next).startsWith("/dashboard/office/join/");
+}
+
 export function loginPathWithNext(currentPath: string): string {
   if (!currentPath || currentPath === "/dashboard") return "/login";
   return `/login?next=${encodeURIComponent(currentPath)}`;

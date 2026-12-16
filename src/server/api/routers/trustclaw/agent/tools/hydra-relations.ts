@@ -5,6 +5,7 @@ import {
   hydraRelations,
   type HydraRelation,
 } from "~/server/clients/hydradb";
+import { failureReason, MEMORY_UNREACHABLE } from "./failure";
 import {
   hydraRelationsSchema,
   type HydraRelationsInput,
@@ -44,7 +45,7 @@ export function createHydraRelationsTool(instanceId: string): Tool<
           found: false,
           relations: [],
           truncated: false,
-          error: message,
+          error: failureReason(err, MEMORY_UNREACHABLE),
         };
       }
     },

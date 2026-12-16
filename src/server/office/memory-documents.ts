@@ -4,11 +4,10 @@ import type { HydraTextDocument } from "~/server/clients/hydradb";
 import { extractEmails, peopleTag } from "~/server/knowledge/people";
 import type { MemoryItem } from "./memory-payload";
 
-// One pushed item as one HydraDB knowledge document in the owner's own
-// collection, under a stable id (upsert), so a re-push of the same item
-// replaces it and hydra_search, recall and the smoke break's briefing find
-// what happened inside the platform next to everything else. Never stored
-// in Neon.
+// One pushed item as one document in the owner's memory, under a stable id
+// (upsert), so a re-push of the same item replaces it and search, recall and
+// the smoke break's briefing find what happened inside the platform next to
+// everything else. Where the site has its own HydraDB, only that holds it.
 
 const TITLE_MAX = 160;
 
@@ -36,18 +35,21 @@ export function renderMemoryItemDocument(params: {
   platform: string;
   item: MemoryItem;
   receivedAt: Date;
+  // Leaves out the time of the push, which a repeat would change.
+  steady?: boolean;
 }): HydraTextDocument {
   const { item, platform } = params;
   const at = item.at ?? params.receivedAt.toISOString();
   const where = item.room ? `${item.bot} in ${item.room}` : item.bot;
   const by = item.author && item.author !== item.bot ? `, from ${item.author}` : "";
+  const when = params.steady && !item.at ? "" : `, ${stamp(at)}`;
   const flat = item.text.replace(/\s+/g, " ");
   return {
     id: memoryItemHydraId(params.userId, item),
     type: `${platform.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_${item.kind}`.slice(0, 60),
     title: `${where}: ${flat}`.slice(0, TITLE_MAX),
     timestamp: at,
-    text: `${platform} ${KIND_LABEL[item.kind]}, ${where}${by}, ${stamp(at)}.\n\n${item.text}`,
+    text: `${platform} ${KIND_LABEL[item.kind]}, ${where}${by}${when}.\n\n${item.text}`,
     ...(item.url ? { url: item.url } : {}),
     additionalMetadata: {
       entity: `agent_${item.kind}`,

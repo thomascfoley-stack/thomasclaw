@@ -52,6 +52,10 @@ describe("lightThinking", () => {
     expect(lightThinking("moonshot/kimi-k3")).toEqual({
       providerOptions: { openai: { reasoningEffort: "low" } },
     });
+    for (const judge of ["kimi-k3", "moonshotai/kimi-k3"]) {
+      expect(lightThinking(judge)).toEqual(lightThinking("moonshot/kimi-k3"));
+    }
+    expect(lightThinking("deepseek-v4-flash")).toEqual({});
     expect(lightThinking("moonshot/kimi-k2.6")).toEqual({});
     expect(lightThinking("claude-sonnet-5-5")).toEqual({});
   });

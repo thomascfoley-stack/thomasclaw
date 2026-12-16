@@ -10,6 +10,7 @@ import {
   releaseLocalController,
   tryClaimRun,
 } from "~/server/api/routers/trustclaw/agent/run-registry";
+import { settleLastRequest } from "~/server/api/routers/trustclaw/agent/last-request";
 import { hasPendingSteers } from "~/server/api/routers/trustclaw/agent/steer";
 import {
   decideSegmentEnd,
@@ -284,6 +285,7 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
       releaseLocalController(p.conversationId, p.runController);
       await clearRunAbortRequest(p.conversationId).catch(() => undefined);
       await markRunEnded(p.conversationId, p.claimedAt);
+      await settleUnanswered(p.conversationId);
       return;
     }
     await appendNotice(p.assistantMessageId, SEGMENT_NOTICES.handoffFailed);
@@ -309,11 +311,19 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
         true,
       );
       releaseLocalController(p.conversationId, claim.controller);
-      if (handoff !== "handed-off") {
-        await markRunEnded(p.conversationId, claim.claimedAt);
-      }
+      if (handoff === "handed-off") return;
+      await markRunEnded(p.conversationId, claim.claimedAt);
     }
   }
+  await settleUnanswered(p.conversationId);
+}
+
+// The run is over and nothing answers what was added last, but "don't save
+// this" still counts, also when nothing more is ever written here.
+async function settleUnanswered(conversationId: string): Promise<void> {
+  await settleLastRequest(conversationId, new Date()).catch((error: Error) =>
+    console.error(`[chat] settling additions failed: ${error.message}`),
+  );
 }
 
 async function stopRequested(

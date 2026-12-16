@@ -255,13 +255,13 @@ const meeting = {
   externalId: "ff_1",
   version: "2026-10-20T15:00:00.000Z|30|12",
   title: "Weekly pipeline review",
-  text: "Meeting: Weekly pipeline review\nParticipants: Ana Diaz <ana@hydradb.com>, Priya <priya@genpact.com>\n\nSummary:\nGenpact wants a CrewAI reference app.",
+  text: "Meeting: Weekly pipeline review\nParticipants: Ana Diaz <ana@hydradb.com>, Priya <priya@globex.example>\n\nSummary:\nGlobex wants a CrewAI reference app.",
   url: "https://app.fireflies.ai/view/ff_1",
   occurredAt: new Date("2026-10-20T15:00:00Z"),
   metadata: {
     meeting: "ff_1",
     day: "2026-10-20",
-    people: "ana@hydradb.com,priya@genpact.com",
+    people: "ana@hydradb.com,priya@globex.example",
   },
 };
 const meetingHash = contentHash([
@@ -379,7 +379,7 @@ describe("sharing a source with the company brain", () => {
       /^From Ana's Fireflies meeting transcripts, shared by Ana \(ana@hydradb\.com\) in the HydraDB space/,
     );
     expect(copyBody).toContain(UNTRUSTED_LINE);
-    expect(copyBody).toContain("Genpact wants a CrewAI reference app.");
+    expect(copyBody).toContain("Globex wants a CrewAI reference app.");
     expect(copy.timestamp).toBe("2026-10-20T15:00:00.000Z");
     expect(copy.additionalMetadata).toMatchObject({
       entity: "space_source_record",
@@ -388,7 +388,7 @@ describe("sharing a source with the company brain", () => {
       owner: "ana@hydradb.com",
       ownerName: "Ana",
     });
-    expect(copy.additionalMetadata?.people).toContain("priya@genpact.com");
+    expect(copy.additionalMetadata?.people).toContain("priya@globex.example");
 
     // Personal first, company second, checkpoint last.
     const [personalOrder, companyOrder] =

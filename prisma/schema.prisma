@@ -206,7 +206,8 @@ model ComposioClawInstance {
   anthropicApiKey String?
 
   // Per-user HydraDB API key (encrypted like anthropicApiKey) and the HydraDB
-  // database it uses: the shared record of Ultra Agent runs.
+  // database it uses: the shared record of Ultra Agent runs, and a copy of the
+  // person's memory once they asked for one (memoryCopySince).
   hydraApiKey   String?
   hydraDatabase String?
 
@@ -268,12 +269,19 @@ model ComposioClawInstance {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Set once the instance's legacy Neon memories have been copied into HydraDB,
-  // which is now the only memory store.
+  // Set once the instance's memories in this database have been copied into
+  // the site-wide HydraDB (HYDRADB_API_KEY).
   hydraMemoryMigratedAt      DateTime?
-  // Last legacy row id copied so far, so an interrupted copy resumes instead
+  // Last memory id copied so far, so an interrupted copy resumes instead
   // of starting over.
   hydraMemoryMigrationCursor String?
+  // When the person asked for a copy of their memory in their own HydraDB
+  // (hydraApiKey). Null also for a key from before that was possible, which they
+  // gave for Ultra Agent: nothing of their memory may go there.
+  memoryCopySince            DateTime?
+  // Why copying memory into the person's own HydraDB (hydraApiKey) fails, in
+  // plain words; null while it works or isn't set up.
+  memoryIndexError           String?
 
   // Chat history recorded into HydraDB as conversation_turn documents, for
   // turns from before live recording existed: the last assistant message
@@ -289,14 +297,15 @@ model ComposioClawInstance {
   assistantPrepConsentModel String?
 
   // Bot Office smoke break (docs/bot-office.md): the agents' nightly free
-  // time at the dumpster, where they argue about the business. On by
-  // default; the morning email goes to the account's address.
+  // time at the dumpster, where they argue about the business. Off for a
+  // new account (createInstance); the morning email goes to its address.
   smokeBreakEnabled Boolean @default(true)
   smokeBreakEmail   Boolean @default(true)
 
   // The agents' team rituals (src/server/agents/): the weekday morning
-  // standup and the Friday scorecards + instruction proposals. On by
-  // default; the jobs are created the first time the user has an agent.
+  // standup and the Friday scorecards + instruction proposals. Off for a new
+  // account (createInstance); a job is created once its switch is on and the
+  // user has an agent.
   // standupConversationId is the "Standup" room the standup posts into.
   standupEnabled        Boolean @default(true)
   agentReviewEnabled    Boolean @default(true)
@@ -328,6 +337,8 @@ model ComposioClawInstance {
   pushDevices       PushDevice[]
   smokeBreaks       OfficeSmokeBreak[]
   assistantSends    AssistantSend[]
+  memoryItems       MemoryItem[]
+  memoryRemovals    MemoryIndexRemoval[]
 
   @@index([userId])
   @@map("composio_claw_instance")
@@ -982,6 +993,10 @@ model Message {
   // replaced is deleted, so this is what the weekly scorecard counts.
   regenerated Boolean @default(false)
 
+  // The person said not to use memory for this turn, or it ran in incognito:
+  // never searched, remembered or copied.
+  memoryOff Boolean @default(false)
+
   createdAt    DateTime             @default(now())
   instance     ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   conversation Conversation?        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -1012,6 +1027,8 @@ model ChatAttachment {
   @@map("composio_claw_chat_attachment")
 }
 
+// The old pgvector memories. Nothing reads or writes them: the migration
+// 20261216090000_builtin_memory copied them into MemoryItem.
 model Memory {
   id         String                      @id @default(cuid())
   instanceId String
@@ -1026,6 +1043,81 @@ model Memory {
   @@index([instanceId, category])
   @@index([instanceId, category, createdAt(sort: Desc)], map: "composio_claw_memory_instance_category_created_idx")
   @@map("composio_claw_memory")
+}
+
+// Built-in memory (src/server/memory): one saved memory or document of a
+// person's agent or of a space. ownerId is whichever of instanceId / spaceId is
+// set (a CHECK in the migration holds that), so it can lead the key.
+model MemoryItem {
+  ownerId        String
+  kind           String // "memory" | "document"
+  id             String
+  instanceId     String?
+  spaceId        String?
+  title          String
+  type           String // "memory", "file", "webpage", "note", ...
+  url            String?
+  bucket         String? // memories only
+  metadata       Json      @default("{}")
+  // Written by a machine feed: the oldest are dropped when there are too many.
+  auto           Boolean   @default(false)
+  conversationId String?
+  contentHash    String
+  // The text with its search copy (searchText and extraWords of its passages).
+  sizeBytes      Int
+  // When the thing happened, or when it was first saved.
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  // Last copied to the person's own HydraDB. Null or before updatedAt: to copy
+  // (1970 when an older copy is still there). The same as updatedAt: refused
+  // there, not sent again until it changes. Never null once a copy exists.
+  // Set it with raw SQL: an update through Prisma moves updatedAt past it.
+  indexedAt      DateTime?
+
+  instance ComposioClawInstance? @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  space    OfficeSpace?          @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  passages MemoryPassage[]
+
+  @@id([ownerId, kind, id])
+  @@index([ownerId, kind, createdAt(sort: Desc), id])
+  @@index([instanceId])
+  @@index([spaceId])
+  @@map("composio_claw_memory_item")
+}
+
+// The text of an item, in pieces that joined together are the whole text. The
+// full-text index over them is raw SQL in the migration; the expression has to
+// match INDEXED_WORDS in src/server/memory/search-sql.ts.
+model MemoryPassage {
+  ownerId    String
+  kind       String
+  itemId     String
+  seq        Int
+  text       String
+  // The folded text, only where the index can't work from the text itself.
+  searchText String?
+  // Folded words it is found by as well: its document's name, "email" for
+  // "e-mail" (extraWordsFor in src/server/memory/fold.ts).
+  extraWords String?
+
+  item MemoryItem @relation(fields: [ownerId, kind, itemId], references: [ownerId, kind, id], onDelete: Cascade)
+
+  @@id([ownerId, kind, itemId, seq])
+  @@map("composio_claw_memory_passage")
+}
+
+// Forgotten items still to be removed from a person's own HydraDB. With the
+// kind "collection" a whole earlier copy, by the name of its collection.
+model MemoryIndexRemoval {
+  instanceId String
+  kind       String
+  itemId     String
+  createdAt  DateTime @default(now())
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@id([instanceId, kind, itemId])
+  @@map("composio_claw_memory_index_removal")
 }
 
 model CronJob {
@@ -1052,6 +1144,9 @@ model CronJob {
   enabled    Boolean   @default(true)
   lastRunAt  DateTime?
   nextRunAt  DateTime?
+  // Null on a task from before one could run just once: a date in it may have
+  // been meant for that day only (getAutoRuns).
+  createdAt  DateTime? @default(now())
 
   lockedAt  DateTime?
   lockedBy  String?
@@ -1854,12 +1949,13 @@ model OfficeSpace {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  owner   User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  members OfficeSpaceMember[]
-  invites OfficeSpaceInvite[]
-  seats   OfficeSpaceSeat[]
-  items   OfficeSpaceItem[]
-  events  OfficeSpaceEvent[]
+  owner       User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  members     OfficeSpaceMember[]
+  invites     OfficeSpaceInvite[]
+  seats       OfficeSpaceSeat[]
+  items       OfficeSpaceItem[]
+  events      OfficeSpaceEvent[]
+  memoryItems MemoryItem[]
 
   @@index([ownerUserId])
   @@map("office_space")
@@ -1882,11 +1978,14 @@ model OfficeSpaceMember {
   @@map("office_space_member")
 }
 
-// Single-use, tied to one email, valid for 7 days. Only the hash is stored.
+// Valid for 7 days; only the hash is stored. With an email it is single-use and
+// tied to that address; without one it is a link anyone can use, maxUses times.
 model OfficeSpaceInvite {
   id         String    @id @default(cuid())
   spaceId    String
-  email      String
+  email      String?
+  maxUses    Int?
+  useCount   Int       @default(0)
   codeHash   String    @unique
   codeHint   String
   invitedBy  String

@@ -46,7 +46,7 @@ export function SaveToKnowledgeDialog({
       showSuccessToast(
         res.savedCount > 0
           ? `Saved ${res.savedCount} ${res.savedCount === 1 ? "memory" : "memories"}`
-          : "Nothing durable to save from this chat",
+          : "Nothing worth remembering in this chat",
       );
       onOpenChange(false);
     },
@@ -57,10 +57,10 @@ export function SaveToKnowledgeDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Save chat to knowledge</DialogTitle>
+          <DialogTitle>Save chat to memory</DialogTitle>
           <DialogDescription>
-            Distills this conversation into durable memories stored in the
-            bucket you pick.
+            Picks out what is worth remembering and saves it to the bucket you
+            choose.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">

@@ -4,10 +4,10 @@ Thanks for wanting to help! Whether you're fixing a bug, building a new feature,
 
 ## Getting started
 
-1. **Fork** the repo and clone your fork:
+1. **Fork** [the repo](https://github.com/thomascfoley-stack/thomasclaw) and clone your fork:
 
    ```bash
-   git clone https://github.com/<your-username>/trustclaw && cd trustclaw
+   git clone https://github.com/<your-username>/thomasclaw && cd thomasclaw
    ```
 
 2. **Install dependencies:**
@@ -22,12 +22,13 @@ Thanks for wanting to help! Whether you're fixing a bug, building a new feature,
    cp .env.example .env
    ```
 
-   Fill in `DATABASE_URL` (Postgres + pgvector), `BETTER_AUTH_SECRET` (`openssl rand -base64 32`), and `COMPOSIO_API_KEY` (free at [Composio](https://dashboard.composio.dev/login?next=%2F~%2Fproject%2Fsettings%2Fapi-keys&flow=developer)).
+   Fill in `DATABASE_URL` (Postgres + pgvector), `BETTER_AUTH_SECRET` and `CRON_SECRET` (`openssl rand -base64 32` for each), and `COMPOSIO_API_KEY` (free at [Composio](https://dashboard.composio.dev/login?next=%2F~%2Fproject%2Fsettings%2Fapi-keys&flow=developer)).
 
 4. **Apply the schema and run the dev server:**
 
    ```bash
-   pnpm prisma db push
+   pnpm prisma migrate deploy
+   pnpm prisma generate
    pnpm dev
    ```
 
@@ -55,7 +56,6 @@ The full architecture and conventions live in [`CLAUDE.md`](./CLAUDE.md). The hi
 - `src/components/ui/` - shadcn primitives
 - `src/components/core/` - shared core components
 - `prisma/schema.prisma` - database schema (Postgres + pgvector)
-- `cli/` - the `trustclaw deploy` CLI (separate package)
 
 ## Coding conventions
 
@@ -77,11 +77,9 @@ A few things we care about (full list in [`CLAUDE.md`](./CLAUDE.md)):
 3. Run `pnpm check` (typecheck + lint) before pushing.
 4. Open a PR with a clear title and a short description of what changed and why.
 
-If your change touches the deploy flow (anything in `cli/`), please also test it end-to-end with `pnpm cli:deploy` against a fresh Vercel project.
-
 ## Reporting bugs / requesting features
 
-Open an [issue](https://github.com/ComposioHQ/trustclaw/issues). For bugs, include:
+Open an [issue](https://github.com/thomascfoley-stack/thomasclaw/issues). For bugs, include:
 
 - What you expected to happen
 - What actually happened
@@ -90,7 +88,7 @@ Open an [issue](https://github.com/ComposioHQ/trustclaw/issues). For bugs, inclu
 
 ## Security issues
 
-If you find a security vulnerability, **don't** open a public issue. Email [sarah@composio.dev](mailto:sarah@composio.dev) directly.
+If you find a security vulnerability, **don't** describe it in public. Open an [issue](https://github.com/thomascfoley-stack/thomasclaw/issues) that says only that you found one, and ask for a private contact.
 
 ## License
 

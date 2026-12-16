@@ -76,7 +76,7 @@ export const createAgent = protectedProcedure
       return { agent: created, heartbeat: job };
     });
     await syncHeartbeatFire(heartbeat);
-    // The standup and weekly review start with the first agent.
+    // The standup and weekly review, when on, start with the first agent.
     ensureTeamJobs(instance.id, { timezone: input.timezone });
     syncStandupRoomMembers(instance.id);
     recordActivity(instance.id, {

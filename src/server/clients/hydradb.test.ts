@@ -1110,3 +1110,54 @@ describe("review fixes: status, strict delete, inspect", () => {
     await expect(hydraDeleteCollection("col_b")).resolves.toBe(false);
   });
 });
+
+describe("a person's own key", () => {
+  const auth = { apiKey: "hk_own", database: "db_own" };
+  const calls: Record<string, () => Promise<object | number | boolean>> = {
+    query: () => hydraQuery({ auth, collection: "c", query: "q" }),
+    "save memories": () =>
+      hydraSaveMemories({
+        auth,
+        collection: "c",
+        items: [{ id: "m", text: "a", bucket: "general" }],
+      }),
+    "save documents": () =>
+      hydraIngestTextDocumentBatch({
+        auth,
+        collection: "c",
+        sources: [
+          { id: "d", title: "D", type: "file", text: "a", timestamp: "2026" },
+        ],
+      }),
+    "delete memories": () =>
+      hydraDeleteMemories({ auth, collection: "c", ids: ["m"] }),
+    "delete documents": () =>
+      hydraDeleteKnowledge({ auth, collection: "c", ids: ["d"] }),
+    "delete the collection": () => hydraDeleteCollection("c", { auth }),
+  };
+
+  it.each(Object.keys(calls))("is the only one used to %s", async (name) => {
+    // Also on a site that has none for everybody.
+    mockEnv.env.HYDRADB_API_KEY = "";
+    mockEnv.env.HYDRADB_DATABASE = "";
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: {} }));
+    await calls[name]!();
+    const { url, init, headers } = lastCall();
+    expect(headers.get("Authorization")).toBe("Bearer hk_own");
+    const { body } = init;
+    const database =
+      body instanceof FormData
+        ? body.get("database")
+        : typeof body === "string"
+          ? z.object({ database: z.string() }).parse(JSON.parse(body)).database
+          : url.searchParams.get("database");
+    expect(database).toBe("db_own");
+  });
+
+  it("isn't in the error when HydraDB repeats it", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { message: "Unknown key hk_own" } }, 401),
+    );
+    await expect(calls.query!()).rejects.toThrow("Unknown key …");
+  });
+});

@@ -104,13 +104,17 @@ export const memoryGraphEdge = z.object({
 export type MemoryGraphEdge = z.infer<typeof memoryGraphEdge>;
 
 export const getHydraGraphOutput = z.object({
-  // "disabled": the deploy has no HydraDB configured at all.
+  // "disabled": a shared space's graph, which only HydraDB can draw, on a site
+  // without it.
   // "error": configured but the call failed - the message says how.
   // "ok": HydraDB answered (possibly with an empty graph).
   // "no_key": the ultra scope, and the caller has saved no HydraDB key (or no
   // database) of their own.
   status: z.enum(["ok", "disabled", "error", "no_key"]),
   message: z.string().optional(),
+  // Drawn from the app's own database (memory-graph-built-in.ts): the nodes are
+  // what is saved and the words it shares, not entities.
+  builtIn: z.literal(true).optional(),
   nodes: z.array(memoryGraphNode),
   edges: z.array(memoryGraphEdge),
   // Everything HydraDB returned, before the explorer's caps.
@@ -121,7 +125,8 @@ export const getHydraGraphOutput = z.object({
   }),
   types: z.array(z.object({ type: z.string(), count: z.number() })),
   sources: z.array(sourceCount),
-  // HydraDB itself capped the relation list.
+  // There is more than this: HydraDB capped its list, or (built in) only the
+  // newest are drawn.
   truncated: z.boolean(),
   // The ultra scope only: the runs the evidence came from, newest first.
   runs: z.array(ultraGraphRun).optional(),

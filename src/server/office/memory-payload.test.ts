@@ -13,7 +13,7 @@ function parse(value: object) {
 
 describe("memory payload", () => {
   it("takes an items object or a bare array", () => {
-    const item = { bot: "Gus", text: "Sent the Genpact follow-up" };
+    const item = { bot: "Gus", text: "Sent the Globex follow-up" };
     expect(parse({ items: [item] }).items).toHaveLength(1);
     expect(parse([item]).items).toHaveLength(1);
   });

@@ -74,6 +74,7 @@ export type OtherProvider = (typeof OTHER_PROVIDERS)[number]["id"];
 
 // The company behind a provider id, for messages.
 export function providerCompany(provider: string): string {
+  if (provider === "anthropic") return "Anthropic";
   return (
     [...CONNECTABLE_PROVIDERS, ...OTHER_PROVIDERS].find(
       (p) => p.id === provider,
@@ -103,7 +104,7 @@ export const connectProviderInput = z.discriminatedUnion("provider", [
       .trim()
       .max(80, "That model name looks too long.")
       .regex(
-        /^[\w.:/-]+$/,
+        /^[\w.:/~-]+$/,
         "That doesn't look like a model name. Copy it from the provider's model list.",
       ),
   }),

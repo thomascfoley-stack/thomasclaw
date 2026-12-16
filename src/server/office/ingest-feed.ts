@@ -28,6 +28,8 @@ export type FeedPushResult =
       feedName: string;
       userId: string;
       bots: number;
+      // Every bot in the push, changed or not.
+      current: OfficeBot[];
       receivedAt: Date;
       changed: OfficeBot[];
       lines: OfficeLine[];
@@ -108,6 +110,7 @@ export async function ingestFeedPush(params: {
     feedName: pass.name,
     userId: feed.userId,
     bots: snapshot.bots.length,
+    current: snapshot.bots,
     receivedAt: now,
     changed: changedOfficeBots(previous?.bots ?? [], snapshot.bots),
     lines: newOfficeLines(previous?.bots ?? [], snapshot.bots),

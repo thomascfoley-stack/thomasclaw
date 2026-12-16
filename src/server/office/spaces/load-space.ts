@@ -25,7 +25,6 @@ export type SpaceBot = OfficeBot & {
 export type SpaceMemberView = {
   userId: string;
   name: string;
-  email: string;
   role: "owner" | "member";
   joinedAt: string;
   emailIdeas: boolean;
@@ -57,7 +56,7 @@ export async function loadSpaceOffice(
         role: true,
         joinedAt: true,
         emailIdeas: true,
-        user: { select: { name: true, email: true } },
+        user: { select: { name: true } },
       },
     }),
     db.officeSpaceSeat.findMany({
@@ -109,7 +108,6 @@ export async function loadSpaceOffice(
     memberViews.push({
       userId: m.userId,
       name: m.user.name,
-      email: m.user.email,
       role:
         m.role === "owner" || m.userId === membership.space.ownerUserId
           ? "owner"

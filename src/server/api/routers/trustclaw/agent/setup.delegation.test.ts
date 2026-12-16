@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   userFindUnique: vi.fn(),
   conversationFindFirst: vi.fn(),
   createCustomTools: vi.fn(),
+  listSpacesForUser: vi.fn(),
   buildSystemPrompt: vi.fn(),
   recallFromOtherAgents: vi.fn(),
   saveRoomDecision: vi.fn(),
@@ -70,7 +71,7 @@ vi.mock("~/server/clients/mcp", () => ({
 vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
 vi.mock("~/server/company/access", () => ({ isCompanyMember: () => false }));
 vi.mock("~/server/office/spaces/access", () => ({
-  listSpacesForUser: vi.fn().mockResolvedValue([]),
+  listSpacesForUser: mocks.listSpacesForUser,
 }));
 vi.mock("~/server/office/spaces/company", () => ({
   ensureCompanyMembership: vi.fn(),
@@ -88,14 +89,11 @@ vi.mock("../activity-memory", () => ({ recordTurn: mocks.recordTurn }));
 vi.mock("./tools", () => ({
   createCustomTools: mocks.createCustomTools,
   createRadarReadTools: () => ({}),
-  searchMemoriesForContext: vi
-    .fn()
-    .mockResolvedValue({ memories: ["Acme pays net 30."], failed: false }),
-  getBucketMemories: vi.fn().mockResolvedValue([]),
 }));
-vi.mock("../bucket-service", () => ({
-  getAlwaysInjectBucketSlugs: vi.fn().mockResolvedValue([]),
-}));
+vi.mock("./turn-recall", () => {
+  const nothing = { relevant: [] };
+  return { NO_MEMORIES: nothing, recallForTurn: () => nothing };
+});
 vi.mock("../skill-service", () => ({
   getEnabledSkills: vi.fn().mockResolvedValue([]),
 }));
@@ -111,6 +109,10 @@ vi.mock("./context/build-context", () => ({
   runPostResponseTasks: vi.fn(),
   sanitizeString: (text: string) => text,
   deepSanitize: <T>(value: T) => value,
+}));
+vi.mock("./last-request", () => ({
+  readLastRequest: vi.fn().mockResolvedValue(null),
+  settleLastRequest: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("./shared-recall", () => ({
   recallFromOtherAgents: mocks.recallFromOtherAgents,
@@ -133,8 +135,10 @@ type ToolOptions = {
     remember?: boolean;
     room?: boolean;
   } | null;
+  spaces?: { spaces: object[] } | null;
 };
 type PromptParams = {
+  spaces?: string[];
   canDelegate?: boolean;
   handoffFrom?: string | null;
   sharedRecall?: unknown[];
@@ -194,6 +198,7 @@ beforeEach(() => {
   });
   mocks.conversationFindFirst.mockReset().mockResolvedValue(conversation);
   mocks.createCustomTools.mockReset().mockReturnValue({});
+  mocks.listSpacesForUser.mockReset().mockResolvedValue([]);
   mocks.buildSystemPrompt.mockReset().mockReturnValue("system prompt");
   mocks.recallFromOtherAgents.mockReset().mockResolvedValue([scout]);
   mocks.saveRoomDecision.mockReset();
@@ -254,6 +259,25 @@ describe("prepareAgentRun: delegation", () => {
     const { tools, prompt } = await prepare();
     expect(tools.delegate).toBe(false);
     expect(prompt.canDelegate).toBe(false);
+  });
+});
+
+// Reading a space leaves a line in its log.
+describe("prepareAgentRun: the spaces the person is in", () => {
+  const inSpace = async (incognitoMode: boolean) => {
+    mocks.listSpacesForUser.mockResolvedValue([
+      { id: "team", name: "Team", company: false },
+    ]);
+    mocks.instanceFindUnique.mockResolvedValue({ ...instance, incognitoMode });
+    const { tools, prompt } = await prepare();
+    return { tool: tools.spaces?.spaces.length ?? 0, prompt: prompt.spaces };
+  };
+
+  it("are offered without the site's HydraDB, and not in incognito", async () => {
+    expect(await inSpace(false)).toEqual({ tool: 1, prompt: ["Team"] });
+    mocks.createCustomTools.mockClear();
+    mocks.buildSystemPrompt.mockClear();
+    expect(await inSpace(true)).toEqual({ tool: 0, prompt: [] });
   });
 });
 

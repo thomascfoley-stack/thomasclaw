@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as Passages from "~/server/memory/passages";
 
 type Row = Record<string, string | number | boolean | Date | null | undefined>;
 type WriteResult = { id: string; status: string; error?: string };
@@ -74,9 +75,11 @@ const m = vi.hoisted(() => {
             }) => Promise<{ count: number }>
           >(),
         delete: vi.fn<(args: { where: { id: string } }) => Promise<Row>>(),
+        deleteMany: vi.fn<(args: { where: { id: string } }) => Promise<Row>>(),
       },
       memoryBucket: { findUnique: vi.fn(), findMany: vi.fn() },
     },
+    removeItems: vi.fn(),
   };
 });
 
@@ -94,6 +97,17 @@ vi.mock("~/server/clients/web-fetch", () => ({
   WebFetchError: m.WebFetchError,
 }));
 vi.mock("~/server/clients/db", () => ({ db: m.db }));
+// Where the site has no HydraDB everything is in the built-in memory:
+// knowledge.db.test.ts covers that against a real database.
+vi.mock("~/server/memory", async () => ({
+  instanceOwner: (instanceId: string) => ({ instanceId }),
+  removeItems: m.removeItems,
+  titleFrom: (
+    await vi.importActual<typeof Passages>("~/server/memory/passages")
+  ).titleFrom,
+  withOwnerTransaction: (_owner: object, run: (tx: typeof m.db) => object) =>
+    run(m.db),
+}));
 vi.mock("~/generated/prisma/client", () => ({
   Prisma: { PrismaClientKnownRequestError: m.PrismaClientKnownRequestError },
 }));
@@ -165,13 +179,6 @@ describe("stable ids", () => {
 });
 
 describe("ingestUploadedFile", () => {
-  it("needs HydraDB", async () => {
-    m.configured = false;
-    await expect(
-      ingestUploadedFile({ instanceId: "i1", file: file("a.pdf", 10) }),
-    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-  });
-
   it.each([
     ["empty.pdf", 0, "BAD_REQUEST"],
     ["big.pdf", 4 * 1024 * 1024 + 1, "PAYLOAD_TOO_LARGE"],
@@ -439,7 +446,13 @@ describe("deleteKnowledgeSourceRow", () => {
       collection: "col_i1",
       ids: ["ks_1"],
     });
-    expect(m.db.knowledgeSource.delete).toHaveBeenCalledWith({
+    expect(m.removeItems).toHaveBeenCalledWith(
+      { instanceId: "i1" },
+      "document",
+      ["ks_1"],
+      m.db,
+    );
+    expect(m.db.knowledgeSource.deleteMany).toHaveBeenCalledWith({
       where: { id: "row1" },
     });
   });
@@ -447,7 +460,7 @@ describe("deleteKnowledgeSourceRow", () => {
   it("treats already-gone in HydraDB as success", async () => {
     m.deleteKnowledge.mockRejectedValueOnce(new m.HydraError("not found", 404));
     await deleteKnowledgeSourceRow("i1", "row1");
-    expect(m.db.knowledgeSource.delete).toHaveBeenCalled();
+    expect(m.db.knowledgeSource.deleteMany).toHaveBeenCalled();
   });
 
   it("keeps the row and says retry when HydraDB is still indexing it", async () => {
@@ -455,7 +468,7 @@ describe("deleteKnowledgeSourceRow", () => {
     await expect(deleteKnowledgeSourceRow("i1", "row1")).rejects.toMatchObject({
       code: "CONFLICT",
     });
-    expect(m.db.knowledgeSource.delete).not.toHaveBeenCalled();
+    expect(m.db.knowledgeSource.deleteMany).not.toHaveBeenCalled();
   });
 
   it("keeps the row when HydraDB fails, so nothing is orphaned", async () => {
@@ -463,7 +476,7 @@ describe("deleteKnowledgeSourceRow", () => {
     await expect(deleteKnowledgeSourceRow("i1", "row1")).rejects.toMatchObject({
       code: "BAD_GATEWAY",
     });
-    expect(m.db.knowledgeSource.delete).not.toHaveBeenCalled();
+    expect(m.db.knowledgeSource.deleteMany).not.toHaveBeenCalled();
   });
 
   it("is NOT_FOUND for another user's source", async () => {
@@ -603,7 +616,7 @@ describe("syncDueUrlSources", () => {
     m.ingestApp.mockResolvedValue({ id: "b", status: "queued" });
 
     await expect(syncDueUrlSources(now, Date.now() + 60_000)).resolves.toBe(1);
-    expect(m.db.knowledgeSource.update).toHaveBeenCalledWith({
+    expect(m.db.knowledgeSource.updateMany).toHaveBeenCalledWith({
       where: { id: "a" },
       data: {
         status: "failed",
@@ -643,11 +656,5 @@ describe("syncDueUrlSources", () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("deferred"),
     );
-  });
-
-  it("does nothing without HydraDB", async () => {
-    m.configured = false;
-    await expect(syncDueUrlSources(new Date())).resolves.toBe(0);
-    expect(m.db.knowledgeSource.findMany).not.toHaveBeenCalled();
   });
 });

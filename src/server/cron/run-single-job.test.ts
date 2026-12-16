@@ -262,6 +262,7 @@ describe("runSingleCronJob", () => {
       heartbeat?: boolean;
       userMessage: string;
       userMessageType?: string;
+      recallQuery?: string;
     };
     const prepareArgs = () =>
       (mocks.prepareAgentRun.mock.calls as Array<[Prepare]>)[0]![0];
@@ -278,6 +279,9 @@ describe("runSingleCronJob", () => {
       expect(prepareArgs().conversationId).toBe("conv_lena");
       expect(prepareArgs().dedicatedConversationTitle).toBeUndefined();
       expect(prepareArgs().heartbeat).toBe(false);
+      // Memory is searched with the task, not with the tags around it.
+      expect(prepareArgs().userMessage).not.toBe(agentJob.prompt);
+      expect(prepareArgs().recallQuery).toBe(agentJob.prompt);
       expect(finalizedRunStatus()).toBe("succeeded");
     });
 

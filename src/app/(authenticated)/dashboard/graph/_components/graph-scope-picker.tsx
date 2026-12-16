@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import { useHydraOn } from "../../_components/use-hydra-on";
 import {
   graphScopeParam,
   MY_SCOPE,
@@ -18,9 +19,10 @@ import {
 } from "./graph-scope";
 
 // Whose graph the explorer shows: the user's own, the company's (employees),
-// what their Ultra Agent runs found, or a shared space they are in. Listing
-// the spaces is also what puts an employee in the company brain on a first
-// visit.
+// what their Ultra Agent runs found, or a shared space they are in. Without a
+// site-wide HydraDB shared spaces have no graph, and Ultra Agent needs a key of
+// one's own; nothing is shown when that leaves no choice. Listing the spaces is
+// also what puts an employee in the company brain on a first visit.
 export function GraphScopePicker({
   scope,
   onChange,
@@ -28,17 +30,27 @@ export function GraphScopePicker({
   scope: GraphScope;
   onChange: (scope: GraphScope) => void;
 }) {
+  const hydraOn = useHydraOn();
+  const { data: hydraKey } = trpc.trustclaw.getHydraKeyStatus.useQuery(
+    undefined,
+    { staleTime: 5 * 60_000 },
+  );
   const {
-    data: spaces,
+    data: allSpaces,
     error,
     refetch,
   } = trpc.office.spaces.list.useQuery(undefined, {
     staleTime: 30_000,
   });
+  const spaces = hydraOn ? allSpaces : [];
+  const ultra =
+    hydraOn || scope.kind === "ultra" || (hydraKey?.hasKey ?? false);
   const value = graphScopeParam(scope);
   const listed =
     scope.kind !== "space" ||
     (spaces ?? []).some((s) => s.id === scope.spaceId);
+
+  if (!hydraOn && !ultra && scope.kind === "me") return null;
 
   return (
     <Select
@@ -70,10 +82,12 @@ export function GraphScopePicker({
               Company graph
             </SelectItem>
           ))}
-        <SelectItem value={ULTRA_SCOPE}>
-          <Zap />
-          Ultra Agent
-        </SelectItem>
+        {ultra && (
+          <SelectItem value={ULTRA_SCOPE}>
+            <Zap />
+            Ultra Agent
+          </SelectItem>
+        )}
         {(spaces ?? [])
           .filter((s) => !s.company)
           .map((s) => (

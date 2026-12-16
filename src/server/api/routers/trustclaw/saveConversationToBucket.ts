@@ -1,10 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { isHydraConfigured } from "~/server/clients/hydradb";
+import { MemoryLimitError } from "~/server/memory";
 import { reconstructMessages } from "./agent/context/build-context";
 import { distillMemoriesFromConversation } from "./agent/compaction/distill-memories";
-import { MEMORY_OFF_MESSAGE } from "./agent/tools/hydra-memory";
 import { saveMemory } from "./agent/tools/memory-save";
 import { ensureBucketsSeeded } from "./bucket-service";
 import { saveConversationToBucketInput } from "./saveConversationToBucket.schema";
@@ -19,15 +18,6 @@ export const saveConversationToBucket = protectedProcedure
     if (!instance) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
     }
-    // Memories only live in HydraDB - fail before spending an LLM call
-    // distilling statements there's nowhere to keep.
-    if (!isHydraConfigured()) {
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message: MEMORY_OFF_MESSAGE,
-      });
-    }
-
     const conversation = await db.conversation.findFirst({
       where: { id: input.conversationId, instanceId: instance.id },
       select: { id: true },
@@ -54,7 +44,12 @@ export const saveConversationToBucket = protectedProcedure
     }
 
     const rows = await db.message.findMany({
-      where: { conversationId: conversation.id, messageType: "regular" },
+      // Not the turns the user asked to keep out of memory.
+      where: {
+        conversationId: conversation.id,
+        messageType: "regular",
+        memoryOff: false,
+      },
       orderBy: { createdAt: "asc" },
       select: { role: true, content: true },
     });
@@ -73,7 +68,7 @@ export const saveConversationToBucket = protectedProcedure
     // rest; report what actually landed rather than throwing after partial work.
     const results = await Promise.allSettled(
       statements.map((statement) =>
-        saveMemory(instance.id, statement, bucket.slug),
+        saveMemory(instance.id, statement, bucket.slug, conversation.id),
       ),
     );
     const savedCount = results.filter((r) => r.status === "fulfilled").length;
@@ -91,6 +86,13 @@ export const saveConversationToBucket = protectedProcedure
     // If there was something to save but nothing landed, surface it instead of
     // reporting a hollow success.
     if (statements.length > 0 && savedCount === 0) {
+      const full = failures.find((f) => f.reason instanceof MemoryLimitError);
+      if (full) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: (full.reason as MemoryLimitError).message,
+        });
+      }
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
         message: "Couldn't save to your bucket - please try again.",

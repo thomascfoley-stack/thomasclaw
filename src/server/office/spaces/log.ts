@@ -45,7 +45,15 @@ export async function logSpaceEvent(
   }
 }
 
+// Invites used to be for one address, and the log named it.
+export function withoutInvitedEmail(label: string): string {
+  return label.replace(/ invited \S+@\S+$/, " invited someone");
+}
+
+// People type their own name, so it can be anything of any length.
+const FIRST_NAME_MAX = 40;
+
 export function firstName(name: string | null | undefined): string {
-  const first = (name ?? "").trim().split(/\s+/)[0];
-  return first === undefined || first === "" ? "Someone" : first;
+  const first = [...((name ?? "").trim().split(/\s+/)[0] ?? "")];
+  return first.slice(0, FIRST_NAME_MAX).join("") || "Someone";
 }

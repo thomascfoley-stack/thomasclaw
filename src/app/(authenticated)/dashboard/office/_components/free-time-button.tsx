@@ -63,7 +63,7 @@ export function FreeTimeButton({
     try {
       if (spaceId) await startSpace.mutateAsync({ spaceId });
       else await startMine.mutateAsync();
-      showSuccessToast("Free time. Everyone's heading out back.");
+      showSuccessToast("Smoke break. Everyone's heading out back.");
       setLooking(true);
     } catch (error) {
       showTrpcErrorToast(error);
@@ -81,7 +81,7 @@ export function FreeTimeButton({
           <span className="bg-primary absolute inline-flex size-full rounded-full opacity-60" />
           <span className="bg-primary relative inline-flex size-2 rounded-full" />
         </span>
-        Free time · live
+        Smoke break · live
       </span>
     );
   }
@@ -98,7 +98,7 @@ export function FreeTimeButton({
       ) : (
         <Cigarette className="size-4" />
       )}
-      Free time now
+      Smoke break now
     </Button>
   );
 }

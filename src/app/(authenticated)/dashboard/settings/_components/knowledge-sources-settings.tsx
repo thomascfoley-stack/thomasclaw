@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { Library, MessageSquareText } from "lucide-react";
 import { trpc } from "~/clients/trpc";
+import { Button } from "~/components/ui/button";
 import {
   Card,
   CardContent,
@@ -19,6 +21,8 @@ import {
 } from "~/components/ui/select";
 import { EmptyState } from "~/components/core/empty-state";
 import { ErrorDisplay } from "~/components/core/error-display";
+import { Spinner } from "~/components/ui/spinner";
+import { KNOWLEDGE_PAGE } from "~/server/api/routers/trustclaw/getKnowledgeSources.schema";
 import { KnowledgeSourcesSettingsSkeleton } from "./knowledge-sources-settings.skeleton";
 import { KnowledgeUploadZone } from "./knowledge-upload-zone";
 import { KnowledgeUrlForm } from "./knowledge-url-form";
@@ -29,20 +33,26 @@ const POLL_MS = 5000;
 
 export function KnowledgeSourcesSettings() {
   const [bucket, setBucket] = useState(DEFAULT_BUCKET);
+  const [limit, setLimit] = useState(KNOWLEDGE_PAGE);
 
   const buckets = trpc.trustclaw.getBuckets.useQuery();
-  const { data, isLoading, error, refetch } =
-    trpc.trustclaw.getKnowledgeSources.useQuery(undefined, {
-      refetchOnMount: "always",
-      // Keep polling while HydraDB is still indexing something; stop once
-      // everything has settled.
-      refetchInterval: (query) =>
-        query.state.data?.sources.some(
-          (s) => s.status === "queued" || s.status === "processing",
-        )
-          ? POLL_MS
-          : false,
-    });
+  const { data, isLoading, isPlaceholderData, error, refetch } =
+    // At first the same question as the page and the overview ask.
+    trpc.trustclaw.getKnowledgeSources.useQuery(
+      limit === KNOWLEDGE_PAGE ? undefined : { limit },
+      {
+        refetchOnMount: "always",
+        placeholderData: keepPreviousData,
+        // Keep polling while HydraDB is still indexing something; stop once
+        // everything has settled.
+        refetchInterval: (query) =>
+          query.state.data?.sources.some(
+            (s) => s.status === "queued" || s.status === "processing",
+          )
+            ? POLL_MS
+            : false,
+      },
+    );
 
   // A bucket deleted elsewhere (or by another tab) must not stay selected -
   // the next upload would fail against a slug that no longer exists.
@@ -63,6 +73,8 @@ export function KnowledgeSourcesSettings() {
         <CardDescription>
           Files and links your agent can search. Pick a bucket, then upload a
           file or paste a link.
+          {data?.keepsOriginals === false &&
+            " The text is kept, not the file itself."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -76,12 +88,6 @@ export function KnowledgeSourcesSettings() {
           <KnowledgeSourcesSettingsSkeleton />
         ) : (
           <>
-            {!data.configured && (
-              <p className="border-border bg-muted/30 text-muted-foreground rounded-md border p-3 text-sm">
-                Knowledge isn&apos;t set up on this site yet.
-              </p>
-            )}
-
             <div className="space-y-1.5">
               <p className="text-foreground text-sm font-medium">
                 Add to bucket
@@ -104,14 +110,8 @@ export function KnowledgeSourcesSettings() {
               </Select>
             </div>
 
-            <KnowledgeUploadZone
-              bucket={activeBucket}
-              disabled={!data.configured}
-            />
-            <KnowledgeUrlForm
-              bucket={activeBucket}
-              disabled={!data.configured}
-            />
+            <KnowledgeUploadZone bucket={activeBucket} />
+            <KnowledgeUrlForm bucket={activeBucket} />
 
             <div className="border-border bg-muted/20 flex items-start gap-2 rounded-md border p-3">
               <MessageSquareText
@@ -141,9 +141,29 @@ export function KnowledgeSourcesSettings() {
                     key={source.id}
                     source={source}
                     bucketLabel={labelFor(source.bucketSlug)}
+                    canDownload={data.keepsOriginals}
                   />
                 ))}
               </ul>
+            )}
+            {data.sources.length < data.total && (
+              <div className="flex justify-center pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLimit(limit + KNOWLEDGE_PAGE)}
+                  disabled={isPlaceholderData}
+                >
+                  {isPlaceholderData ? (
+                    <>
+                      <Spinner className="mr-2" />
+                      Loading…
+                    </>
+                  ) : (
+                    "Load more"
+                  )}
+                </Button>
+              </div>
             )}
           </>
         )}

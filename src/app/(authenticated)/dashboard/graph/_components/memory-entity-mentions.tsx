@@ -5,25 +5,33 @@ import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { Badge } from "~/components/ui/badge";
 import dayjs from "~/lib/dayjs";
+import { cn } from "~/lib/utils";
+import { isItem, type GraphNode } from "./graph-model";
 import { graphScopeInput, type GraphScope } from "./graph-scope";
 import { MemoryEntityMentionsSkeleton } from "./memory-entity-mentions.skeleton";
 import { SOURCE_META } from "./memory-sources";
 
-// The memories and documents HydraDB finds for an entity, those that name it
-// first. Loaded when the entity is opened; a HydraDB failure is shown.
+// The memories and documents that name an entity, or, in the built-in graph,
+// what a dot stands for. Loaded when it is opened; a failure is shown.
 export function MemoryEntityMentions({
-  entity,
+  node,
+  builtIn,
   bucketLabels,
   scope,
 }: {
-  entity: string;
+  node: GraphNode;
+  builtIn: boolean;
   bucketLabels: Map<string, string>;
   scope: GraphScope;
 }) {
   const { data, isLoading, error, refetch } =
     trpc.trustclaw.getMemoryEntity.useQuery(
-      { entity, ...graphScopeInput(scope) },
-      { staleTime: 5 * 60_000 },
+      {
+        entity: node.label,
+        ...(builtIn ? { node: node.id } : {}),
+        ...graphScopeInput(scope),
+      },
+      { staleTime: builtIn ? 0 : 5 * 60_000 },
     );
 
   if (isLoading) return <MemoryEntityMentionsSkeleton />;
@@ -44,10 +52,15 @@ export function MemoryEntityMentions({
           ? "Nothing shared in this space names it yet."
           : scope.kind === "ultra"
             ? "No Ultra Agent finding names it yet."
-            : "Nothing in memory or documents names it yet."}
+            : builtIn
+              ? "Nothing saved."
+              : "Nothing in memory or documents names it yet."}
       </p>
     );
   }
+
+  // The one memory or file that was opened is shown whole.
+  const whole = builtIn && isItem(node);
 
   return (
     <div className="space-y-4">
@@ -61,19 +74,27 @@ export function MemoryEntityMentions({
                 className="border-border bg-card rounded-lg border p-3"
               >
                 <div className="text-muted-foreground mb-1.5 flex items-center gap-2 text-xs">
-                  <Icon className="size-3.5" aria-hidden="true" />
+                  <Icon className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>Memory</span>
-                  <Badge variant="secondary" className="h-5">
-                    {bucketLabels.get(m.bucket) ?? m.bucket}
+                  <Badge variant="secondary" className="h-5 min-w-0 shrink">
+                    <span className="truncate">
+                      {bucketLabels.get(m.bucket) ?? m.bucket}
+                    </span>
                   </Badge>
-                  {!m.mentions && <span>· related</span>}
+                  {!m.mentions && <span className="shrink-0">· related</span>}
                   {m.updatedAt && (
                     <span className="ml-auto shrink-0">
                       {dayjs(m.updatedAt).fromNow()}
                     </span>
                   )}
                 </div>
-                <p className="text-foreground line-clamp-4 text-sm leading-relaxed break-words">
+                <p
+                  dir="auto"
+                  className={cn(
+                    "text-foreground text-start text-sm leading-relaxed break-words",
+                    whole ? "whitespace-pre-line" : "line-clamp-4",
+                  )}
+                >
                   {m.content}
                 </p>
               </li>
@@ -101,7 +122,10 @@ export function MemoryEntityMentions({
                     </span>
                   )}
                 </div>
-                <p className="text-foreground text-sm font-medium break-words">
+                <p
+                  dir="auto"
+                  className="text-foreground text-start text-sm font-medium break-words"
+                >
                   {d.url ? (
                     <a
                       href={d.url}
@@ -119,13 +143,26 @@ export function MemoryEntityMentions({
                     d.title
                   )}
                 </p>
-                <p className="text-muted-foreground mt-1 line-clamp-3 text-sm break-words">
+                <p
+                  dir="auto"
+                  className={cn(
+                    "text-muted-foreground mt-1 text-start text-sm break-words",
+                    !whole && "line-clamp-3",
+                  )}
+                >
                   {d.snippet}
                 </p>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {data.more && (
+        <p className="text-muted-foreground text-xs">
+          There are more. These are the first{" "}
+          {data.memories.length + data.documents.length}.
+        </p>
       )}
     </div>
   );

@@ -1,9 +1,12 @@
 import { generateText } from "ai";
 import { auth } from "~/server/auth";
 import { db } from "~/server/clients/db";
+import { lightThinking } from "~/server/api/routers/trustclaw/agent/model-traits";
 import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 
 export const maxDuration = 30;
+// Leaves time to answer with the fallback when the model is slow.
+const BRIEF_TIMEOUT_MS = 20_000;
 
 // Turns the assistant's written reply into a short SPOKEN brief - the "Agent A"
 // curation layer. Voice reads this, never the full on-screen digest.
@@ -57,15 +60,16 @@ export async function POST(request: Request) {
   // - never the whole reply - so voice stays brief even when curation is down.
   const fallback = shortSpoken(text);
   try {
-    const model = await resolveAgentModel(
-      instance.id,
-      instance.agentAModel ?? instance.anthropicModel,
-    );
+    const modelId = instance.agentAModel ?? instance.anthropicModel;
+    const model = await resolveAgentModel(instance.id, modelId);
     const { text: brief } = await generateText({
       model,
       system: BRIEF_SYSTEM,
       prompt: text.slice(0, 8000),
-      maxOutputTokens: 120,
+      // Thinking counts as output; the prompt is what keeps the answer short.
+      maxOutputTokens: 16_000,
+      ...lightThinking(modelId),
+      abortSignal: AbortSignal.timeout(BRIEF_TIMEOUT_MS),
     });
     const out = brief.trim();
     return Response.json({ brief: out.length > 0 ? out : fallback });

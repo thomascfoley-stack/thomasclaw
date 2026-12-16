@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   instanceFindUnique: vi.fn(),
+  create: vi.fn(),
   updateUsers: vi.fn(),
   updateSetup: vi.fn(),
 }));
@@ -23,7 +24,7 @@ vi.mock("./agent/resolve-model", () => ({
 vi.mock("~/server/clients/db", () => {
   const tx = {
     composioClawInstance: {
-      create: () => Promise.resolve({ id: "inst_1", userId: "user_1" }),
+      create: mocks.create,
       update: () => Promise.resolve({}),
     },
     conversation: { create: () => Promise.resolve({ id: "chat_1" }) },
@@ -54,6 +55,7 @@ const caller = createCallerFactory(router({ createInstance }))({
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.instanceFindUnique.mockResolvedValue(null);
+  mocks.create.mockResolvedValue({ id: "inst_1", userId: "user_1" });
 });
 
 describe("createInstance", () => {
@@ -72,6 +74,17 @@ describe("createInstance", () => {
       });
     }
     expect(mocks.updateUsers).not.toHaveBeenCalled();
+  });
+
+  it("starts with everything that would run by itself off", async () => {
+    await caller.createInstance({});
+    expect(mocks.create.mock.calls[0]?.[0]).toMatchObject({
+      data: {
+        smokeBreakEnabled: false,
+        standupEnabled: false,
+        agentReviewEnabled: false,
+      },
+    });
   });
 
   // Otherwise a reload opened the app with the steps after this one skipped.

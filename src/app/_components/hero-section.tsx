@@ -111,8 +111,7 @@ export function HeroSection() {
 
           <p className="text-muted-foreground max-w-[65ch] text-base text-pretty md:text-lg">
             A personal AI agent that runs on your own key: OpenAI, DeepSeek,
-            Kimi, Gemini, Claude and others. Nothing to install, and you can
-            read every line of the open codebase.
+            Kimi, Gemini, Claude and others. Nothing to install.
           </p>
 
           <div className="flex flex-col items-center gap-4 sm:flex-row">

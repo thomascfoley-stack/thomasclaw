@@ -72,9 +72,11 @@ export function SettingsView() {
           configured={data.configured}
         />
       </ErrorBoundary>
-      <ErrorBoundary>
-        <HydraSyncCard hydra={data.hydra} />
-      </ErrorBoundary>
+      {data.hydra.configured && (
+        <ErrorBoundary>
+          <HydraSyncCard hydra={data.hydra} />
+        </ErrorBoundary>
+      )}
     </div>
   );
 }

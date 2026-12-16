@@ -44,11 +44,12 @@ export async function acceptsImages(modelId: string): Promise<boolean> {
 }
 
 // Call settings for a short job. Kimi (K3 on) thinks as hard as it can unless
-// told otherwise, which can outlast the request or leave no room to answer.
+// told otherwise, which can outlast the request or leave no room to answer. The
+// judges (resolveJudgeModel) know it as "kimi-k3" and "moonshotai/kimi-k3".
 export function lightThinking(modelId: string): {
   providerOptions?: { openai: { reasoningEffort: string } };
 } {
-  return /^moonshot\/kimi-k[3-9]/.test(modelId)
+  return /^(moonshot(ai)?\/)?kimi-k[3-9]/.test(modelId)
     ? { providerOptions: { openai: { reasoningEffort: "low" } } }
     : {};
 }

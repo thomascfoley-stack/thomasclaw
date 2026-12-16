@@ -39,6 +39,13 @@ whenever `NODE_ENV !== "production"`.
   That exercises the real ToolLoopAgent loop and the `onFinish` persistence
   path without calling Anthropic.
 
-- Real-database tier: `docker-compose.yml` already provides
+- Real-database tests: `startPostgres()` in `tests/db/postgres.ts` runs a real
+  Postgres (PGlite, which Prisma installs) inside the test process, applies
+  every migration and gives a `DATABASE_URL`; nothing to install or start.
+  Files that use it end in `.db.test.ts` and run with `pnpm test`, e.g.
+  `npx vitest run src/server/memory`. It handles one connection at a time, so
+  two transactions never meet in it.
+
+- For several connections or Redis, `docker-compose.yml` provides
   `pgvector/pgvector:pg16` (port 5433) and `redis:7-alpine` for integration
   tests that want actual Postgres/Redis instead of mocks.

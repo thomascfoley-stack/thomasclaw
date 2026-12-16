@@ -7,11 +7,13 @@ export function MemoryGraphTooltip({
   x,
   y,
   dotClass,
+  builtIn,
 }: {
   node: GraphNode;
   x: number;
   y: number;
   dotClass: string;
+  builtIn: boolean;
 }) {
   return (
     <div
@@ -25,8 +27,9 @@ export function MemoryGraphTooltip({
         {node.type}
         <span aria-hidden="true">·</span>
         <span className="normal-case">
-          {node.degree} {node.degree === 1 ? "link" : "links"}, {node.weight}{" "}
-          {node.weight === 1 ? "mention" : "mentions"}
+          {node.degree} {node.degree === 1 ? "link" : "links"}
+          {!builtIn &&
+            `, ${node.weight} ${node.weight === 1 ? "mention" : "mentions"}`}
         </span>
       </p>
       <div className="mt-1.5 flex flex-wrap gap-1.5">

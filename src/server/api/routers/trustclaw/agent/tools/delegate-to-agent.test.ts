@@ -33,8 +33,8 @@ const legal = { id: "c2", title: "Legal", activeRunStartedAt: null };
 const ops = { id: "c3", title: "Ops", activeRunStartedAt: null };
 const research = { id: "c4", title: "Research", activeRunStartedAt: null };
 
-function tool() {
-  const created = createDelegateToAgentTool("inst_1", self);
+function tool(remember = true) {
+  const created = createDelegateToAgentTool("inst_1", { ...self, remember });
   const execute = created.execute;
   if (!execute) throw new Error("delegate_to_agent has no execute");
   return (agent: string, task = "Chase the Acme invoice.", title?: string) =>
@@ -88,6 +88,15 @@ describe("delegate_to_agent", () => {
       agentId: "c1",
       title: "Acme",
       status: "queued",
+    });
+  });
+
+  it("turns memory off for the work when the request did", async () => {
+    await tool(false)("Finance");
+    expect(mocks.requestHandoffRun).toHaveBeenCalledWith({
+      handoffId: "h1",
+      segment: 1,
+      memoryOff: true,
     });
   });
 
@@ -149,10 +158,11 @@ describe("delegate_to_agent", () => {
     const result = await tool()("Finance");
 
     expect(result).toMatchObject({ delegated: false });
-    expect(mocks.finishHandoff).toHaveBeenCalledWith("h1", {
-      status: "failed",
-      error: "The handoff couldn't be started.",
-    });
+    expect(mocks.finishHandoff).toHaveBeenCalledWith(
+      "h1",
+      { status: "failed", error: "The handoff couldn't be started." },
+      { memoryOff: false },
+    );
   });
 
   it("reports a handoff the route refused as not delegated", async () => {

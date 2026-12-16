@@ -92,9 +92,7 @@ export function ConnectedSourcesSettings() {
             <CardContent className="space-y-1 py-6 text-center">
               <p className="font-medium">No sources monitored yet</p>
               <p className="text-muted-foreground text-sm">
-                {sources.data.hydraConfigured
-                  ? "Enable one from the connections below."
-                  : "Memory isn't set up on this site yet."}
+                Enable one from the connections below.
               </p>
             </CardContent>
           </Card>
@@ -135,10 +133,7 @@ export function ConnectedSourcesSettings() {
         ) : !inventory.data ? (
           <InventoryListSkeleton />
         ) : (
-          <InventoryList
-            inventory={inventory.data}
-            hydraConfigured={sources.data?.hydraConfigured ?? true}
-          />
+          <InventoryList inventory={inventory.data} />
         )}
       </section>
     </div>

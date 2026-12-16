@@ -22,12 +22,12 @@ vi.mock("~/server/clients/db", () => ({
 }));
 vi.mock("~/server/auth", () => ({ userPassesSignInGate: () => true }));
 vi.mock("~/server/clients/hydradb", () => ({
+  isHydraConfigured: () => true,
   hydraCollectionFor: (instanceId: string) => `col_${instanceId}`,
   hydraQuery: mocks.hydraQuery,
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/tools/hydra-memory", () => ({
   MAX_MEMORY_CHARS: 8000,
-  requireMemoryLayer: () => undefined,
   effectiveBucket: (tag: string | undefined, known: ReadonlySet<string>) =>
     tag && known.has(tag) ? tag : "general",
   searchMemories: mocks.searchMemories,

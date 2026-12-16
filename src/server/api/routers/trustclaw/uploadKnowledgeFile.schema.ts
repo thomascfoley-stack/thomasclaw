@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { uploadedFile } from "./knowledge-limits";
 
 // Multipart input: the browser sends FormData { file, bucket? } and tRPC
 // hands the raw FormData to the procedure. Pull the fields out, then validate
@@ -15,7 +16,7 @@ export const uploadKnowledgeFileInput = z
   })
   .pipe(
     z.object({
-      file: z.instanceof(File, { message: "Choose a file to upload." }),
+      file: uploadedFile,
       bucket: z.string().max(40).optional(),
     }),
   );

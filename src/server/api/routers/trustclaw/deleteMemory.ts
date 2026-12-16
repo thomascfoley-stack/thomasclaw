@@ -6,8 +6,6 @@ import { recordActivity } from "./activity-memory";
 import { HydraError } from "~/server/clients/hydradb";
 import { removeMemory } from "./agent/tools/hydra-memory";
 
-const LEGACY_PREFIX = "mem_";
-
 export const deleteMemory = protectedProcedure
   .input(z.object({ id: z.string().min(1) }))
   .mutation(async ({ ctx, input }) => {
@@ -22,10 +20,11 @@ export const deleteMemory = protectedProcedure
       });
     }
 
-    // Deleting inside the instance's own collection is what scopes this to
-    // the caller's memories.
+    // Deleting as this instance is what scopes this to the caller's memories.
+    // One that is gone already is fine.
+    let deleted: boolean;
     try {
-      await removeMemory(instance.id, input.id);
+      deleted = await removeMemory(instance.id, input.id);
     } catch (err) {
       if (err instanceof HydraError && err.status === 409) {
         throw new TRPCError({
@@ -48,19 +47,11 @@ export const deleteMemory = protectedProcedure
       });
     }
 
-    // A memory copied over from the old Neon store carries its row id; drop
-    // that leftover row too so no stale copy of a deleted memory remains.
-    if (input.id.startsWith(LEGACY_PREFIX)) {
-      await db.memory.deleteMany({
-        where: {
-          id: input.id.slice(LEGACY_PREFIX.length),
-          instanceId: instance.id,
-        },
+    if (deleted) {
+      recordActivity(instance.id, {
+        kind: "memory",
+        title: "Deleted a memory",
       });
     }
-    recordActivity(instance.id, {
-      kind: "memory",
-      title: "Deleted a memory",
-    });
-    return { ok: true as const };
+    return { deleted };
   });

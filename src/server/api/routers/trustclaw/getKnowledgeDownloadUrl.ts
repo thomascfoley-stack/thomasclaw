@@ -3,12 +3,9 @@ import { protectedProcedure } from "~/server/api/trpc";
 import {
   hydraCollectionFor,
   hydraKnowledgeDownloadUrl,
+  isHydraConfigured,
 } from "~/server/clients/hydradb";
-import {
-  findOwnedSource,
-  instanceIdForUser,
-  requireHydraForKnowledge,
-} from "./knowledge-service";
+import { findOwnedSource, instanceIdForUser } from "./knowledge-service";
 import { knowledgeSourceIdInput } from "./knowledgeSourceId.schema";
 
 // A mutation, not a query: each call mints a fresh time-limited link, which
@@ -16,7 +13,12 @@ import { knowledgeSourceIdInput } from "./knowledgeSourceId.schema";
 export const getKnowledgeDownloadUrl = protectedProcedure
   .input(knowledgeSourceIdInput)
   .mutation(async ({ ctx, input }) => {
-    requireHydraForKnowledge();
+    if (!isHydraConfigured()) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "Only the text of a file is kept, not the file itself.",
+      });
+    }
     const instanceId = await instanceIdForUser(ctx.session.user.id);
     const row = await findOwnedSource(instanceId, input.id);
 

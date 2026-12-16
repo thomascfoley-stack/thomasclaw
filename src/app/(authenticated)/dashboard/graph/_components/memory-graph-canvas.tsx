@@ -6,7 +6,9 @@ import forceAtlas2 from "graphology-layout-forceatlas2";
 import Sigma from "sigma";
 import type { Settings } from "sigma/settings";
 import type { NodeDisplayData, PartialButFor } from "sigma/types";
+import { clearArea, frameBox } from "./graph-frame";
 import type { GraphEdge, GraphNode } from "./graph-model";
+import { labelLeft } from "./space-labels";
 import { mixHex, type GraphPalette } from "./use-graph-palette";
 
 export interface GraphCanvasHandle {
@@ -87,6 +89,26 @@ function seedPosition(id: string, rank: number): { x: number; y: number } {
   return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 }
 
+const UNMOVED = { x: 0.5, y: 0.5, angle: 0, ratio: 1 };
+
+// The camera that shows the whole graph clear of what lies over its edges.
+function overview(renderer: Sigma<NodeAttrs, EdgeAttrs>) {
+  const { x, y } = renderer.getBBox();
+  const at = (px: number, py: number) =>
+    renderer.graphToViewport({ x: px, y: py }, { cameraState: UNMOVED });
+  const from = at(x[0], y[1]);
+  const to = at(x[1], y[0]);
+  const middle = frameBox(
+    { left: from.x, right: to.x, top: from.y, bottom: to.y },
+    renderer.getDimensions(),
+  );
+  return {
+    ...renderer.viewportToFramedGraph(middle, { cameraState: UNMOVED }),
+    angle: 0,
+    ratio: middle.ratio,
+  };
+}
+
 // The WebGL graph: sigma draws, ForceAtlas2 lays out, and labels are thinned
 // by sigma's label grid (one label per cell, biggest node wins) and by
 // rendered size, so zooming in reveals more names instead of a text pile.
@@ -123,6 +145,9 @@ export function MemoryGraphCanvas({
     remaining: 0,
   });
   const pendingFocusRef = useRef<string | null>(null);
+  // Whether the view still shows all of it, and so follows the layout, the
+  // filters and the size of the page. False once somebody moves it.
+  const wholeRef = useRef(true);
   const paletteRef = useRef(palette);
   const selectedRef = useRef(selected);
   const hoveredRef = useRef<string | null>(null);
@@ -143,6 +168,7 @@ export function MemoryGraphCanvas({
     if (!renderer || !graph?.hasNode(id)) return;
     const display = renderer.getNodeDisplayData(id);
     if (!display) return;
+    wholeRef.current = false;
     const camera = renderer.getCamera();
     void camera.animate(
       { x: display.x, y: display.y, ratio: Math.min(camera.ratio, 0.55) },
@@ -151,13 +177,21 @@ export function MemoryGraphCanvas({
   };
 
   useImperativeHandle(ref, () => ({
-    zoomIn: () =>
-      void rendererRef.current?.getCamera().animatedZoom({ duration: 250 }),
-    zoomOut: () =>
-      void rendererRef.current?.getCamera().animatedUnzoom({ duration: 250 }),
+    zoomIn: () => {
+      wholeRef.current = false;
+      void rendererRef.current?.getCamera().animatedZoom({ duration: 250 });
+    },
+    zoomOut: () => {
+      wholeRef.current = false;
+      void rendererRef.current?.getCamera().animatedUnzoom({ duration: 250 });
+    },
     fit: () => {
-      rendererRef.current?.setCustomBBox(null);
-      void rendererRef.current?.getCamera().animatedReset({ duration: 350 });
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      renderer.setCustomBBox(null);
+      renderer.refresh();
+      wholeRef.current = true;
+      void renderer.getCamera().animate(overview(renderer), { duration: 350 });
     },
   }));
 
@@ -180,7 +214,17 @@ export function MemoryGraphCanvas({
       const p = paletteRef.current;
       const size = settings.labelSize;
       context.font = `${weight} ${size}px ${settings.labelFont}`;
-      const x = data.x + data.size + 4;
+      const x = labelLeft(
+        {
+          x: data.x,
+          size: data.size,
+          width: context.measureText(data.label).width,
+        },
+        clearArea({
+          width: container.clientWidth,
+          height: container.clientHeight,
+        }).right,
+      );
       const y = data.y + size / 3;
       // A halo in the page colour keeps names readable over edges.
       context.lineWidth = 4;
@@ -260,6 +304,18 @@ export function MemoryGraphCanvas({
     });
     rendererRef.current = renderer;
 
+    renderer.on("afterProcess", () => {
+      const camera = renderer.getCamera();
+      if (wholeRef.current && graph.order > 0 && !camera.isAnimated()) {
+        camera.setState(overview(renderer));
+      }
+    });
+    const tookOver = () => {
+      wholeRef.current = false;
+    };
+    container.addEventListener("pointerdown", tookOver);
+    container.addEventListener("wheel", tookOver, { passive: true });
+
     let dragged: string | null = null;
     let dragMoved = false;
     let suppressClick = false;
@@ -328,6 +384,8 @@ export function MemoryGraphCanvas({
     const layout = layoutRef.current;
     return () => {
       resize.disconnect();
+      container.removeEventListener("pointerdown", tookOver);
+      container.removeEventListener("wheel", tookOver);
       if (layout.frame !== null) cancelAnimationFrame(layout.frame);
       layout.frame = null;
       renderer.kill();
@@ -490,7 +548,7 @@ export function MemoryGraphCanvas({
       ref={containerRef}
       className="absolute inset-0 touch-none"
       role="img"
-      aria-label={`Memory graph of ${nodes.length} entities and ${edges.length} relationships. Use the search and the entity list to explore it without a pointer.`}
+      aria-label={`Memory graph: ${nodes.length} dots and ${edges.length} links. Use the search and the list to explore it without a pointer.`}
     />
   );
 }

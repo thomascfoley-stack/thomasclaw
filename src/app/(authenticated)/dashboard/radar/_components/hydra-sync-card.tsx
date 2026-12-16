@@ -26,43 +26,34 @@ export function HydraSyncCard({ hydra }: { hydra: HydraSync }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
-        {!hydra.configured ? (
-          <p className="flex items-start gap-2">
+        <p className="flex items-start gap-2">
+          {hydra.syncing ? (
+            <Loader2 className="text-muted-foreground mt-0.5 size-4 shrink-0 animate-spin" />
+          ) : hydra.syncedAt ? (
+            <CheckCircle2 className="text-primary mt-0.5 size-4 shrink-0" />
+          ) : (
             <CircleAlert className="text-chart-4 mt-0.5 size-4 shrink-0" />
-            <span>Shared memory isn&apos;t set up on this site yet.</span>
+          )}
+          <span>
+            {hydra.syncing
+              ? "Syncing now"
+              : hydra.syncedAt
+                ? `Up to date as of ${dayjs(hydra.syncedAt).fromNow()}`
+                : "Not synced yet: the next tick (Sync now, a webhook or the daily cron) will start it"}
+          </span>
+        </p>
+        {hydra.lastError ? (
+          <p className="text-destructive flex items-start gap-2">
+            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+            <span className="min-w-0 break-words">
+              Last problem
+              {hydra.lastErrorAt
+                ? ` (${dayjs(hydra.lastErrorAt).fromNow()})`
+                : ""}
+              : {hydra.lastError}
+            </span>
           </p>
-        ) : (
-          <>
-            <p className="flex items-start gap-2">
-              {hydra.syncing ? (
-                <Loader2 className="text-muted-foreground mt-0.5 size-4 shrink-0 animate-spin" />
-              ) : hydra.syncedAt ? (
-                <CheckCircle2 className="text-primary mt-0.5 size-4 shrink-0" />
-              ) : (
-                <CircleAlert className="text-chart-4 mt-0.5 size-4 shrink-0" />
-              )}
-              <span>
-                {hydra.syncing
-                  ? "Syncing now"
-                  : hydra.syncedAt
-                    ? `Up to date as of ${dayjs(hydra.syncedAt).fromNow()}`
-                    : "Not synced yet: the next tick (Sync now, a webhook or the daily cron) will start it"}
-              </span>
-            </p>
-            {hydra.lastError ? (
-              <p className="text-destructive flex items-start gap-2">
-                <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                <span className="min-w-0 break-words">
-                  Last problem
-                  {hydra.lastErrorAt
-                    ? ` (${dayjs(hydra.lastErrorAt).fromNow()})`
-                    : ""}
-                  : {hydra.lastError}
-                </span>
-              </p>
-            ) : null}
-          </>
-        )}
+        ) : null}
       </CardContent>
     </Card>
   );

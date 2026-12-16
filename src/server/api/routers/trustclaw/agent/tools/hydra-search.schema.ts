@@ -11,7 +11,7 @@ export const hydraSearchSchema = z.object({
     .enum(["knowledge", "memory", "all"])
     .optional()
     .describe(
-      'Corpus to search: "knowledge" (ingested documents), "memory" (saved memories), or "all" (default)',
+      'What to search: "knowledge" (files, links, app content and earlier chats), "memory" (saved memories), or "all" (default)',
     ),
   maxResults: z
     .number()

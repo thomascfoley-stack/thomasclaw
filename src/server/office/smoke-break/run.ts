@@ -241,6 +241,7 @@ export async function runSmokeBreak(params: {
       transcript,
       participants,
       voices: [...new Set([claudeVoice ?? botVoice, botVoice])],
+      deadlineAt: params.deadlineAt,
       onUsage: (u) => {
         inputTokens += u.input;
         outputTokens += u.output;
@@ -353,7 +354,7 @@ export function renderSmokeBreakRecord(params: {
   const lines = params.transcript
     .map((l) => `[round ${l.round}] ${l.speaker}: ${l.text}`)
     .join("\n");
-  const text = `${params.heading ?? "Smoke break"} ${params.dayKey}. ${params.verdict.mood}\n\nTop ideas:\n${ideas}\n\nConversation:\n${lines}`;
+  const text = `${params.heading ?? "Smoke break"} ${params.dayKey}. ${params.verdict.mood}\n\nTop ideas:\n${ideas}${lines ? `\n\nConversation:\n${lines}` : ""}`;
   return {
     title:
       `${params.heading ?? "Smoke break"} ${params.dayKey}: ${params.verdict.ideas[0]?.title ?? "ideas"}`.slice(

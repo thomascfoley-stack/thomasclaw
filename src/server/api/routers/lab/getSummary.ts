@@ -1,6 +1,5 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { isHydraConfigured } from "~/server/clients/hydradb";
 import { isCompanyMember } from "~/server/company/access";
 import { median } from "~/server/lab/compare";
 import { labSampleRate } from "~/server/lab/sample";
@@ -39,7 +38,6 @@ export const getSummary = protectedProcedure.query(async ({ ctx }) => {
       }),
     ]);
   return {
-    configured: isHydraConfigured(),
     canUseCompany: isCompanyMember(ctx.session.user),
     sampleRate: labSampleRate(),
     total,

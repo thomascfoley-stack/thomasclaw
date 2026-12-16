@@ -3,16 +3,19 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { db } from "~/server/clients/db";
 import { dispatchCronJobNow } from "~/server/cron/dispatch-now";
-import { requireSpaceMember } from "~/server/office/spaces/access";
+import {
+  requireFreeTimeOwner,
+  requireSpaceMember,
+} from "~/server/office/spaces/access";
 import {
   SPACE_SMOKE_BREAK_JOB_KIND,
   syncSpaceSmokeBreakJob,
 } from "~/server/office/spaces/smoke-break-job";
 import { spaceIdInput } from "./space-id.schema";
 
-// Any member can send the space's agents out now; it runs through the
-// space's job so it gets the same lock, history and ceiling. It never turns
-// the nightly run on.
+// The space's owner sends its agents out now; it runs through the space's job
+// so it gets the same lock, history and ceiling. It never turns the nightly
+// run on.
 export const runSmokeBreakNow = protectedProcedure
   .input(spaceIdInput)
   .mutation(async ({ ctx, input }) => {
@@ -20,23 +23,13 @@ export const runSmokeBreakNow = protectedProcedure
       ctx.session.user.id,
       input.spaceId,
     );
-    // The space's agents speak with its owner's key: without one nobody can
-    // talk, and only the owner can add it.
-    const payer = await db.composioClawInstance.findUnique({
-      where: { userId: membership.space.ownerUserId },
+    await requireFreeTimeOwner(membership);
+    // Without a key nobody can talk, so say that before anything starts.
+    const instance = await db.composioClawInstance.findUnique({
+      where: { userId: ctx.session.user.id },
       select: { id: true, anthropicModel: true },
     });
-    if (payer) {
-      await resolveAgentModel(payer.id, payer.anthropicModel).catch(
-        (error: Error) => {
-          if (membership.space.ownerUserId === ctx.session.user.id) throw error;
-          throw new TRPCError({
-            code: "PRECONDITION_FAILED",
-            message: "The space's owner needs to add an AI key first.",
-          });
-        },
-      );
-    }
+    if (instance) await resolveAgentModel(instance.id, instance.anthropicModel);
     let job = await db.cronJob.findFirst({
       where: { spaceId: input.spaceId, kind: SPACE_SMOKE_BREAK_JOB_KIND },
       select: { id: true },

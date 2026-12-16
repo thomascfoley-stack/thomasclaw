@@ -6,13 +6,17 @@ import { SecuritySection } from "./_components/security-section";
 import { ComparisonSection } from "./_components/comparison-section";
 import { BottomCtaSection } from "./_components/bottom-cta-section";
 import { TrustClawBrand } from "./_components/trustclaw-brand";
+import { isTelegramConfigured } from "~/server/clients/telegram";
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: "Claw",
-  description:
-    "Personal AI agent with 500+ tool integrations, scheduled tasks, and a Telegram bot. Runs on your own AI key.",
+  description: `Personal AI agent with 500+ tool integrations${
+    isTelegramConfigured()
+      ? ", scheduled tasks, and a Telegram bot"
+      : " and scheduled tasks"
+  }. Runs on your own AI key.`,
   applicationCategory: "Productivity",
   operatingSystem: "Web",
   offers: {

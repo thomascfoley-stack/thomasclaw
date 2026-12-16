@@ -1,7 +1,9 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
-import { isHydraConfigured } from "~/server/clients/hydradb";
+import moment from "moment-timezone";
+import { findBucketSlug } from "../../bucket-service";
 import { DEFAULT_MEMORY_BUCKET } from "../../memory-buckets";
+import { failureReason, MEMORY_UNREACHABLE } from "./failure";
 import { migrateLegacyMemories, searchMemories } from "./hydra-memory";
 import {
   memorySearchSchema,
@@ -11,6 +13,7 @@ import {
 export function createMemorySearchTool(
   instanceId: string,
   activeBucket: string = DEFAULT_MEMORY_BUCKET,
+  timezone = "UTC",
 ): Tool<
   MemorySearchInput,
   {
@@ -20,6 +23,7 @@ export function createMemorySearchTool(
       content: string;
       category: string;
       relevance?: number;
+      savedAt?: string;
     }>;
     error?: string;
   }
@@ -31,12 +35,11 @@ export function createMemorySearchTool(
       try {
         // A specific category restricts to that bucket; otherwise scope to the
         // active bucket plus the shared `general` bucket.
+        const bucket = await findBucketSlug(instanceId, category);
         const results = await searchMemories({
           instanceId,
           query,
-          buckets: category?.trim()
-            ? [category.trim()]
-            : [activeBucket, DEFAULT_MEMORY_BUCKET],
+          buckets: bucket ? [bucket] : [activeBucket, DEFAULT_MEMORY_BUCKET],
           limit: maxResults ?? 5,
         });
         return {
@@ -46,6 +49,9 @@ export function createMemorySearchTool(
             content: r.content,
             category: r.bucket,
             relevance: r.relevance,
+            ...(r.at
+              ? { savedAt: moment.tz(r.at, timezone).format("YYYY-MM-DD") }
+              : {}),
           })),
         };
       } catch (err) {
@@ -53,11 +59,17 @@ export function createMemorySearchTool(
         // "memory is down" isn't mistaken for "nothing remembered".
         const message = err instanceof Error ? err.message : "unknown error";
         console.error("[memory_search] failed", message);
-        return { found: false, memories: [], error: message };
+        return {
+          found: false,
+          memories: [],
+          error: failureReason(err, MEMORY_UNREACHABLE),
+        };
       }
     },
   };
 }
+
+// The two below recall from site-wide HydraDB; see turn-recall.ts.
 
 // The most relevant memories in an always-inject bucket (e.g. curated product
 // knowledge), injected every turn regardless of the similarity threshold.
@@ -106,7 +118,6 @@ export async function searchMemoriesForContext(
   activeBucket: string = DEFAULT_MEMORY_BUCKET,
   maxResults = 5,
 ): Promise<TurnRecall> {
-  if (!isHydraConfigured()) return { memories: [], failed: false };
   // First turn after the switch copies any old Neon memories across. Its
   // failure is logged and retried later - it must not cost this turn recall.
   // Small budget: a large history copies over several turns, never stalling one.

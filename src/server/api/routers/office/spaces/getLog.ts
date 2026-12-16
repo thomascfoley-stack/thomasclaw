@@ -1,6 +1,7 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { requireSpaceMember } from "~/server/office/spaces/access";
+import { withoutInvitedEmail } from "~/server/office/spaces/log";
 import { spaceIdInput } from "./space-id.schema";
 
 const RECENT = 60;
@@ -9,7 +10,10 @@ const RECENT = 60;
 export const getLog = protectedProcedure
   .input(spaceIdInput)
   .query(async ({ ctx, input }) => {
-    await requireSpaceMember(ctx.session.user.id, input.spaceId);
+    const membership = await requireSpaceMember(
+      ctx.session.user.id,
+      input.spaceId,
+    );
     const rows = await db.officeSpaceEvent.findMany({
       where: { spaceId: input.spaceId },
       orderBy: { createdAt: "desc" },
@@ -19,7 +23,10 @@ export const getLog = protectedProcedure
     return rows.map((r) => ({
       id: r.id,
       kind: r.kind,
-      label: r.label,
+      label:
+        r.kind === "invited" && membership.role !== "owner"
+          ? withoutInvitedEmail(r.label)
+          : r.label,
       at: r.createdAt.toISOString(),
       mine: r.userId === ctx.session.user.id,
     }));

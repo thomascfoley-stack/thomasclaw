@@ -20,6 +20,7 @@ import {
   type GetMemoryEntityOutput,
 } from "./getMemoryEntity.schema";
 import { shortenSnippet } from "./memory-graph-build";
+import { builtInNode } from "./memory-graph-node";
 import {
   assistantRecordId,
   sourceKindForAssistantKind,
@@ -164,13 +165,13 @@ export const getMemoryEntity = protectedProcedure
     const membership = input.spaceId
       ? await requireSpaceMember(ctx.session.user.id, input.spaceId)
       : null;
-    if (!isHydraConfigured()) {
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message: "Memory isn't set up on this site yet.",
-      });
-    }
     if (membership) {
+      if (!isHydraConfigured()) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Shared spaces have no graph here.",
+        });
+      }
       return spaceEntity(spaceCollection(membership), input.entity);
     }
     const instance = await db.composioClawInstance.findUnique({
@@ -178,6 +179,13 @@ export const getMemoryEntity = protectedProcedure
       select: { id: true },
     });
     if (!instance) return { memories: [], documents: [] };
+    if (!isHydraConfigured()) {
+      return builtInNode({
+        instanceId: instance.id,
+        node: input.node ?? "",
+        label: input.entity,
+      });
+    }
 
     const collection = hydraCollectionFor(instance.id);
     let memoryHits: HydraSearchHit[];

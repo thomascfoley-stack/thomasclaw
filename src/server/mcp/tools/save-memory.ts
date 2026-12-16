@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { recordActivity } from "~/server/api/routers/trustclaw/activity-memory";
 import { listInstanceBuckets } from "~/server/api/routers/trustclaw/bucket-service";
 import { storeMemory } from "~/server/api/routers/trustclaw/agent/tools/hydra-memory";
+import { MemoryLimitError } from "~/server/memory";
 import { DEFAULT_MEMORY_BUCKET } from "~/server/api/routers/trustclaw/memory-buckets";
 import type { McpPrincipal } from "../principal";
 import { resolveBucket, unknownBucketMessage } from "./buckets";
@@ -68,6 +69,9 @@ export function registerSaveMemoryTool(
         });
         return jsonResult({ saved: true, id, bucket: bucket.slug });
       } catch (error) {
+        if (error instanceof MemoryLimitError) {
+          return errorResult(error.message);
+        }
         return errorResult(
           `The memory wasn't saved: ${error instanceof Error ? error.message : "unknown error"}`,
         );

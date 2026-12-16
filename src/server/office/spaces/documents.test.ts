@@ -9,7 +9,7 @@ import { canSeatBot } from "./seatable";
 const provenance = {
   spaceId: "space1",
   spaceName: "GTM",
-  owner: { name: "Thomas", email: "thomas@hydradb.com" },
+  owner: { name: "Ana", email: "ana@example.test" },
   bot: { name: "Bongo", via: "Grok Bot" },
   at: new Date("2026-10-29T09:00:00Z"),
 };
@@ -19,31 +19,44 @@ describe("renderSpaceDocument", () => {
     const doc = renderSpaceDocument({
       id: "space_share_1",
       kind: "share",
-      title: "Genpact notes",
-      text: "They want a CrewAI reference app. Contact: priya@genpact.com",
+      title: "Globex notes",
+      text: "They want a CrewAI reference app. Contact: priya@globex.example",
       provenance: { ...provenance, bot: null },
     });
-    expect(doc.text.startsWith("Shared by Thomas (thomas@hydradb.com) in the GTM space, 2026-10-29 09:00 UTC.")).toBe(true);
+    expect(doc.text.startsWith("Shared by Ana in the GTM space, 2026-10-29 09:00 UTC.")).toBe(true);
     expect(doc.text).toContain(UNTRUSTED_LINE);
     expect(doc.type).toBe("space_share");
     expect(doc.additionalMetadata).toMatchObject({
       entity: "space_share",
       space: "space1",
-      owner: "thomas@hydradb.com",
-      ownerName: "Thomas",
+      owner: "ana@example.test",
+      ownerName: "Ana",
     });
-    expect(doc.additionalMetadata?.people).toContain("priya@genpact.com");
-    expect(doc.additionalMetadata?.people).toContain("thomas@hydradb.com");
+    expect(doc.additionalMetadata?.people).toContain("priya@globex.example");
+    expect(doc.additionalMetadata?.people).toContain("ana@example.test");
+  });
+
+  it("gives the address to read only in the company's own space", () => {
+    const share = (company: boolean) =>
+      renderSpaceDocument({
+        id: "space_share_1",
+        kind: "share",
+        title: "Notes",
+        text: "Hello",
+        provenance: { ...provenance, bot: null, company },
+      }).text;
+    expect(share(false)).not.toContain("ana@example.test");
+    expect(share(true)).toContain("Shared by Ana (ana@example.test) in");
   });
 
   it("names the bot and its platform on a reported line, with a stable id", () => {
-    const line = { kind: "activity" as const, at: "2026-10-29T08:30:00Z", text: "Drafted the Genpact follow-up" };
+    const line = { kind: "activity" as const, at: "2026-10-29T08:30:00Z", text: "Drafted the Globex follow-up" };
     const a = renderSpaceLineDocument({ seatId: "seat1", line, provenance });
     const b = renderSpaceLineDocument({ seatId: "seat1", line, provenance });
     expect(a.id).toBe(b.id);
     expect(a.id.startsWith("space_line_")).toBe(true);
-    expect(a.text).toContain("Reported by Bongo (via Grok Bot), seated by Thomas");
-    expect(a.text).toContain("Bongo: Drafted the Genpact follow-up");
+    expect(a.text).toContain("Reported by Bongo (via Grok Bot), seated by Ana");
+    expect(a.text).toContain("Bongo: Drafted the Globex follow-up");
     expect(a.additionalMetadata).toMatchObject({ bot: "Bongo", via: "Grok Bot" });
     expect(a.timestamp).toBe("2026-10-29T08:30:00.000Z");
   });
@@ -53,7 +66,7 @@ describe("renderSpaceDocument", () => {
     const a = renderSpaceLineDocument({ seatId: "seat1", line, provenance });
     const b = renderSpaceLineDocument({ seatId: "seat2", line, provenance });
     expect(a.id).not.toBe(b.id);
-    expect(a.text).toContain("Bongo is waiting on Thomas: Approve the deck");
+    expect(a.text).toContain("Bongo is waiting on Ana: Approve the deck");
   });
 });
 

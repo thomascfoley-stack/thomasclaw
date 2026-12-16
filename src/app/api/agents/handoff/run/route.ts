@@ -13,6 +13,7 @@ const runBody = z.object({
   segment: z.number().int().min(1).max(MAX_RUN_SEGMENTS),
   // The previous segment's run claim; absent on the first segment.
   claimedAt: z.string().datetime().optional(),
+  memoryOff: z.boolean().optional(),
 });
 
 // Constant-time compare so the bearer check can't leak CRON_SECRET via timing.

@@ -48,6 +48,18 @@ describe("syncTeamJobs", () => {
     expect(mocks.create).toHaveBeenCalledTimes(2);
   });
 
+  it("makes nothing while both are off, as on a new account", async () => {
+    mocks.instance.mockResolvedValue({
+      standupEnabled: false,
+      agentReviewEnabled: false,
+      user: { timezone: "UTC" },
+      _count: { conversations: 1 },
+    });
+    mocks.findFirst.mockResolvedValue(null);
+    await syncTeamJobs("inst_1");
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it("leaves a paused job paused when a page only checks on it", async () => {
     mocks.findFirst.mockResolvedValue(paused);
     await syncTeamJobs("inst_1");

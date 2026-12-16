@@ -7,6 +7,7 @@ import { trpc } from "~/clients/trpc";
 import Link from "next/link";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { useHydrated } from "~/components/core/use-hydrated";
+import { useHydraOn } from "../../_components/use-hydra-on";
 import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
@@ -94,6 +95,7 @@ export function SettingsPageClient() {
   } = trpc.trustclaw.getInstance.useQuery();
   const isLoading = loadingInstance || !hydrated;
   const instance = data?.instance ?? null;
+  const hydraOn = useHydraOn();
 
   const tab = parseSettingsTab(useSearchParams().get("tab"));
   const [target, setTarget] = useState<{
@@ -259,9 +261,11 @@ export function SettingsPageClient() {
               <SettingsSection id="knowledge-sources">
                 <KnowledgeSourcesSettings />
               </SettingsSection>
-              <SettingsSection id="connected-sources">
-                <ConnectedSourcesSettings />
-              </SettingsSection>
+              {hydraOn && (
+                <SettingsSection id="connected-sources">
+                  <ConnectedSourcesSettings />
+                </SettingsSection>
+              )}
             </>
           )}
 

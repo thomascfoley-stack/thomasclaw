@@ -75,7 +75,9 @@ describe("ask_agent", () => {
     expect(mocks.runAgent.mock.calls[0]?.[0]).toMatchObject({
       instanceId: "inst_1",
       conversationId: "c1",
-      consult: { from: "Chief of staff" },
+      consult: { from: "Chief of staff", fromId: "self" },
+      // Recall, and what turns memory off, go by the question without its tags.
+      recallQuery: "Who owns Acme?",
     });
     const sent = mocks.runAgent.mock.calls[0]?.[0] as { userMessage: string };
     expect(sent.userMessage).toContain('<agent-message from="Chief of staff">');
@@ -107,6 +109,7 @@ describe("ask_agent", () => {
       consult: { hidden?: boolean };
     };
     expect(sent.consult.hidden).toBeUndefined();
+    expect(sent).not.toHaveProperty("memoryOff");
   });
 
   it("keeps the answer where the user's other agents can recall it", async () => {
@@ -126,6 +129,10 @@ describe("ask_agent", () => {
 
   it("keeps nothing when the request turned memory off, or nothing was answered", async () => {
     await ask("SDR", "Who owns Acme?", { ...self, remember: false });
+    // The agent asked doesn't use or keep anything either.
+    expect(mocks.runAgent.mock.calls[0]?.[0]).toMatchObject({
+      memoryOff: true,
+    });
     mocks.runAgent.mockResolvedValue({ conversationId: "c1", text: "  " });
     await ask("SDR");
     mocks.runAgent.mockRejectedValue(new Error("model down"));
@@ -150,7 +157,10 @@ describe("ask_agent", () => {
   it("releases the other agent's claim when its run fails", async () => {
     mocks.runAgent.mockRejectedValue(new Error("model down"));
     const result = await ask("SDR");
-    expect(result).toMatchObject({ asked: false });
+    expect(result).toEqual({
+      asked: false,
+      error: "SDR couldn't answer. Something went wrong. Please try again.",
+    });
     expect(mocks.markRunEnded).toHaveBeenCalledWith("c1", claimedAt);
   });
 });

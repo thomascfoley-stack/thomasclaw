@@ -54,4 +54,13 @@ describe("listHydraDatabasesForKey", () => {
       status: "unreachable",
     });
   });
+
+  it("reports a HydraDB that is down or busy as unreachable, not the key as wrong", async () => {
+    for (const status of [429, 500, 503]) {
+      fetchMock.mockResolvedValueOnce(json({ success: false }, status));
+      expect(await listHydraDatabasesForKey("k")).toEqual({
+        status: "unreachable",
+      });
+    }
+  });
 });

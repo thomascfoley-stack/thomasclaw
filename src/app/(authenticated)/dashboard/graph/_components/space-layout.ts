@@ -225,7 +225,8 @@ export function createSpaceLayout(
   };
 }
 
-// The middle and reach of each group's entities as they stand now.
+// The middle and reach of each group's entities as they stand now; nothing for
+// a group of one, which its own name says enough about.
 export function groupClouds(
   layout: SpaceLayout,
 ): Array<{ centre: Vec3; reach: number; count: number } | null> {
@@ -240,7 +241,7 @@ export function groupClouds(
     sum[3] = sum[3]! + 1;
   }
   const centres = sums.map((sum): Vec3 | null =>
-    sum[3]! > 0
+    sum[3]! > 1
       ? [sum[0]! / sum[3]!, sum[1]! / sum[3]!, sum[2]! / sum[3]!]
       : null,
   );

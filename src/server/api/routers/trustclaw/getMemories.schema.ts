@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+// The most a search gives back: its best matches, without further pages.
+export const SEARCH_RESULTS = 40;
+
 export const getMemoriesInput = z.object({
-  // HydraDB lists by page, so the cursor is the next page number.
+  // The list is in pages, so the cursor is the next page number.
   cursor: z.string().regex(/^\d+$/).optional(),
   limit: z.number().min(1).max(100).default(20),
-  // Search the memories by meaning instead of listing them newest first.
+  // Search the memories instead of listing them newest first.
   query: z.string().trim().max(200).optional(),
   // Only this bucket's memories (General also holds untagged ones).
   bucket: z.string().trim().min(1).max(64).optional(),

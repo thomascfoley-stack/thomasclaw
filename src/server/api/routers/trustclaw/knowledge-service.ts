@@ -13,6 +13,21 @@ import {
   type HydraKnowledgeWriteResult,
 } from "~/server/clients/hydradb";
 import { fetchPublicPage, WebFetchError } from "~/server/clients/web-fetch";
+import {
+  extractFileText,
+  type FileText,
+  UnreadableFileError,
+} from "~/server/knowledge/extract-text";
+import {
+  instanceOwner,
+  MAX_DOCUMENT_CHARS,
+  MemoryOwnerGoneError,
+  removeItems,
+  saveDocuments,
+  storedIds,
+  titleFrom,
+  withOwnerTransaction,
+} from "~/server/memory";
 import { ensureBucketsSeeded } from "./bucket-service";
 import {
   hasAllowedExtension,
@@ -21,13 +36,16 @@ import {
 } from "./knowledge-limits";
 import { DEFAULT_MEMORY_BUCKET } from "./memory-buckets";
 
-// Split of responsibilities: HydraDB (the knowledge layer) stores, parses and
-// indexes the content; the KnowledgeSource row in Neon (the operational store)
-// only records where it came from, which bucket it belongs to, its indexing
-// state and its sync schedule. Content is never written to Neon.
+// A KnowledgeSource row records where something came from, which bucket it
+// belongs to, its state and its sync schedule. Its text is in the built-in
+// memory, as a document with the row's hydraId as its id, saved together with
+// the row (saveInMemory). Where the site has its own HydraDB
+// (isHydraConfigured), the content goes there instead: it parses and indexes
+// it on its own time, and only the row is ours.
 
 // A single app item is indexed as one document - keep it bounded.
 const MAX_APP_CONTENT_CHARS = 300_000;
+const MAX_MIME_TYPE_CHARS = 100;
 
 // Daily cron fires anywhere in a 60-minute window on Hobby; a source synced
 // "yesterday" must still count as due today.
@@ -41,6 +59,8 @@ const NEVER_LANDED_AFTER_MS = 15 * 60 * 1000;
 const SYNC_BATCH = 200;
 const SYNC_CONCURRENCY = 4;
 const SYNC_BUDGET_MS = 200_000;
+
+const REMOVED_MEANWHILE = "That source was removed while it was being added.";
 
 export const knowledgeSourceSelect = {
   id: true,
@@ -68,15 +88,6 @@ export async function instanceIdForUser(userId: string): Promise<string> {
     throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
   }
   return instance.id;
-}
-
-export function requireHydraForKnowledge(): void {
-  if (!isHydraConfigured()) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message: "Knowledge isn't set up on this site yet.",
-    });
-  }
 }
 
 export async function resolveKnowledgeBucket(
@@ -243,8 +254,104 @@ async function finishWrite(
     });
     throw new TRPCError({
       code: "CONFLICT",
-      message: "That source was removed while it was being added.",
+      message: REMOVED_MEANWHILE,
     });
+  }
+}
+
+async function textOf(file: Blob, name: string): Promise<FileText> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    return await extractFileText({ name, type: file.type, bytes });
+  } catch (err) {
+    if (!(err instanceof UnreadableFileError)) throw err;
+    throw new TRPCError({ code: "BAD_REQUEST", message: err.message });
+  }
+}
+
+// Saves a source and its text in the built-in memory, in one transaction: it
+// is ready at once, or nothing of it was kept. Saving it again updates it, and
+// text that is still the same is not written again.
+async function saveInMemory(source: {
+  instanceId: string;
+  id: string;
+  type: string;
+  title: string;
+  text: string;
+  // There was more than `text`.
+  clipped?: boolean;
+  url?: string;
+  // The bucket that was asked for. A source keeps the one it has otherwise.
+  bucketSlug?: string;
+  // Nothing is saved if the source is no longer in the list.
+  refresh?: boolean;
+  row: Pick<
+    Prisma.KnowledgeSourceUncheckedCreateInput,
+    | "kind"
+    | "fileName"
+    | "mimeType"
+    | "sizeBytes"
+    | "url"
+    | "appType"
+    | "syncDaily"
+  >;
+}) {
+  const { instanceId, id, title } = source;
+  const owner = instanceOwner(instanceId);
+  const save = async (tx: Prisma.TransactionClient) => {
+    const [saved] = await saveDocuments(
+      owner,
+      [{ id, title, type: source.type, text: source.text, url: source.url }],
+      tx,
+    );
+    if (!saved?.saved) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: saved?.error ?? "That couldn't be saved. Try again.",
+      });
+    }
+    // Reading a page is slow: look again. The memory is locked from here on,
+    // so the source can't be removed before its row is written.
+    const where = { instanceId_hydraId: { instanceId, hydraId: id } };
+    const existing = await tx.knowledgeSource.findUnique({
+      where,
+      select: { bucketSlug: true },
+    });
+    if (source.refresh && !existing) {
+      throw new TRPCError({ code: "CONFLICT", message: REMOVED_MEANWHILE });
+    }
+    const slug = source.bucketSlug ?? existing?.bucketSlug;
+    const bucket = slug
+      ? await tx.memoryBucket.findUnique({
+          where: { instanceId_slug: { instanceId, slug } },
+          select: { slug: true },
+        })
+      : null;
+    const kept = Math.min(source.text.length, MAX_DOCUMENT_CHARS);
+    const data = {
+      ...source.row,
+      bucketSlug: bucket?.slug ?? DEFAULT_MEMORY_BUCKET,
+      title,
+      status: "completed",
+      // On a source that is ready, a note (knowledge-source-row.tsx).
+      error:
+        source.clipped || saved.clipped
+          ? `Too long to keep whole: only the first ${kept.toLocaleString("en-US")} characters were saved.`
+          : null,
+      lastSyncedAt: new Date(),
+    };
+    return tx.knowledgeSource.upsert({
+      where,
+      create: { ...data, instanceId, hydraId: id },
+      update: data,
+      select: knowledgeSourceSelect,
+    });
+  };
+  try {
+    return await withOwnerTransaction(owner, save);
+  } catch (err) {
+    if (!(err instanceof MemoryOwnerGoneError)) throw err;
+    throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
   }
 }
 
@@ -253,7 +360,6 @@ export async function ingestUploadedFile(params: {
   bucketSlug?: string;
   file: File;
 }) {
-  requireHydraForKnowledge();
   const { instanceId, file } = params;
 
   if (file.size === 0) {
@@ -280,15 +386,32 @@ export async function ingestUploadedFile(params: {
     params.bucketSlug,
   );
   const hydraId = `ks_${randomUUID()}`;
+  // Whoever sends the file names it: only the text counts towards a limit.
+  const title = titleFrom(file.name);
+  const row = {
+    kind: "file",
+    fileName: title,
+    mimeType: file.type.slice(0, MAX_MIME_TYPE_CHARS) || null,
+    sizeBytes: file.size,
+  };
+  if (!isHydraConfigured()) {
+    return saveInMemory({
+      instanceId,
+      id: hydraId,
+      type: "file",
+      title,
+      ...(await textOf(file, file.name)),
+      bucketSlug,
+      row,
+    });
+  }
+
   const pendingId = await createPendingRow({
     instanceId,
     bucketSlug,
-    kind: "file",
-    title: file.name,
+    title,
     hydraId,
-    fileName: file.name,
-    mimeType: file.type || null,
-    sizeBytes: file.size,
+    ...row,
   });
 
   let result: HydraKnowledgeWriteResult;
@@ -325,8 +448,10 @@ export async function ingestUrl(params: {
   bucketSlug?: string;
   url: string;
   syncDaily: boolean;
+  // Reads a link of the list again. What the person changes there in the
+  // meantime stays, also that they removed it.
+  refresh?: boolean;
 }) {
-  requireHydraForKnowledge();
   const { instanceId } = params;
 
   let normalized: string;
@@ -374,14 +499,36 @@ export async function ingestUrl(params: {
     });
   }
 
+  const title = titleFrom(page.title);
   const mimeType = page.kind === "file" ? page.mimeType : "text/html";
+  if (!isHydraConfigured()) {
+    return saveInMemory({
+      instanceId,
+      id: hydraId,
+      type: page.kind === "file" ? "file" : "webpage",
+      title,
+      ...(page.kind === "file"
+        ? await textOf(page.file, page.fileName)
+        : { text: page.text, clipped: page.clipped }),
+      url: page.finalUrl,
+      bucketSlug: params.bucketSlug && bucketSlug,
+      refresh: params.refresh,
+      row: {
+        kind: "url",
+        url: normalized,
+        mimeType,
+        ...(params.refresh ? {} : { syncDaily }),
+      },
+    });
+  }
+
   const pendingId = existing
     ? null
     : await createPendingRow({
         instanceId,
         bucketSlug,
         kind: "url",
-        title: page.title,
+        title,
         hydraId,
         url: normalized,
         mimeType,
@@ -403,7 +550,7 @@ export async function ingestUrl(params: {
             collection,
             source: {
               id: hydraId,
-              title: page.title,
+              title,
               type: "webpage",
               text: page.text,
               url: page.finalUrl,
@@ -418,7 +565,7 @@ export async function ingestUrl(params: {
 
   return finishWrite(instanceId, hydraId, {
     bucketSlug,
-    title: page.title,
+    title,
     mimeType,
     syncDaily,
     ...writeFields(result, now),
@@ -437,7 +584,6 @@ export async function ingestAppContent(params: {
   appType: string;
   sourceUrl?: string;
 }) {
-  requireHydraForKnowledge();
   const { instanceId } = params;
 
   const hydraId = appHydraId(instanceId, params.sourceKey);
@@ -451,6 +597,18 @@ export async function ingestAppContent(params: {
     existing?.bucketSlug,
   );
   const appType = params.appType.trim().toLowerCase() || "app";
+  if (!isHydraConfigured()) {
+    return saveInMemory({
+      instanceId,
+      id: hydraId,
+      type: appType,
+      title: params.title,
+      text: params.content,
+      url: params.sourceUrl,
+      bucketSlug: params.bucketSlug && bucketSlug,
+      row: { kind: "app", url: params.sourceUrl ?? null, appType },
+    });
+  }
   const now = new Date();
 
   const pendingId = existing
@@ -520,9 +678,9 @@ export async function resyncUrlSource(instanceId: string, id: string) {
   }
   return ingestUrl({
     instanceId,
-    bucketSlug: row.bucketSlug,
     url: row.url,
     syncDaily: row.syncDaily,
+    refresh: true,
   });
 }
 
@@ -553,7 +711,62 @@ export async function deleteKnowledgeSourceRow(instanceId: string, id: string) {
     }
   }
 
-  await db.knowledgeSource.delete({ where: { id: row.id } });
+  // Text it has in the built-in memory goes with it, wherever it was added.
+  const owner = instanceOwner(instanceId);
+  await withOwnerTransaction(owner, async (tx) => {
+    await removeItems(owner, "document", [row.hydraId], tx);
+    await tx.knowledgeSource.deleteMany({ where: { id: row.id } });
+  });
+}
+
+const ADD_AGAIN: Record<string, string> = {
+  url: "Its text isn't saved here. Re-sync it to read the page again.",
+  app: "Its text isn't saved here. Ask your agent to add it again.",
+};
+
+// The newest `limit` of the sources a person added, and how many there are in
+// all. One that was added while the site had its own HydraDB has its text there:
+// it says so instead of "Ready".
+export async function listKnowledgeSources(instanceId: string, limit: number) {
+  const newestFirst = {
+    where: { instanceId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  } satisfies Prisma.KnowledgeSourceFindManyArgs;
+  const [all, rows] = await Promise.all([
+    db.knowledgeSource.findMany({
+      ...newestFirst,
+      select: { hydraId: true, status: true },
+    }),
+    db.knowledgeSource.findMany({
+      ...newestFirst,
+      select: { ...knowledgeSourceSelect, hydraId: true },
+      take: limit,
+    }),
+  ]);
+  const here = isHydraConfigured()
+    ? null
+    : await storedIds(
+        instanceOwner(instanceId),
+        "document",
+        all.map((row) => row.hydraId),
+      );
+  const isLost = (row: { hydraId: string; status: string }) =>
+    !!here && !here.has(row.hydraId) && row.status !== "failed";
+  return {
+    total: all.length,
+    failed: all.filter((row) => row.status === "failed" || isLost(row)).length,
+    sources: rows.map(({ hydraId, ...row }) =>
+      isLost({ hydraId, status: row.status })
+        ? {
+            ...row,
+            status: "failed",
+            error:
+              ADD_AGAIN[row.kind] ??
+              "Its text isn't saved here. Remove it and add it again.",
+          }
+        : row,
+    ),
+  };
 }
 
 // Poll HydraDB for sources still indexing so the list converges without a
@@ -630,7 +843,6 @@ export async function syncDueUrlSources(
   // one measured from its own start, since it runs this after dispatching.
   startBy: number = Date.now() + SYNC_BUDGET_MS,
 ): Promise<number> {
-  if (!isHydraConfigured()) return 0;
   const due = await db.knowledgeSource.findMany({
     where: {
       kind: "url",
@@ -640,7 +852,7 @@ export async function syncDueUrlSources(
         { lastSyncedAt: { lt: new Date(now.getTime() - RESYNC_AFTER_MS) } },
       ],
     },
-    select: { id: true, instanceId: true, url: true, bucketSlug: true },
+    select: { id: true, instanceId: true, url: true },
     orderBy: { lastSyncedAt: { sort: "asc", nulls: "first" } },
     // One extra row tells us whether this run can't cover everything.
     take: SYNC_BATCH + 1,
@@ -666,13 +878,14 @@ export async function syncDueUrlSources(
       try {
         await ingestUrl({
           instanceId: row.instanceId,
-          bucketSlug: row.bucketSlug,
           url: row.url,
           syncDaily: true,
+          refresh: true,
         });
         synced++;
       } catch (err) {
-        await db.knowledgeSource.update({
+        // None, if it was removed in the meantime.
+        await db.knowledgeSource.updateMany({
           where: { id: row.id },
           data: {
             status: "failed",

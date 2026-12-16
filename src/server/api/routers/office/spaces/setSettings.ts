@@ -1,8 +1,8 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import {
+  requireFreeTimeOwner,
   requireSpaceMember,
-  requireSpaceOwner,
 } from "~/server/office/spaces/access";
 import { firstName, logSpaceEvent } from "~/server/office/spaces/log";
 import { syncSpaceSmokeBreakJob } from "~/server/office/spaces/smoke-break-job";
@@ -14,7 +14,7 @@ export const setSettings = protectedProcedure
     const userId = ctx.session.user.id;
     const membership = await requireSpaceMember(userId, input.spaceId);
     if (input.smokeBreakEnabled !== undefined) {
-      requireSpaceOwner(membership);
+      await requireFreeTimeOwner(membership);
       await db.officeSpace.update({
         where: { id: input.spaceId },
         data: { smokeBreakEnabled: input.smokeBreakEnabled },

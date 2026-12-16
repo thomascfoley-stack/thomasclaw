@@ -378,7 +378,8 @@ export const SDR_DEFAULT_TOKEN_BUDGET = 1_200_000;
 export const SDR_REPLY_MODEL = {
   modelId: "house/kimi-k3",
   fallbackModelIds: ["house/deepseek"],
-  maxOutputTokens: 400,
+  // Thinking counts as output and comes before the one-line answer.
+  maxOutputTokens: 4_000,
   callTimeoutMs: 25_000,
 } as const;
 

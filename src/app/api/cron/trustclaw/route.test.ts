@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   jobUpdateMany: vi.fn(),
   jobFindUnique: vi.fn(),
   fetch: vi.fn(),
+  syncDueUrlSources: vi.fn(),
+  syncDueAssistantSources: vi.fn(),
+  purgeDeletedAgents: vi.fn(),
+  backfillDueTurns: vi.fn(),
+  copyForEverybody: vi.fn(),
 }));
 
 vi.mock("next/server", () => ({
@@ -39,16 +44,22 @@ vi.mock("~/server/clients/qstash", () => ({
   scheduleNextFire: vi.fn(),
 }));
 vi.mock("~/server/api/routers/trustclaw/knowledge-service", () => ({
-  syncDueUrlSources: vi.fn(),
+  syncDueUrlSources: mocks.syncDueUrlSources,
+}));
+vi.mock("~/server/memory", () => ({
+  copyForEverybody: mocks.copyForEverybody,
+}));
+vi.mock("~/server/api/routers/trustclaw/purge-deleted-agents", () => ({
+  purgeDeletedAgents: mocks.purgeDeletedAgents,
 }));
 vi.mock("~/server/clients/job-queue", () => ({
   isWorkerQueueEnabled: () => false,
 }));
 vi.mock("~/server/knowledge/sources/sync-due", () => ({
-  syncDueAssistantSources: vi.fn(),
+  syncDueAssistantSources: mocks.syncDueAssistantSources,
 }));
 vi.mock("~/server/api/routers/trustclaw/turn-backfill", () => ({
-  backfillDueTurns: vi.fn(),
+  backfillDueTurns: mocks.backfillDueTurns,
 }));
 
 import { GET } from "./route";
@@ -147,5 +158,25 @@ describe("GET /api/cron/trustclaw dispatch", () => {
     expect(bodies).toContainEqual(
       expect.objectContaining({ jobId: "job_other", queue: [] }),
     );
+  });
+});
+
+describe("what every run does after its answer", () => {
+  it("refreshes links, finishes copies of memory and the rest", async () => {
+    const started = Date.now();
+    await GET(sweepRequest());
+    const work = [
+      mocks.syncDueUrlSources,
+      mocks.syncDueAssistantSources,
+      mocks.purgeDeletedAgents,
+      mocks.backfillDueTurns,
+      mocks.copyForEverybody,
+    ];
+    for (const job of work) expect(job).not.toHaveBeenCalled();
+    for (const [later] of mocks.after.mock.calls as [() => void][]) later();
+    for (const job of work) expect(job).toHaveBeenCalledOnce();
+    // With time to do something.
+    const [until] = mocks.copyForEverybody.mock.calls[0] as [number];
+    expect(until).toBeGreaterThan(started + 10_000);
   });
 });

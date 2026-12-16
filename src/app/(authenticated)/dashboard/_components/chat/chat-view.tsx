@@ -31,7 +31,6 @@ import { usePersistedPanelLayout } from "~/lib/use-persisted-panel-layout";
 import { useTerminalStore } from "../terminal-store";
 import { isToolUIPart } from "ai";
 import { useChatHook, type ChatFilePart } from "../use-chat-hook";
-import { useMemoryOn } from "../use-memory-on";
 import { useVoiceCallStore } from "./voice-call-store";
 import { UserMessage } from "./user-message";
 import { AssistantMessage } from "./assistant-message/assistant-message";
@@ -83,7 +82,6 @@ const FALLBACK_PROMPTS = [
   "Show my scheduled tasks",
   "What do you remember about me?",
 ];
-const NEEDS_MEMORY = /\bremember\b/i;
 
 const NEAR_BOTTOM_PX = 80;
 const NEAR_TOP_PX = 120;
@@ -226,17 +224,13 @@ export function ChatView({
     { isConnected: true, limit: 50 },
     { enabled: isEmpty, retry: false, staleTime: 5 * 60 * 1000 },
   );
-  const memoryOn = useMemoryOn();
   const samplePrompts = useMemo(() => {
     const connected = toolkitsQuery.data?.items ?? [];
     const derived = connected
       .map((t) => TOOLKIT_PROMPTS[t.slug])
       .filter((p): p is string => !!p);
-    const fallback = FALLBACK_PROMPTS.filter(
-      (prompt) => memoryOn || !NEEDS_MEMORY.test(prompt),
-    );
-    return [...derived.slice(0, 2), ...fallback].slice(0, 4);
-  }, [toolkitsQuery.data, memoryOn]);
+    return [...derived.slice(0, 2), ...FALLBACK_PROMPTS].slice(0, 4);
+  }, [toolkitsQuery.data]);
 
   const {
     enabled: voiceEnabled,

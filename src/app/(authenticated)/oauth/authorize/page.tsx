@@ -7,6 +7,7 @@ import { companyName, isCompanyMember } from "~/server/company/access";
 import { checkAuthorizeRequest } from "~/server/mcp/authorize-request";
 import { authorizeRequestInput } from "~/server/mcp/authorize-request.schema";
 import { originFromHeaders } from "~/server/mcp/oauth-policy";
+import { knowledgeHere } from "~/server/mcp/tools/search-knowledge";
 import { AuthorizeConsent } from "./_components/authorize-consent";
 import { AuthorizeError } from "./_components/authorize-error";
 
@@ -58,6 +59,7 @@ export default async function OAuthAuthorizePage({
         clientName={check.request.clientName}
         redirectHost={new URL(check.request.redirectUri).host}
         email={session.user.email}
+        knowledge={knowledgeHere()}
         companyBrain={isCompanyMember(session.user) ? companyName() : null}
       />
     </main>

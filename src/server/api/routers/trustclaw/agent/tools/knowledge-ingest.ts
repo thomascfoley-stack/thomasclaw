@@ -1,18 +1,27 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
 import { ingestAppContent } from "../../knowledge-service";
+import { failureReason } from "./failure";
 import {
   knowledgeIngestSchema,
   type KnowledgeIngestInput,
 } from "./knowledge-ingest.schema";
 
 type KnowledgeIngestResult =
-  | { ok: true; id: string; title: string; bucket: string; status: string }
+  | {
+      ok: true;
+      id: string;
+      title: string;
+      bucket: string;
+      status: string;
+      // What the user should know about it, e.g. that only a part was kept.
+      note?: string;
+    }
   | { ok: false; error: string };
 
 // Persists app content the agent already fetched (through its Composio tools)
-// into the HydraDB knowledge layer, tracked in the user's bucket list. This is
-// how "point the bot at an app" works without a bespoke connector per app.
+// into the user's knowledge, tracked in their bucket list. This is how "point
+// the bot at an app" works without a bespoke connector per app.
 export function createKnowledgeIngestTool(
   instanceId: string,
 ): Tool<KnowledgeIngestInput, KnowledgeIngestResult> {
@@ -37,6 +46,7 @@ export function createKnowledgeIngestTool(
           title: source.title,
           bucket: source.bucketSlug,
           status: source.status,
+          ...(source.error ? { note: source.error } : {}),
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : "unknown error";
@@ -44,7 +54,10 @@ export function createKnowledgeIngestTool(
           `[knowledge_ingest] instance=${instanceId} failed:`,
           message,
         );
-        return { ok: false, error: message };
+        return {
+          ok: false,
+          error: failureReason(err, "That couldn't be saved just now."),
+        };
       }
     },
   };

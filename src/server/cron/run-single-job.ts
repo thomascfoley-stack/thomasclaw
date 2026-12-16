@@ -455,7 +455,8 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
                   recallQuery:
                     agentThread?.agentInstructions ?? agentThread?.title,
                 }
-              : {}),
+              : // The task, not the tags around it.
+                { recallQuery: job.prompt }),
           }
         : {
             userMessage: cronContinuePrompt(job.prompt),

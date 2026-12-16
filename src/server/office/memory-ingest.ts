@@ -19,7 +19,8 @@ import {
 // One push of "everything that happened" from an outside agent: the pass
 // must be live and allowed to report, the body an items list. The owner's
 // feed row is created if the agent pushes memory before its first status.
-// The documents are mirrored after the reply (mirrorMemoryItems).
+// The items are then saved (keepMemoryItems), or mirrored into the site's own
+// HydraDB after the reply (mirrorMemoryItems).
 
 export type MemoryPushResult =
   | { ok: false; status: 401 | 403 | 429 | 400 | 413 | 422; error: string }

@@ -1,6 +1,9 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { requireSpaceMember } from "~/server/office/spaces/access";
+import {
+  maySeeEmailOf,
+  requireSpaceMember,
+} from "~/server/office/spaces/access";
 import { listOpenInvites } from "~/server/office/spaces/invites";
 import { SPACE_SMOKE_BREAK_JOB_KIND } from "~/server/office/spaces/smoke-break-job";
 import { spaceIdInput } from "./space-id.schema";
@@ -44,7 +47,7 @@ export const get = protectedProcedure
       members: members.map((m) => ({
         userId: m.userId,
         name: m.user.name,
-        email: m.user.email,
+        email: maySeeEmailOf(membership, m.userId) ? m.user.email : null,
         role:
           m.role === "owner" || m.userId === membership.space.ownerUserId
             ? "owner"

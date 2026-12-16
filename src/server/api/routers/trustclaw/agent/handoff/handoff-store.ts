@@ -48,11 +48,13 @@ export async function openHandoff(input: {
 
 // Closes an open handoff and posts the outcome into the delegating agent's
 // thread. False when it was already closed (or its agents are gone).
+// `memoryOff` keeps the report out of everything that remembers.
 export async function finishHandoff(
   id: string,
   outcome: HandoffOutcome,
-  now: Date = new Date(),
+  options: { now?: Date; memoryOff?: boolean } = {},
 ): Promise<boolean> {
+  const { now = new Date(), memoryOff = false } = options;
   const settled = await db.agentHandoff.updateMany({
     where: { id, status: { in: OPEN } },
     data: {
@@ -102,6 +104,7 @@ export async function finishHandoff(
         },
       ],
       source: "web",
+      ...(memoryOff && { memoryOff: true }),
     },
   });
   await db.conversation
@@ -114,7 +117,7 @@ export async function finishHandoff(
     .update({ where: { id }, data: { reportedAt: now } })
     .catch(() => undefined);
 
-  if (outcome.status === "done") {
+  if (outcome.status === "done" && !memoryOff) {
     const instance = await db.composioClawInstance
       .findUnique({
         where: { id: handoff.instanceId },
@@ -157,7 +160,8 @@ export async function settleStaleHandoffs(
     const closed = await finishHandoff(
       row.id,
       { status: "failed", error: STALE_HANDOFF_ERROR },
-      now,
+      // Whether memory was off for it isn't kept, so it counts as off.
+      { now, memoryOff: true },
     ).catch(() => false);
     if (closed) settled++;
   }

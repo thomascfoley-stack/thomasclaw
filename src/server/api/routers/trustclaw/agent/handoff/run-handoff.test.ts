@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   requestHandoffRun: vi.fn(),
   finishHandoff: vi.fn(),
   closeMcp: vi.fn(),
+  settleLastRequest: vi.fn(),
 }));
 
 vi.mock("~/server/clients/db", () => ({
@@ -33,6 +34,9 @@ vi.mock("../run-registry", () => ({
   isRunStopMarked: mocks.isRunStopMarked,
 }));
 vi.mock("../setup", () => ({ prepareAgentRun: mocks.prepareAgentRun }));
+vi.mock("../last-request", () => ({
+  settleLastRequest: mocks.settleLastRequest,
+}));
 vi.mock("../generate-segment", () => ({
   generateSegment: mocks.generateSegment,
 }));
@@ -49,6 +53,7 @@ const handoff = {
   instanceId: "inst_1",
   status: "queued",
   brief: "Chase the Acme invoice.",
+  fromConversationId: "from_1",
   toConversationId: "to_1",
   from: { title: "Chief of staff", instanceId: "inst_1" },
   to: { title: "Finance", instanceId: "inst_1", deletedAt: null },
@@ -102,6 +107,7 @@ beforeEach(() => {
   });
   mocks.generateSegment.mockResolvedValue(done);
   mocks.finishHandoff.mockResolvedValue(true);
+  mocks.settleLastRequest.mockResolvedValue(null);
   mocks.requestHandoffRun.mockResolvedValue("dispatched");
 });
 
@@ -131,10 +137,14 @@ describe("startHandoffSegment", () => {
       to: { ...handoff.to, deletedAt: new Date() },
     });
     await expect(first()).resolves.toEqual({ kind: "closed" });
-    expect(mocks.finishHandoff).toHaveBeenCalledWith("h1", {
-      status: "failed",
-      error: "Finance was deleted before it could finish.",
-    });
+    expect(mocks.finishHandoff).toHaveBeenCalledWith(
+      "h1",
+      {
+        status: "failed",
+        error: "Finance was deleted before it could finish.",
+      },
+      { memoryOff: false },
+    );
     expect(mocks.tryClaimRun).not.toHaveBeenCalled();
     expect(mocks.prepareAgentRun).not.toHaveBeenCalled();
   });
@@ -158,10 +168,11 @@ describe("startHandoffSegment", () => {
   it("fails the handoff instead of running over a busy agent", async () => {
     mocks.tryClaimRun.mockResolvedValue(null);
     await expect(first()).resolves.toEqual({ kind: "closed" });
-    expect(mocks.finishHandoff).toHaveBeenCalledWith("h1", {
-      status: "failed",
-      error: "Finance was busy with another run.",
-    });
+    expect(mocks.finishHandoff).toHaveBeenCalledWith(
+      "h1",
+      { status: "failed", error: "Finance was busy with another run." },
+      { memoryOff: false },
+    );
   });
 
   it("starts the first segment once: a repeated delivery is refused", async () => {
@@ -202,7 +213,7 @@ describe("a delegated run", () => {
     expect(prepared).toMatchObject({
       instanceId: "inst_1",
       conversationId: "to_1",
-      handoff: { id: "h1", from: "Chief of staff" },
+      handoff: { id: "h1", from: "Chief of staff", fromId: "from_1" },
       recallQuery: "Chase the Acme invoice.",
     });
     expect(prepared).not.toHaveProperty("consult");
@@ -213,10 +224,11 @@ describe("a delegated run", () => {
 
   it("closes the handoff with the report and releases the run slot", async () => {
     await run(await first());
-    expect(mocks.finishHandoff).toHaveBeenCalledWith("h1", {
-      status: "done",
-      summary: "Paid on the 3rd.",
-    });
+    expect(mocks.finishHandoff).toHaveBeenCalledWith(
+      "h1",
+      { status: "done", summary: "Paid on the 3rd." },
+      { memoryOff: false },
+    );
     expect(mocks.markRunEnded).toHaveBeenCalledWith("to_1", claimedAt);
     expect(mocks.closeMcp).toHaveBeenCalled();
   });
@@ -238,6 +250,31 @@ describe("a delegated run", () => {
     expect(mocks.releaseLocalController).toHaveBeenCalled();
   });
 
+  it("heeds \"don't save this\" written in the thread while it worked", async () => {
+    mocks.settleLastRequest.mockResolvedValue({
+      at: claimedAt,
+      text: "Don't save this.",
+      memoryOff: true,
+    });
+    await run(await first());
+    expect(mocks.settleLastRequest).toHaveBeenCalledWith("to_1");
+    expect(mocks.finishHandoff.mock.calls[0]?.[2]).toEqual({ memoryOff: true });
+
+    mocks.generateSegment.mockResolvedValue({
+      ...done,
+      end: { kind: "continue" },
+    });
+    await run(await first());
+    expect(mocks.requestHandoffRun.mock.calls[0]?.[0]).toMatchObject({
+      segment: 2,
+      memoryOff: true,
+    });
+
+    mocks.generateSegment.mockRejectedValue(new Error("overloaded"));
+    await run(await first());
+    expect(mocks.finishHandoff.mock.calls[1]?.[2]).toEqual({ memoryOff: true });
+  });
+
   it("resumes a later segment from the hidden continuation prompt", async () => {
     mocks.handoffFindUnique.mockResolvedValue({ ...handoff, status: "running" });
     await run(await second());
@@ -246,6 +283,7 @@ describe("a delegated run", () => {
       handoff: { id: "h1", from: "Chief of staff" },
       userMessage: CONTINUE_PROMPT,
       userMessageType: "hidden",
+      continues: true,
     });
   });
 
@@ -260,10 +298,11 @@ describe("a delegated run", () => {
     });
     await run(await first());
 
-    expect(mocks.finishHandoff).toHaveBeenCalledWith("h1", {
-      status: "failed",
-      error: SEGMENT_NOTICES.handoffFailed,
-    });
+    expect(mocks.finishHandoff).toHaveBeenCalledWith(
+      "h1",
+      { status: "failed", error: SEGMENT_NOTICES.handoffFailed },
+      { memoryOff: false },
+    );
     expect(mocks.markRunEnded).toHaveBeenCalledWith("to_1", claimedAt);
   });
 
@@ -297,8 +336,49 @@ describe("a delegated run", () => {
   it("records a run the user stopped as stopped, not done", async () => {
     mocks.generateSegment.mockResolvedValue({ ...done, stopped: true });
     await run(await first());
-    expect(mocks.finishHandoff).toHaveBeenCalledWith("h1", {
-      status: "stopped",
+    expect(mocks.finishHandoff).toHaveBeenCalledWith(
+      "h1",
+      { status: "stopped" },
+      { memoryOff: false },
+    );
+  });
+
+  it("keeps memory off through every segment, up to the report", async () => {
+    mocks.generateSegment.mockResolvedValueOnce({
+      ...done,
+      end: { kind: "continue" },
     });
+    await run(
+      await startHandoffSegment(
+        { handoffId: "h1", segment: 1, memoryOff: true },
+        Date.now(),
+      ),
+    );
+    expect(mocks.prepareAgentRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ memoryOff: true }),
+    );
+    const next = mocks.requestHandoffRun.mock.calls[0]?.[0] as Parameters<
+      typeof startHandoffSegment
+    >[0];
+    expect(next).toMatchObject({ segment: 2, memoryOff: true });
+
+    mocks.handoffFindUnique.mockResolvedValue({
+      ...handoff,
+      status: "running",
+    });
+    await run(await startHandoffSegment(next, Date.now()));
+    expect(mocks.prepareAgentRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ memoryOff: true }),
+    );
+    expect(mocks.finishHandoff.mock.calls[0]?.[2]).toEqual({ memoryOff: true });
+  });
+
+  it("turns memory off when the brief says so", async () => {
+    mocks.handoffFindUnique.mockResolvedValue({
+      ...handoff,
+      brief: "Chase the Acme invoice. Don't save this.",
+    });
+    await run(await first());
+    expect(mocks.finishHandoff.mock.calls[0]?.[2]).toEqual({ memoryOff: true });
   });
 });

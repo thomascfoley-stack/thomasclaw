@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { labelLeft, pickLabels, type LabelCandidate } from "./space-labels";
+import {
+  labelLeft,
+  liftClear,
+  pickLabels,
+  type LabelCandidate,
+} from "./space-labels";
 
 const at = (
   id: string,
@@ -8,6 +13,20 @@ const at = (
   size: number,
   forced = false,
 ): LabelCandidate => ({ id, x, y, size, width: 80, forced });
+
+it("stacks the kinds' names instead of printing one over another", () => {
+  const box = (left: number, top: number) => ({
+    left,
+    right: left + 60,
+    top,
+    bottom: top + 20,
+  });
+  const first = box(100, 200);
+  const second = liftClear(box(120, 210), [first]);
+  expect(second).toMatchObject({ left: 120, top: 180, bottom: 200 });
+  expect(liftClear(box(90, 195), [first, second])).toMatchObject({ top: 160 });
+  expect(liftClear(box(300, 200), [first])).toEqual(box(300, 200));
+});
 
 describe("pickLabels", () => {
   it("keeps the bigger of two names that would overlap", () => {
@@ -59,7 +78,20 @@ describe("pickLabels", () => {
   });
 
   it("starts a name just right of its dot, however near the dot is", () => {
-    expect(labelLeft({ x: 100, size: 6 })).toBe(111);
-    expect(labelLeft({ x: 100, size: 400 })).toBe(145);
+    expect(labelLeft({ x: 100, size: 6, width: 80 }, 800)).toBe(111);
+    expect(labelLeft({ x: 100, size: 400, width: 80 }, 800)).toBe(145);
+  });
+
+  it("ends a name left of its dot where the screen would cut it off", () => {
+    expect(labelLeft({ x: 300, size: 6, width: 80 }, 330)).toBe(209);
+    // With less room on that side it stays.
+    expect(labelLeft({ x: 100, size: 6, width: 300 }, 330)).toBe(111);
+    // And it takes up the place it is drawn in.
+    const picked = pickLabels(
+      [at("edge", 300, 100, 9), at("under", 205, 100, 5)],
+      330,
+      600,
+    );
+    expect(picked.map((l) => l.id)).toEqual(["edge"]);
   });
 });

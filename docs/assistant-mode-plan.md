@@ -431,7 +431,7 @@ Today Claw is a chat agent with an owner-only Assistant pilot beside it. Every s
 - History is the newest 200 `regular` rows since the last compaction (`agent/context/build-context.ts:18`, `:101-130`). The window is 256K tokens for house models and 200K otherwise (`agent/context/context-window.ts:4-27`).
 - Pruning runs once when a segment is prepared (`setup.ts:475`), not before each step. Since `fd966a7` the protected tail of the last three assistant turns is capped at 25% of the window, because a segmented run packs dozens of tool results into one row (`agent/context/context-pruning.ts`). A 100-step segment over large Composio outputs can still overflow the window mid-segment.
 - Compaction (`agent/compaction/run-compaction.ts:116-196`) writes a Goal / Constraints / Progress / Next Steps summary and mirrors it to HydraDB with `infer: true` (`:186-190`). A pre-compaction memory flush runs an LLM with `memory_save` (`agent/compaction/memory-flush.ts:35-131`).
-- Both run after the turn as a detached `void runPostResponseTasks` (`setup.ts:705`). Whether a serverless freeze can cut them short is UNVERIFIED.
+- Both run after the turn (`runPostResponseTasks`, started in `setup.ts`), handed to Next's `after()` so the function stays alive for them. The flush is one model request; when it fails, the next reply tries again.
 
 **Persistence and history.**
 1. The user row is written before the model runs, and an empty assistant row (`[]`) is pre-created.

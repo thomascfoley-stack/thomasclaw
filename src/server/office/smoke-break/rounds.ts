@@ -1,5 +1,7 @@
 import "server-only";
 import { generateText } from "ai";
+import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
+import { lightThinking } from "~/server/api/routers/trustclaw/agent/model-traits";
 import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { personaSystemPrompt, roundInstruction } from "./prompts";
 import type { SmokeBreakLine, SmokeBreakParticipant } from "./schema";
@@ -13,7 +15,7 @@ import type { SmokeBreakLine, SmokeBreakParticipant } from "./schema";
 // prompt asks them to keep it short.
 
 const TURN_TIMEOUT_MS = 40_000;
-const TURN_MAX_TOKENS = 1_200;
+const TURN_MAX_TOKENS = 16_000;
 
 export type RoundsState = {
   transcript: SmokeBreakLine[];
@@ -94,6 +96,7 @@ export async function runRounds(params: {
                 { role: "user", content: roundInstruction(current, p, heard) },
               ],
               maxOutputTokens: TURN_MAX_TOKENS,
+              ...lightThinking(p.voice),
               maxRetries: 1,
               abortSignal: AbortSignal.timeout(TURN_TIMEOUT_MS),
             });
@@ -111,10 +114,17 @@ export async function runRounds(params: {
             }
             return { p, line: text.slice(0, 900), reason: null };
           } catch (error) {
+            const slow = error instanceof Error && error.name === "TimeoutError";
+            console.error(
+              `[smoke-break] ${p.name} (${p.voice}) failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
             return {
               p,
               line: null,
-              reason: error instanceof Error ? error.message : String(error),
+              reason: slow
+                ? `took longer than ${TURN_TIMEOUT_MS / 1000} seconds`
+                : // It stands in a list.
+                  parseAgentError(error).replace(/\.$/, ""),
             };
           }
         }),

@@ -55,6 +55,7 @@ function message(
     source: "web",
     content: [{ type: "text", text }],
     createdAt: minutesAgo(minutes),
+    memoryOff: false,
   };
 }
 

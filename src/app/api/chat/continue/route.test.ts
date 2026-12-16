@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   findConversation: vi.fn(),
+  prepareAgentRun: vi.fn(),
   handOffRun: vi.fn(),
   markRunEnded: vi.fn(),
   isRunAbortRequested: vi.fn(),
@@ -12,10 +13,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("~/env", () => ({ env: { CRON_SECRET: "cron-secret" } }));
 vi.mock("~/server/clients/db", () => ({
-  db: { conversation: { findFirst: mocks.findConversation } },
+  db: {
+    conversation: { findFirst: mocks.findConversation },
+    message: { create: vi.fn() },
+  },
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/setup", () => ({
-  prepareAgentRun: vi.fn(),
+  prepareAgentRun: mocks.prepareAgentRun,
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/run-registry", () => ({
   handOffRun: mocks.handOffRun,
@@ -117,6 +121,26 @@ describe("POST /api/chat/continue", () => {
       new Date(claimedAt),
     );
     expect(mocks.after).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on with the request of the segment before it", async () => {
+    mocks.handOffRun.mockResolvedValue({
+      controller: new AbortController(),
+      claimedAt: new Date("2026-10-21T19:04:00.000Z"),
+    });
+    mocks.prepareAgentRun.mockRejectedValue(new Error("far enough"));
+    await POST(continueRequest());
+    const work = mocks.after.mock.calls[0]?.[0] as () => Promise<void>;
+    await work().catch(() => undefined);
+
+    const params = mocks.prepareAgentRun.mock.calls[0]?.[0] as object;
+    expect(params).toMatchObject({
+      conversationId: "conv_1",
+      userMessageType: "hidden",
+      continues: true,
+    });
+    // Read from the chat itself (last-request.ts).
+    expect(params).not.toHaveProperty("recallQuery");
   });
 
   it("rejects segment numbers past the chain cap", async () => {

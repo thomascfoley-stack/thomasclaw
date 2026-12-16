@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { clearArea, frameAll } from "./graph-frame";
 import type { GraphEdge, GraphNode } from "./graph-model";
 import type { GraphCanvasHandle } from "./memory-graph-canvas";
 import {
@@ -11,6 +12,7 @@ import {
 } from "./space-gl";
 import {
   labelLeft,
+  liftClear,
   pickLabels,
   type LabelBox,
   type LabelCandidate,
@@ -118,6 +120,11 @@ function shortLabel(label: string): string {
     : label;
 }
 
+// Where a cloud's name stands: over it.
+function titleAt({ centre, reach }: { centre: Vec3; reach: number }): Vec3 {
+  return [centre[0], centre[1] + reach * 1.1, centre[2]];
+}
+
 function ease(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
@@ -173,7 +180,13 @@ export function MemoryGraphSpace({
     null,
   );
   const glideRef = useRef<Vec3 | null>(null);
-  const framedRef = useRef(false);
+  // What the view shows until the user moves it: one entity or, with null, all
+  // of them. The layout settles after the view has gone there.
+  const headingRef = useRef<{ id: string | null } | null>({ id: null });
+  // Whether the first layout has settled; until then the view goes along.
+  const openedRef = useRef(false);
+  // How far back all of it is seen from, where the haze begins.
+  const backRef = useRef(0);
   const keysRef = useRef(new Set<string>());
   const sizeRef = useRef({ width: 0, height: 0, ratio: 1 });
   const frameRef = useRef<number | null>(null);
@@ -212,6 +225,12 @@ export function MemoryGraphSpace({
     onExploreRef.current();
   };
 
+  // From here on the view is where the user puts it.
+  const tookOver = () => {
+    headingRef.current = null;
+    explored();
+  };
+
   const fly = (to: Camera) => {
     const from = cameraRef.current;
     spinRef.current = null;
@@ -230,15 +249,20 @@ export function MemoryGraphSpace({
     invalidate();
   };
 
-  const overview = (): Camera => {
-    const r = radius();
-    const position: Vec3 = [0, r * 0.28, r * 1.25];
-    return { position, ...aim(position, [0, 0, 0]) };
-  };
-
   const positionOf = (i: number): Vec3 => {
     const p = sceneRef.current!.layout.positions;
     return [p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!];
+  };
+
+  const overview = (): Camera => {
+    const scene = sceneRef.current;
+    const points = scene?.nodes.map((_, i) => positionOf(i)) ?? [];
+    for (const cloud of scene?.clouds ?? []) {
+      if (cloud) points.push(titleAt(cloud));
+    }
+    const { camera, back } = frameAll(points, sizeRef.current);
+    backRef.current = back;
+    return camera;
   };
 
   const flyToNode = (i: number) => {
@@ -255,7 +279,20 @@ export function MemoryGraphSpace({
     fly({ position, ...aim(position, target) });
   };
 
+  // Where the view was asked to go may have moved since.
+  const followHeading = () => {
+    const heading = headingRef.current;
+    if (!heading) return;
+    if (heading.id === null) {
+      fly(overview());
+      return;
+    }
+    const index = sceneRef.current?.layout.indexOf.get(heading.id);
+    if (index !== undefined) flyToNode(index);
+  };
+
   const step = (amount: number) => {
+    headingRef.current = null;
     const camera = cameraRef.current;
     fly({
       ...camera,
@@ -270,7 +307,10 @@ export function MemoryGraphSpace({
   useImperativeHandle(ref, () => ({
     zoomIn: () => step(radius() * 0.35),
     zoomOut: () => step(-radius() * 0.35),
-    fit: () => fly(overview()),
+    fit: () => {
+      headingRef.current = { id: null };
+      followHeading();
+    },
   }));
 
   // One WebGL context, one loop and the input handlers for the component's
@@ -296,6 +336,10 @@ export function MemoryGraphSpace({
       gl.resize(Math.round(width * ratio), Math.round(height * ratio));
       labelCanvas.width = Math.round(width * ratio);
       labelCanvas.height = Math.round(height * ratio);
+      if (headingRef.current?.id === null) {
+        flightRef.current = null;
+        cameraRef.current = overview();
+      }
       invalidate();
     };
 
@@ -337,6 +381,8 @@ export function MemoryGraphSpace({
       const reach = scene.layout.radius;
       const matrix = viewProjection(camera, width / height, 0.5, reach * 12);
       const scale = pixelScale(height);
+      const haze = Math.max(reach * 1.3, backRef.current);
+      const labelLimit = clearArea(sizeRef.current).right;
       const count = scene.nodes.length;
       const positions = scene.layout.positions;
 
@@ -420,8 +466,8 @@ export function MemoryGraphSpace({
       gl.draw({
         matrix,
         scale: scale * ratio,
-        fogNear: reach * 1.3,
-        fogFar: reach * 4.2,
+        fogNear: haze,
+        fogFar: haze + reach * 2.9,
         background,
         starMatrix: viewProjection(
           { ...camera, position: [0, 0, 0] },
@@ -446,8 +492,7 @@ export function MemoryGraphSpace({
       labels.lineJoin = "round";
       labels.textBaseline = "middle";
       const fogOf = (depth: number) =>
-        1 -
-        Math.min(1, Math.max(0, (depth - reach * 1.3) / (reach * 2.9))) * 0.75;
+        1 - Math.min(1, Math.max(0, (depth - haze) / (reach * 2.9))) * 0.75;
       const pixelsOf = (i: number) =>
         (scene.radii[i]! * scale) / scene.screen[i * 3 + 2]!;
 
@@ -486,14 +531,7 @@ export function MemoryGraphSpace({
       scene.clouds.forEach((cloud, g) => {
         const group = groupsRef.current[g];
         if (!cloud || !group) return;
-        const at = project(
-          matrix,
-          cloud.centre[0],
-          cloud.centre[1] + cloud.reach * 1.1,
-          cloud.centre[2],
-          width,
-          height,
-        );
+        const at = project(matrix, ...titleAt(cloud), width, height);
         if (!at) return;
         const near = Math.min(
           1,
@@ -506,12 +544,27 @@ export function MemoryGraphSpace({
         );
         labels.font = `600 ${size}px ${p.fontFamily}`;
         const half = labels.measureText(group.label).width / 2;
-        titles.push({ text: group.label, x: at.x, y: at.y, size, alpha });
-        reserved.push({
-          left: at.x - half,
-          right: at.x + half,
-          top: at.y - size * 0.7,
-          bottom: at.y + size * 0.7,
+        // One at the edge is moved in, not cut off.
+        const inside = at.x >= 0 && at.x <= width;
+        const x = inside
+          ? Math.max(half + 6, Math.min(width - half - 6, at.x))
+          : at.x;
+        const box = liftClear(
+          {
+            left: x - half,
+            right: x + half,
+            top: at.y - size * 0.7,
+            bottom: at.y + size * 0.7,
+          },
+          reserved,
+        );
+        reserved.push(box);
+        titles.push({
+          text: group.label,
+          x,
+          y: (box.top + box.bottom) / 2,
+          size,
+          alpha,
         });
       });
 
@@ -520,21 +573,31 @@ export function MemoryGraphSpace({
         const depth = scene.screen[i * 3 + 2]!;
         if (depth <= 0) continue;
         if (focus !== null && !inFocus(i)) continue;
+        const forced = i === focus || i === selectedIndex;
         candidates.push({
           id: String(i),
           x: scene.screen[i * 3]!,
           y: scene.screen[i * 3 + 1]!,
           size: (scene.radii[i]! * scale) / depth,
-          width: scene.labelWidths[i]!,
-          forced: i === focus || i === selectedIndex,
+          // In focus it is drawn bolder, on a capsule.
+          width:
+            scene.labelWidths[i]! * (forced ? 1.06 : 1) + (forced ? 22 : 0),
+          forced,
         });
       }
       labels.textAlign = "left";
-      for (const label of pickLabels(candidates, width, height, reserved)) {
+      for (const label of pickLabels(
+        candidates,
+        width,
+        height,
+        reserved,
+        labelLimit,
+      )) {
         const i = Number(label.id);
         const text = scene.labels[i];
         if (text === undefined) continue;
-        const x = labelLeft(label) + (label.forced ? 4 : 0);
+        const left = labelLeft(label, labelLimit);
+        const x = left + (label.forced && left > label.x ? 4 : 0);
         if (label.forced) {
           // The entity in focus gets its name on a small capsule.
           labels.font = `600 12px ${p.fontFamily}`;
@@ -595,6 +658,12 @@ export function MemoryGraphSpace({
         settle(scene);
         settlingRef.current = more;
         active = active || more;
+        if (!openedRef.current && headingRef.current?.id === null) {
+          cameraRef.current = overview();
+        } else if (!more) {
+          followHeading();
+        }
+        if (!more) openedRef.current = true;
       }
 
       const flight = flightRef.current;
@@ -765,7 +834,7 @@ export function MemoryGraphSpace({
           ),
         };
         pinch = spread;
-        explored();
+        tookOver();
         invalidate();
         return;
       }
@@ -793,7 +862,7 @@ export function MemoryGraphSpace({
         drag.pitch = drag.pitch * 0.4 + (turnPitch / seconds) * 0.6;
         drag.movedAt = moved;
         setHover(null, 0, 0);
-        explored();
+        tookOver();
         invalidate();
         return;
       }
@@ -835,6 +904,7 @@ export function MemoryGraphSpace({
         return;
       }
       onSelectRef.current(node.id);
+      headingRef.current = { id: node.id };
       flyToNode(index);
       explored();
     };
@@ -870,7 +940,7 @@ export function MemoryGraphSpace({
         );
       }
       setHover(null, 0, 0);
-      explored();
+      tookOver();
       invalidate();
     };
 
@@ -887,7 +957,7 @@ export function MemoryGraphSpace({
       spinRef.current = null;
       glideRef.current = null;
       keysRef.current.add(key);
-      explored();
+      tookOver();
       invalidate();
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1002,15 +1072,12 @@ export function MemoryGraphSpace({
       order: Array.from({ length: count }, (_, i) => i),
     };
     hoveredRef.current = null;
-    // The first scene sets the camera back far enough to see all of it.
-    if (!framedRef.current && count > 0) {
-      framedRef.current = true;
-      const r = layout.radius;
-      const position: Vec3 = [0, r * 0.28, r * 1.25];
-      cameraRef.current = { position, ...aim(position, [0, 0, 0]) };
+    if (!openedRef.current && headingRef.current?.id === null) {
+      cameraRef.current = overview();
     }
     settlingRef.current = true;
     invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, maxWeight, colorOf, groupOf, groups]);
 
   useEffect(() => {
@@ -1019,8 +1086,9 @@ export function MemoryGraphSpace({
 
   useEffect(() => {
     if (!focusRequest) return;
-    const index = sceneRef.current?.layout.indexOf.get(focusRequest.id);
-    if (index !== undefined) flyToNode(index);
+    // A newcomer is still being placed: the view goes again once it has settled.
+    headingRef.current = { id: focusRequest.id };
+    followHeading();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest]);
 
@@ -1029,7 +1097,7 @@ export function MemoryGraphSpace({
       ref={containerRef}
       tabIndex={0}
       role="application"
-      aria-label="Context graph in 3D. Drag to orbit, scroll or use W, A, S and D to fly, click an entity to open it."
+      aria-label="Context graph in 3D. Drag to orbit, scroll or use W, A, S and D to fly, click a dot to open it."
       className="focus-visible:ring-ring absolute inset-0 touch-none outline-none select-none focus-visible:ring-1 focus-visible:ring-inset"
     >
       <canvas ref={glCanvasRef} className="absolute inset-0 size-full" />

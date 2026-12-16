@@ -1,10 +1,13 @@
 import "server-only";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { hydraCollectionFor, hydraQuery } from "~/server/clients/hydradb";
+import {
+  hydraCollectionFor,
+  hydraQuery,
+  isHydraConfigured,
+} from "~/server/clients/hydradb";
 import { listInstanceBuckets } from "~/server/api/routers/trustclaw/bucket-service";
 import {
   effectiveBucket,
-  requireMemoryLayer,
   searchMemories,
 } from "~/server/api/routers/trustclaw/agent/tools/hydra-memory";
 import type { McpPrincipal } from "../principal";
@@ -28,13 +31,14 @@ async function findMemories(
 ): Promise<MemoryHit[] | string> {
   const limit = input.limit ?? 8;
   const buckets = await listInstanceBuckets(instanceId);
-  if (input.bucket?.trim()) {
-    const bucket = resolveBucket(input.bucket, buckets);
-    if (!bucket) return unknownBucketMessage(input.bucket, buckets);
+  const wanted = input.bucket?.trim();
+  const bucket = wanted ? resolveBucket(wanted, buckets) : null;
+  if (wanted && !bucket) return unknownBucketMessage(wanted, buckets);
+  if (bucket || !isHydraConfigured()) {
     const hits = await searchMemories({
       instanceId,
       query: input.query,
-      buckets: [bucket.slug],
+      buckets: bucket ? [bucket.slug] : buckets.map((b) => b.slug),
       limit,
     });
     return hits.map((h) => ({
@@ -45,7 +49,6 @@ async function findMemories(
     }));
   }
   // Every bucket: one unfiltered query over the memory corpus.
-  requireMemoryLayer();
   const known = new Set(buckets.map((b) => b.slug));
   const { hits } = await hydraQuery({
     query: input.query,

@@ -1,6 +1,10 @@
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
-import { recentWeekKeys, safeTimezone } from "~/server/agents/schedule";
+import {
+  recentWeekKeys,
+  safeTimezone,
+  WEEKLY_REVIEW_JOB_KIND,
+} from "~/server/agents/schedule";
 import { applyEdit } from "~/server/agents/review/proposals";
 import { diffLines, foldUnchanged } from "~/server/agents/review/diff";
 import {
@@ -20,7 +24,11 @@ export const getAgentReview = protectedProcedure
   .query(async ({ ctx, input }) => {
     const instance = await db.composioClawInstance.findUnique({
       where: { userId: ctx.session.user.id },
-      select: { id: true, user: { select: { timezone: true } } },
+      select: {
+        id: true,
+        agentReviewEnabled: true,
+        user: { select: { timezone: true } },
+      },
     });
     const agent = instance
       ? await db.conversation.findFirst({
@@ -33,7 +41,13 @@ export const getAgentReview = protectedProcedure
         })
       : null;
     if (!instance || !agent) {
-      return { latest: null, trend: [], proposals: [], decided: [] };
+      return {
+        weeklyReviewOn: false,
+        latest: null,
+        trend: [],
+        proposals: [],
+        decided: [],
+      };
     }
 
     const weekKeys = recentWeekKeys(
@@ -41,7 +55,12 @@ export const getAgentReview = protectedProcedure
       safeTimezone(instance.user.timezone),
       TREND_WEEKS,
     );
-    const [cards, pending, decided] = await Promise.all([
+    const [job, cards, pending, decided] = await Promise.all([
+      db.cronJob.findFirst({
+        where: { instanceId: instance.id, kind: WEEKLY_REVIEW_JOB_KIND },
+        orderBy: { id: "asc" },
+        select: { enabled: true },
+      }),
       db.agentScorecard.findMany({
         where: { conversationId: agent.id },
         orderBy: { weekKey: "desc" },
@@ -100,6 +119,8 @@ export const getAgentReview = protectedProcedure
     const current = agent.agentInstructions ?? "";
 
     return {
+      // A review paused after failing is off whatever the switch says.
+      weeklyReviewOn: job?.enabled ?? instance.agentReviewEnabled,
       latest: parsed[0] ?? null,
       trend: weekKeys.map((weekKey) => {
         const card = parsed.find((c) => c.weekKey === weekKey);

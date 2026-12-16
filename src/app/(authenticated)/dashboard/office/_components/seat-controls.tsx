@@ -127,10 +127,12 @@ export function SeatControls({
             <div className="flex items-center justify-between gap-2">
               <Label
                 htmlFor={`seat-${space.id}`}
-                className="flex items-center gap-1.5 text-sm"
+                className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm leading-snug"
               >
-                <Armchair className="size-4" />
-                {seated ? `Seated in ${space.name}` : `Seat in ${space.name}`}
+                <span className="min-w-0 wrap-anywhere">
+                  <Armchair className="mr-1.5 inline size-4 align-text-bottom" />
+                  {seated ? `Seated in ${space.name}` : `Seat in ${space.name}`}
+                </span>
                 {current?.shareWork && (
                   <Badge variant="secondary" className="text-[10px]">
                     sharing work
@@ -204,7 +206,7 @@ export function SeatControls({
                     ) : (
                       <Share2 className="size-3.5" />
                     )}
-                    Share latest result with {space.name}
+                    Share latest result
                   </Button>
                 )}
               </>

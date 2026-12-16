@@ -27,13 +27,21 @@ export interface LabelBox {
   bottom: number;
 }
 
-// Where the name starts: just right of the entity's dot.
-export function labelLeft(candidate: { x: number; size: number }): number {
-  return candidate.x + Math.min(candidate.size, MAX_LABEL_OFFSET) + LABEL_GAP;
+// Where the name starts: just right of the entity's dot, or so that it ends just
+// left of it when it would run past `limit` and the dot is nearer to that side.
+export function labelLeft(
+  candidate: { x: number; size: number; width: number },
+  limit: number,
+): number {
+  const gap = Math.min(candidate.size, MAX_LABEL_OFFSET) + LABEL_GAP;
+  const right = candidate.x + gap;
+  return right + candidate.width > limit && candidate.x > limit / 2
+    ? candidate.x - gap - candidate.width
+    : right;
 }
 
-function boxOf(candidate: LabelCandidate): LabelBox {
-  const left = labelLeft(candidate);
+function boxOf(candidate: LabelCandidate, limit: number): LabelBox {
+  const left = labelLeft(candidate, limit);
   return {
     left,
     right: left + candidate.width,
@@ -51,6 +59,20 @@ function overlaps(a: LabelBox, b: LabelBox): boolean {
   );
 }
 
+// The same box, moved up until it is clear of the others.
+export function liftClear(
+  box: LabelBox,
+  others: readonly LabelBox[],
+): LabelBox {
+  const height = box.bottom - box.top;
+  let lifted = box;
+  for (;;) {
+    const hit = others.find((other) => overlaps(lifted, other));
+    if (!hit) return lifted;
+    lifted = { ...lifted, top: hit.top - height, bottom: hit.top };
+  }
+}
+
 export function pickLabels(
   candidates: LabelCandidate[],
   width: number,
@@ -58,6 +80,8 @@ export function pickLabels(
   // Screen areas already spoken for (the kinds' names): only a forced name
   // may cross one.
   reserved: readonly LabelBox[] = [],
+  // How far right a name may run.
+  limit = width,
 ): LabelCandidate[] {
   const boxes: LabelBox[] = [...reserved];
   const picked: LabelCandidate[] = [];
@@ -75,7 +99,7 @@ export function pickLabels(
       continue;
     }
     if (!candidate.forced && candidate.size < MIN_LABEL_SIZE) continue;
-    const box = boxOf(candidate);
+    const box = boxOf(candidate, limit);
     if (!candidate.forced && boxes.some((other) => overlaps(box, other))) {
       continue;
     }

@@ -116,6 +116,7 @@ export const officeMessageSelect = {
   source: true,
   content: true,
   createdAt: true,
+  memoryOff: true,
 } satisfies Prisma.MessageSelect;
 export type OfficeMessageRow = Prisma.MessageGetPayload<{
   select: typeof officeMessageSelect;
@@ -198,8 +199,12 @@ export function agentBot(
   now: Date,
 ): OfficeBot {
   const live = fresh(agent.activeRunStartedAt, now, RUN_STALE_MS);
-  const lines = threadLines(agent.id, context.messages);
-  const lastUser = lines.find((m) => m.role === "user");
+  // Other people and agents read this, so what was said with memory turned off
+  // isn't in it.
+  const said = threadLines(agent.id, context.messages);
+  const lines = said.filter((m) => !m.memoryOff);
+  const lastUser = said.find((m) => m.role === "user");
+  const lastAsked = lastUser?.memoryOff ? undefined : lastUser;
   const lastReply =
     lines.find((m) => m.role === "assistant")?.text ??
     (context.latestReply
@@ -216,8 +221,10 @@ export function agentBot(
     role: role === undefined || role === "" ? null : role,
     status: live ? "working" : agent.flags.length ? "waiting" : "idle",
     currentTask: live
-      ? clamp(lastUser ? `Working on: ${lastUser.text}` : "Working on a reply")
-      : clamp(lastReply ?? lastUser?.text ?? null),
+      ? clamp(
+          lastAsked ? `Working on: ${lastAsked.text}` : "Working on a reply",
+        )
+      : clamp(lastReply ?? lastAsked?.text ?? null),
     lastActiveAt: isoOf(live ? agent.activeRunStartedAt : agent.lastMessageAt),
     waitingOn: agent.flags.map((flag) => ({
       item: clamp(flag.title) ?? "Needs you",

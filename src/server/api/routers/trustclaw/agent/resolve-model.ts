@@ -21,6 +21,7 @@ import {
   kimiFetch,
   noRetryWithoutCredit,
   optionalToolFields,
+  ownLimitWhenRefused,
   schemaInPrompt,
 } from "./provider-middleware";
 import {
@@ -150,14 +151,18 @@ function directModel(
     case "openai":
       return wrapLanguageModel({
         model: createOpenAI({ apiKey })(bareModel),
-        middleware: [optionalToolFields, noRetryWithoutCredit],
+        middleware: [
+          optionalToolFields,
+          noRetryWithoutCredit,
+          ownLimitWhenRefused,
+        ],
       });
     case "anthropic":
       return createAnthropic({ apiKey })(bareModel);
     case "google":
       return wrapLanguageModel({
         model: createGoogleGenerativeAI({ apiKey })(bareModel),
-        middleware: noRetryWithoutCredit,
+        middleware: [noRetryWithoutCredit, ownLimitWhenRefused],
       });
     default: {
       // OpenAI-compatible providers only implement Chat Completions, not the
@@ -173,7 +178,7 @@ function directModel(
         middleware:
           provider === "deepseek"
             ? [deepseekDefaults, schemaInPrompt]
-            : noRetryWithoutCredit,
+            : [noRetryWithoutCredit, ownLimitWhenRefused],
       });
     }
   }

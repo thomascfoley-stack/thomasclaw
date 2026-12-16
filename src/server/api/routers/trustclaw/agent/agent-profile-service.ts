@@ -165,7 +165,12 @@ export async function refreshAgentProfile(params: {
           .then((found) => found.map((memory) => memory.content))
           .catch(() => []),
         db.message.findMany({
-          where: { conversationId, role: "assistant", messageType: "regular" },
+          where: {
+            conversationId,
+            role: "assistant",
+            messageType: "regular",
+            memoryOff: false,
+          },
           orderBy: { createdAt: "desc" },
           take: RECENT_REPLIES,
           select: { content: true },

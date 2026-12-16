@@ -3,11 +3,15 @@ import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
 import { isCompanyMember } from "~/server/company/access";
+import type { MemoryClient } from "~/server/memory";
+import { onlyOwnerCanStart } from "./free-time";
+import { firstName } from "./log";
 
 // The one way into a space (docs/bot-office.md, Spaces). Every read and
-// write of a space's rows or its HydraDB collection starts here: a
-// membership row for this user and this space, looked up on every request,
-// so removing someone cuts their access on their next call. Non-members get
+// write of a space's rows or its memory starts here: a membership row for
+// this user and this space, looked up on every request, so removing someone
+// cuts their access on their next call; a write to the built-in memory looks
+// again in its own transaction (requireMemberWhileWriting). Non-members get
 // NOT_FOUND, never FORBIDDEN: an outsider doesn't learn the space exists.
 //
 // The collection name is private to this module. User paths get it only
@@ -52,8 +56,11 @@ const membershipSelect = {
   },
 } as const;
 
-async function stillEmployee(userId: string): Promise<boolean> {
-  const user = await db.user.findUnique({
+async function stillEmployee(
+  userId: string,
+  client: MemoryClient,
+): Promise<boolean> {
+  const user = await client.user.findUnique({
     where: { id: userId },
     select: { email: true, emailVerified: true },
   });
@@ -67,14 +74,15 @@ function roleOf(role: string, space: SpaceSummary, userId: string): SpaceRole {
 export async function findSpaceMembership(
   userId: string,
   spaceId: string,
+  client: MemoryClient = db,
 ): Promise<SpaceMembership | null> {
   if (!userId || !spaceId) return null;
-  const row = await db.officeSpaceMember.findUnique({
+  const row = await client.officeSpaceMember.findUnique({
     where: { spaceId_userId: { spaceId, userId } },
     select: membershipSelect,
   });
   if (!row) return null;
-  if (row.space.company && !(await stillEmployee(userId))) return null;
+  if (row.space.company && !(await stillEmployee(userId, client))) return null;
   return {
     space: row.space,
     userId,
@@ -88,12 +96,36 @@ export const SPACE_NOT_FOUND = "That space doesn't exist or you aren't in it.";
 export async function requireSpaceMember(
   userId: string,
   spaceId: string,
+  client: MemoryClient = db,
 ): Promise<SpaceMembership> {
-  const membership = await findSpaceMembership(userId, spaceId);
+  const membership = await findSpaceMembership(userId, spaceId, client);
   if (!membership) {
     throw new TRPCError({ code: "NOT_FOUND", message: SPACE_NOT_FOUND });
   }
   return membership;
+}
+
+// The same check inside a write's transaction. It holds the membership until
+// the write is done, so nobody puts anything in after they were removed.
+export async function requireMemberWhileWriting(
+  tx: MemoryClient,
+  { userId, space }: SpaceMembership,
+): Promise<SpaceMembership> {
+  await tx.$executeRaw`
+    SELECT 1 FROM office_space_member
+    WHERE "spaceId" = ${space.id} AND "userId" = ${userId} FOR KEY SHARE
+  `;
+  return requireSpaceMember(userId, space.id, tx);
+}
+
+// Members know each other by name. An email address is for the space's owner and
+// the person themselves: anybody with a link can be in. The company's people
+// have each other's.
+export function maySeeEmailOf(
+  { space, role, userId }: SpaceMembership,
+  memberId: string,
+): boolean {
+  return space.company || role === "owner" || memberId === userId;
 }
 
 export function requireSpaceOwner(membership: SpaceMembership): void {
@@ -103,6 +135,22 @@ export function requireSpaceOwner(membership: SpaceMembership): void {
       message: "Only the space's owner can do that.",
     });
   }
+}
+
+// Free time runs on the owner's AI key, so nobody else starts it or decides
+// that it runs every night.
+export async function requireFreeTimeOwner(
+  membership: SpaceMembership,
+): Promise<void> {
+  if (membership.role === "owner") return;
+  const owner = await db.user.findUnique({
+    where: { id: membership.space.ownerUserId },
+    select: { name: true },
+  });
+  throw new TRPCError({
+    code: "FORBIDDEN",
+    message: onlyOwnerCanStart(firstName(owner?.name)),
+  });
 }
 
 // One HydraDB collection per space: HydraDB applies its permission filters
@@ -160,7 +208,7 @@ export async function listSpacesForUser(
     },
   });
   const employee = rows.some((row) => row.space.company)
-    ? await stillEmployee(userId)
+    ? await stillEmployee(userId, db)
     : false;
   return rows
     .filter((row) => !row.space.company || employee)

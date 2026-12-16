@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Bell, KeyRound, Sparkles } from "lucide-react";
+import { Bell, CalendarClock, KeyRound, Sparkles } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import {
   Popover,
@@ -15,6 +15,14 @@ import { useSetupNotices } from "./use-setup-notices";
 const ICONS = {
   "ai-key": Sparkles,
   "composio-key": KeyRound,
+  "auto-runs": CalendarClock,
+  yearly: CalendarClock,
+};
+
+const TONES = {
+  error: "text-destructive",
+  warning: "text-chart-4",
+  info: "text-muted-foreground",
 };
 
 interface NotificationsButtonProps {
@@ -38,9 +46,7 @@ export function NotificationsButton({
         <Button
           variant="ghost"
           size="icon"
-          aria-label={
-            count > 0 ? `Notifications, ${count} need you` : "Notifications"
-          }
+          aria-label={count > 0 ? `Notifications (${count})` : "Notifications"}
           title="Notifications"
           className={cn("relative", className)}
         >
@@ -79,26 +85,36 @@ export function NotificationsButton({
                   <Icon
                     className={cn(
                       "mt-0.5 size-4 shrink-0",
-                      notice.tone === "error"
-                        ? "text-destructive"
-                        : "text-chart-4",
+                      TONES[notice.tone],
                     )}
                   />
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="text-sm font-medium">{notice.title}</p>
-                    <p className="text-muted-foreground text-xs leading-relaxed">
+                    <p className="text-muted-foreground text-xs leading-relaxed break-words">
                       {notice.detail}
                     </p>
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="mt-1 h-7 px-2.5 text-xs"
-                    >
-                      <Link href={notice.href} onClick={() => setOpen(false)}>
-                        {notice.action}
-                      </Link>
-                    </Button>
+                    <div className="mt-1 flex gap-1">
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        <Link href={notice.href} onClick={() => setOpen(false)}>
+                          {notice.action}
+                        </Link>
+                      </Button>
+                      {notice.onDismiss && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground"
+                          onClick={notice.onDismiss}
+                        >
+                          Dismiss
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </li>
               );

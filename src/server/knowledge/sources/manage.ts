@@ -140,7 +140,7 @@ export async function enableSource(
   if (!isHydraConfigured()) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
-      message: "Memory isn't set up on this site yet.",
+      message: "Connected sources aren't available on this site.",
     });
   }
   const kind = sourceKind.parse(input.kind);
@@ -402,7 +402,7 @@ export async function setSourceCompanyShare(
     if (!isHydraConfigured()) {
       throw new TRPCError({
         code: "PRECONDITION_FAILED",
-        message: "Shared memory isn't set up on this site yet.",
+        message: "Connected sources aren't available on this site.",
       });
     }
     if (source.shareWithCompany) {

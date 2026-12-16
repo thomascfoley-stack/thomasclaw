@@ -38,6 +38,10 @@ import { modelAfterDelete } from "~/server/api/routers/trustclaw/deleteCustomMod
 import { Spinner } from "~/components/ui/spinner";
 import { UnsavedHint } from "./unsaved-hint";
 
+// The form error for a name the provider doesn't list, or that can't be checked
+// without a key (addCustomModel).
+const UNLISTED = "unlisted";
+
 export function CustomModelsSettings() {
   const utils = trpc.useUtils();
   const { data, isLoading, error, refetch } =
@@ -77,7 +81,13 @@ export function CustomModelsSettings() {
       form.reset({ modelId: "" });
       invalidate();
     },
-    onError: trpcToastOnError,
+    onError: (error) => {
+      if (error.data?.code !== "UNPROCESSABLE_CONTENT") {
+        trpcToastOnError(error);
+        return;
+      }
+      form.setError("modelId", { type: UNLISTED, message: error.message });
+    },
   });
 
   const deleteModel = trpc.trustclaw.deleteCustomModel.useMutation({
@@ -94,7 +104,7 @@ export function CustomModelsSettings() {
     try {
       await addModel.mutateAsync(values);
     } catch {
-      // trpcToastOnError already surfaced the failure.
+      // onError already surfaced the failure.
     }
   };
 
@@ -106,8 +116,8 @@ export function CustomModelsSettings() {
         </CardTitle>
         <CardDescription>
           Add any <code>provider/model</code> id, for example{" "}
-          <code>deepseek/deepseek-chat</code> or{" "}
-          <code>openrouter/moonshotai/kimi-k2</code>, with that provider&apos;s
+          <code>deepseek/deepseek-v4-pro</code> or{" "}
+          <code>openrouter/moonshotai/kimi-k3</code>, with that provider&apos;s
           API key. It then shows up in the model pickers. Works with OpenAI,
           Anthropic, Google, DeepSeek, Moonshot, OpenRouter, Groq, Together,
           xAI, and Fireworks.
@@ -183,21 +193,37 @@ export function CustomModelsSettings() {
             onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
             className="space-y-3 border-t pt-4"
           >
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-start gap-3 sm:grid-cols-2">
               <FormField
                 control={form.control}
                 name="modelId"
-                render={({ field }) => (
+                render={({ field, fieldState }) => (
                   <FormItem>
                     <FormLabel>Model id</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="openai/gpt-4o"
+                        placeholder="openai/gpt-5.5"
                         disabled={isBusy}
                         {...field}
                       />
                     </FormControl>
                     <FormMessage />
+                    {fieldState.error?.type === UNLISTED && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="justify-self-start"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void form.handleSubmit((values) =>
+                            onSubmit({ ...values, anyway: true }),
+                          )()
+                        }
+                      >
+                        Add it anyway
+                      </Button>
+                    )}
                   </FormItem>
                 )}
               />
@@ -209,7 +235,7 @@ export function CustomModelsSettings() {
                     <FormLabel>Label (optional)</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="GPT-4o"
+                        placeholder="GPT-5.5"
                         maxLength={60}
                         disabled={isBusy}
                         {...field}
@@ -246,8 +272,8 @@ export function CustomModelsSettings() {
                   <FormDescription className="text-xs">
                     Needed to run the model. Leave it empty only for{" "}
                     <code>anthropic/…</code> ids, which use your Anthropic key.
-                    We check the key with the provider before saving. Stored
-                    encrypted.
+                    We check the key and the model name with the provider before
+                    saving. The key is stored encrypted.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

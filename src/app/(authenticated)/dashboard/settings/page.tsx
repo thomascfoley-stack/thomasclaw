@@ -20,6 +20,7 @@ export default async function Page() {
     trpcServer.api.trustclaw.getSkills.prefetch(),
     trpcServer.api.trustclaw.getCronJobs.prefetchInfinite({ limit: 20 }),
     trpcServer.api.trustclaw.getMemories.prefetchInfinite({ limit: 50 }),
+    trpcServer.api.trustclaw.getMemoryUsage.prefetch(),
     trpcServer.api.trustclaw.getVoiceKeyStatus.prefetch(),
     trpcServer.api.trustclaw.getPersonalities.prefetch(),
     trpcServer.api.trustclaw.getKnowledgeSources.prefetch(),

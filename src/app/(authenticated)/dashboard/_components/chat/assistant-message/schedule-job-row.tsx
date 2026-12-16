@@ -17,6 +17,7 @@ import {
 } from "~/lib/cron-format";
 import { cn } from "~/lib/utils";
 import { useRunEnd } from "../../agents/use-run-end";
+import { OnlyOnceButton } from "../../only-once-button";
 import type { ScheduleCardJob } from "../../tool-results/schedule/schema";
 
 interface ScheduleJobRowProps {
@@ -219,6 +220,13 @@ export function ScheduleJobRow({ job, compact = false }: ScheduleJobRowProps) {
           >
             {formatCronExpression(expression)}
           </span>
+          {live && (
+            <OnlyOnceButton
+              jobId={live.id}
+              expression={live.expression}
+              disabled={busy || live.lockedAt !== null}
+            />
+          )}
           {timezone && (
             <span className="text-muted-foreground text-xs">{timezone}</span>
           )}

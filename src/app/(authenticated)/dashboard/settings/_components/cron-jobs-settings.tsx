@@ -36,6 +36,7 @@ import {
 import { describeSchedule } from "./schedule-label";
 import { usePendingIds } from "./use-pending-ids";
 import { CronRunHistory } from "./cron-run-history";
+import { OnlyOnceButton } from "../../_components/only-once-button";
 import { Spinner } from "~/components/ui/spinner";
 
 // Mirrors AUTO_PAUSE_THRESHOLD in ~/server/cron/run-single-job (not imported:
@@ -117,6 +118,7 @@ export function CronJobsSettings() {
     onSettled: (_data, _error, vars) => {
       toggling.stop(vars.jobId);
       void utils.trustclaw.getCronJobs.invalidate();
+      void utils.trustclaw.getAutoRuns.invalidate();
     },
   });
 
@@ -125,6 +127,7 @@ export function CronJobsSettings() {
     onSuccess: () => {
       showSuccessToast("Scheduled task deleted");
       void utils.trustclaw.getCronJobs.invalidate();
+      void utils.trustclaw.getAutoRuns.invalidate();
     },
     onError: trpcToastOnError,
     onSettled: (_data, _error, vars) => deleting.stop(vars.jobId),
@@ -227,6 +230,11 @@ export function CronJobsSettings() {
                             {job.timezone ?? "UTC"})
                           </span>
                         </span>
+                        <OnlyOnceButton
+                          jobId={job.id}
+                          expression={job.expression}
+                          disabled={isRunning || isStartingRun || isDeleting}
+                        />
                         {job.nextRunAt && (
                           <span>
                             Next: {formatCronDate(job.nextRunAt)} your time

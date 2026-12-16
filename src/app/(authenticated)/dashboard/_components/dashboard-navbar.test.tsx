@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
       | {
           hasInstance: boolean;
           redoOnboarding: boolean;
-          memoryConfigured: boolean;
+          hydraConfigured: boolean;
         }
       | undefined,
   },
@@ -43,7 +43,7 @@ const show = () =>
 
 beforeEach(() => {
   mocks.logOut.mockReset();
-  mocks.status.current = { ...ready, memoryConfigured: true };
+  mocks.status.current = { ...ready, hydraConfigured: true };
 });
 
 afterEach(cleanup);
@@ -57,28 +57,26 @@ describe("DashboardNavbar", () => {
     mocks.status.current = {
       ...ready,
       redoOnboarding: true,
-      memoryConfigured: true,
+      hydraConfigured: true,
     };
     show();
     expect(screen.queryByRole("button", { name: /chats/i })).toBeNull();
   });
 
-  it("offers knowledge, the graph and the lab only once memory is known to work", () => {
-    for (const status of [undefined, { ...ready, memoryConfigured: false }]) {
+  it("always offers knowledge and the graph, and the lab only with HydraDB", () => {
+    for (const status of [undefined, { ...ready, hydraConfigured: false }]) {
       mocks.status.current = status;
       const { unmount } = show();
-      expect(screen.queryByText("Add knowledge")).toBeNull();
-      expect(screen.queryByRole("link", { name: "Context graph" })).toBeNull();
+      expect(screen.getByText("Add knowledge")).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Context graph" }),
+      ).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "Lab" })).toBeNull();
-      expect(screen.getByRole("link", { name: "Office" })).toBeInTheDocument();
       unmount();
     }
-    mocks.status.current = { ...ready, memoryConfigured: true };
+    mocks.status.current = { ...ready, hydraConfigured: true };
     show();
-    expect(screen.getByText("Add knowledge")).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Context graph" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Lab" })).toBeInTheDocument();
   });
 
   it("lists under More what a phone has no room for", async () => {

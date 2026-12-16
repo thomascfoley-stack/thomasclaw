@@ -5,9 +5,11 @@ import { toPrismaJson } from "./context/build-context";
 // flight is stored as an ordinary user row carrying a pending mark; the run
 // picks it up at its next step (prepareStep), and a run that ends with one
 // still pending carries on for another segment instead of stopping. Once
-// seen by a model the mark is removed and the row is a normal user message.
+// taken in the row is a normal user message that still says it was an
+// addition, so it counts as part of the request before it (last-request.ts).
 
 export const STEER_PART = "data-steer";
+const TAKEN_PART = "data-steer-taken";
 
 type StoredPart = { type: string; text?: string };
 
@@ -33,8 +35,22 @@ export function steerText(content: unknown): string {
     .trim();
 }
 
-export function withoutSteerMark(content: unknown): StoredPart[] {
-  return partsOf(content).filter((part) => part.type !== STEER_PART);
+export function takenIn(content: unknown): StoredPart[] {
+  return [
+    ...partsOf(content).filter((part) => part.type !== STEER_PART),
+    { type: TAKEN_PART },
+  ];
+}
+
+export function isPending(content: unknown): boolean {
+  return partsOf(content).some((part) => part.type === STEER_PART);
+}
+
+export function isAddition(content: unknown): boolean {
+  return (
+    isPending(content) ||
+    partsOf(content).some((part) => part.type === TAKEN_PART)
+  );
 }
 
 // What the model reads for a message that arrived mid-run.
@@ -96,17 +112,23 @@ function slotBefore(replyAt: Date, previousAt: Date | null, index: number) {
   return new Date(Math.min(middle + index, replyAt.getTime() - 1));
 }
 
-// Take every pending addition in the conversation: clear its mark and
-// return its text, oldest first. With `replyRowAt`, an addition that was
-// stored after that reply row is moved to just before it (see slotBefore);
-// without it the rows stay where they are, which is right when they were
-// just loaded as part of the transcript.
+// Take every pending addition in the conversation: settle its mark and
+// return its text, oldest first. With `replyRowAt`, the additions are put
+// just before that reply row (see slotBefore), wherever they were stored;
+// without it the rows stay where they are, which is right when they are
+// about to be loaded as part of the transcript. `until` leaves out the ones
+// written since then: they belong to a newer run. `memoryOff` says the run
+// that takes them has memory turned off, so they aren't remembered either.
 export async function takePendingSteers(
   conversationId: string,
-  replyRowAt?: Date,
+  run: { replyRowAt?: Date; until?: Date; memoryOff?: boolean } = {},
 ): Promise<string[]> {
+  const { replyRowAt, until, memoryOff } = run;
   const rows = await db.message.findMany({
-    where: pendingWhere(conversationId),
+    where: {
+      ...pendingWhere(conversationId),
+      ...(until && { createdAt: { lte: until } }),
+    },
     select: { id: true, content: true, createdAt: true },
     orderBy: { createdAt: "asc" },
   });
@@ -126,20 +148,14 @@ export async function takePendingSteers(
 
   const texts: string[] = [];
   for (const [index, row] of rows.entries()) {
-    const move = replyRowAt !== undefined && row.createdAt >= replyRowAt;
     await db.message.update({
       where: { id: row.id },
       data: {
-        content: toPrismaJson(withoutSteerMark(row.content)),
-        ...(move && replyRowAt
-          ? {
-              createdAt: slotBefore(
-                replyRowAt,
-                previous?.createdAt ?? null,
-                index,
-              ),
-            }
-          : {}),
+        content: toPrismaJson(takenIn(row.content)),
+        ...(memoryOff && { memoryOff: true }),
+        ...(replyRowAt && {
+          createdAt: slotBefore(replyRowAt, previous?.createdAt ?? null, index),
+        }),
       },
     });
     const text = steerText(row.content);

@@ -1,17 +1,15 @@
 import { protectedProcedure } from "~/server/api/trpc";
+import { limitInviteTries } from "~/server/office/spaces/invite-limit";
 import { acceptInvite as accept } from "~/server/office/spaces/invites";
 import { inviteCodeInput } from "./invite-code.schema";
 
 export const acceptInvite = protectedProcedure
   .input(inviteCodeInput)
-  .mutation(({ ctx, input }) =>
-    accept({
+  .mutation(async ({ ctx, input }) => {
+    const { id, email, emailVerified, name } = ctx.session.user;
+    await limitInviteTries(id);
+    return accept({
       code: input.code,
-      user: {
-        id: ctx.session.user.id,
-        email: ctx.session.user.email,
-        emailVerified: ctx.session.user.emailVerified,
-        name: ctx.session.user.name,
-      },
-    }),
-  );
+      user: { id, email, emailVerified, name },
+    });
+  });

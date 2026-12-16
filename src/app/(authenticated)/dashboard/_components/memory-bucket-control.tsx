@@ -102,6 +102,7 @@ export function MemoryBucketControl({
               void updateSettings.mutateAsync({ incognitoMode: !incognito })
             }
             disabled={updateSettings.isPending}
+            aria-label="Incognito"
             aria-pressed={incognito}
           >
             <Ghost className={compact ? "size-3.5" : "h-4 w-4"} />
@@ -112,8 +113,8 @@ export function MemoryBucketControl({
         </TooltipTrigger>
         <TooltipContent>
           {incognito
-            ? "Incognito on - memory is OFF (not saving or recalling). Click to turn back on."
-            : "Go incognito (no memory)"}
+            ? "Incognito is on: nothing is recalled from memory or saved to it. Click to turn it off."
+            : "Go incognito: nothing is recalled from memory or saved to it"}
         </TooltipContent>
       </Tooltip>
     </div>

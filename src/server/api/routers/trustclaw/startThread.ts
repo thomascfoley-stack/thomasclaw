@@ -48,7 +48,7 @@ export const startThread = protectedProcedure
     const root = input.messageId
       ? await db.message.findFirst({
           where: { id: input.messageId, conversationId: parent.id },
-          select: { id: true, content: true },
+          select: { id: true, content: true, memoryOff: true },
         })
       : null;
     if (input.messageId && !root) {
@@ -72,7 +72,9 @@ export const startThread = protectedProcedure
     }
 
     const named = input.title?.trim() ?? "";
-    const fromRoot = root ? messagePreview(root.content, 60) : "";
+    // A title is searched and shown in more places than the message.
+    const fromRoot =
+      root && !root.memoryOff ? messagePreview(root.content, 60) : "";
     const title =
       named.length > 0 ? named : fromRoot.length > 0 ? fromRoot : DEFAULT_TITLE;
     const thread = await db.conversation.create({

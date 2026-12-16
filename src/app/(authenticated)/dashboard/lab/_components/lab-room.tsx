@@ -1,9 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FlaskConical } from "lucide-react";
 import { trpc, type RouterOutputs } from "~/clients/trpc";
-import { EmptyState } from "~/components/core/empty-state";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { useHydrated } from "~/components/core/use-hydrated";
@@ -55,15 +53,7 @@ export function LabRoom() {
           />
         )}
 
-        {summary && !summary.configured && (
-          <EmptyState
-            icon={FlaskConical}
-            title="The Lab is off"
-            description="Memory isn't set up on this site yet."
-          />
-        )}
-
-        {summary?.configured && (
+        {summary && (
           <section aria-label="Ask" className="space-y-6">
             <LabAsk
               canUseCompany={summary.canUseCompany}
@@ -85,7 +75,7 @@ export function LabRoom() {
         {isLoading && <LabSummarySkeleton />}
         {summary && summary.total > 0 && <LabSummary summary={summary} />}
 
-        {summary?.configured && (
+        {summary && (
           <>
             <LabLog onOpen={setOpenId} />
             <p className="text-muted-foreground text-xs">

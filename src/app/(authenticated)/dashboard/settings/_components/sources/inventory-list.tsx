@@ -61,13 +61,7 @@ function CatalogList({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-export function InventoryList({
-  inventory,
-  hydraConfigured,
-}: {
-  inventory: Inventory;
-  hydraConfigured: boolean;
-}) {
+export function InventoryList({ inventory }: { inventory: Inventory }) {
   if (inventory.accounts.length === 0) {
     return (
       <Card>
@@ -121,9 +115,7 @@ export function InventoryList({
                       kind={kind.kind}
                       label={kind.label}
                       toolkitSlug={account.toolkitSlug}
-                      disabled={
-                        !hydraConfigured || account.accountStatus !== "ACTIVE"
-                      }
+                      disabled={account.accountStatus !== "ACTIVE"}
                     />
                   )}
                 </div>

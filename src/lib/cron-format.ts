@@ -21,6 +21,15 @@ export function isOneTime(expression: string): boolean {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(expression);
 }
 
+// One date and time, like "30 15 20 12 *", which cron can only repeat every
+// year.
+export function isYearly(expression: string): boolean {
+  const parts = expression.trim().split(/\s+/);
+  return (
+    parts.length === 5 && parts.slice(0, 4).every(isPlain) && parts[4] === "*"
+  );
+}
+
 // "Dec 20", with the year when it isn't this one.
 function dayLabel(date: dayjs.Dayjs): string {
   return date.format(
@@ -158,18 +167,25 @@ export function formatCronExpression(expression: string): string {
     if (days) return `${days} at ${clock(hour, minute)}`;
   }
 
-  // One date, which cron can only repeat every year.
-  if (
-    isPlain(dayOfMonth) &&
-    isPlain(month) &&
-    dayOfWeek === "*" &&
-    hour !== "*"
-  ) {
+  if (isYearly(expression)) {
     const name = dayjs("2000-01-01").month(Number(month) - 1).format("MMM");
     return `Every year on ${name} ${Number(dayOfMonth)} at ${clock(hour, minute)}`;
   }
 
   return expression;
+}
+
+// What to say once a yearly task is set to run once. With the year: a date
+// already behind us this year comes up next year.
+export function runsOnceText(job: {
+  expression: string;
+  enabled: boolean;
+}): string {
+  const [day = "", hour = "", minute = ""] = job.expression.split(/[T:]/);
+  const at = `${dayjs(day).format("MMM D, YYYY")} at ${clock(hour, minute)}`;
+  return job.enabled
+    ? `Runs once, on ${at}, then turns off.`
+    : `Set to run once, on ${at}. It's still paused.`;
 }
 
 // How a one-time task whose moment has passed turned out.

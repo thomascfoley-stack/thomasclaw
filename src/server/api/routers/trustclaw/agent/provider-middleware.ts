@@ -81,6 +81,30 @@ export const noRetryWithoutCredit: LanguageModelMiddleware = {
   wrapStream: ({ doStream }) => failFast(doStream),
 };
 
+const REFUSED_LIMIT = /max_?(?:completion|output|new)?_?tokens/i;
+
+// Background calls leave room for thinking (16K), more than some models write;
+// those refuse the call. They are asked again without a limit, so their own
+// applies.
+export const ownLimitWhenRefused: LanguageModelMiddleware = {
+  specificationVersion: "v3",
+  wrapGenerate: async ({ doGenerate, params, model }) => {
+    try {
+      return await doGenerate();
+    } catch (error) {
+      if (
+        params.maxOutputTokens !== undefined &&
+        APICallError.isInstance(error) &&
+        error.statusCode === 400 &&
+        REFUSED_LIMIT.test(error.responseBody ?? "")
+      ) {
+        return model.doGenerate({ ...params, maxOutputTokens: undefined });
+      }
+      throw error;
+    }
+  },
+};
+
 const chatBodySchema = z
   .object({ messages: z.array(z.record(z.unknown())) })
   .passthrough();

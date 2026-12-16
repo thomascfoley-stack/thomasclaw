@@ -23,6 +23,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The code imports the generated client. prisma.config.ts wants an address,
+      # but nothing connects to it.
+      - run: pnpm prisma generate
+        env:
+          DATABASE_URL: postgresql://localhost:5432/ci
       - run: pnpm lint
       - run: pnpm typecheck
 
@@ -37,6 +42,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The code imports the generated client. prisma.config.ts wants an address,
+      # but nothing connects to it.
+      - run: pnpm prisma generate
+        env:
+          DATABASE_URL: postgresql://localhost:5432/ci
       - run: pnpm test
 
   # E2E (Playwright) is intentionally not wired up yet: e2e/first-chat.spec.ts

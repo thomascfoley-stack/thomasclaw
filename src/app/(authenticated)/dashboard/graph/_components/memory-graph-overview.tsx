@@ -6,26 +6,24 @@ import { formatCount, type GraphNode } from "./graph-model";
 import { SOURCE_META } from "./memory-sources";
 
 // The panel before anything is selected: what the graph holds, where it came
-// from, and the most connected entities as a list (also the way in for
-// keyboard and screen-reader users).
+// from, and what is most connected as a list (also the way in for keyboard and
+// screen-reader users).
 export function MemoryGraphOverview({
   topNodes,
-  totals,
+  stats,
   sources,
+  newestOnly,
   dotClassOf,
   onPick,
 }: {
   topNodes: GraphNode[];
-  totals: { entities: number; relations: number; evidence: number };
+  stats: Array<{ label: string; value: number }>;
   sources: Array<{ kind: MemorySourceKind; count: number }>;
+  // How much is saved, when the graph has only the newest of it.
+  newestOnly: number | null;
   dotClassOf: (node: GraphNode) => string;
   onPick: (id: string) => void;
 }) {
-  const stats = [
-    { label: "Entities", value: totals.entities },
-    { label: "Links", value: totals.relations },
-    { label: "Evidence", value: totals.evidence },
-  ];
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-3 gap-2">
@@ -45,7 +43,9 @@ export function MemoryGraphOverview({
       {sources.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-muted-foreground text-xs font-medium">
-            Learned from
+            {newestOnly === null
+              ? "Learned from"
+              : `In this graph: the newest ${formatCount(sources.reduce((sum, s) => sum + s.count, 0))} of ${formatCount(newestOnly)} saved`}
           </h2>
           <ul className="flex flex-wrap gap-1.5">
             {sources.map((s) => {
@@ -90,7 +90,7 @@ export function MemoryGraphOverview({
                 />
                 <span className="min-w-0 flex-1 truncate">{node.label}</span>
                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                  {node.degree} links
+                  {node.degree} {node.degree === 1 ? "link" : "links"}
                 </span>
               </button>
             </li>
@@ -100,8 +100,7 @@ export function MemoryGraphOverview({
 
       <p className="text-muted-foreground flex gap-2 text-xs">
         <Sparkles className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        Click an entity to see what links to it and where it was mentioned. Drag
-        to move it, scroll or pinch to zoom.
+        Open a dot to see what links to it and where it was mentioned.
       </p>
     </div>
   );

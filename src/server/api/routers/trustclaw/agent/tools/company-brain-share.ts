@@ -2,6 +2,7 @@ import { zodSchema } from "ai";
 import type { Tool } from "ai";
 import { requireCompanyMembership } from "~/server/office/spaces/company";
 import { shareToSpace } from "~/server/office/spaces/items";
+import { failureReason } from "./failure";
 import {
   companyBrainShareSchema,
   type CompanyBrainShareInput,
@@ -30,9 +31,13 @@ export function createCompanyBrainShareTool(user: {
         await shareToSpace({ membership, title, text });
         return { shared: true, title, space: membership.space.name };
       } catch (error) {
+        console.error(
+          "[company_brain_share] failed:",
+          error instanceof Error ? error.message : "unknown error",
+        );
         return {
           shared: false,
-          error: error instanceof Error ? error.message : "unknown error",
+          error: failureReason(error, "That couldn't be shared just now."),
         };
       }
     },

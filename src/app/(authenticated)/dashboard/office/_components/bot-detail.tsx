@@ -59,6 +59,9 @@ function Section({
 }
 
 export type SpaceSeatInfo = {
+  // On a space's floor `bot.id` also says whose it is; the seat is kept under
+  // this one.
+  botId: string;
   owner: { name: string; mine: boolean };
   via: string;
   shared: boolean;
@@ -214,7 +217,10 @@ export function BotDetail({
       )}
 
       {(!space || space.owner.mine) && (
-        <SeatSection bot={bot} spaceId={space?.id} />
+        <SeatSection
+          bot={space ? { ...bot, id: space.botId } : bot}
+          spaceId={space?.id}
+        />
       )}
 
       {bot.heartbeat !== undefined && (

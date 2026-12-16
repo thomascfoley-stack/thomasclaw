@@ -27,7 +27,8 @@ export function TeamSheet({ onOpen }: TeamSheetProps) {
   const utils = trpc.useUtils();
   // Null until it is first opened: nothing to follow before that.
   const [open, setOpen] = useState<boolean | null>(null);
-  // Loaded with the roster: its first load also schedules the two jobs.
+  // Loaded with the roster: its first load also schedules the rituals that
+  // are on.
   const { data, isLoading, error, refetch } = trpc.trustclaw.getAgentTeam.useQuery();
   // What a finished run leaves behind: the post in the Standup room, flags,
   // scorecards. Followed here because the sheet's content is gone once the

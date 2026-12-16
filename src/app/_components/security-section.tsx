@@ -1,11 +1,6 @@
-import {
-  Code,
-  Database,
-  KeyRound,
-  ShieldCheck,
-  type LucideIcon,
-} from "lucide-react";
+import { Database, KeyRound, ShieldCheck, type LucideIcon } from "lucide-react";
 import { AnimateOnView } from "~/components/core/animate-on-view";
+import { OPERATOR_NAME } from "~/lib/operator";
 
 const GUARANTEES: {
   icon: LucideIcon;
@@ -23,10 +18,9 @@ const GUARANTEES: {
   {
     icon: Database,
     label: "DATA LOCATION",
-    description:
-      "Claw runs on Vercel and keeps your chats in a Neon database. Thomas Foley, who runs it, can reach that database to keep the site working.",
+    description: `Claw runs on Vercel and keeps your chats in a Neon database. ${OPERATOR_NAME}, who runs it, can reach that database to keep the site working.`,
     detail:
-      "Delete your agent in Settings and its chats and keys go with it.",
+      "Delete your agent in Settings and its chats, memory and keys go with it.",
   },
   {
     icon: ShieldCheck,
@@ -34,13 +28,6 @@ const GUARANTEES: {
     description:
       "Tool connections are per-user OAuth grants brokered by Composio. The agent never handles your passwords.",
     detail: "Revoke a connection and the agent's access ends with it.",
-  },
-  {
-    icon: Code,
-    label: "OPEN CODEBASE",
-    description:
-      "The code is open and auditable. You can read exactly what the agent can do before you hand it your inbox.",
-    detail: "No black box between your prompt and your data.",
   },
 ];
 

@@ -33,12 +33,10 @@ import { AddKnowledgeDialog } from "./add-knowledge-dialog";
 import { NotificationsButton } from "./notifications-button";
 import { NavbarMoreButton } from "./navbar-more-button";
 import { logOut } from "./log-out";
-import { useMemoryOn } from "./use-memory-on";
+import { useHydraOn } from "./use-hydra-on";
 import { useTimezoneFix } from "./use-timezone-fix";
 import { useThreadStore } from "./chat/threads/thread-store";
 
-// Pages that only work with memory.
-const NEEDS_MEMORY = ["/dashboard/graph", "/dashboard/lab"];
 // The pages a phone's bar has room for; the others are behind its More button.
 const ON_PHONES = [
   "/dashboard",
@@ -80,7 +78,7 @@ export function DashboardNavbar({
     void useTerminalStore.persist.rehydrate();
   }, []);
   useTimezoneFix();
-  const memoryOn = useMemoryOn();
+  const hydraOn = useHydraOn();
   // The mobile drawer only exists on the full chat page. During setup the
   // hamburger would be a dead button whose stale open state pops the drawer
   // once setup is done.
@@ -123,12 +121,16 @@ export function DashboardNavbar({
       icon: Network,
       active: isGraph,
     },
-    {
-      href: "/dashboard/lab",
-      label: "Lab",
-      icon: FlaskConical,
-      active: isLab,
-    },
+    ...(hydraOn
+      ? [
+          {
+            href: "/dashboard/lab",
+            label: "Lab",
+            icon: FlaskConical,
+            active: isLab,
+          },
+        ]
+      : []),
     ...(canSeeRadar
       ? [
           {
@@ -155,7 +157,7 @@ export function DashboardNavbar({
       icon: Settings,
       active: isSettings,
     },
-  ].filter(({ href }) => memoryOn || !NEEDS_MEMORY.includes(href));
+  ];
   const moreItems = navItems.filter(({ href }) => !ON_PHONES.includes(href));
 
   // A rail down the left edge on desktop, a bar across the top on phones.
@@ -194,12 +196,10 @@ export function DashboardNavbar({
         aria-label="Primary"
         className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none] md:mt-1 md:flex-1 md:flex-col md:gap-1 md:overflow-visible"
       >
-        {memoryOn && (
-          <AddKnowledgeDialog
-            tooltipSide={tipSide}
-            className={`text-foreground size-9 shrink-0 md:mb-1 ${touch}`}
-          />
-        )}
+        <AddKnowledgeDialog
+          tooltipSide={tipSide}
+          className={`text-foreground size-9 shrink-0 md:mb-1 ${touch}`}
+        />
         {navItems.map(({ href, label, icon: Icon, active }) => (
           <Tooltip key={href}>
             <TooltipTrigger asChild>

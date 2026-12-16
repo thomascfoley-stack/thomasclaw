@@ -5,9 +5,14 @@ import { Upload } from "lucide-react";
 import { Spinner } from "~/components/ui/spinner";
 import {
   showErrorToast,
+  showInfoToast,
   showSuccessToast,
   showTrpcErrorToast,
 } from "~/components/core/toast-notifications";
+import {
+  parseTrpcError,
+  redirectToLoginOnUnauthorized,
+} from "~/clients/trpc/errors";
 import { cn } from "~/lib/utils";
 import {
   hasAllowedExtension,
@@ -24,7 +29,8 @@ export function KnowledgeFileDrop({
   onAdded,
   disabled,
 }: {
-  upload: (file: File) => Promise<void>;
+  // May answer with something to say about the file.
+  upload: (file: File) => Promise<string | null | void>;
   onAdded: (count: number) => void;
   disabled: boolean;
 }) {
@@ -59,14 +65,22 @@ export function KnowledgeFileDrop({
 
     setProgress({ done: 0, total: accepted.length });
     let added = 0;
+    const notes: string[] = [];
     // Sequential: each request carries up to 4 MB, and parallel uploads
     // would compete for the same function body budget.
     for (const file of accepted) {
       try {
-        await upload(file);
+        const note = await upload(file);
         added++;
+        if (note) notes.push(`${file.name}: ${note}`);
       } catch (error) {
-        showTrpcErrorToast(error);
+        // Say which one it is, when there are several.
+        if (accepted.length > 1) {
+          showErrorToast(`${file.name}: ${parseTrpcError(error).title}`);
+          redirectToLoginOnUnauthorized(error);
+        } else {
+          showTrpcErrorToast(error);
+        }
       }
       setProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
     }
@@ -76,6 +90,8 @@ export function KnowledgeFileDrop({
       showSuccessToast(added === 1 ? "File added" : `${added} files added`);
       onAdded(added);
     }
+    // Last, so that they lie on top.
+    notes.forEach((note) => showInfoToast(note));
   };
 
   const busy = progress !== null;

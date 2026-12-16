@@ -114,7 +114,7 @@ describe("finishHandoff", () => {
     const closed = await finishHandoff(
       "h1",
       { status: "done", summary: "Paid on the 3rd." },
-      now,
+      { now },
     );
 
     expect(closed).toBe(true);
@@ -167,7 +167,7 @@ describe("finishHandoff", () => {
   );
 
   it("remembers a finished handoff as what the receiving agent concluded", async () => {
-    await finishHandoff("h1", { status: "done", summary: "Paid." }, now);
+    await finishHandoff("h1", { status: "done", summary: "Paid." }, { now });
     expect(mocks.recordAgentExchange).toHaveBeenCalledWith("inst_1", {
       kind: "handoff",
       key: "hh1",
@@ -189,6 +189,18 @@ describe("finishHandoff", () => {
 
     mocks.instanceFindUnique.mockResolvedValue({ incognitoMode: true });
     await finishHandoff("h1", { status: "done", summary: "Paid." });
+    expect(mocks.recordAgentExchange).not.toHaveBeenCalled();
+  });
+
+  it("keeps nothing of a handoff from a request with memory turned off", async () => {
+    await finishHandoff(
+      "h1",
+      { status: "done", summary: "Paid." },
+      { memoryOff: true },
+    );
+    expect(mocks.messageCreate.mock.calls[0]?.[0]).toMatchObject({
+      data: { conversationId: "from_1", memoryOff: true },
+    });
     expect(mocks.recordAgentExchange).not.toHaveBeenCalled();
   });
 });

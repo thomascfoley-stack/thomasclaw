@@ -26,6 +26,9 @@ export default defineConfig({
     globals: false,
     setupFiles: ["./tests/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // The 5 seconds of vitest aren't enough for the ones with a database or a
+    // lot to work out when everything runs at once on a busy machine.
+    testTimeout: 30_000,
     exclude: ["node_modules/**", "e2e/**"],
     env: {
       // src/env.ts (t3-env) validates required server vars at import time.

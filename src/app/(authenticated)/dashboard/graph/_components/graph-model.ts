@@ -38,6 +38,12 @@ export function indexGraph(nodes: GraphNode[], edges: GraphEdge[]): GraphIndex {
   };
 }
 
+// Whether a node of the built-in graph is a memory or a file itself, and not
+// something that links them.
+export function isItem(node: GraphNode): boolean {
+  return node.id.startsWith("memory:") || node.id.startsWith("document:");
+}
+
 export function otherEnd(edge: GraphEdge, id: string): string {
   return edge.source === id ? edge.target : edge.source;
 }

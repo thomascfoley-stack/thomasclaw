@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // Upload rules shared by the browser (pre-flight checks) and the server
 // (enforcement). No server imports here - this file ships to the client.
 
@@ -17,6 +19,11 @@ export const KNOWLEDGE_UPLOAD_EXTENSIONS = [
   ".html",
   ".htm",
 ] as const;
+
+// The file of an upload form. No disk allows a longer name.
+export const uploadedFile = z
+  .instanceof(File, { message: "Choose a file to upload." })
+  .refine((file) => file.name.length <= 255, "That file's name is too long.");
 
 export function hasAllowedExtension(fileName: string): boolean {
   const lower = fileName.toLowerCase();

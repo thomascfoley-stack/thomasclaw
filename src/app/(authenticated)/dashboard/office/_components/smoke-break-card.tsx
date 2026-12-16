@@ -12,6 +12,7 @@ import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import dayjs from "~/lib/dayjs";
+import { onlyOwnerCanStart } from "~/server/office/spaces/free-time";
 import { FreeTimeButton } from "./free-time-button";
 import { relative, stamp } from "./office-model";
 import { SmokeBreakThread } from "./smoke-break-thread";
@@ -21,7 +22,12 @@ export type SmokeBreakNight = SmokeBreaksData["breaks"][number];
 
 // A space's night: the settings go through the space, the nightly switch
 // is the owner's, and the email is per member.
-export type SmokeBreakSpace = { id: string; name: string; role: "owner" | "member" };
+export type SmokeBreakSpace = {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+  ownerName: string;
+};
 
 // What the office read before the night: proof the ideas come from the
 // real business, not from thin air.
@@ -93,6 +99,7 @@ export function SmokeBreakCard({
   const setSettings = space ? setSpace : setMine;
   const [threadOpen, setThreadOpen] = useState(false);
 
+  const isOwner = space === null || space.role === "owner";
   const latest = data?.breaks[0] ?? null;
   const running = latest?.status === "running";
   const lastGood = data?.breaks.find((b) => b.status === "succeeded") ?? null;
@@ -113,6 +120,7 @@ export function SmokeBreakCard({
         await setMine.mutateAsync(patch);
         await utils.office.getSmokeBreaks.invalidate();
       }
+      void utils.trustclaw.getAutoRuns.invalidate();
     } catch (err) {
       showTrpcErrorToast(err);
     }
@@ -140,13 +148,9 @@ export function SmokeBreakCard({
           <>
             <p className="text-muted-foreground text-xs">
               {space
-                ? `Free time at ${space.name}'s dumpster: the bots everyone seated argue from what the space knows, and every member gets the top ideas, each from their own Gmail.`
-                : "Free time at the dumpster: your agents argue about the business, and the top ideas land in your inbox. Claude joins while you have a key for it and fewer than three agents."}
-              {data.nextRunAt
-                ? ` Next: ${stamp(data.nextRunAt)}.`
-                : data.enabled
-                  ? ""
-                  : " Off."}
+                ? "Out at the dumpster, the bots seated here argue from what the space knows, and every member gets the top ideas, each from their own Gmail."
+                : "Out at the dumpster, your agents argue about the business, and the top ideas land in your inbox. Claude joins while you have a key for it and fewer than three agents."}
+              {data.nextRunAt ? ` Next: ${stamp(data.nextRunAt)}.` : ""}
             </p>
 
             {running && latest && (
@@ -177,7 +181,7 @@ export function SmokeBreakCard({
             {latest?.status === "failed" && (
               <div className="text-xs">
                 <p className="text-destructive">
-                  Last night fell apart: {latest.error ?? "unknown error"}
+                  The last one failed: {latest.error ?? "unknown error"}
                 </p>
                 <QuietList night={latest} />
               </div>
@@ -324,11 +328,7 @@ export function SmokeBreakCard({
                   <Switch
                     id="smoke-enabled"
                     checked={data.enabled}
-                    disabled={
-                      preview ||
-                      setSettings.isPending ||
-                      (space !== null && space.role !== "owner")
-                    }
+                    disabled={preview || setSettings.isPending || !isOwner}
                     onCheckedChange={(enabled) =>
                       void handleSetting({ enabled })
                     }
@@ -349,12 +349,19 @@ export function SmokeBreakCard({
                   </Label>
                 </div>
               </div>
-              <FreeTimeButton
-                live={running}
-                disabled={preview}
-                spaceId={space?.id}
-              />
+              {(isOwner || running) && (
+                <FreeTimeButton
+                  live={running}
+                  disabled={preview}
+                  spaceId={space?.id}
+                />
+              )}
             </div>
+            {space && !isOwner && (
+              <p className="text-muted-foreground text-xs">
+                {onlyOwnerCanStart(space.ownerName)}
+              </p>
+            )}
           </>
         )}
       </CardContent>

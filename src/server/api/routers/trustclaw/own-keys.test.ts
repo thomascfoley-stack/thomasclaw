@@ -225,9 +225,8 @@ describe("connectProvider", () => {
         model: "grok-47",
       }),
     ).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message:
-        'xAI has no model called "grok-47". Copy the name from its model list.',
+      code: "UNPROCESSABLE_CONTENT",
+      message: 'xAI has no model called "grok-47". Did you mean grok-4.7?',
     });
     expect(mocks.transaction).not.toHaveBeenCalled();
   });

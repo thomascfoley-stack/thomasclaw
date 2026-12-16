@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   isRunStopMarked: vi.fn(),
   clearRunAbortRequest: vi.fn(),
   clearStreamingMessage: vi.fn(),
+  settleLastRequest: vi.fn(),
   fetch: vi.fn(),
 }));
 
@@ -38,6 +39,9 @@ vi.mock("~/server/api/routers/trustclaw/agent/run-registry", () => ({
   markRunEnded: mocks.markRunEnded,
   releaseLocalController: mocks.releaseLocalController,
   isRunStopMarked: mocks.isRunStopMarked,
+}));
+vi.mock("~/server/api/routers/trustclaw/agent/last-request", () => ({
+  settleLastRequest: mocks.settleLastRequest,
 }));
 vi.mock("~/server/clients/redis", () => ({
   isRedisConfigured: () => false,
@@ -106,6 +110,7 @@ beforeEach(() => {
     mocks.clearRunAbortRequest,
     mocks.clearStreamingMessage,
     mocks.markRunEnded,
+    mocks.settleLastRequest,
   ]) {
     fn.mockResolvedValue(undefined);
   }
@@ -131,6 +136,28 @@ describe("driveRunSegment", () => {
 
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
+  });
+
+  // "Don't save this" may be in there, and nothing may be written here again.
+  it("takes in what was added and never answered, once the run is over", async () => {
+    await driveRunSegment(
+      params(fakeResult([step, { type: "finish", finishReason: "stop" }])),
+    );
+    expect(mocks.settleLastRequest).toHaveBeenCalledWith(
+      "conv_1",
+      expect.any(Date),
+    );
+    expect(mocks.settleLastRequest.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.markRunEnded.mock.invocationCallOrder[0]!,
+    );
+
+    mocks.settleLastRequest.mockClear();
+    const stopped = new AbortController();
+    setTimeout(() => stopped.abort(), 10);
+    await driveRunSegment(
+      params(fakeResult([step], { hangUntil: stopped.signal }), stopped),
+    );
+    expect(mocks.settleLastRequest).toHaveBeenCalledTimes(1);
   });
 
   it("hands a budget-cut run to the next segment and keeps the claim", async () => {
@@ -165,6 +192,8 @@ describe("driveRunSegment", () => {
       controller,
     );
     expect(mocks.markRunEnded).not.toHaveBeenCalled();
+    // The next segment answers what was added.
+    expect(mocks.settleLastRequest).not.toHaveBeenCalled();
   });
 
   it("pauses with a visible notice when the handoff fails", async () => {

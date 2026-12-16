@@ -3,6 +3,7 @@ import type { Tool } from "ai";
 import { db } from "~/server/clients/db";
 import { matchAgent, wrapAgentMessage } from "../agent-directory";
 import { recordAgentExchange } from "../agent-exchange";
+import { parseAgentError } from "../error-parser";
 import { markRunEnded, tryClaimRun } from "../run-registry";
 import { askAgentSchema, type AskAgentInput } from "./ask-agent.schema";
 
@@ -15,8 +16,9 @@ export type AskAgentContext = {
   // The chat doing the asking.
   conversationId: string;
   name: string;
-  // Whether answers are kept for the user's other agents to recall. False
-  // when this request turned memory off.
+  // False when this request turned memory off: answers aren't kept for the
+  // user's other agents to recall, and the agent asked or handed work runs
+  // without memory too.
   remember?: boolean;
   // The asking chat is a room: what its members say stays in the room, so
   // the exchange is not shown in (or loaded by) the member's own thread.
@@ -54,6 +56,7 @@ export async function listAskableAgents(
       title: true,
       isAgent: true,
       agentRole: true,
+      agentInstructions: true,
       personalityId: true,
       memoryBucket: true,
       lastMessageAt: true,
@@ -112,9 +115,15 @@ export function createAskAgentTool(
           conversationId: target.id,
           source: "web",
           userMessage: wrapAgentMessage(self.name, message),
-          consult: self.room
-            ? { from: self.name, hidden: true }
-            : { from: self.name },
+          // What it looks up and what turns memory off is the question, not
+          // its tags.
+          recallQuery: message,
+          consult: {
+            from: self.name,
+            fromId: self.conversationId,
+            ...(self.room && { hidden: true }),
+          },
+          ...(self.remember === false && { memoryOff: true }),
           abortSignal: claim.controller.signal,
           abortNotice: TIMEOUT_NOTICE,
         });
@@ -139,15 +148,15 @@ export function createAskAgentTool(
           reply: reply || "(no answer)",
         };
       } catch (error) {
-        const reason = claim.controller.signal.aborted
-          ? "it ran out of time"
-          : error instanceof Error
-            ? error.message
-            : "unknown error";
-        console.error(`[ask_agent] ${target.id} failed: ${reason}`);
+        const late = claim.controller.signal.aborted;
+        console.error(
+          `[ask_agent] ${target.id} failed: ${late ? "out of time" : error instanceof Error ? error.message : "unknown error"}`,
+        );
         return {
           asked: false,
-          error: `${target.title} couldn't answer: ${reason}.`,
+          error: late
+            ? `${target.title} couldn't answer: it ran out of time.`
+            : `${target.title} couldn't answer. ${parseAgentError(error)}`,
         };
       } finally {
         clearTimeout(deadline);

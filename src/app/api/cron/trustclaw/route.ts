@@ -9,6 +9,7 @@ import { isQstashEnabled, scheduleNextFire } from "~/server/clients/qstash";
 import { syncDueUrlSources } from "~/server/api/routers/trustclaw/knowledge-service";
 import { syncDueAssistantSources } from "~/server/knowledge/sources/sync-due";
 import { backfillDueTurns } from "~/server/api/routers/trustclaw/turn-backfill";
+import { copyForEverybody } from "~/server/memory";
 import { purgeDeletedAgents } from "~/server/api/routers/trustclaw/purge-deleted-agents";
 import { dispatchCronQueue, type QueuedCronJob } from "~/server/cron/dispatch";
 
@@ -261,6 +262,10 @@ export async function GET(request: Request) {
       startedAt + ASSISTANT_SYNC_HARD_DEADLINE_MS,
     ),
   );
+
+  // Memory of people with a HydraDB of their own: what the copy after each
+  // save left undone. Never throws.
+  after(() => copyForEverybody(startedAt + KNOWLEDGE_SYNC_START_BY_MS));
 
   return NextResponse.json({
     dispatched: claimedJobs.length,

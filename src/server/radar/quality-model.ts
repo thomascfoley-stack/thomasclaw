@@ -1,6 +1,7 @@
 import "server-only";
 
 import { generateText } from "ai";
+import { lightThinking } from "~/server/api/routers/trustclaw/agent/model-traits";
 import { resolveJudgeModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { RADAR_QUALITY } from "./config";
 import type { JudgeModel } from "./quality-judge";
@@ -25,6 +26,7 @@ export function getQualityJudgeModel(): JudgeModel | null {
         system,
         prompt,
         maxOutputTokens: RADAR_QUALITY.maxOutputTokens,
+        ...lightThinking(house.providerModelId),
         maxRetries: 0,
         abortSignal,
       });

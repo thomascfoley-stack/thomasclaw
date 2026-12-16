@@ -35,7 +35,6 @@ import { AlertDialog } from "~/components/core/confirm-dialog";
 import { useVoiceCallStore } from "./chat/voice-call-store";
 import { SaveToKnowledgeDialog } from "./save-to-knowledge-dialog";
 import { Spinner } from "~/components/ui/spinner";
-import { useMemoryOn } from "./use-memory-on";
 
 type View = "chats" | "cron";
 
@@ -56,7 +55,6 @@ export function ConversationSidebarContent({
   onNavigate?: () => void;
 }) {
   const utils = trpc.useUtils();
-  const memoryOn = useMemoryOn();
   const [view, setView] = useState<View>("chats");
   // Switching (or creating) a chat remounts the chat view, which tears down
   // any in-progress LiveKit call - say so instead of dropping it silently.
@@ -126,7 +124,7 @@ export function ConversationSidebarContent({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
 
-  // Which conversation's "save to knowledge" dialog is open
+  // Which conversation's "save to memory" dialog is open
   const [savingConvId, setSavingConvId] = useState<string | null>(null);
 
   const beginRename = (id: string, title: string) => {
@@ -397,17 +395,15 @@ export function ConversationSidebarContent({
                           </span>
                         </button>
                         <div className="md:bg-popover duration-fast ease-out-quad flex shrink-0 items-center transition-opacity md:absolute md:inset-y-1 md:right-1 md:rounded-md md:opacity-0 md:shadow-sm md:group-focus-within:opacity-100 md:group-hover:opacity-100">
-                          {memoryOn && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setSavingConvId(c.id)}
-                              className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
-                              aria-label="Save chat to knowledge"
-                            >
-                              <BookmarkPlus className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setSavingConvId(c.id)}
+                            className="text-muted-foreground hover:text-foreground shrink-0 px-1.5 py-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-9"
+                            aria-label="Save chat to memory"
+                          >
+                            <BookmarkPlus className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             type="button"
                             disabled={busy}
@@ -473,7 +469,10 @@ function CronList() {
     );
   const toggle = trpc.trustclaw.toggleCronJob.useMutation({
     onError: trpcToastOnError,
-    onSuccess: () => void utils.trustclaw.getCronJobs.invalidate(),
+    onSuccess: () => {
+      void utils.trustclaw.getCronJobs.invalidate();
+      void utils.trustclaw.getAutoRuns.invalidate();
+    },
   });
 
   const jobs = data?.pages.flatMap((p) => p.items) ?? [];

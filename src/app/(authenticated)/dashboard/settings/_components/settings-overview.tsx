@@ -1,6 +1,7 @@
 "use client";
 
 import { trpc } from "~/clients/trpc";
+import { memoryFill } from "./memory-fill";
 import {
   SettingsOverviewItem,
   type OverviewTone,
@@ -67,11 +68,14 @@ export function SettingsOverview({
     (job) => !job.enabled && job.consecutiveFailures < AUTO_PAUSE_THRESHOLD,
   ).length;
 
-  const sources = knowledge.data?.sources ?? [];
-  const failedSources = sources.filter((s) => s.status === "failed").length;
+  const sourceCount = knowledge.data?.total ?? 0;
+  const failedSources = knowledge.data?.failed ?? 0;
 
+  const memoryUsage = trpc.trustclaw.getMemoryUsage.useQuery();
+  const memoryFull =
+    !!memoryUsage.data && memoryFill(memoryUsage.data).warning !== null;
   const memoryPage = memories.data?.pages[0];
-  const memoryOn = memoryPage?.configured ?? false;
+  const memoryCount = memoryPage?.total ?? memoryPage?.items.length ?? 0;
 
   const unknown = "Couldn't check";
 
@@ -158,15 +162,15 @@ export function SettingsOverview({
       label: "Knowledge",
       value: knowledge.error
         ? unknown
-        : sources.length === 0
+        : sourceCount === 0
           ? "No sources yet"
           : failedSources > 0
-            ? `${sources.length} · ${failedSources} failed`
-            : `${sources.length} ${sources.length === 1 ? "source" : "sources"}`,
+            ? `${sourceCount} · ${failedSources} failed`
+            : `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
       tone:
         knowledge.error || failedSources > 0
           ? "attention"
-          : sources.length === 0
+          : sourceCount === 0
             ? "neutral"
             : "good",
       tab: "memory",
@@ -175,8 +179,19 @@ export function SettingsOverview({
     },
     {
       label: "Memory",
-      value: memories.error ? unknown : memoryOn ? "On" : "Off",
-      tone: memories.error || !memoryOn ? "attention" : "good",
+      value: memories.error
+        ? unknown
+        : memoryFull
+          ? "Almost full"
+          : memoryCount === 0
+            ? "Nothing saved yet"
+            : `${memoryCount.toLocaleString()} ${memoryCount === 1 ? "memory" : "memories"}`,
+      tone:
+        memories.error || memoryFull
+          ? "attention"
+          : memoryCount === 0
+            ? "neutral"
+            : "good",
       tab: "memory",
       anchor: "memory",
       loading: memories.isLoading,

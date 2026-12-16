@@ -122,26 +122,6 @@ async function runContinuationSegment(p: {
   let canResume = false;
   let result;
   try {
-    // Recall and skill selection should match the task, not the hidden
-    // continuation prompt.
-    const lastUser = await db.message.findFirst({
-      where: {
-        conversationId: p.conversationId,
-        role: "user",
-        messageType: "regular",
-      },
-      orderBy: { createdAt: "desc" },
-      select: { content: true },
-    });
-    const taskText = Array.isArray(lastUser?.content)
-      ? (lastUser.content as Array<{ type?: unknown; text?: unknown }>)
-          .filter(
-            (part) => part?.type === "text" && typeof part.text === "string",
-          )
-          .map((part) => part.text as string)
-          .join("\n")
-      : "";
-
     const prepared = await prepareAgentRun({
       instanceId: p.instanceId,
       userMessage: p.steer ? STEER_CONTINUE_PROMPT : CONTINUE_PROMPT,
@@ -149,7 +129,7 @@ async function runContinuationSegment(p: {
       source: "web",
       conversationId: p.conversationId,
       stopWhen: segmentStopConditions(p.invocationStartedAt),
-      ...(taskText ? { recallQuery: taskText } : {}),
+      continues: true,
     });
     const { agent, messages } = prepared.result;
     closeMcp = prepared.result.closeMcp;

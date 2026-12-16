@@ -21,8 +21,10 @@ import {
   steerContent,
   steerText,
   takePendingSteers,
+  isAddition,
+  isPending,
+  takenIn,
   withInjections,
-  withoutSteerMark,
 } from "./steer";
 
 beforeEach(() => {
@@ -35,9 +37,13 @@ describe("steer content", () => {
     const content = steerContent("also cc Dana");
     expect(content).toContainEqual({ type: STEER_PART });
     expect(steerText(content)).toBe("also cc Dana");
-    expect(withoutSteerMark(content)).toEqual([
-      { type: "text", text: "also cc Dana" },
-    ]);
+  });
+
+  it("stays an addition once it is taken in", () => {
+    const taken = takenIn(steerContent("also cc Dana"));
+    expect(steerText(taken)).toBe("also cc Dana");
+    expect([isPending(taken), isAddition(taken)]).toEqual([false, true]);
+    expect(isAddition([{ type: "text", text: "Hi" }])).toBe(false);
   });
 });
 
@@ -100,13 +106,16 @@ describe("takePendingSteers", () => {
       createdAt: new Date("2026-11-10T10:00:00.000Z"),
     });
 
-    expect(await takePendingSteers("c1", replyAt)).toEqual(["first", "second"]);
+    expect(await takePendingSteers("c1", { replyRowAt: replyAt })).toEqual([
+      "first",
+      "second",
+    ]);
 
     type Update = { data: { content: object[]; createdAt?: Date } };
     const updates = (mocks.update.mock.calls as Array<[Update]>).map(
       ([arg]) => arg.data,
     );
-    expect(updates[0]?.content).toEqual([{ type: "text", text: "first" }]);
+    expect(updates[0]?.content).toEqual(takenIn(steerContent("first")));
     const [first, second] = updates.map((data) => data.createdAt?.getTime());
     expect(first).toBeLessThan(replyAt.getTime());
     expect(second).toBeLessThan(replyAt.getTime());
@@ -126,8 +135,20 @@ describe("takePendingSteers", () => {
     ]);
     expect(await takePendingSteers("c1")).toEqual(["loaded"]);
     expect(mocks.findFirst).not.toHaveBeenCalled();
-    type Update = { data: { createdAt?: Date } };
+    type Update = { data: { createdAt?: Date; memoryOff?: boolean } };
     const data = (mocks.update.mock.calls as Array<[Update]>)[0]?.[0].data;
     expect(data?.createdAt).toBeUndefined();
+    expect(data).not.toHaveProperty("memoryOff");
+  });
+
+  it("keeps additions to a run with memory off out of memory", async () => {
+    mocks.findMany.mockResolvedValue([
+      { id: "m1", content: steerContent("also this"), createdAt: new Date() },
+    ]);
+    await takePendingSteers("c1", { memoryOff: true });
+    expect(mocks.update.mock.calls[0]?.[0]).toMatchObject({
+      where: { id: "m1" },
+      data: { memoryOff: true },
+    });
   });
 });

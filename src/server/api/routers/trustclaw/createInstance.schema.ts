@@ -39,14 +39,15 @@ export const onboardingModelSchema = z.union([
   companyModelSchema,
 ]);
 
-// Looser id for user-added gateway-style models, e.g. "openai/gpt-4o".
+// Looser id for user-added gateway-style models, e.g. "openai/gpt-5.5".
+// OpenRouter's names for a newest model start with "~".
 export const customModelIdSchema = z
   .string()
   .trim()
   .max(100)
   .regex(
-    /^[a-z0-9-]+\/[\w.:/-]+$/i,
-    "Use provider/model, e.g. deepseek/deepseek-chat",
+    /^[a-z0-9-]+\/[\w.:/~-]+$/i,
+    "Use provider/model, e.g. deepseek/deepseek-v4-pro",
   );
 
 // What may be saved as the selected model: a Claude preset or a custom id.

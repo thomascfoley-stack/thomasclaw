@@ -1,13 +1,16 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { selfUrl } from "~/server/clients/self-url";
-import { requireSpaceMember } from "~/server/office/spaces/access";
+import {
+  requireSpaceMember,
+  requireSpaceOwner,
+} from "~/server/office/spaces/access";
 import { companyOnlyRule } from "~/server/office/spaces/company";
-import { createInvite } from "~/server/office/spaces/invites";
+import { createInviteLink } from "~/server/office/spaces/invites";
 import { inviteToSpaceInput } from "./invite.schema";
 
-// Any member can invite. The link is shown once and pasted into Slack; only
-// a signed-in account with that email can accept it, for 7 days.
+// The owner makes an invite link. The answer is the only place it ever shows:
+// the database has its hash.
 export const invite = protectedProcedure
   .input(inviteToSpaceInput)
   .mutation(async ({ ctx, input }) => {
@@ -21,10 +24,13 @@ export const invite = protectedProcedure
         message: companyOnlyRule("invite"),
       });
     }
-    const result = await createInvite({ membership, email: input.email });
+    requireSpaceOwner(membership);
+    const { code, expiresAt } = await createInviteLink({
+      membership,
+      maxUses: input.maxUses,
+    });
     return {
-      email: result.email,
-      url: selfUrl(`/dashboard/office/join/${result.code}`),
-      expiresAt: result.expiresAt.toISOString(),
+      url: selfUrl(`/dashboard/office/join/${code}`),
+      expiresAt: expiresAt.toISOString(),
     };
   });

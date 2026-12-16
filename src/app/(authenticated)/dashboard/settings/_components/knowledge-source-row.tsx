@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import dayjs from "~/lib/dayjs";
+import { formatBytes } from "~/lib/format-bytes";
 import { trpc, type RouterOutputs } from "~/clients/trpc";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -20,17 +21,12 @@ import {
   showTrpcErrorToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
+import { cn } from "~/lib/utils";
 
 type KnowledgeSource =
   RouterOutputs["trustclaw"]["getKnowledgeSources"]["sources"][number];
 
 const KIND_ICON = { file: FileText, url: Globe, app: Plug } as const;
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function originLabel(source: KnowledgeSource): string | null {
   if (source.kind === "file" && source.sizeBytes !== null) {
@@ -60,14 +56,17 @@ function StatusBadge({ status }: { status: string }) {
 export function KnowledgeSourceRow({
   source,
   bucketLabel,
+  canDownload,
 }: {
   source: KnowledgeSource;
   bucketLabel: string;
+  canDownload: boolean;
 }) {
   const utils = trpc.useUtils();
   const invalidate = () => {
     void utils.trustclaw.getKnowledgeSources.invalidate();
     void utils.trustclaw.getHydraGraph.invalidate();
+    void utils.trustclaw.getMemoryUsage.invalidate();
   };
 
   const remove = trpc.trustclaw.deleteKnowledgeSource.useMutation({
@@ -159,8 +158,15 @@ export function KnowledgeSourceRow({
               </span>
             )}
           </div>
-          {source.status === "failed" && source.error && (
-            <p className="text-destructive text-xs break-words">
+          {source.error && (
+            <p
+              className={cn(
+                "text-xs break-words",
+                source.status === "failed"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )}
+            >
               {source.error}
             </p>
           )}
@@ -195,7 +201,7 @@ export function KnowledgeSourceRow({
             </Button>
           </>
         )}
-        {source.kind === "file" && (
+        {source.kind === "file" && canDownload && (
           <Button
             variant="ghost"
             size="icon"

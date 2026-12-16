@@ -152,7 +152,10 @@ describe("runWeeklyReview", () => {
       maxOutputTokens: number;
       messages: Array<{ content: string }>;
     };
-    expect(call.maxOutputTokens).toBeLessThanOrEqual(3000);
+    expect(call).toMatchObject({
+      maxOutputTokens: 16_000,
+      providerOptions: { openai: { reasoningEffort: "low" } },
+    });
     expect(call.messages[0]?.content).toContain("- You forgot the attachment");
     expect((mocks.scorecardUpdate.mock.calls[0] as [ScorecardUpdate])[0].data).toMatchObject({
       review,
@@ -211,6 +214,19 @@ describe("runWeeklyReview", () => {
     expect(mocks.scorecardUpsert).toHaveBeenCalledTimes(1);
     expect(result.summary).toContain("1 failed");
     expect(result.inputTokens).toBe(8000);
+  });
+
+  it("still retries after a first try that thought up to its limit", async () => {
+    mocks.conversationFindMany.mockResolvedValue([agent("a_lena", "Lena")]);
+    mocks.loadScorecardInput.mockResolvedValue(loaded(busy));
+    mocks.generateText
+      .mockResolvedValueOnce({
+        text: "",
+        usage: { inputTokens: 10_000, outputTokens: 16_000 },
+      })
+      .mockResolvedValueOnce(answer([]));
+    const result = await run();
+    expect(result.summary).toContain("1 review written");
   });
 
   it("stops retrying once the agent's token cap is spent", async () => {
