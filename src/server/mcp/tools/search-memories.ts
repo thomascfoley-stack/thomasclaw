@@ -70,7 +70,7 @@ export function registerSearchMemoriesTool(
     {
       title: "Search memories",
       description:
-        "Search the user's saved Claw memories (distilled facts, preferences and decisions) in HydraDB. Returns the closest memories with their bucket.",
+        "Search the user's saved Claw memories (distilled facts, preferences and decisions). Returns the closest memories with their bucket.",
       inputSchema: searchMemoriesShape,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

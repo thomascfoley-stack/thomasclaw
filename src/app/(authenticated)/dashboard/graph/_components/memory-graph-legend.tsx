@@ -34,10 +34,7 @@ export function MemoryGraphLegend({
         {formatCount(shown)} of {formatCount(total)} entities ·{" "}
         {formatCount(links)} links
         {truncated && (
-          <span className="hidden sm:inline">
-            {" "}
-            · newest HydraDB relations only
-          </span>
+          <span className="hidden sm:inline"> · newest links only</span>
         )}
       </p>
     </div>

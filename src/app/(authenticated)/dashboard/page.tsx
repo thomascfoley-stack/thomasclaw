@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { TRPCError } from "@trpc/server";
 import { trpcServer, HydrateClient } from "~/clients/trpc/server";
 import { ErrorBoundary } from "~/components/core/error-boundary";
+import { RedirectToLogin } from "../_components/redirect-to-login";
 import { TrustClawChat } from "./_components/chat/trustclaw-chat";
 import { ConversationSidebar } from "./_components/conversation-sidebar";
 import { OnboardingClient } from "./_components/onboarding/onboarding-client";
@@ -16,10 +18,21 @@ export const metadata: Metadata = { title: "Chat" };
 // both deterministically render loading states first. Slightly later first
 // paint of data, but no hydration mismatch class at all.
 export default async function Page() {
-  const status = await trpcServer.api.trustclaw.getStatus();
+  const status = await trpcServer.api.trustclaw
+    .getStatus()
+    .catch((error: unknown) => {
+      if (error instanceof TRPCError && error.code === "UNAUTHORIZED") {
+        return null;
+      }
+      throw error;
+    });
+  // Coming here from another page of the app doesn't run the layout, and its
+  // check for a session, again.
+  if (!status) return <RedirectToLogin />;
 
-  // redoOnboarding = the user asked to re-run setup from Settings; the wizard
-  // renders over the dashboard with prior answers preserved, nothing deleted.
+  // redoOnboarding = setup was left before its last step, or the user asked to
+  // re-run it from Settings; the wizard renders over the dashboard with prior
+  // answers preserved, nothing deleted.
   if (!status.hasInstance || status.redoOnboarding) {
     return (
       <HydrateClient>

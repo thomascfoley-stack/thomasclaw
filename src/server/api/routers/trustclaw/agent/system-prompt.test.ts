@@ -99,7 +99,17 @@ describe("buildSystemPrompt", () => {
 
     it("makes HydraDB memory the default on every run with memory on", () => {
       const prompt = buildSystemPrompt({ ...baseParams, hydra: true });
-      expect(prompt).toContain("HydraDB memory is on for every run");
+      expect(prompt).toContain("### Memory is on for every run");
+    });
+
+    it("calls it memory, not the service behind it", () => {
+      for (const params of [
+        { ...baseParams, hydra: true },
+        { ...baseParams, hydra: true, recallFailed: true },
+        { ...baseParams },
+      ]) {
+        expect(buildSystemPrompt(params)).not.toContain("HydraDB");
+      }
     });
 
     it("swaps the memory docs for the opt-out note when the request said so", () => {
@@ -111,7 +121,7 @@ describe("buildSystemPrompt", () => {
       expect(prompt).toContain("Memory is off for this request");
       expect(prompt).not.toContain("### memory_save");
       expect(prompt).not.toContain("### Continuity");
-      expect(prompt).not.toContain("HydraDB memory is on for every run");
+      expect(prompt).not.toContain("### Memory is on for every run");
     });
 
     it("tells the model to search memory itself when recall failed", () => {

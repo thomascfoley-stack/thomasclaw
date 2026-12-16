@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { db } from "~/server/clients/db";
 import { dispatchCronJobNow } from "~/server/cron/dispatch-now";
 import { requireSpaceMember } from "~/server/office/spaces/access";
@@ -10,7 +11,8 @@ import {
 import { spaceIdInput } from "./space-id.schema";
 
 // Any member can send the space's agents out now; it runs through the
-// space's job so it gets the same lock, history and ceiling.
+// space's job so it gets the same lock, history and ceiling. It never turns
+// the nightly run on.
 export const runSmokeBreakNow = protectedProcedure
   .input(spaceIdInput)
   .mutation(async ({ ctx, input }) => {
@@ -18,16 +20,34 @@ export const runSmokeBreakNow = protectedProcedure
       ctx.session.user.id,
       input.spaceId,
     );
-    const job =
-      (await syncSpaceSmokeBreakJob(
-        input.spaceId,
-        membership.space.smokeBreakEnabled,
-      )) ??
-      (await db.cronJob.findFirst({
-        where: { spaceId: input.spaceId, kind: SPACE_SMOKE_BREAK_JOB_KIND },
-        select: { id: true },
-      })) ??
-      (await syncSpaceSmokeBreakJob(input.spaceId, true));
+    // The space's agents speak with its owner's key: without one nobody can
+    // talk, and only the owner can add it.
+    const payer = await db.composioClawInstance.findUnique({
+      where: { userId: membership.space.ownerUserId },
+      select: { id: true, anthropicModel: true },
+    });
+    if (payer) {
+      await resolveAgentModel(payer.id, payer.anthropicModel).catch(
+        (error: Error) => {
+          if (membership.space.ownerUserId === ctx.session.user.id) throw error;
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "The space's owner needs to add an AI key first.",
+          });
+        },
+      );
+    }
+    let job = await db.cronJob.findFirst({
+      where: { spaceId: input.spaceId, kind: SPACE_SMOKE_BREAK_JOB_KIND },
+      select: { id: true },
+    });
+    if (!job) {
+      job = await syncSpaceSmokeBreakJob(input.spaceId, true);
+      // Only switching it on makes the job, so switch it off again.
+      if (!membership.space.smokeBreakEnabled) {
+        await syncSpaceSmokeBreakJob(input.spaceId, false);
+      }
+    }
     if (!job) {
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",

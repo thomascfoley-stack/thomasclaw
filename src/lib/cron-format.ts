@@ -14,6 +14,20 @@ const DAY_NAMES = [
 
 const isPlain = (value: string) => /^\d+$/.test(value);
 
+// A task that happens once is stored under its local date and time, like
+// "2026-12-20T15:30:00", where a repeating one has a cron expression. The
+// scheduler (croner) reads both.
+export function isOneTime(expression: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(expression);
+}
+
+// "Dec 20", with the year when it isn't this one.
+function dayLabel(date: dayjs.Dayjs): string {
+  return date.format(
+    date.year() === dayjs().year() ? "MMM D" : "MMM D, YYYY",
+  );
+}
+
 function clock(hour: string, minute: string): string {
   const h = Number(hour);
   const suffix = h < 12 ? "AM" : "PM";
@@ -86,9 +100,16 @@ function hourWindowPhrase(
   return `${cadence}, ${shortClock(first, minute)} to ${shortClock(last, minute)}${suffix}`;
 }
 
-// Human-readable rendering of a 5-field cron expression. Falls back to the
-// raw expression for patterns it doesn't special-case.
+// Human-readable rendering of a 5-field cron expression, or of a one-time
+// task's date. Falls back to the raw expression for patterns it doesn't
+// special-case.
 export function formatCronExpression(expression: string): string {
+  if (isOneTime(expression)) {
+    // Its time is read as written: the task's timezone may have an hour that
+    // the reader's clock skips that day.
+    const [day = "", hour = "", minute = ""] = expression.split(/[T:]/);
+    return `${dayLabel(dayjs(day))} at ${clock(hour, minute)}`;
+  }
   const parts = expression.trim().split(/\s+/);
   if (parts.length !== 5) return expression;
 
@@ -99,6 +120,7 @@ export function formatCronExpression(expression: string): string {
   const dayOfWeek = parts[4] ?? "*";
   const everyDay = dayOfMonth === "*" && month === "*" && dayOfWeek === "*";
 
+  if (minute === "*" && hour === "*" && everyDay) return "Every minute";
   const minuteStep = /^\*\/(\d+)$/.exec(minute);
   if (minuteStep && hour === "*" && everyDay) {
     return minuteStep[1] === "1"
@@ -136,10 +158,31 @@ export function formatCronExpression(expression: string): string {
     if (days) return `${days} at ${clock(hour, minute)}`;
   }
 
+  // One date, which cron can only repeat every year.
+  if (
+    isPlain(dayOfMonth) &&
+    isPlain(month) &&
+    dayOfWeek === "*" &&
+    hour !== "*"
+  ) {
+    const name = dayjs("2000-01-01").month(Number(month) - 1).format("MMM");
+    return `Every year on ${name} ${Number(dayOfMonth)} at ${clock(hour, minute)}`;
+  }
+
   return expression;
+}
+
+// How a one-time task whose moment has passed turned out.
+export function oneTimeOutcome(job: {
+  lastRunAt: Date | null;
+  lastError: string | null;
+}): string {
+  if (job.lastError) return "Didn't finish";
+  return job.lastRunAt ? "Done" : "Its time has passed";
 }
 
 export function formatCronDate(date: Date | string | null): string {
   if (!date) return "-";
-  return dayjs(date).format("MMM D, h:mm A");
+  const at = dayjs(date);
+  return `${dayLabel(at)}, ${at.format("h:mm A")}`;
 }

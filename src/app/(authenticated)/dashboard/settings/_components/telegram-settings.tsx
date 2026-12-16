@@ -113,8 +113,7 @@ export function TelegramSettings({ configured }: { configured: boolean }) {
       <CardContent className="space-y-4">
         {!configured ? (
           <p className="border-border bg-muted/30 text-muted-foreground rounded-md border p-3 text-sm">
-            Telegram isn&apos;t set up on this server yet. Ask whoever runs it
-            to add a Telegram bot, then link your account here.
+            Telegram isn&apos;t set up on this site yet.
           </p>
         ) : isLinked ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

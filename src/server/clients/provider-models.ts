@@ -5,9 +5,13 @@ import { createCatalogCache } from "~/server/clients/catalog-cache";
 // {baseURL}/models). Lets each company slot, and a newly connected provider,
 // start on its newest release without a deploy (agent/house-model-line.ts).
 
-const modelListSchema = z.object({
-  data: z.array(z.object({ id: z.string() })),
-});
+const models = z.array(z.object({ id: z.string() }));
+
+// Together answers with the bare list, the others with { data: [...] }.
+const modelListSchema = z.union([
+  models,
+  z.object({ data: models }).transform((list) => list.data),
+]);
 
 const catalogCache = createCatalogCache({
   name: "provider-models",
@@ -30,7 +34,7 @@ export async function fetchProviderModelIds(
   // other providers never use that prefix.
   return modelListSchema
     .parse(await res.json())
-    .data.map((m) => m.id.replace(/^models\//, ""));
+    .map((m) => m.id.replace(/^models\//, ""));
 }
 
 // Cached per provider for an hour. Never throws: an empty list on failure,

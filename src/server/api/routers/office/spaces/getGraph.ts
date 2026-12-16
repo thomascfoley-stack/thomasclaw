@@ -41,7 +41,7 @@ export const getGraph = protectedProcedure
         message:
           err instanceof Error
             ? err.message
-            : "HydraDB did not answer. Check the API key and database name.",
+            : "Memory didn't answer. Try again in a moment.",
         ...EMPTY,
       };
     }

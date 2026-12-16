@@ -277,7 +277,7 @@ describe("cronBot", () => {
     expect(bot.name).toBe("Summarize my inbox");
     expect(bot.status).toBe("idle");
     expect(bot.role).toBe(
-      "Next run Wed Oct 28, 9:00 AM PDT · runs on 0 9 * * 1-5",
+      "Next run Wed Oct 28, 9:00 AM PDT · Weekdays at 9:00 AM",
     );
     expect(bot.action).toEqual({
       kind: "schedule",
@@ -293,7 +293,7 @@ describe("cronBot", () => {
     });
     expect(bot.team).toBe("Agents");
     expect(bot.role).toBe(
-      "Lena's task · Next run Wed Oct 28, 9:00 AM PDT · runs on 0 9 * * 1-5",
+      "Lena's task · Next run Wed Oct 28, 9:00 AM PDT · Weekdays at 9:00 AM",
     );
     expect(bot.belongsTo).toEqual({ id: "app:chat:c1", name: "Lena" });
     expect(cronBot(job(), now).belongsTo).toBeUndefined();

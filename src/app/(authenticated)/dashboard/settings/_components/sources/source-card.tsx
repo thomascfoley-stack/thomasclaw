@@ -351,9 +351,8 @@ export function SourceCard({
               <AlertDialogTitle>Remove {source.label}?</AlertDialogTitle>
               <AlertDialogDescription>
                 Monitoring stops and every item indexed from this source is
-                deleted from HydraDB. Your mail and events stay where they are.
-                Items HydraDB is still indexing are removed as soon as it
-                allows.
+                deleted from your memory. Your mail and events stay where they
+                are. Items still being indexed are removed once that finishes.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

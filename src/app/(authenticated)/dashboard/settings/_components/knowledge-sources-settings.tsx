@@ -78,9 +78,7 @@ export function KnowledgeSourcesSettings() {
           <>
             {!data.configured && (
               <p className="border-border bg-muted/30 text-muted-foreground rounded-md border p-3 text-sm">
-                Knowledge isn&apos;t set up on this server yet, so files and
-                links can&apos;t be added. Ask whoever runs it to connect
-                HydraDB.
+                Knowledge isn&apos;t set up on this site yet.
               </p>
             )}
 

@@ -38,7 +38,7 @@ export function effectiveBucket(
 }
 
 // Shown to people as it is: nobody using the site can set this up.
-export const MEMORY_OFF_MESSAGE = "Memory isn't set up on this server yet.";
+export const MEMORY_OFF_MESSAGE = "Memory isn't set up on this site yet.";
 
 export function requireMemoryLayer(): void {
   if (!isHydraConfigured()) {

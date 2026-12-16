@@ -5,11 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   signIn: vi.fn(),
+  signUp: vi.fn(),
   replace: vi.fn(),
   toast: vi.fn(),
 }));
 vi.mock("~/clients/auth/react", () => ({
-  authClient: { signIn: { username: mocks.signIn } },
+  authClient: {
+    signIn: { username: mocks.signIn },
+    signUp: { email: mocks.signUp },
+  },
 }));
 vi.mock("~/components/core/toast-notifications", () => ({
   showErrorToast: mocks.toast,
@@ -17,10 +21,10 @@ vi.mock("~/components/core/toast-notifications", () => ({
 
 import { LoginPage } from "./login-page";
 
-async function signIn(next?: string) {
+async function signIn(next?: string, username = "ada") {
   const user = userEvent.setup();
   render(<LoginPage next={next} />);
-  await user.type(screen.getByLabelText("Username"), "ada");
+  await user.type(screen.getByLabelText("Username"), username);
   await user.type(screen.getByLabelText("Password"), "test-password");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(mocks.signIn).toHaveBeenCalled());
@@ -61,5 +65,31 @@ describe("signing in", () => {
     await signIn();
     expect(mocks.toast).toHaveBeenCalledWith("Wrong password");
     expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("ignores the space a phone adds after the username", async () => {
+    await signIn(undefined, "ada ");
+    expect(mocks.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ username: "ada" }),
+    );
+  });
+});
+
+describe("registering", () => {
+  it("shows what is wrong without the server's field names", async () => {
+    mocks.signUp.mockResolvedValue({
+      error: { message: "[body.email] Invalid email address" },
+    });
+    const user = userEvent.setup();
+    render(<LoginPage defaultTab="register" />);
+    await user.type(screen.getByLabelText("Name"), "Ada");
+    await user.type(screen.getByLabelText("Email"), "x@y");
+    await user.type(screen.getByLabelText("Username"), "ada ");
+    await user.type(screen.getByLabelText("Password"), "test-password");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith("Invalid email address"),
+    );
+    expect(mocks.signUp.mock.calls[0]?.[0]).toMatchObject({ username: "ada" });
   });
 });

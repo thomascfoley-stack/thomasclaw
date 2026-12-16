@@ -9,8 +9,7 @@ export function requireHydraForLab(): void {
   if (!isHydraConfigured()) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
-      message:
-        "The Lab needs HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE.",
+      message: "Memory isn't set up on this site yet.",
     });
   }
 }

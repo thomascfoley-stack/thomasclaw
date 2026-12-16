@@ -309,10 +309,12 @@ export function SmokeBreakCard({
             ) : !running ? (
               <p className="text-muted-foreground text-sm">
                 No smoke break yet.{" "}
-                {data.hasClaude
-                  ? "DeepSeek, Kimi and Claude"
-                  : "DeepSeek and Kimi (add an Anthropic key and Claude joins)"}{" "}
-                come out with your agents.
+                {!space
+                  ? "Your agents come out"
+                  : data.hasClaude
+                    ? "Claude and the seated bots come out"
+                    : "The seated bots come out"}{" "}
+                for the first one.
               </p>
             ) : null}
 

@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { formatCronDate, formatCronExpression } from "./cron-format";
+import { describe, expect, it, vi } from "vitest";
+import {
+  formatCronDate,
+  formatCronExpression,
+  isOneTime,
+  oneTimeOutcome,
+} from "./cron-format";
+
+const THIS_YEAR = new Date().getFullYear();
 
 describe("formatCronExpression", () => {
   describe("plain minute/hour phrasing", () => {
@@ -26,6 +33,7 @@ describe("formatCronExpression", () => {
 
   describe("steps and day sets", () => {
     it("renders minute and hour steps", () => {
+      expect(formatCronExpression("* * * * *")).toBe("Every minute");
       expect(formatCronExpression("*/15 * * * *")).toBe("Every 15 minutes");
       expect(formatCronExpression("0 */2 * * *")).toBe("Every 2 hours");
     });
@@ -91,6 +99,48 @@ describe("formatCronExpression", () => {
     );
   });
 
+  describe("dates", () => {
+    it("renders a one-time task's date, with the year when it isn't this one", () => {
+      expect(formatCronExpression(`${THIS_YEAR}-12-20T15:30:00`)).toBe(
+        "Dec 20 at 3:30 PM",
+      );
+      expect(formatCronExpression(`${THIS_YEAR + 1}-01-05T09:00`)).toBe(
+        `Jan 5, ${THIS_YEAR + 1} at 9:00 AM`,
+      );
+    });
+
+    it("shows the time as written when the reader's clock skips it", () => {
+      vi.stubEnv("TZ", "America/Los_Angeles");
+      expect(formatCronExpression("2027-03-14T02:30:00")).toMatch(/2:30 AM$/);
+      vi.unstubAllEnvs();
+    });
+
+    it("says that a date in a cron expression comes back every year", () => {
+      expect(formatCronExpression("30 15 20 12 *")).toBe(
+        "Every year on Dec 20 at 3:30 PM",
+      );
+      expect(formatCronExpression("0 9 01 02 *")).toBe(
+        "Every year on Feb 1 at 9:00 AM",
+      );
+    });
+
+    it("tells a one-time task from a repeating one", () => {
+      expect(isOneTime("2026-12-20T15:30:00")).toBe(true);
+      expect(isOneTime("30 15 20 12 *")).toBe(false);
+    });
+
+    it("says how a one-time task turned out", () => {
+      const ran = new Date();
+      expect(oneTimeOutcome({ lastRunAt: ran, lastError: null })).toBe("Done");
+      expect(oneTimeOutcome({ lastRunAt: ran, lastError: "No key" })).toBe(
+        "Didn't finish",
+      );
+      expect(oneTimeOutcome({ lastRunAt: null, lastError: null })).toBe(
+        "Its time has passed",
+      );
+    });
+  });
+
   describe("unhandled shapes fall back to the raw expression", () => {
     it.each([
       "0 9 1 * *", // day-of-month set
@@ -121,12 +171,17 @@ describe("formatCronDate", () => {
 
   it("formats a Date in the local timezone", () => {
     // Construct via local components so the assertion is TZ-independent.
-    const date = new Date(2026, 0, 15, 9, 5);
+    const date = new Date(THIS_YEAR, 0, 15, 9, 5);
     expect(formatCronDate(date)).toBe("Jan 15, 9:05 AM");
   });
 
   it("formats an afternoon time with 12-hour AM/PM", () => {
-    const date = new Date(2026, 6, 4, 17, 30);
+    const date = new Date(THIS_YEAR, 6, 4, 17, 30);
     expect(formatCronDate(date)).toBe("Jul 4, 5:30 PM");
+  });
+
+  it("adds the year when it isn't this one", () => {
+    const date = new Date(THIS_YEAR + 1, 11, 20, 15, 30);
+    expect(formatCronDate(date)).toBe(`Dec 20, ${THIS_YEAR + 1}, 3:30 PM`);
   });
 });

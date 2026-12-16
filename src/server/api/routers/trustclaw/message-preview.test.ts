@@ -11,6 +11,17 @@ describe("messagePreview", () => {
     ).toBe("Done. Tomorrow's run is set.");
   });
 
+  it("leaves out the tags around a scheduled task", () => {
+    expect(
+      messagePreview([
+        {
+          type: "text",
+          text: "<scheduled-task>\nSummarize my inbox\n</scheduled-task>",
+        },
+      ]),
+    ).toBe("Summarize my inbox");
+  });
+
   it("shortens long text and tolerates anything that isn't parts", () => {
     expect(
       messagePreview([{ type: "text", text: "a".repeat(200) }], 20),

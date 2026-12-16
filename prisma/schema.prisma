@@ -1044,6 +1044,8 @@ model CronJob {
   // in the shared "Scheduled tasks" thread. kind "agent_heartbeat" is an
   // agent's own periodic check and always has one.
   conversationId String?
+  // A cron expression, or for a task that happens once its local date and
+  // time ("2026-12-20T15:30:00", see isOneTime in lib/cron-format.ts).
   expression String
   prompt     String
   timezone   String    @default("UTC")
@@ -1111,8 +1113,9 @@ model OnboardingState {
   emoji           String?
   lore            String   @default("") @db.Text
   anthropicModel  String   @default("house/kimi-k3")
-  // Set by Settings -> "Re-run setup": the dashboard shows the wizard again
-  // (answers above are preserved) even though the instance already exists.
+  // Setup is open even though the instance exists: set when setup creates the
+  // agent and by Settings -> "Re-run setup" (answers above are preserved),
+  // cleared by completeOnboarding.
   redoRequested   Boolean  @default(false)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

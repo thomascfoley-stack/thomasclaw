@@ -28,13 +28,17 @@ async function instanceTimezone(instanceId: string): Promise<string> {
 export async function syncSmokeBreakJob(
   instanceId: string,
   enabled: boolean,
+  // ensure: make a missing job too (off unless `enabled`), and never turn a
+  // paused one back on.
+  { ensure = false } = {},
 ): Promise<{ id: string; nextRunAt: Date | null } | null> {
   const existing = await db.cronJob.findFirst({
     where: { instanceId, kind: SMOKE_BREAK_JOB_KIND },
     orderBy: { id: "asc" },
     select: { id: true, enabled: true, nextRunAt: true, timezone: true },
   });
-  if (!existing && !enabled) return null;
+  if (!existing && !enabled && !ensure) return null;
+  if (ensure && existing?.enabled === false) return existing;
   const timezone = existing?.timezone ?? (await instanceTimezone(instanceId));
   if (existing?.enabled === enabled) return existing;
 

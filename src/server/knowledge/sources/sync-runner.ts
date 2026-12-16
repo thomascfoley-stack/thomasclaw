@@ -314,7 +314,7 @@ export async function refreshRecordStatuses(params: {
           where: { id: row.id, updatedAt: row.updatedAt },
           data: {
             status: "failed",
-            error: "HydraDB never confirmed this item.",
+            error: "The memory service never confirmed this item.",
           },
         });
         continue;
@@ -402,9 +402,7 @@ export async function syncSource(params: {
 
   try {
     if (!isHydraConfigured())
-      throw new SyncFailure(
-        "HydraDB is not configured, so nothing can be indexed.",
-      );
+      throw new SyncFailure("Memory isn't set up on this site yet.");
     const kind = sourceKind.parse(source.kind);
     const adapter = adapterFor(kind);
     const exclusions = sourceExclusions.parse(source.exclusions ?? {});
@@ -548,7 +546,7 @@ export async function syncSource(params: {
           counts.shared += copied.shared;
           if (copied.rejected > 0)
             notices.push(
-              `HydraDB refused ${copied.rejected} item(s) for the company brain; they stay in your own memory.`,
+              `The company brain refused ${copied.rejected} item(s); they stay in your own memory.`,
             );
           if (copied.outOfTime) throw new SyncDeadline();
           if (copied.unconfirmed > 0) {

@@ -40,14 +40,13 @@ export function SpaceGraphCard({ spaceId }: { spaceId: string }) {
           </div>
         ) : data.status === "disabled" ? (
           <p className="text-muted-foreground text-xs">
-            Memory isn&apos;t set up on this server yet, so there is nothing
-            to draw.
+            Shared memory isn&apos;t set up on this site yet.
           </p>
         ) : data.status === "error" ? (
           <div className="border-destructive/40 bg-destructive/5 flex items-start gap-2 rounded-lg border p-3">
             <TriangleAlert className="text-destructive mt-0.5 size-4 shrink-0" />
             <p className="text-muted-foreground text-xs break-words">
-              HydraDB is configured but not answering: {data.message}
+              Shared memory isn&apos;t answering right now: {data.message}
             </p>
           </div>
         ) : data.nodes.length === 0 ? (

@@ -540,7 +540,7 @@ describe("sharing a source with the company brain", () => {
     expect(checkpointWrites()).toHaveLength(1);
     expect(outcome).toMatchObject({ status: "succeeded", shared: 0 });
     expect(String(fake.runs.at(-1)!.error)).toContain(
-      "HydraDB refused 1 item(s) for the company brain",
+      "The company brain refused 1 item(s)",
     );
   });
 

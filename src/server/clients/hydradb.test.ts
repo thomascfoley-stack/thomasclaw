@@ -184,7 +184,7 @@ describe("hydraQuery", () => {
 
   it("refuses to run when unconfigured instead of sending an empty bearer", async () => {
     mockEnv.env.HYDRADB_API_KEY = "";
-    await expect(hydraQuery({ query: "x" })).rejects.toThrow(/not configured/);
+    await expect(hydraQuery({ query: "x" })).rejects.toThrow(/isn't set up/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -507,7 +507,7 @@ describe("hydraIngestTextDocument", () => {
     ).toEqual({
       id: "ksurl_1",
       status: "failed",
-      error: "HydraDB rejected the item",
+      error: "The memory service rejected the item",
     });
     await expect(
       hydraIngestTextDocument({
@@ -550,7 +550,7 @@ describe("hydraIngestTextDocumentBatch", () => {
       {
         id: "bad,id",
         status: "failed",
-        error: "HydraDB ids can't contain a comma",
+        error: "Memory ids can't contain a comma",
       },
       { id: "turn_2", status: "failed", error: "no readable text" },
       { id: "turn_3", status: "failed", error: HYDRA_NO_RESULT_ERROR },

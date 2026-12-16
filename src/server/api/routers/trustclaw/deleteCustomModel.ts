@@ -3,23 +3,32 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { recordActivity } from "./activity-memory";
+import { claudeKeySourceFor } from "./agent/resolve-model";
 import { DEFAULT_MODEL } from "./createInstance.schema";
+import { modelAfterDelete } from "./deleteCustomModel.fallback";
 
 export const deleteCustomModel = protectedProcedure
   .input(z.object({ id: z.string() }))
   .mutation(async ({ ctx, input }) => {
     const instance = await db.composioClawInstance.findUnique({
       where: { userId: ctx.session.user.id },
-      select: { id: true, anthropicModel: true, agentAModel: true },
+      select: {
+        id: true,
+        anthropicModel: true,
+        agentAModel: true,
+        anthropicApiKey: true,
+      },
     });
     if (!instance) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
     }
 
-    const model = await db.customModel.findFirst({
-      where: { id: input.id, instanceId: instance.id },
-      select: { id: true, modelId: true },
+    const models = await db.customModel.findMany({
+      where: { instanceId: instance.id },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, modelId: true, providerApiKey: true },
     });
+    const model = models.find((m) => m.id === input.id);
     if (!model) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Model not found" });
     }
@@ -27,9 +36,15 @@ export const deleteCustomModel = protectedProcedure
     // If the agent was pointed at this model - as the main (B) model or the
     // voice-front (A) model - fall back so the next run doesn't resolve a
     // now-missing id and fail with a misleading "add your API key" error.
+    const next = modelAfterDelete(
+      models
+        .filter((m) => m !== model)
+        .map((m) => ({ modelId: m.modelId, hasKey: !!m.providerApiKey })),
+      !!claudeKeySourceFor(ctx.session.user, !!instance.anthropicApiKey),
+    );
     const instanceData = {
       ...(instance.anthropicModel === model.modelId
-        ? { anthropicModel: DEFAULT_MODEL }
+        ? { anthropicModel: next?.modelId ?? DEFAULT_MODEL }
         : {}),
       ...(instance.agentAModel === model.modelId ? { agentAModel: null } : {}),
     };

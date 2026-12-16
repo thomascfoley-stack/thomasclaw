@@ -18,21 +18,18 @@ export function HydraSyncCard({ hydra }: { hydra: HydraSync }) {
   return (
     <Card className="gap-4">
       <CardHeader>
-        <CardTitle className="text-base">Memory (HydraDB)</CardTitle>
+        <CardTitle className="text-base">Shared memory</CardTitle>
         <CardDescription>
           Every account, person, rep, signal, CEO lead, action and scan is
-          mirrored into HydraDB after each tick, so your agent can search Radar
-          with radar_search.
+          copied into shared memory after each tick, so your agent can search
+          Radar with radar_search.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {!hydra.configured ? (
           <p className="flex items-start gap-2">
             <CircleAlert className="text-chart-4 mt-0.5 size-4 shrink-0" />
-            <span>
-              HydraDB is not configured (HYDRADB_API_KEY and HYDRADB_DATABASE):
-              nothing is mirrored.
-            </span>
+            <span>Shared memory isn&apos;t set up on this site yet.</span>
           </p>
         ) : (
           <>

@@ -46,7 +46,7 @@ export function LabDetailSheet({
           <SheetDescription>
             {data
               ? `${SURFACE_LABELS[data.surface] ?? data.surface} · ${dayjs(data.createdAt).format("MMM D, YYYY h:mm A")} · run again just now`
-              : "Asking HydraDB both ways"}
+              : "Asking both ways"}
           </SheetDescription>
         </SheetHeader>
         <div className="space-y-5 p-5">

@@ -65,7 +65,7 @@ export function ConnectedSourcesSettings() {
             <p className="text-muted-foreground">
               Each source is read through your own Composio connection with a
               fixed list of read actions, deduplicated by the provider’s ids,
-              and indexed in HydraDB as untrusted source text. Edits and
+              and indexed in your memory as untrusted source text. Edits and
               deletions are picked up on the next sync; a revoked connection
               stops monitoring and removes what was indexed. Nothing here sends,
               drafts, or schedules anything.
@@ -94,7 +94,7 @@ export function ConnectedSourcesSettings() {
               <p className="text-muted-foreground text-sm">
                 {sources.data.hydraConfigured
                   ? "Enable one from the connections below."
-                  : "HydraDB is not configured on this deployment, so sources cannot be indexed."}
+                  : "Memory isn't set up on this site yet."}
               </p>
             </CardContent>
           </Card>

@@ -100,6 +100,32 @@ describe("agentJobFailureFlag", () => {
     expect(paused.title).not.toBe(failed.title);
     expect(paused.title).toContain("paused");
     expect(paused.detail).toContain("turn it back on");
+    expect(paused.detail).toContain("Work panel");
+  });
+
+  it("points a paused heartbeat to Agent setup, where its switch is", () => {
+    const { detail } = agentJobFailureFlag({
+      heartbeat: true,
+      prompt: "Heartbeat",
+      error: "x",
+      retried: 2,
+      autoPaused: true,
+    });
+    expect(detail).toContain("Agent setup");
+    expect(detail).not.toContain("Work panel");
+  });
+
+  it("doesn't promise another run of a one-time task", () => {
+    const { detail } = agentJobFailureFlag({
+      heartbeat: false,
+      prompt: "Call Sam",
+      error: "x",
+      retried: 2,
+      autoPaused: false,
+      spent: true,
+    });
+    expect(detail).toContain("set to run once");
+    expect(detail).not.toContain("next scheduled time");
   });
 
   it("names a heartbeat as such and keeps titles short", () => {

@@ -2,7 +2,14 @@
 
 import { memo, useState, useRef, useEffect, useMemo } from "react";
 import dayjs from "~/lib/dayjs";
-import { Bot, Copy, Check, FileText, Pencil } from "lucide-react";
+import {
+  Bot,
+  CalendarClock,
+  Copy,
+  Check,
+  FileText,
+  Pencil,
+} from "lucide-react";
 import {
   parseAgentMessage,
   parseHandoffMessage,
@@ -49,6 +56,15 @@ function extractAttachments(message: UIMessage): RenderedAttachment[] {
   return out;
 }
 
+// A scheduled task's prompt, stored in these tags by the job runner
+// (server/cron/run-single-job.ts). Null for anything the user typed.
+function parseScheduledTask(text: string): string | null {
+  return (
+    /^<scheduled-task>\n?([\s\S]*?)\n?<\/scheduled-task>\s*$/.exec(text)?.[1] ??
+    null
+  );
+}
+
 // Memoized: message objects are referentially stable per row (useChat only
 // replaces the streaming message), so historical bubbles skip re-rendering on
 // every streaming tick.
@@ -74,7 +90,9 @@ export const UserMessage = memo(function UserMessage({
   const fromAgent = parseAgentMessage(rawText);
   // Work another agent handed to this one (delegate_to_agent).
   const handedOver = fromAgent ? null : parseHandoffMessage(rawText);
-  const textContent = fromAgent?.text ?? handedOver?.text ?? rawText;
+  const scheduledTask = parseScheduledTask(rawText);
+  const textContent =
+    fromAgent?.text ?? handedOver?.text ?? scheduledTask ?? rawText;
 
   const fileAttachments = useMemo(() => extractAttachments(message), [message]);
   const { createdAt } = messageMeta(message);
@@ -128,6 +146,12 @@ export const UserMessage = memo(function UserMessage({
           Handed over by {handedOver.from}
         </span>
       )}
+      {scheduledTask !== null && (
+        <span className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs">
+          <CalendarClock className="size-3.5" />
+          Scheduled task
+        </span>
+      )}
       {textContent && (
         <div className="relative max-w-[80%]">
           <div className="bg-muted text-foreground rounded-lg px-3.5 py-2 text-sm md:text-[15px]">
@@ -143,7 +167,7 @@ export const UserMessage = memo(function UserMessage({
               {dayjs(createdAt).format("h:mm A")}
             </span>
           )}
-          {onReuse && (
+          {onReuse && scheduledTask === null && (
             <button
               onClick={() => onReuse(textContent)}
               aria-label="Edit and send again"

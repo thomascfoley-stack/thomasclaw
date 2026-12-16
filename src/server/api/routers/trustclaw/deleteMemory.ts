@@ -42,7 +42,7 @@ export const deleteMemory = protectedProcedure
       }
       throw new TRPCError({
         code: "BAD_GATEWAY",
-        message: `HydraDB couldn't delete that memory: ${
+        message: `Couldn't delete that memory: ${
           err instanceof Error ? err.message : "unknown error"
         }`,
       });

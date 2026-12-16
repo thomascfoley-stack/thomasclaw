@@ -279,7 +279,7 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
         <EmptyState
           icon={Network}
           title="The memory graph is off"
-          description="Memory isn't set up on this server yet, so there is nothing to draw."
+          description="Memory isn't set up on this site yet."
         />
       </div>
     );
@@ -302,7 +302,7 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
             <p className="text-foreground text-sm font-medium">
               {ultra
                 ? "HydraDB didn't answer with your key"
-                : "HydraDB is configured but not answering"}
+                : "Memory isn't answering right now"}
             </p>
             <p className="text-muted-foreground text-sm break-words">
               {data.message}
@@ -320,7 +320,7 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
                   .
                 </>
               ) : (
-                "Your agent keeps answering, but nothing new reaches the context layer until this is fixed."
+                "Your agent keeps answering, but nothing new reaches memory until this is fixed."
               )}
             </p>
           </div>
@@ -339,8 +339,8 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
             ultra
               ? "No Ultra Agent runs yet. Findings from every run land here."
               : scope.kind === "space"
-                ? "HydraDB is connected. As members share notes, bot reports and sources with this space, the people, companies and topics in them show up here."
-                : "HydraDB is connected. As your agent remembers things and your sources import, the people, companies and topics in them show up here."
+                ? "As members share notes, bot reports and sources with this space, the people, companies and topics in them show up here."
+                : "As your agent remembers things and your sources import, the people, companies and topics in them show up here."
           }
         />
       </div>

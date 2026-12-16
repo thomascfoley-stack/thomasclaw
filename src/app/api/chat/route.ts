@@ -125,7 +125,7 @@ export async function POST(request: Request) {
   const invocationStartedAt = Date.now();
   const authResult = await getAuthenticatedInstance(request);
   if (!authResult) {
-    return new Response("Unauthorized", { status: 401 });
+    return new Response("Please log in again.", { status: 401 });
   }
 
   const { instanceId } = authResult;
@@ -433,7 +433,7 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   const authResult = await getAuthenticatedInstance(request);
   if (!authResult) {
-    return new Response("Unauthorized", { status: 401 });
+    return new Response("Please log in again.", { status: 401 });
   }
 
   const { instanceId } = authResult;

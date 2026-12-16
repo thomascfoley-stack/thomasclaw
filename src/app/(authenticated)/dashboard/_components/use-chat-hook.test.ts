@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   toast: vi.fn(),
+  leaveForLogin: vi.fn(),
   utils: {
     trustclaw: {
       getHistory: { invalidate: vi.fn() },
@@ -21,6 +22,11 @@ vi.mock("~/components/core/toast-notifications", () => ({
   showErrorToast: mocks.toast,
 }));
 
+vi.mock("~/lib/leave-page", () => ({
+  leaveForLogin: mocks.leaveForLogin,
+  isLeaving: () => false,
+}));
+
 import { useChatHook } from "./use-chat-hook";
 
 const said = (id: string, role: UIMessage["role"], text: string) =>
@@ -28,6 +34,7 @@ const said = (id: string, role: UIMessage["role"], text: string) =>
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -62,5 +69,29 @@ describe("useChatHook", () => {
     expect(getThreads.invalidate).toHaveBeenCalled();
     act(() => result.current.clearError());
     await waitFor(() => expect(result.current.error).toBeUndefined());
+  });
+
+  it("keeps what was typed when the session has ended", async () => {
+    // A fresh answer each time: a body can only be read once.
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(new Response("Please log in again.", { status: 401 })),
+    );
+    sessionStorage.setItem("trustclaw-draft:ended", "typed since");
+    const { result } = renderHook(() =>
+      useChatHook({
+        initialMessages: [],
+        streamId: null,
+        conversationId: "ended",
+      }),
+    );
+    const draft = () => sessionStorage.getItem("trustclaw-draft:ended");
+
+    act(() => result.current.sendMessage("a long question"));
+    await waitFor(() => expect(mocks.leaveForLogin).toHaveBeenCalledTimes(1));
+    expect(draft()).toBe("a long question\n\ntyped since");
+
+    await act(() => result.current.steer("and one more"));
+    expect(mocks.leaveForLogin).toHaveBeenCalledTimes(2);
+    expect(draft()).toContain("and one more");
   });
 });

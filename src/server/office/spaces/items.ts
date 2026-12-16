@@ -37,8 +37,7 @@ import { firstName, logSpaceEvent } from "./log";
 const LABEL_MAX = 120;
 export { SHARE_TEXT_MAX, SHARE_TITLE_MAX };
 
-export const HYDRA_OFF_MESSAGE =
-  "Shared memory needs HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE.";
+export const HYDRA_OFF_MESSAGE = "Shared memory isn't set up on this site yet.";
 
 async function memberProvenance(
   membership: SpaceMembership,
@@ -141,7 +140,7 @@ export async function shareToSpace(params: {
   if (result.status === "failed") {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
-      message: `HydraDB didn't take the share: ${result.error ?? "unknown error"}`,
+      message: `Couldn't share that: ${result.error ?? "unknown error"}`,
     });
   }
   await recordSpaceItem({
@@ -218,13 +217,13 @@ export async function uploadFileToSpace(params: {
   } catch (error) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
-      message: `HydraDB didn't take the file: ${error instanceof Error ? error.message : "unknown error"}`,
+      message: `Couldn't add that file: ${error instanceof Error ? error.message : "unknown error"}`,
     });
   }
   if (result.status === "failed") {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
-      message: `HydraDB didn't take the file: ${result.error ?? "unknown error"}`,
+      message: `Couldn't add that file: ${result.error ?? "unknown error"}`,
     });
   }
   await recordSpaceItem({

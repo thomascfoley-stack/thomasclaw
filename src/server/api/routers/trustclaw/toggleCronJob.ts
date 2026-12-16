@@ -8,6 +8,7 @@ import {
 } from "~/server/clients/qstash";
 import { toggleCronJobInput } from "./toggleCronJob.schema";
 import { computeNextRunAt } from "./agent/tools/cron-utils";
+import { syncJobSwitch } from "~/server/cron/job-switch";
 
 export const toggleCronJob = protectedProcedure
   .input(toggleCronJobInput)
@@ -59,6 +60,7 @@ export const toggleCronJob = protectedProcedure
           nextRunAt: true,
         },
       });
+      await syncJobSwitch(tx, job, input.enabled);
       recordActivity(instance.id, {
         kind: "schedule",
         key: `cron_${updated.id}`,

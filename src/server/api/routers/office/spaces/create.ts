@@ -2,11 +2,9 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { recordActivityForUser } from "~/server/api/routers/trustclaw/activity-memory";
 import { firstName, logSpaceEvent } from "~/server/office/spaces/log";
-import { syncSpaceSmokeBreakJob } from "~/server/office/spaces/smoke-break-job";
 import { createSpaceInput } from "./create.schema";
 
-// A new invite-only space with its creator as owner and first member. Its
-// nightly smoke break is scheduled at once.
+// A new invite-only space with its creator as owner and first member.
 export const create = protectedProcedure
   .input(createSpaceInput)
   .mutation(async ({ ctx, input }) => {
@@ -15,6 +13,8 @@ export const create = protectedProcedure
       data: {
         name: input.name,
         ownerUserId: userId,
+        // The nightly break runs on the owner's own key, so they turn it on.
+        smokeBreakEnabled: false,
         members: { create: { userId, role: "owner" } },
       },
       select: { id: true, name: true },
@@ -23,11 +23,6 @@ export const create = protectedProcedure
       userId,
       kind: "created",
       label: `${firstName(ctx.session.user.name)} created the space`,
-    });
-    await syncSpaceSmokeBreakJob(space.id, true).catch((error: Error) => {
-      console.error(
-        `[spaces] couldn't schedule the smoke break for ${space.id}: ${error.message}`,
-      );
     });
     recordActivityForUser(userId, {
       kind: "space",

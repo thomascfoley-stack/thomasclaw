@@ -172,7 +172,7 @@ src/
 
 - NEVER use raw `<a>` tags for internal navigation - use `<Link>` from `next/link`
 - NEVER use `window.location` - use `useRouter()` from `next/navigation` for programmatic navigation
-  - Exception: changing who is signed in (`login-page.tsx`, `redirect-to-login.tsx`, `log-out.ts`) must be a full page load, or the next person sees what the router and query cache kept
+  - Exception: changing who is signed in (`login-page.tsx`, `redirect-to-login.tsx`, `lib/leave-page.ts`) must be a full page load, or the next person sees what the router and query cache kept. Finishing setup (`onboarding-client.tsx`) is one too, because `router.refresh()` sometimes left the wizard up
 
 ### State Management
 

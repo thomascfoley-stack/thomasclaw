@@ -9,6 +9,7 @@ import {
   STANDUP_JOB_KIND,
 } from "../schedule";
 import { raiseAgentFlag } from "~/server/api/routers/trustclaw/agent/agent-flags";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { listTeamAgents, mirrorTeamRecord, ownerFirstName } from "../team";
 import { askForStandup } from "./ask";
 import {
@@ -44,7 +45,10 @@ export async function runStandup(params: {
   const now = params.now ?? new Date();
   const instance = await db.composioClawInstance.findUnique({
     where: { id: params.instanceId },
-    select: { user: { select: { name: true, timezone: true } } },
+    select: {
+      anthropicModel: true,
+      user: { select: { name: true, timezone: true } },
+    },
   });
   if (!instance) throw new Error("Instance not found");
   const timezone = safeTimezone(instance.user.timezone);
@@ -55,6 +59,9 @@ export async function runStandup(params: {
   if (team.length === 0) {
     return { summary: "No agents yet, so no standup.", inputTokens: 0, outputTokens: 0 };
   }
+  // Without a key no agent can answer. This throws what to add and where, which
+  // the team sheet shows, instead of a post in which nobody reported.
+  await resolveAgentModel(params.instanceId, instance.anthropicModel);
   const room = await syncStandupRoom(params.instanceId, { create: true });
   if (!room) throw new Error("The Standup room couldn't be made.");
 

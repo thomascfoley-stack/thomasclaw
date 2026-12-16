@@ -23,7 +23,7 @@ export function createHydraRelationsTool(instanceId: string): Tool<
 > {
   return {
     description:
-      "Traverse the HydraDB knowledge graph. Returns entity relationships as subject / predicate / object triplets with supporting context. Pass a sourceId from hydra_search to see what a specific document connects to, or omit it to browse the whole graph.",
+      "Traverse the user's knowledge graph. Returns entity relationships as subject / predicate / object triplets with supporting context. Pass a sourceId from hydra_search to see what a specific document connects to, or omit it to browse the whole graph.",
     inputSchema: zodSchema(hydraRelationsSchema),
     execute: async ({ sourceId, type, limit }) => {
       try {

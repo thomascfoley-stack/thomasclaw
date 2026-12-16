@@ -29,4 +29,15 @@ describe("parseTrpcError", () => {
         .title,
     ).toBe(message);
   });
+
+  it("doesn't show a message too long to read, or claim anyone was told", () => {
+    const page = "<!doctype html>".repeat(40);
+    const { title } = parseTrpcError(
+      failure(page, { code: "BAD_REQUEST", zodError: null }),
+    );
+    expect(title).toContain("Check what you entered");
+    expect(parseTrpcError(new Error("boom")).title).toBe(
+      "Something went wrong. Please try again.",
+    );
+  });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { cn } from "~/lib/utils";
 import {
@@ -15,8 +16,23 @@ export function SettingsNav({
   active: SettingsTabId;
   onSelect: (tab: SettingsTabId) => void;
 }) {
+  const navRef = useRef<HTMLElement>(null);
+
+  // On a phone the strip scrolls sideways: bring the open tab to its middle.
+  // Not scrollIntoView, which can also pull the page back up from a #section.
+  useEffect(() => {
+    const nav = navRef.current;
+    const tab = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !tab) return;
+    const strip = nav.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    nav.scrollLeft +=
+      box.left + box.width / 2 - (strip.left + strip.width / 2);
+  }, [active]);
+
   return (
     <nav
+      ref={navRef}
       aria-label="Settings sections"
       className="-mx-4 overflow-x-auto px-4 md:sticky md:top-6 md:mx-0 md:w-56 md:shrink-0 md:self-start md:overflow-visible md:px-0"
     >

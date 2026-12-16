@@ -5,8 +5,8 @@ import { recordActivity } from "./activity-memory";
 import { encryptSecret } from "~/server/clients/crypto";
 import {
   buildMcpHeaders,
+  describeMcpFailure,
   encodeMcpHeaders,
-  isMcpAuthError,
   validateMcpServer,
 } from "~/server/clients/mcp";
 import { addMcpServerInput } from "./addMcpServer.schema";
@@ -32,15 +32,13 @@ export const addMcpServer = protectedProcedure
     try {
       toolCount = await validateMcpServer(input.url, headers);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : "unknown error";
-      const hint = isMcpAuthError(error)
-        ? Object.keys(headers).length > 0
-          ? "The server rejected the credentials - check the token or header."
-          : "The server wants credentials - add its bearer token or API-key header."
-        : "Double-check the URL.";
+      console.error(
+        "[mcp] adding a server failed:",
+        error instanceof Error ? error.message.slice(0, 300) : error,
+      );
       throw new TRPCError({
         code: "BAD_REQUEST",
-        message: `Couldn't connect to that MCP server (${detail}). ${hint}`,
+        message: describeMcpFailure(error, Object.keys(headers).length > 0),
       });
     }
 

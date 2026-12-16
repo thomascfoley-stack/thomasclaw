@@ -14,6 +14,8 @@ export function messagePreview(content: unknown, max = 90): string {
     .filter((part) => part.type === "text" && part.text)
     .map((part) => part.text ?? "")
     .join(" ")
+    // A scheduled task's message is stored inside these tags.
+    .replace(/<\/?scheduled-task>/g, "")
     .replace(/[#*_`>]+/g, "")
     .replace(/\s+/g, " ")
     .trim();

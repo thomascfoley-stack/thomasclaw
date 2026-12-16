@@ -15,6 +15,7 @@ import {
 import { TeamRituals } from "./team-rituals";
 import { TeamScorecardRow } from "./team-scorecard-row";
 import { TeamSheetSkeleton } from "./team-sheet.skeleton";
+import { useJobRun } from "./use-job-run";
 
 interface TeamSheetProps {
   onOpen: (conversationId: string) => void;
@@ -23,9 +24,25 @@ interface TeamSheetProps {
 // The team view from the roster: the standup and weekly review switches,
 // and every agent's latest scorecard side by side.
 export function TeamSheet({ onOpen }: TeamSheetProps) {
-  const [open, setOpen] = useState(false);
+  const utils = trpc.useUtils();
+  // Null until it is first opened: nothing to follow before that.
+  const [open, setOpen] = useState<boolean | null>(null);
   // Loaded with the roster: its first load also schedules the two jobs.
   const { data, isLoading, error, refetch } = trpc.trustclaw.getAgentTeam.useQuery();
+  // What a finished run leaves behind: the post in the Standup room, flags,
+  // scorecards. Followed here because the sheet's content is gone once the
+  // user opens the Standup room to wait for the post.
+  const handleRunEnd = () => {
+    void utils.trustclaw.getAgentTeam.invalidate();
+    void utils.trustclaw.getAgentReview.invalidate();
+    void utils.trustclaw.getConversations.invalidate();
+    void utils.trustclaw.getNeedsYou.invalidate();
+    void utils.trustclaw.getAgentWork.invalidate();
+    void utils.trustclaw.getHistory.invalidate();
+  };
+  const followed = open === null ? undefined : data;
+  const standupRunning = useJobRun(followed?.standup.jobId, handleRunEnd);
+  const reviewRunning = useJobRun(followed?.review.jobId, handleRunEnd);
   const go = (conversationId: string) => {
     setOpen(false);
     onOpen(conversationId);
@@ -35,7 +52,7 @@ export function TeamSheet({ onOpen }: TeamSheetProps) {
   );
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open ?? false} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button
           variant="ghost"
@@ -70,7 +87,12 @@ export function TeamSheet({ onOpen }: TeamSheetProps) {
             <TeamSheetSkeleton />
           ) : (
             <>
-              <TeamRituals team={data} onOpenRoom={go} />
+              <TeamRituals
+                team={data}
+                standupRunning={standupRunning}
+                reviewRunning={reviewRunning}
+                onOpenRoom={go}
+              />
               <section className="space-y-1">
                 <h3 className="text-muted-foreground text-xs font-medium">
                   Scorecards

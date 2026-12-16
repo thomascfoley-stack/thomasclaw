@@ -126,7 +126,7 @@ describe("storeMemory", () => {
   it("fails loudly without HydraDB (there is no fallback store)", async () => {
     hydra.configured = false;
     await expect(storeMemory("i1", "x", "general")).rejects.toThrow(
-      "Memory isn't set up on this server yet.",
+      "Memory isn't set up on this site yet.",
     );
     expect(hydra.saveOne).not.toHaveBeenCalled();
   });

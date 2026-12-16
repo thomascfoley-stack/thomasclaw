@@ -28,7 +28,11 @@ import {
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
 import { ErrorDisplay } from "~/components/core/error-display";
-import { formatCronDate } from "~/lib/cron-format";
+import {
+  formatCronDate,
+  formatCronExpression,
+  oneTimeOutcome,
+} from "~/lib/cron-format";
 import { describeSchedule } from "./schedule-label";
 import { usePendingIds } from "./use-pending-ids";
 import { CronRunHistory } from "./cron-run-history";
@@ -37,6 +41,12 @@ import { Spinner } from "~/components/ui/spinner";
 // Mirrors AUTO_PAUSE_THRESHOLD in ~/server/cron/run-single-job (not imported:
 // that module pulls the whole server runtime into the client bundle).
 const AUTO_PAUSE_THRESHOLD = 3;
+
+// describeSchedule hands back what it can't put in words, dates included.
+function scheduleText(expression: string): string {
+  const text = describeSchedule(expression);
+  return text === expression ? formatCronExpression(expression) : text;
+}
 
 export function CronJobsSettings() {
   const utils = trpc.useUtils();
@@ -213,7 +223,7 @@ export function CronJobsSettings() {
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />
                           <span title={job.expression}>
-                            {describeSchedule(job.expression)} (
+                            {scheduleText(job.expression)} (
                             {job.timezone ?? "UTC"})
                           </span>
                         </span>
@@ -232,6 +242,16 @@ export function CronJobsSettings() {
                           <Badge variant="destructive">
                             Paused after {job.consecutiveFailures} failures
                           </Badge>
+                        ) : job.over ? (
+                          !isRunning && (
+                            <Badge
+                              variant={
+                                job.lastError ? "destructive" : "secondary"
+                              }
+                            >
+                              {oneTimeOutcome(job)}
+                            </Badge>
+                          )
                         ) : !job.enabled ? (
                           <Badge variant="secondary">Paused</Badge>
                         ) : job.lastError ? (
@@ -276,7 +296,7 @@ export function CronJobsSettings() {
                       </Button>
                       <Switch
                         checked={job.enabled}
-                        disabled={isToggling || isDeleting}
+                        disabled={isToggling || isDeleting || job.over}
                         className="mx-2 sm:mx-0"
                         aria-label={job.enabled ? "Pause task" : "Turn task on"}
                         onCheckedChange={(checked) =>

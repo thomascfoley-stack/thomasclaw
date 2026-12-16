@@ -5,6 +5,7 @@ import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { TrustClawChatSkeleton } from "./trustclaw-chat.skeleton";
 import { ChatView } from "./chat-view";
+import { conversationsPoll } from "../conversation-poll";
 
 interface TrustClawChatProps {
   // A specific chat instead of the active one: a thread beside its parent.
@@ -16,7 +17,14 @@ export function TrustClawChat({
   conversationId,
   threadParentId,
 }: TrustClawChatProps = {}) {
-  const conversationsQuery = trpc.trustclaw.getConversations.useQuery();
+  // The chat list looks for news too, but on a phone it is closed.
+  const conversationsQuery = trpc.trustclaw.getConversations.useQuery(
+    undefined,
+    {
+      refetchInterval: (query) =>
+        conversationsPoll(query.state.data?.conversations),
+    },
+  );
   const activeConversationId =
     conversationId ?? conversationsQuery.data?.activeConversationId;
   const threadsQuery = trpc.trustclaw.getThreads.useQuery(
@@ -107,6 +115,7 @@ export function TrustClawChat({
       conversationId={activeConversationId}
       compact={!!threadParentId}
       backgroundRunActive={backgroundRunActive}
+      lastMessageAt={activeConversation?.lastMessageAt}
       initialMessages={initialMessages}
       streamId={streamId}
       historyPageCount={pages.length}

@@ -7,6 +7,8 @@ import { DefaultChatTransport } from "ai";
 import { z } from "zod";
 import { trpc } from "~/clients/trpc";
 import { showErrorToast } from "~/components/core/toast-notifications";
+import { leaveForLogin } from "~/lib/leave-page";
+import { returnToDraft } from "./chat/chat-draft";
 import { chatErrorToast } from "./chat/chat-error";
 
 const steerResponse = z.object({
@@ -34,9 +36,21 @@ export function useChatHook({
   const seededRef = useRef(false);
   const [isSeeded, setIsSeeded] = useState(false);
 
+  // The last message sent, until the server has taken it.
+  const unsentRef = useRef("");
+
   const transport = useMemo(() => {
     return new DefaultChatTransport({
       api: "/api/chat",
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        // Signed out: the message waits in the composer until they are back.
+        if (response.status === 401) {
+          returnToDraft(conversationId, unsentRef.current);
+          leaveForLogin();
+        }
+        return response;
+      },
       // Pin every send to the session this view is showing, so a sidebar
       // switch elsewhere can't reroute an in-flight message.
       body: { conversationId },
@@ -116,13 +130,16 @@ export function useChatHook({
   // A run that has just started shows on its agent right away.
   const isStreaming = chat.status === "streaming";
   useEffect(() => {
-    if (isStreaming) void utils.trustclaw.getConversations.invalidate();
+    if (!isStreaming) return;
+    unsentRef.current = "";
+    void utils.trustclaw.getConversations.invalidate();
   }, [isStreaming, utils]);
 
   const sendMessageRef = useRef(chat.sendMessage);
   sendMessageRef.current = chat.sendMessage;
 
   const sendMessage = useCallback((text: string, files?: ChatFilePart[]) => {
+    unsentRef.current = text;
     void sendMessageRef.current(
       files && files.length > 0 ? { text, files } : { text },
     );
@@ -180,6 +197,10 @@ export function useChatHook({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversationId, text }),
         });
+        if (response.status === 401) {
+          returnToDraft(conversationId, text);
+          leaveForLogin();
+        }
         if (!response.ok) return null;
         const body = steerResponse.safeParse(await response.json());
         return body.success && body.data.accepted

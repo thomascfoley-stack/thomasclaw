@@ -138,8 +138,8 @@ export function CompanyShareSwitch({
                     nothing new flows in.
                   </p>
                   <p>
-                    Your own copy and monitoring stay as they are. Items HydraDB
-                    is still indexing are removed as soon as it allows.
+                    Your own copy and monitoring stay as they are. Items still
+                    being indexed are removed once that finishes.
                   </p>
                 </div>
               ) : (

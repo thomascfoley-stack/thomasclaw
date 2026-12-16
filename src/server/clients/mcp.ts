@@ -16,6 +16,8 @@ import {
 import { z } from "zod";
 import { db } from "./db";
 import { decryptSecret, encryptSecret } from "./crypto";
+import { publicFetch } from "./public-fetch";
+import { PrivateAddressError, WebFetchError } from "./web-fetch";
 
 const CLIENT_INFO = { name: "trustclaw", version: "1.0.0" } as const;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -208,13 +210,44 @@ function httpStatus(error: unknown): number | undefined {
   return undefined;
 }
 
+// The server answered, but with JSON that isn't MCP or isn't even whole.
+function isForeignAnswer(error: unknown): boolean {
+  return (
+    error instanceof Error && /^(Syntax|\$?Zod)Error$/.test(error.name)
+  );
+}
+
 // True when the server answered but refused the credentials (or lack of
 // them), so trying another transport can't help.
 export function isMcpAuthError(error: unknown): boolean {
   const status = httpStatus(error);
   if (status === 401 || status === 403) return true;
+  // A host name, stray JSON or an ordinary web page can say "token" too.
+  if (error instanceof WebFetchError || isForeignAnswer(error)) return false;
   const message = error instanceof Error ? error.message : "";
+  if (/<!doctype|<html/i.test(message)) return false;
   return /unauthori[sz]ed|jwt|token|forbidden|api[ -]?key/i.test(message);
+}
+
+// What to tell the person adding a server. Never the server's own reply: it is
+// someone else's text, often a whole web page.
+export function describeMcpFailure(
+  error: unknown,
+  sentCredentials: boolean,
+): string {
+  if (error instanceof PrivateAddressError) {
+    return "That address is on a private network. Use a server that's on the public internet.";
+  }
+  if (isMcpAuthError(error)) {
+    return sentCredentials
+      ? "This server didn't accept your token or headers. Check them and try again."
+      : "This server needs a token. Add it below and try again.";
+  }
+  const status = httpStatus(error) ?? 500;
+  if (isForeignAnswer(error) || (status < 500 && status !== 429)) {
+    return "That address isn't an MCP server. Check the URL and try again.";
+  }
+  return "Couldn't reach that server. Check the URL and try again.";
 }
 
 // Connect over Streamable HTTP, falling back to the older SSE transport for
@@ -232,6 +265,7 @@ export async function connectMcpClient(
   try {
     const transport = new StreamableHTTPClientTransport(target, {
       requestInit,
+      fetch: publicFetch,
     });
     await withTimeout(
       client.connect(transport),
@@ -241,11 +275,16 @@ export async function connectMcpClient(
     return client;
   } catch (error) {
     await client.close().catch(() => undefined);
-    if (isMcpAuthError(error)) throw error;
+    if (isMcpAuthError(error) || error instanceof PrivateAddressError) {
+      throw error;
+    }
 
     const fallback = new Client(CLIENT_INFO);
     try {
-      const transport = new SSEClientTransport(target, { requestInit });
+      const transport = new SSEClientTransport(target, {
+        requestInit,
+        fetch: publicFetch,
+      });
       await withTimeout(
         fallback.connect(transport),
         CONNECT_TIMEOUT_MS,

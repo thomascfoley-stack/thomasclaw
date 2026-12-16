@@ -46,12 +46,14 @@ const ensured = new Set<string>();
 function ensureSmokeBreakJobOnce(instanceId: string, enabled: boolean): void {
   if (!enabled || ensured.has(instanceId)) return;
   ensured.add(instanceId);
-  void syncSmokeBreakJob(instanceId, true).catch((error: Error) => {
-    ensured.delete(instanceId);
-    console.error(
-      `[office] couldn't schedule the smoke break: ${error.message}`,
-    );
-  });
+  void syncSmokeBreakJob(instanceId, true, { ensure: true }).catch(
+    (error: Error) => {
+      ensured.delete(instanceId);
+      console.error(
+        `[office] couldn't schedule the smoke break: ${error.message}`,
+      );
+    },
+  );
 }
 const AGENT_DESKS = 24;
 const RADAR_THREADS = 12;

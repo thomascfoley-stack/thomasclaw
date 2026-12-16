@@ -1,16 +1,13 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
-import { getComposioForUser } from "~/server/clients/composio";
 import { env } from "~/env";
 import { getAuthLinkInput } from "./getAuthLink.schema";
+import { openSession } from "./open-session";
 
 export const getAuthLink = protectedProcedure
   .input(getAuthLinkInput)
   .mutation(async ({ ctx, input }) => {
-    const { client, composioUserId } = await getComposioForUser(
-      ctx.session.user.id,
-    );
-    const session = await client.create(composioUserId, {});
+    const session = await openSession(ctx.session.user.id);
 
     try {
       const connectionRequest = await session.authorize(input.toolkit, {

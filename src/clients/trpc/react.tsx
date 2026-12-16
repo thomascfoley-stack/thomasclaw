@@ -14,6 +14,7 @@ import { useState } from "react";
 import SuperJSON from "superjson";
 
 import { type AppRouter } from "~/server/api/root";
+import { logCall } from "./log-call";
 import { createQueryClient } from "./query-client";
 import { getBaseUrl } from "./shared";
 
@@ -52,9 +53,8 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
     api.createClient({
       links: [
         loggerLink({
-          enabled: (op) =>
-            process.env.NODE_ENV === "development" ||
-            (op.direction === "down" && op.result instanceof Error),
+          enabled: () => process.env.NODE_ENV === "development",
+          logger: logCall,
         }),
         // File uploads (FormData) can't ride the batched JSON stream - route
         // them through a plain httpLink, which sends the multipart body as-is.

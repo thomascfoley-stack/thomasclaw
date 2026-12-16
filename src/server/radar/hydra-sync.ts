@@ -570,7 +570,7 @@ export async function syncRadarToHydra(
         const advanced = stopAt === -1 ? batch.items : batch.items.slice(0, stopAt);
         const last = advanced[advanced.length - 1];
         if (!last) {
-          report.error = `HydraDB did not confirm any ${entity} row`;
+          report.error = `Shared memory did not confirm any ${entity} row`;
           complete = false;
           break;
         }
@@ -580,7 +580,7 @@ export async function syncRadarToHydra(
           return report;
         }
         if (stopAt !== -1) {
-          report.error = `HydraDB did not confirm ${pending.size} ${entity} row(s)`;
+          report.error = `Shared memory did not confirm ${pending.size} ${entity} row(s)`;
           complete = false;
           break;
         }

@@ -233,7 +233,8 @@ export function PersonalitySettings() {
                       {isActive && <Badge>Active</Badge>}
                     </div>
                     <p className="text-muted-foreground mt-1 line-clamp-2 text-xs">
-                      {personality.prompt}
+                      {/* Without the prompt's own heading. */}
+                      {personality.prompt.replace(/^#+ .*\n+/, "")}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center justify-end gap-1">

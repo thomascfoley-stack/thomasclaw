@@ -29,7 +29,7 @@ export const getKnowledgeDownloadUrl = protectedProcedure
     } catch (err) {
       throw new TRPCError({
         code: "BAD_GATEWAY",
-        message: `HydraDB couldn't produce a download link: ${
+        message: `Couldn't get a download link: ${
           err instanceof Error ? err.message : "unknown error"
         }`,
       });
@@ -37,7 +37,7 @@ export const getKnowledgeDownloadUrl = protectedProcedure
     if (!url) {
       throw new TRPCError({
         code: "NOT_FOUND",
-        message: "HydraDB kept no original file for this source.",
+        message: "The original file wasn't kept for this source.",
       });
     }
     return { url };

@@ -70,7 +70,7 @@ async function spaceEntity(
   } catch (err) {
     throw new TRPCError({
       code: "BAD_GATEWAY",
-      message: `HydraDB couldn't search for ${entity}: ${
+      message: `Couldn't search for ${entity}: ${
         err instanceof Error ? err.message : "unknown error"
       }`,
     });
@@ -116,7 +116,7 @@ async function ultraEntity(
   } catch (err) {
     throw new TRPCError({
       code: "BAD_GATEWAY",
-      message: `HydraDB couldn't search for ${entity}: ${
+      message: `Couldn't search for ${entity}: ${
         err instanceof Error ? err.message : "unknown error"
       }`,
     });
@@ -167,7 +167,7 @@ export const getMemoryEntity = protectedProcedure
     if (!isHydraConfigured()) {
       throw new TRPCError({
         code: "PRECONDITION_FAILED",
-        message: "HydraDB isn't configured on this deploy.",
+        message: "Memory isn't set up on this site yet.",
       });
     }
     if (membership) {
@@ -202,7 +202,7 @@ export const getMemoryEntity = protectedProcedure
     } catch (err) {
       throw new TRPCError({
         code: "BAD_GATEWAY",
-        message: `HydraDB couldn't search for ${input.entity}: ${
+        message: `Couldn't search memory for ${input.entity}: ${
           err instanceof Error ? err.message : "unknown error"
         }`,
       });

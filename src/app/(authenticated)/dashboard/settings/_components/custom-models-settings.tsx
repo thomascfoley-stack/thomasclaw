@@ -34,6 +34,7 @@ import {
   addCustomModelInput,
   type AddCustomModelInput,
 } from "~/server/api/routers/trustclaw/addCustomModel.schema";
+import { modelAfterDelete } from "~/server/api/routers/trustclaw/deleteCustomModel.fallback";
 import { Spinner } from "~/components/ui/spinner";
 import { UnsavedHint } from "./unsaved-hint";
 
@@ -42,6 +43,22 @@ export function CustomModelsSettings() {
   const { data, isLoading, error, refetch } =
     trpc.trustclaw.getCustomModels.useQuery();
   const models = data?.models ?? [];
+  const { data: instanceData } = trpc.trustclaw.getInstance.useQuery();
+  const { data: claudeKey } = trpc.trustclaw.getAnthropicKeyStatus.useQuery();
+  const claudeHasKey = !!claudeKey?.hasKey || !!claudeKey?.companyKey;
+
+  const deleteNote = (model: (typeof models)[number]) => {
+    const removes = "This removes the model and its saved key.";
+    if (!claudeKey || instanceData?.instance?.anthropicModel !== model.modelId)
+      return removes;
+    const others = models.filter((m) => m !== model);
+    const next = claudeHasKey
+      ? "Claude"
+      : modelAfterDelete(others, claudeHasKey)?.label;
+    return next
+      ? `${removes} Your agent uses it now and will switch to ${next}.`
+      : `${removes} Your agent uses it now and no other model has a key, so chat stops until you add one.`;
+  };
 
   const form = useForm<AddCustomModelInput>({
     resolver: zodResolver(addCustomModelInput),
@@ -51,6 +68,7 @@ export function CustomModelsSettings() {
   const invalidate = () => {
     void utils.trustclaw.getCustomModels.invalidate();
     void utils.trustclaw.getInstance.invalidate();
+    void utils.trustclaw.getClaudeModels.invalidate();
   };
 
   const addModel = trpc.trustclaw.addCustomModel.useMutation({
@@ -120,9 +138,11 @@ export function CustomModelsSettings() {
                       <Badge variant="secondary" className="gap-1">
                         <KeyRound className="h-3 w-3" /> Own key
                       </Badge>
-                    ) : m.modelId.startsWith("anthropic/") ? (
+                    ) : m.provider === "anthropic" &&
+                      (claudeHasKey || !claudeKey) ? (
                       <Badge variant="secondary" className="gap-1">
-                        <KeyRound className="h-3 w-3" /> Your Anthropic key
+                        <KeyRound className="h-3 w-3" />{" "}
+                        {claudeKey?.companyKey ?? "Your Anthropic"} key
                       </Badge>
                     ) : (
                       <Badge variant="destructive">Needs key</Badge>
@@ -135,7 +155,7 @@ export function CustomModelsSettings() {
                 </div>
                 <AlertDialog
                   title={`Delete "${m.label}"?`}
-                  description="This removes the custom model and its stored provider key. Any agent set to it falls back to the default model."
+                  description={deleteNote(m)}
                   confirmLabel="Delete model"
                   onConfirm={async () => {
                     await deleteModel.mutateAsync({ id: m.id });

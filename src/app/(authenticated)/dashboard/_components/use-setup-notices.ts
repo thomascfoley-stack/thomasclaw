@@ -1,6 +1,6 @@
 "use client";
 
-import { trpc } from "~/clients/trpc";
+import { trpc, type RouterOutputs } from "~/clients/trpc";
 
 export interface SetupNotice {
   id: "ai-key" | "composio-key";
@@ -9,6 +9,27 @@ export interface SetupNotice {
   detail: string;
   href: string;
   action: string;
+}
+
+type ClaudeKey = RouterOutputs["trustclaw"]["getAnthropicKeyStatus"];
+type CustomModels = RouterOutputs["trustclaw"]["getCustomModels"]["models"];
+
+// Company models need no key. A custom model has its own, or for anthropic/
+// ids the Claude key. Claude needs the user's key or the company's. An agent
+// still set to one of the free models that are gone needs any. False until the
+// answers are in, so nobody sees the notice flash.
+function lacksKey(
+  model: string,
+  claude: ClaudeKey | undefined,
+  customModels: CustomModels | undefined,
+): boolean {
+  if (model.startsWith("house/")) return true;
+  if (model.startsWith("company/")) return false;
+  const noClaudeKey = !!claude && !claude.hasKey && !claude.companyKey;
+  if (!model.includes("/")) return noClaudeKey;
+  if (!customModels) return false;
+  if (customModels.find((m) => m.modelId === model)?.hasKey) return false;
+  return !model.startsWith("anthropic/") || noClaudeKey;
 }
 
 // What the account still needs before everything works. These used to be
@@ -24,6 +45,10 @@ export function useSetupNotices(): SetupNotice[] {
     { refetchOnWindowFocus: "always" },
   );
   const { data: instanceData } = trpc.trustclaw.getInstance.useQuery();
+  const model = instanceData?.instance?.anthropicModel;
+  const { data: custom } = trpc.trustclaw.getCustomModels.useQuery(undefined, {
+    enabled: !!model?.includes("/"),
+  });
 
   // No instance yet, or a re-run of setup in progress: the onboarding wizard
   // is on screen and asks for these itself.
@@ -31,19 +56,7 @@ export function useSetupNotices(): SetupNotice[] {
 
   const notices: SetupNotice[] = [];
 
-  // Custom models carry their own key and company models need none. Claude
-  // needs the user's (or the company's), and an agent still set to one of the
-  // free models that are gone needs any. Wait for the instance so nobody sees
-  // this flash.
-  const model = instanceData?.instance?.anthropicModel;
-  const missingKey =
-    !!model &&
-    (model.startsWith("house/") ||
-      (!model.includes("/") &&
-        !!anthropic &&
-        !anthropic.hasKey &&
-        !anthropic.companyKey));
-  if (missingKey) {
+  if (model && lacksKey(model, anthropic, custom?.models)) {
     notices.push({
       id: "ai-key",
       tone: "error",

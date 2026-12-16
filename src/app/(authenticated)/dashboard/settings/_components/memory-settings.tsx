@@ -26,7 +26,7 @@ export function MemorySettings() {
   const more = !!first?.nextCursor;
 
   const summary = !configured
-    ? "Memory isn't set up on this server yet, so nothing is remembered between conversations."
+    ? "Memory isn't set up on this site yet."
     : total !== null
       ? `${total} ${total === 1 ? "memory" : "memories"} saved.`
       : loaded === 0

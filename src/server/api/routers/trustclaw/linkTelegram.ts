@@ -11,7 +11,7 @@ export const linkTelegram = protectedProcedure.mutation(async ({ ctx }) => {
   if (!isTelegramConfigured()) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
-      message: "Telegram is not configured on this deployment",
+      message: "Telegram isn't set up on this site yet.",
     });
   }
 

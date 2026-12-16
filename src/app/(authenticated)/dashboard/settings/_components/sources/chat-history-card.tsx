@@ -48,7 +48,7 @@ export function ChatHistoryCard() {
           {!data
             ? "Loading…"
             : !data.hydraConfigured
-              ? "HydraDB is not configured on this deployment."
+              ? "Memory isn't set up on this site yet."
               : data.doneAt
                 ? `All ${data.replies} replies are in memory. New ones are added as they happen.`
                 : data.through

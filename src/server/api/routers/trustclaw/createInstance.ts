@@ -83,6 +83,12 @@ export const createInstance = protectedProcedure
           where: { id: instance.id },
           data: { activeConversationId: conversation.id },
         });
+        // Setup has steps left: a reload comes back to them until
+        // completeOnboarding clears this.
+        await tx.onboardingState.updateMany({
+          where: { userId },
+          data: { redoRequested: true },
+        });
         // Accounts start on UTC; "every day at 8am" should mean 8am here.
         if (timezone) {
           await tx.user.updateMany({

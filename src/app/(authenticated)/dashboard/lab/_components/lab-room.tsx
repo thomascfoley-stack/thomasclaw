@@ -41,9 +41,9 @@ export function LabRoom() {
             Lab
           </h1>
           <p className="text-muted-foreground max-w-2xl text-sm md:text-base">
-            The same question, asked two ways over the same data: HydraDB&apos;s
-            graph retrieval, and vector search alone. Every result is kept, so
-            you can check the difference yourself.
+            The same question, asked two ways over the same data: graph search
+            against plain vector search. Every result is kept, so you can check
+            the difference yourself.
           </p>
         </header>
 
@@ -59,7 +59,7 @@ export function LabRoom() {
           <EmptyState
             icon={FlaskConical}
             title="The Lab is off"
-            description="It compares two ways of searching memory, and memory isn't set up on this server yet."
+            description="Memory isn't set up on this site yet."
           />
         )}
 
@@ -90,8 +90,8 @@ export function LabRoom() {
             <LabLog onOpen={setOpenId} />
             <p className="text-muted-foreground text-xs">
               {summary.sampleRate > 0
-                ? `About ${percent(summary.sampleRate, 1)}% of chat recalls are run again here in the background, both ways. Vector only means HydraDB's own similarity search with the graph switched off.`
-                : "Background sampling of chat recalls is off. Vector only means HydraDB's own similarity search with the graph switched off."}
+                ? `About ${percent(summary.sampleRate, 1)}% of chat recalls are run again here in the background, both ways. Vector only means plain vector search, with the graph switched off.`
+                : "Background sampling of chat recalls is off. Vector only means plain vector search, with the graph switched off."}
             </p>
           </>
         )}

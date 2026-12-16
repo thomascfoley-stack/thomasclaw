@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { RetryError } from "ai";
+import { APICallError, RetryError } from "ai";
 import { describe, expect, it } from "vitest";
 import { parseAgentError } from "./error-parser";
 
@@ -107,6 +107,48 @@ describe("parseAgentError", () => {
     it("ignores unparseable JSON after a status code", () => {
       const error = new Error("failed: 500 {not-json");
       expect(parseAgentError(error)).toBe(FALLBACK);
+    });
+  });
+
+  describe("a refused key", () => {
+    const refusal = (url: string, statusCode: number, message: string) =>
+      new APICallError({
+        message,
+        url,
+        requestBodyValues: {},
+        statusCode,
+        responseBody: JSON.stringify({ error: { message } }),
+      });
+
+    it.each([
+      ["https://api.openai.com/v1/responses", 401, "Incorrect API key provided: sk-abc", "OpenAI"],
+      ["https://api.deepseek.com/v1/chat/completions", 401, "Authentication Fails", "DeepSeek"],
+      ["https://api.anthropic.com/v1/messages", 401, "invalid x-api-key", "Anthropic"],
+      ["https://generativelanguage.googleapis.com/v1beta/models/g:streamGenerateContent", 400, "API key not valid. Please pass a valid API key.", "Google"],
+      ["https://generativelanguage.googleapis.com/v1beta/models/g:streamGenerateContent", 403, "Your API key was reported as leaked.", "Google"],
+      ["https://api.x.ai/v1/chat/completions", 400, "Incorrect API key provided: xx", "xAI"],
+      ["https://models.example.com/v1", 401, "no", "Your AI provider"],
+    ])("names who refused it: %s %s", (url, status, message, provider) => {
+      expect(parseAgentError(refusal(url, status, message))).toBe(
+        `${provider} refused your API key. Replace it in Settings, then try again.`,
+      );
+    });
+
+    it("is not what every 400 and 403 means", () => {
+      const country = "Country, region, or territory not supported";
+      const url = "https://api.openai.com/v1/responses";
+      expect(parseAgentError(refusal(url, 403, country))).toBe(country);
+      expect(parseAgentError(refusal(url, 400, "Bad tool schema"))).toBe(
+        "Bad tool schema",
+      );
+    });
+
+    it("is not what an empty balance means", () => {
+      expect(
+        parseAgentError(
+          refusal("https://api.x.ai/v1", 403, "Your API key is out of credits"),
+        ),
+      ).toContain("out of credit");
     });
   });
 

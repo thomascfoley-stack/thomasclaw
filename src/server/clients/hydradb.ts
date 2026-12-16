@@ -252,7 +252,7 @@ function requireConfig(auth?: HydraAuth): {
     throw new HydraError(
       auth
         ? "Your HydraDB API key or database is missing"
-        : "HydraDB is not configured (HYDRADB_API_KEY and HYDRADB_DATABASE required)",
+        : "Memory isn't set up on this site yet.",
     );
   }
   const baseUrl = (env.HYDRADB_BASE_URL ?? DEFAULT_BASE_URL).replace(
@@ -301,7 +301,7 @@ async function hydraFetch<T>(
     const message =
       apiMessage && apiMessage.length > 0
         ? apiMessage
-        : `HydraDB ${init.method ?? "GET"} ${path} failed (${res.status})`;
+        : `The memory service returned an error (${res.status}, ${init.method ?? "GET"} ${path})`;
     const code = err.success ? err.data.error?.code : undefined;
     throw new HydraError(message, res.status, code);
   }
@@ -804,7 +804,9 @@ function knowledgeWriteResult(
 ): HydraKnowledgeWriteResult {
   const item = parsed.data?.results[0];
   if (!item) {
-    throw new HydraError("HydraDB accepted the request but returned no result");
+    throw new HydraError(
+      "The memory service accepted the request but returned no result",
+    );
   }
   if (item.error) {
     return { id: item.id ?? id, status: "failed", error: item.error };
@@ -814,7 +816,7 @@ function knowledgeWriteResult(
     return {
       id: item.id ?? id,
       status,
-      error: item.error_code ?? "HydraDB rejected the item",
+      error: item.error_code ?? "The memory service rejected the item",
     };
   }
   return { id: item.id ?? id, status };
@@ -944,7 +946,7 @@ export function stripHydraDocumentHeader(content: string): string {
   return content.replace(DOCUMENT_HEADER, "");
 }
 
-const COMMA_ID_ERROR = "HydraDB ids can't contain a comma";
+const COMMA_ID_ERROR = "Memory ids can't contain a comma";
 
 async function ingestTextDocuments(
   collection: string,
@@ -996,7 +998,7 @@ export async function hydraIngestTextDocument(params: {
 // resumable caller treats as "retry", not "rejected".
 export const HYDRA_MAX_DOCUMENT_BATCH = 25;
 export const HYDRA_NO_RESULT_ERROR =
-  "HydraDB accepted the request but returned no result";
+  "The memory service accepted the request but returned no result";
 
 // An id with a comma is refused here (HydraDB answers 400 for the whole
 // request); the rest of the batch is still sent.
@@ -1023,7 +1025,7 @@ async function ingestBatch<T extends { id: string }>(
       return {
         id: source.id,
         status: "failed",
-        error: item.error_code ?? "HydraDB rejected the item",
+        error: item.error_code ?? "The memory service rejected the item",
       };
     }
     return { id: source.id, status: toIndexingStatus(item.status) };
@@ -1357,9 +1359,7 @@ export async function hydraSaveMemory(
   });
   const [first] = ids;
   if (first) return first;
-  throw new HydraError(
-    errors[0] ?? "HydraDB returned no result for the memory",
-  );
+  throw new HydraError(errors[0] ?? "The memory service returned no result");
 }
 
 const memoryListEnvelope = z.object({

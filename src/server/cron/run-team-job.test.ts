@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   cancelScheduledFire: vi.fn(),
   runStandup: vi.fn(),
   runWeeklyReview: vi.fn(),
+  instanceFindUnique: vi.fn(),
+  spaceFindUnique: vi.fn(),
+  runSmokeBreak: vi.fn(),
+  runSpaceSmokeBreak: vi.fn(),
 }));
 
 vi.mock("~/env", () => ({
@@ -20,6 +24,8 @@ vi.mock("~/server/clients/db", () => ({
   db: {
     cronJob: { findUnique: mocks.jobFindUnique, updateMany: mocks.jobUpdateMany },
     cronRun: { create: mocks.runCreate, update: mocks.runUpdate },
+    composioClawInstance: { findUnique: mocks.instanceFindUnique },
+    officeSpace: { findUnique: mocks.spaceFindUnique },
     $transaction: mocks.transaction,
   },
 }));
@@ -41,9 +47,11 @@ vi.mock("~/server/clients/qstash", () => ({
   cancelScheduledFire: mocks.cancelScheduledFire,
   publishSelfPost: vi.fn().mockResolvedValue(false),
 }));
-vi.mock("~/server/office/smoke-break/run", () => ({ runSmokeBreak: vi.fn() }));
+vi.mock("~/server/office/smoke-break/run", () => ({
+  runSmokeBreak: mocks.runSmokeBreak,
+}));
 vi.mock("~/server/office/spaces/smoke-break", () => ({
-  runSpaceSmokeBreak: vi.fn(),
+  runSpaceSmokeBreak: mocks.runSpaceSmokeBreak,
 }));
 vi.mock("~/server/agents/standup/run", () => ({ runStandup: mocks.runStandup }));
 vi.mock("~/server/agents/review/run", () => ({
@@ -133,6 +141,63 @@ describe("team jobs in the cron runner", () => {
     expect(finalized()).toMatchObject({
       status: "failed",
       error: "Instance not found",
+    });
+  });
+});
+
+describe("a smoke break while Nightly is off", () => {
+  const off = { smokeBreakEnabled: false };
+
+  it.each([
+    "office_smoke_break",
+    "office_space_smoke_break",
+  ])("never runs on schedule, and its job stops: %s", async (kind) => {
+    mocks.jobFindUnique.mockResolvedValue({ ...job(kind), spaceId: "space_1" });
+    mocks.instanceFindUnique.mockResolvedValue(off);
+    mocks.spaceFindUnique.mockResolvedValue(off);
+    await start();
+    expect(mocks.runSmokeBreak).not.toHaveBeenCalled();
+    expect(mocks.runSpaceSmokeBreak).not.toHaveBeenCalled();
+    expect(mocks.runCreate).not.toHaveBeenCalled();
+    expect(mocks.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: "job_1", lockedBy: "inv_1" },
+      data: { enabled: false, nextRunAt: null, lockedAt: null, lockedBy: null },
+    });
+    expect(mocks.scheduleNextFire).not.toHaveBeenCalled();
+  });
+
+  it("still runs when started by hand", async () => {
+    mocks.jobFindUnique.mockResolvedValue(job("office_smoke_break"));
+    mocks.instanceFindUnique.mockResolvedValue(off);
+    mocks.runSmokeBreak.mockResolvedValue({ summary: "1. Idea" });
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "manual",
+    });
+    expect(mocks.runSmokeBreak).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs on schedule while Nightly is on", async () => {
+    mocks.jobFindUnique.mockResolvedValue(job("office_smoke_break"));
+    mocks.instanceFindUnique.mockResolvedValue({ smokeBreakEnabled: true });
+    mocks.runSmokeBreak.mockResolvedValue({ summary: "1. Idea" });
+    await start();
+    expect(mocks.runSmokeBreak).toHaveBeenCalledTimes(1);
+  });
+
+  it("is skipped but not turned off when the switch can't be read", async () => {
+    mocks.jobFindUnique.mockResolvedValue(job("office_smoke_break"));
+    mocks.instanceFindUnique.mockRejectedValue(new Error("database down"));
+    await start();
+    expect(mocks.runSmokeBreak).not.toHaveBeenCalled();
+    expect(mocks.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: "job_1", lockedBy: "inv_1" },
+      data: {
+        lockedAt: null,
+        lockedBy: null,
+        nextRunAt: new Date("2026-11-18T16:30:00.000Z"),
+      },
     });
   });
 });

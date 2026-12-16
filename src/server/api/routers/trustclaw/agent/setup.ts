@@ -903,7 +903,11 @@ export async function prepareAgentRun(
           await db.conversation
             .update({
               where: { id: conversationId },
-              data: { lastPersonalityId: currentPersonalityId ?? "none" },
+              data: {
+                lastPersonalityId: currentPersonalityId ?? "none",
+                // The reply counts as news too, so an open chat fetches it.
+                ...(!effectiveMessageType && { lastMessageAt: new Date() }),
+              },
             })
             .catch(() => undefined);
         }

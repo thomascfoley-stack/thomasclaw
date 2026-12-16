@@ -1,7 +1,9 @@
 import { TRPCClientError } from "@trpc/client";
 import type { InferrableClientTypes } from "@trpc/server/unstable-core-do-not-import";
+import { leaveForLogin } from "~/lib/leave-page";
 
 const CODE_DESCRIPTIONS: Record<string, string> = {
+  BAD_REQUEST: "That didn't work. Check what you entered and try again.",
   UNAUTHORIZED: "Please log in again",
   FORBIDDEN: "You don't have permission to do this",
   NOT_FOUND: "The requested resource was not found",
@@ -36,8 +38,7 @@ export function parseTrpcError(error: unknown): {
   title: string;
   description?: string;
 } {
-  const defaultMessage =
-    "Something went wrong. Our team has been notified and we are on it!";
+  const defaultMessage = "Something went wrong. Please try again.";
 
   if (isTrpcError(error)) {
     const inputError = firstInputError(error.data);
@@ -63,23 +64,17 @@ export function parseTrpcError(error: unknown): {
   return { title: defaultMessage };
 }
 
-// Only fire one redirect no matter how many parallel calls hit 401.
-let loginRedirectScheduled = false;
+// Only the missing session answers this way (authMiddleware in trpc.ts).
+export function isSignedOutError(error: unknown): boolean {
+  if (!isTrpcError(error)) return false;
+  const code = (error.data as Record<string, unknown> | undefined)?.code;
+  return code === "UNAUTHORIZED";
+}
 
 // An expired session means every subsequent call fails too - "Please log in
 // again" alone strands the user, so send them to /login with a deep link back.
 export function redirectToLoginOnUnauthorized(error: unknown) {
-  if (typeof window === "undefined" || loginRedirectScheduled) return;
-  if (!isTrpcError(error)) return;
-  const code = (error.data as Record<string, unknown> | undefined)?.code;
-  if (code !== "UNAUTHORIZED") return;
-  if (window.location.pathname.startsWith("/login")) return;
-  loginRedirectScheduled = true;
-  const next = window.location.pathname + window.location.search;
+  if (typeof window === "undefined" || !isSignedOutError(error)) return;
   // Brief pause so the toast is readable before the full-page navigation.
-  // window.location (not useRouter) because this isn't a component - there's
-  // no hook context to reach the router from here.
-  setTimeout(() => {
-    window.location.assign(`/login?next=${encodeURIComponent(next)}`);
-  }, 1500);
+  setTimeout(leaveForLogin, 1500);
 }

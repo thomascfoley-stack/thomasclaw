@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence } from "framer-motion";
 
 import { trpc } from "~/clients/trpc";
@@ -93,7 +93,7 @@ export function Onboarding({
   hasExistingInstance = false,
   savedState,
 }: OnboardingProps) {
-  const [step, setStep] = useState<Step>(() => {
+  const [chosenStep, setStep] = useState<Step>(() => {
     const saved = savedState?.currentStep;
     if (!saved || !isValidStep(saved)) return "name";
     // The steps after "model" set up an agent, so there has to be one.
@@ -123,6 +123,13 @@ export function Onboarding({
   // Default FALSE while getStatus is unresolved: routing a user into the
   // telegram step on a deployment without a bot renders a blank dead end.
   const telegramConfigured = statusData?.telegramConfigured ?? false;
+  // A saved "telegram" step on a deployment without a bot would render nothing
+  // forever: show what is the last step there. The wizard never finishes by
+  // itself, since finishing loads the page again.
+  const step =
+    chosenStep === "telegram" && statusData && !telegramConfigured
+      ? "integrations"
+      : chosenStep;
 
   const createInstance = trpc.trustclaw.createInstance.useMutation({
     onSuccess: () => {
@@ -172,21 +179,6 @@ export function Onboarding({
     }
     onComplete();
   };
-
-  // A persisted currentStep of "telegram" on a deployment without a bot would
-  // render nothing forever - finish onboarding instead (fires once).
-  const autoCompletedRef = useRef(false);
-  useEffect(() => {
-    if (
-      step === "telegram" &&
-      statusData &&
-      !statusData.telegramConfigured &&
-      !autoCompletedRef.current
-    ) {
-      autoCompletedRef.current = true;
-      onComplete();
-    }
-  }, [step, statusData, onComplete]);
 
   const writingStyleItem = wizardState.writingStyle
     ? (WRITING_STYLE_ITEM_MAP[wizardState.writingStyle] ?? null)

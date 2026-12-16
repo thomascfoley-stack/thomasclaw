@@ -1,12 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { MotionConfig } from "framer-motion";
 import { trpc } from "~/clients/trpc";
-import { trpcToastOnError } from "~/components/core/toast-notifications";
+import {
+  showErrorToast,
+  trpcToastOnError,
+} from "~/components/core/toast-notifications";
 import { Onboarding } from "./onboarding";
 import { OnboardingSkeleton } from "./onboarding.skeleton";
+
+// Long past any page load that is still going to happen.
+const OPENING_LIMIT_MS = 20_000;
 
 interface OnboardingClientProps {
   hasExistingInstance: boolean;
@@ -17,9 +22,6 @@ export function OnboardingClient({
   hasExistingInstance,
   hasOnboardingState,
 }: OnboardingClientProps) {
-  const router = useRouter();
-  const utils = trpc.useUtils();
-
   const { data, isLoading } = trpc.trustclaw.getInstance.useQuery(undefined, {
     enabled: hasOnboardingState,
   });
@@ -50,13 +52,20 @@ export function OnboardingClient({
             try {
               await completeOnboarding.mutateAsync();
             } catch {
-              // Toasted by onError; stay on the wizard rather than refreshing
-              // into a loop where the redo flag is still set.
+              // Toasted by onError; stay on the wizard rather than loading
+              // this same page again.
               setFinishing(false);
               return;
             }
-            void utils.trustclaw.getStatus.invalidate();
-            router.refresh();
+            // A real page load: router.refresh() now and then left the wizard
+            // up for good, and it never says when it fails.
+            window.location.replace("/dashboard");
+            setTimeout(() => {
+              setFinishing(false);
+              showErrorToast(
+                "Your agent is ready, but the page is slow to open. Reload it if nothing happens.",
+              );
+            }, OPENING_LIMIT_MS);
           })();
         }}
       />

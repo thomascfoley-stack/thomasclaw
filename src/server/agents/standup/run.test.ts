@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   messageCreate: vi.fn(),
   syncStandupRoom: vi.fn(),
   askForStandup: vi.fn(),
+  resolveAgentModel: vi.fn(),
 }));
 
 vi.mock("~/server/clients/db", () => ({
@@ -36,6 +37,9 @@ vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => false,
   hydraCollectionFor: (id: string) => id,
   hydraIngestTextDocument: vi.fn(),
+}));
+vi.mock("~/server/api/routers/trustclaw/agent/resolve-model", () => ({
+  resolveAgentModel: mocks.resolveAgentModel,
 }));
 vi.mock("./room", () => ({ syncStandupRoom: mocks.syncStandupRoom }));
 vi.mock("./ask", () => ({ askForStandup: mocks.askForStandup }));
@@ -77,6 +81,21 @@ describe("runStandup", () => {
     const result = await runStandup({ instanceId: "inst_1", deadlineAt: Date.now() + 200_000, now });
     expect(result.summary).toBe("No agents yet, so no standup.");
     expect(mocks.syncStandupRoom).not.toHaveBeenCalled();
+    expect(mocks.messageCreate).not.toHaveBeenCalled();
+  });
+
+  it("says what to add instead of posting when there is no AI key", async () => {
+    mocks.conversationFindMany.mockResolvedValue([
+      agent("a_lena", "Lena", "2026-11-16T20:00:00Z"),
+    ]);
+    mocks.resolveAgentModel.mockRejectedValue(
+      new Error("Add an AI key in Settings to start chatting."),
+    );
+    await expect(
+      runStandup({ instanceId: "inst_1", deadlineAt: Date.now() + 200_000, now }),
+    ).rejects.toThrow("Add an AI key in Settings");
+    expect(mocks.syncStandupRoom).not.toHaveBeenCalled();
+    expect(mocks.askForStandup).not.toHaveBeenCalled();
     expect(mocks.messageCreate).not.toHaveBeenCalled();
   });
 

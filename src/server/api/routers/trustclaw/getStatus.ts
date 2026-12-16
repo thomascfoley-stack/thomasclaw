@@ -20,8 +20,9 @@ export const getStatus = protectedProcedure.query(async ({ ctx }) => {
   return {
     hasInstance: !!instance,
     hasOnboardingState: !!onboardingState,
-    // The user asked to re-run setup (Settings -> "Re-run setup"): show the
-    // wizard again even though the instance exists. Nothing is deleted.
+    // Setup isn't finished, or the user asked to re-run it (Settings ->
+    // "Re-run setup"): show the wizard even though the instance exists.
+    // Nothing is deleted.
     redoOnboarding: !!instance && !!onboardingState?.redoRequested,
     telegramConfigured: isTelegramConfigured(),
     // Memory and knowledge work here; without it the UI hides them.

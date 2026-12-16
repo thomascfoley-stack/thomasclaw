@@ -51,8 +51,13 @@ export function ToolkitsClient() {
       placeholderData: keepPreviousData,
       refetchOnMount: "always",
       enabled: !needsKey,
+      // A refused key stays refused: say so now, not after three more tries.
+      retry: (failures, failure) =>
+        failure.data?.code !== "PRECONDITION_FAILED" && failures < 3,
     },
   );
+  const keyProblem =
+    !data && error?.data?.code === "PRECONDITION_FAILED" ? error.message : null;
 
   // Intersection observer for infinite scroll
   useEffect(() => {
@@ -94,7 +99,7 @@ export function ToolkitsClient() {
 
   if (!hydrated) return <ToolkitsClientSkeleton />;
 
-  if (needsKey) {
+  if (needsKey || keyProblem) {
     return (
       <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-6">
         <h1 className="text-foreground text-xl font-bold md:text-2xl">
@@ -102,12 +107,13 @@ export function ToolkitsClient() {
         </h1>
         <div className="space-y-4">
           <p className="text-muted-foreground text-sm">
-            Connect Gmail, Slack, GitHub and 500+ more apps through your own
-            Composio account.
+            {needsKey
+              ? "Connect Gmail, Slack, GitHub and 500+ more apps through your own Composio account."
+              : keyProblem}
           </p>
           <Button asChild variant="brand">
             <Link href="/dashboard/settings?tab=models#tools">
-              Add your Composio key
+              {needsKey ? "Add your Composio key" : "Replace your Composio key"}
             </Link>
           </Button>
         </div>

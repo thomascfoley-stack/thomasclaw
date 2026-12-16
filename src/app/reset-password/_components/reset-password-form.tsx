@@ -23,7 +23,9 @@ export function ResetPasswordForm() {
   const [confirm, setConfirm] = useState("");
   const [pending, setPending] = useState(false);
 
-  const invalidLink = !token || !!linkError;
+  const [refused, setRefused] = useState(false);
+
+  const invalidLink = !token || !!linkError || refused;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +41,9 @@ export function ResetPasswordForm() {
         token,
       });
       if (result.error) {
-        showErrorToast(result.error.message ?? "Failed to reset password");
+        setPending(false);
+        if (result.error.code === "INVALID_TOKEN") setRefused(true);
+        else showErrorToast(result.error.message ?? "Failed to reset password");
         return;
       }
       showSuccessToast("Password updated - please log in");
@@ -71,7 +75,7 @@ export function ResetPasswordForm() {
             <div className="mt-4 space-y-4">
               <p className="text-muted-foreground text-sm">
                 This reset link is invalid or has expired. Ask whoever runs
-                this instance to generate a new one.
+                this site for a new one.
               </p>
               <Link
                 href="/login"

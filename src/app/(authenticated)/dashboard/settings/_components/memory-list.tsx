@@ -98,7 +98,7 @@ export function MemoryList() {
       <EmptyState
         icon={Brain}
         title="Memory is off"
-        description="Memory isn't set up on this server yet. Ask whoever runs it to connect HydraDB."
+        description="Memory isn't set up on this site yet."
       />
     );
   }

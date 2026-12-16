@@ -20,8 +20,13 @@ import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 import { PersonalityAvatar } from "~/app/_components/personality-avatar";
 import { conversationGroup } from "./conversation-groups";
+import { conversationsPoll, runningNow } from "./conversation-poll";
 import { AgentRoster } from "./agents/agent-roster";
-import { formatCronExpression, formatCronDate } from "~/lib/cron-format";
+import {
+  formatCronExpression,
+  formatCronDate,
+  oneTimeOutcome,
+} from "~/lib/cron-format";
 import {
   showInfoToast,
   trpcToastOnError,
@@ -31,15 +36,6 @@ import { useVoiceCallStore } from "./chat/voice-call-store";
 import { SaveToKnowledgeDialog } from "./save-to-knowledge-dialog";
 import { Spinner } from "~/components/ui/spinner";
 import { useMemoryOn } from "./use-memory-on";
-
-// Mirror of the server's run-staleness window: runs older than this are
-// treated as dead even if the flag wasn't cleared (crashed function).
-const RUN_STALE_MS = 5 * 60 * 1000;
-
-export function runningNow(activeRunStartedAt: string | Date | null): boolean {
-  if (!activeRunStartedAt) return false;
-  return Date.now() - new Date(activeRunStartedAt).getTime() < RUN_STALE_MS;
-}
 
 type View = "chats" | "cron";
 
@@ -73,14 +69,8 @@ export function ConversationSidebarContent({
 
   const { data, error, isLoading, refetch } =
     trpc.trustclaw.getConversations.useQuery(undefined, {
-      // Poll while any session has a background run so spinners and
-      // completions show up without a manual refresh.
       refetchInterval: (query) =>
-        query.state.data?.conversations.some((c) =>
-          runningNow(c.activeRunStartedAt),
-        )
-          ? 4000
-          : false,
+        conversationsPoll(query.state.data?.conversations),
     });
 
   // When a background run finishes, pull its result into the chat history.
@@ -528,11 +518,15 @@ function CronList() {
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <span className="text-muted-foreground truncate">
-                  Next: {formatCronDate(job.nextRunAt)}
+                  {job.lockedAt
+                    ? "Running now"
+                    : job.over
+                      ? oneTimeOutcome(job)
+                      : `Next: ${formatCronDate(job.nextRunAt)}`}
                 </span>
                 <Switch
                   checked={job.enabled}
-                  disabled={toggle.isPending}
+                  disabled={toggle.isPending || job.over}
                   onCheckedChange={(enabled) =>
                     void toggle.mutateAsync({ jobId: job.id, enabled })
                   }

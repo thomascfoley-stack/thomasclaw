@@ -39,6 +39,7 @@ import { UltraAgentNote } from "./ultra-agent-note";
 import { PersonalityControl } from "../personality-control";
 import { MemoryBucketControl } from "../memory-bucket-control";
 import { useSpeechDictation } from "./use-speech-dictation";
+import { loadDraft, saveDraft } from "./chat-draft";
 import { SlashMenu } from "./slash-menu";
 import { matchSlashCommands, type SlashCommand } from "./slash-commands";
 
@@ -99,31 +100,6 @@ const MAX_MESSAGE_LENGTH = 32_000;
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_FILES = 8;
-
-// Drafts survive conversation switches (the composer remounts per chat).
-// Session-scoped: a draft is work in progress, not something to resurrect
-// days later.
-function draftKey(conversationId: string): string {
-  return `trustclaw-draft:${conversationId}`;
-}
-
-function loadDraft(conversationId: string): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return sessionStorage.getItem(draftKey(conversationId)) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function saveDraft(conversationId: string, value: string): void {
-  try {
-    if (value) sessionStorage.setItem(draftKey(conversationId), value);
-    else sessionStorage.removeItem(draftKey(conversationId));
-  } catch {
-    // Storage full or unavailable (private mode) - drafts are best-effort.
-  }
-}
 
 function lastSentKey(conversationId: string): string {
   return `trustclaw-last-sent:${conversationId}`;
@@ -234,8 +210,12 @@ export function ChatInput({
   }, [input]);
 
   useEffect(() => {
-    saveDraft(conversationId, input);
-  }, [conversationId, input]);
+    // A message held until the run ends hasn't been sent, so it is kept too.
+    saveDraft(
+      conversationId,
+      [queued?.text, input].filter(Boolean).join("\n\n"),
+    );
+  }, [conversationId, input, queued]);
 
   const handleDictationFinal = useCallback((text: string) => {
     setInput((prev) => (prev ? `${prev} ${text}` : text));

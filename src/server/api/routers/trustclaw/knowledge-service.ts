@@ -74,8 +74,7 @@ export function requireHydraForKnowledge(): void {
   if (!isHydraConfigured()) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
-      message:
-        "Memory isn't set up on this server yet, so there is nowhere to keep files and links.",
+      message: "Knowledge isn't set up on this site yet.",
     });
   }
 }

@@ -65,8 +65,14 @@ export const PRESET_PERSONALITIES = [
   },
 ] as const;
 
-export const personalityNameSchema = z.string().min(1).max(60);
-export const personalityPromptSchema = z.string().min(1).max(8000);
+export const personalityNameSchema = z
+  .string()
+  .min(1, "Give the personality a name")
+  .max(60, "Keep the name to 60 characters");
+export const personalityPromptSchema = z
+  .string()
+  .min(1, "Describe how it should sound")
+  .max(8000, "Keep it to 8,000 characters");
 export const personalityEmojiSchema = z.string().max(16);
 
 export type PresetPersonality = (typeof PRESET_PERSONALITIES)[number];

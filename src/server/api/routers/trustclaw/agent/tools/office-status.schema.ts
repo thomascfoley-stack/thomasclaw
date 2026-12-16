@@ -6,7 +6,7 @@ export const officeStatusSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Only this room, matched case-insensitively (e.g. 'HydraDB GTM', 'Scheduled tasks')",
+      "Only this room, matched case-insensitively (e.g. 'Agents', 'Scheduled tasks')",
     ),
   status: officeBotStatus
     .optional()

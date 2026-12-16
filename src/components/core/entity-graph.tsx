@@ -131,7 +131,7 @@ export function EntityGraph({
         {" · "}
         {data.edges.length}{" "}
         {data.edges.length === 1 ? "relationship" : "relationships"}
-        {data.truncated && " · HydraDB capped the result"}
+        {data.truncated && " · not everything is shown"}
         {" · tap a node for detail"}
       </p>
 

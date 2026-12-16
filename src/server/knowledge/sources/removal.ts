@@ -11,7 +11,7 @@ export function hasTime(deadlineAt: number): boolean {
 }
 
 export const STILL_INDEXING =
-  "HydraDB is still indexing these items; removal retries on the next sync.";
+  "These items are still being indexed; removal retries on the next sync.";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 500) : "Unknown error";

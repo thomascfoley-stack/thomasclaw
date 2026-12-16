@@ -1,35 +1,32 @@
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
+import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
 import { db } from "~/server/clients/db";
 import { dispatchCronJobNow } from "~/server/cron/dispatch-now";
 import { syncSmokeBreakJob } from "~/server/office/smoke-break/job";
 
 // Starts tonight's smoke break right now, through the job so it gets the
-// same lock, history and duration ceiling as the scheduled one.
+// same lock, history and duration ceiling as the scheduled one. It never turns
+// the nightly run on: a job made here is off unless that switch is on.
 export const runSmokeBreakNow = protectedProcedure.mutation(async ({ ctx }) => {
   const instance = await db.composioClawInstance.findUnique({
     where: { userId: ctx.session.user.id },
-    select: { id: true, smokeBreakEnabled: true },
+    select: { id: true, smokeBreakEnabled: true, anthropicModel: true },
   });
   if (!instance) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Instance not found" });
   }
-  const job = await syncSmokeBreakJob(instance.id, instance.smokeBreakEnabled);
-  const jobId =
-    job?.id ??
-    (
-      await db.cronJob.findFirst({
-        where: { instanceId: instance.id, kind: "office_smoke_break" },
-        select: { id: true },
-      })
-    )?.id ??
-    (await syncSmokeBreakJob(instance.id, true))?.id;
-  if (!jobId) {
+  // Without a key nobody can talk: this says so now, on the button.
+  await resolveAgentModel(instance.id, instance.anthropicModel);
+  const job = await syncSmokeBreakJob(instance.id, instance.smokeBreakEnabled, {
+    ensure: true,
+  });
+  if (!job) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: "The smoke break job could not be created.",
     });
   }
-  await dispatchCronJobNow(jobId);
+  await dispatchCronJobNow(job.id);
   return { started: true };
 });

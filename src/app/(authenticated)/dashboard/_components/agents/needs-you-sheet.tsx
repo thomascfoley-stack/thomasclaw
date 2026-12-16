@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Bell, Check } from "lucide-react";
 import dayjs from "~/lib/dayjs";
 import { trpc } from "~/clients/trpc";
@@ -27,6 +28,7 @@ interface NeedsYouSheetProps {
 // The one place agents reach the user: everything they have flagged.
 export function NeedsYouSheet({ count, onOpenAgent }: NeedsYouSheetProps) {
   const utils = trpc.useUtils();
+  const [open, setOpen] = useState(false);
   const { data, isLoading, isFetching, error, refetch } =
     trpc.trustclaw.getNeedsYou.useQuery(undefined, { refetchInterval: 60_000 });
   const resolve = trpc.trustclaw.resolveAgentFlag.useMutation({
@@ -42,7 +44,13 @@ export function NeedsYouSheet({ count, onOpenAgent }: NeedsYouSheetProps) {
   return (
     // The count comes with the chat list, which is newer than this list when an
     // agent has just raised something.
-    <Sheet onOpenChange={(open) => void (open && refetch())}>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) void refetch();
+      }}
+    >
       <SheetTrigger asChild>
         <button
           type="button"
@@ -122,7 +130,10 @@ export function NeedsYouSheet({ count, onOpenAgent }: NeedsYouSheetProps) {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => onOpenAgent(flag.conversation.id)}
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenAgent(flag.conversation.id);
+                      }}
                     >
                       Open agent
                     </Button>

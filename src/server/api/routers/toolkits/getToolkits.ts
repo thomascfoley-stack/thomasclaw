@@ -1,14 +1,11 @@
 import { protectedProcedure } from "~/server/api/trpc";
-import { getComposioForUser } from "~/server/clients/composio";
 import { getToolkitsInput } from "./getToolkits.schema";
+import { openSession } from "./open-session";
 
 export const getToolkits = protectedProcedure
   .input(getToolkitsInput)
   .query(async ({ ctx, input }) => {
-    const { client, composioUserId } = await getComposioForUser(
-      ctx.session.user.id,
-    );
-    const session = await client.create(composioUserId, {});
+    const session = await openSession(ctx.session.user.id);
 
     // 1. Fetch toolkit listing
     const toolkitsResult = await session.toolkits({

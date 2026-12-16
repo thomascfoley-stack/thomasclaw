@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CalendarCheck, ClipboardList, Zap } from "lucide-react";
 import type { RouterOutputs } from "~/clients/trpc";
 import { trpc } from "~/clients/trpc";
@@ -11,6 +12,7 @@ import {
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
 import { formatCronDate } from "~/lib/cron-format";
+import { useSetupNotices } from "../use-setup-notices";
 
 type Team = NonNullable<RouterOutputs["trustclaw"]["getAgentTeam"]>;
 
@@ -24,17 +26,25 @@ function browserTimezone(): string | undefined {
 
 interface TeamRitualsProps {
   team: Team;
+  standupRunning: boolean;
+  reviewRunning: boolean;
   onOpenRoom: (conversationId: string) => void;
 }
 
 // The two team rituals and their switches: the weekday standup and the
 // Friday review.
-export function TeamRituals({ team, onOpenRoom }: TeamRitualsProps) {
+export function TeamRituals({
+  team,
+  standupRunning,
+  reviewRunning,
+  onOpenRoom,
+}: TeamRitualsProps) {
   const utils = trpc.useUtils();
   const refresh = () => {
     void utils.trustclaw.getAgentTeam.invalidate();
     void utils.trustclaw.getCronJobs.invalidate();
   };
+  const keyNotice = useSetupNotices().find((notice) => notice.id === "ai-key");
   const save = trpc.trustclaw.setAgentTeamSettings.useMutation({
     onError: trpcToastOnError,
     onSuccess: refresh,
@@ -51,6 +61,9 @@ export function TeamRituals({ team, onOpenRoom }: TeamRitualsProps) {
       title: "Morning standup",
       what: "Weekdays at 8:30: each agent says what it did, what it will do today and what it needs from you, in the Standup room.",
       job: team.standup,
+      running: standupRunning,
+      // The review still scores the week without a key; the standup can't run.
+      needsKey: keyNotice,
       started: "The standup has started. It posts in the Standup room.",
     },
     {
@@ -59,6 +72,8 @@ export function TeamRituals({ team, onOpenRoom }: TeamRitualsProps) {
       title: "Weekly review",
       what: "Fridays at 3 PM: a scorecard and short review for each agent, and its suggested changes to its instructions.",
       job: team.review,
+      running: reviewRunning,
+      needsKey: undefined,
       started: "The weekly review has started.",
     },
   ];
@@ -97,21 +112,31 @@ export function TeamRituals({ team, onOpenRoom }: TeamRitualsProps) {
               />
             </div>
             <div className="flex flex-wrap gap-2 pl-7">
-              {ritual.job.jobId && (
+              {ritual.needsKey ? (
+                <Button variant="outline" size="sm" asChild>
+                  <Link href={ritual.needsKey.href}>
+                    Add an AI key to run this
+                  </Link>
+                </Button>
+              ) : ritual.job.jobId ? (
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={runNow.isPending}
+                  disabled={runNow.isPending || ritual.running}
                   onClick={async () => {
                     if (!ritual.job.jobId) return;
                     await runNow.mutateAsync({ jobId: ritual.job.jobId });
                     showSuccessToast(ritual.started);
                   }}
                 >
-                  {runNow.isPending ? <Spinner /> : <Zap className="size-3.5" />}
-                  Run now
+                  {runNow.isPending || ritual.running ? (
+                    <Spinner />
+                  ) : (
+                    <Zap className="size-3.5" />
+                  )}
+                  {ritual.running ? "Running" : "Run now"}
                 </Button>
-              )}
+              ) : null}
               {ritual.key === "standup" && team.roomId && (
                 <Button
                   variant="ghost"

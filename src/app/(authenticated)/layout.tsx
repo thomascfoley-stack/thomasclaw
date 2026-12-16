@@ -3,6 +3,7 @@ import { auth } from "~/server/auth";
 import { headers } from "next/headers";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { RedirectToLogin } from "./_components/redirect-to-login";
+import { SessionWatch } from "./_components/session-watch";
 
 export default async function AuthenticatedLayout({
   children,
@@ -37,5 +38,10 @@ export default async function AuthenticatedLayout({
     );
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      <SessionWatch userId={session.user.id} />
+      {children}
+    </>
+  );
 }

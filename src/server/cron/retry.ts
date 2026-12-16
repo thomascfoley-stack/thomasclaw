@@ -64,6 +64,8 @@ export function agentJobFailureFlag(p: {
   // It failed after it had already sent or changed something, so it was not
   // tried again.
   notRetried?: boolean;
+  // A one-time task, and this was its turn.
+  spent?: boolean;
 }): { title: string; detail: string } {
   const task = oneLine(p.prompt, PROMPT_IN_TITLE) || "a scheduled task";
   const title = p.heartbeat
@@ -83,8 +85,10 @@ export function agentJobFailureFlag(p: {
       ? "It was not tried again because it had already sent or changed something before it failed. Check what went out before running it by hand."
       : null,
     p.autoPaused
-      ? "It is paused now. Fix the cause, then turn it back on from this agent's Work panel."
-      : "It runs again at its next scheduled time.",
+      ? `It is paused now. Fix the cause, then turn it back on ${p.heartbeat ? "in Agent setup, the button at the top of this agent's chat" : "from this agent's Work panel"}.`
+      : p.spent
+        ? "It was set to run once, so it won't run again by itself. Fix the cause, then press Run now in this agent's Work panel."
+        : "It runs again at its next scheduled time.",
   ]
     .filter(Boolean)
     .join("\n");

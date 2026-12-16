@@ -107,8 +107,8 @@ export function AddKnowledgeDialog({
         <DialogHeader>
           <DialogTitle>Add knowledge</DialogTitle>
           <DialogDescription>
-            HydraDB reads what you add and draws the people, companies and
-            topics in it on the graph, usually within a couple of minutes.
+            Claw reads what you add and draws the people, companies and topics
+            in it on the graph, usually within a couple of minutes.
           </DialogDescription>
         </DialogHeader>
 

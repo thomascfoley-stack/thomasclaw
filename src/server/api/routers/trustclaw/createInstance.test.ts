@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   instanceFindUnique: vi.fn(),
   updateUsers: vi.fn(),
+  updateSetup: vi.fn(),
 }));
 
 vi.mock("~/env", () => ({ env: {} }));
@@ -26,6 +27,7 @@ vi.mock("~/server/clients/db", () => {
       update: () => Promise.resolve({}),
     },
     conversation: { create: () => Promise.resolve({ id: "chat_1" }) },
+    onboardingState: { updateMany: mocks.updateSetup },
     user: { updateMany: mocks.updateUsers },
   };
   return {
@@ -70,5 +72,14 @@ describe("createInstance", () => {
       });
     }
     expect(mocks.updateUsers).not.toHaveBeenCalled();
+  });
+
+  // Otherwise a reload opened the app with the steps after this one skipped.
+  it("leaves setup open until its last step", async () => {
+    await caller.createInstance({});
+    expect(mocks.updateSetup).toHaveBeenCalledWith({
+      where: { userId: "user_1" },
+      data: { redoRequested: true },
+    });
   });
 });

@@ -439,6 +439,10 @@ export const auth = betterAuth({
       // "casey-5672" fails on the display-name check even if the first passes.
       usernameValidator: isValidUsernameChars,
       displayUsernameValidator: isValidUsernameChars,
+      // Names are stored in small letters, so look them up that way too:
+      // otherwise "Sam" reads as free while "sam" is taken, and the sign-up
+      // fails in the database with no hint about why.
+      validationOrder: { username: "post-normalization" },
     }),
     // The native app signs in with the device flow (RFC 8628): it shows a
     // code, the user approves it at /device on the web, and the app polls for

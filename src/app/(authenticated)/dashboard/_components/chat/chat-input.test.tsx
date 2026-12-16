@@ -349,5 +349,17 @@ describe("ChatInput", () => {
         sessionStorage.getItem(`trustclaw-draft:${props.conversationId}`),
       ).toBeNull();
     });
+
+    it("keeps a message that is still held, should the page go away", async () => {
+      const user = userEvent.setup();
+      const props = makeProps({ status: "streaming" });
+      const { unmount } = render(<ChatInput {...props} />);
+      await user.type(getComposer(), "held question{Enter}");
+      expect(screen.getByText("Queued")).toBeInTheDocument();
+      unmount();
+
+      render(<ChatInput {...props} />);
+      expect(getComposer()).toHaveValue("held question");
+    });
   });
 });

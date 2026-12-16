@@ -21,7 +21,7 @@ export function createHydraSearchTool(
 > {
   return {
     description:
-      "Search the HydraDB context layer (ingested knowledge and saved memories) with hybrid semantic + keyword retrieval. Returns ranked text chunks with their source titles and relevance scores.",
+      "Search the user's ingested knowledge and saved memories with hybrid semantic + keyword retrieval. Returns ranked text chunks with their source titles and relevance scores.",
     inputSchema: zodSchema(hydraSearchSchema),
     execute: async ({ query, type, maxResults }) => {
       try {

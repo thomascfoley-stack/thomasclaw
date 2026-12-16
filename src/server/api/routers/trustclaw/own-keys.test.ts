@@ -291,6 +291,24 @@ describe("finishing setup", () => {
     expect(data.identityPrompt).toContain("**Name:** Ziggy");
     expect(data.soulPrompt).toContain("You are Ziggy 💎, a sassy & bold");
   });
+
+  // The wizard loads the app on success, which would bring it back here.
+  it("doesn't finish without an agent, or before it has the answers", async () => {
+    mocks.instanceFindUnique.mockResolvedValueOnce(null);
+    await expect(caller.completeOnboarding()).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    mocks.onboardingFindUnique.mockRejectedValueOnce(new Error("down"));
+    await expect(caller.completeOnboarding()).rejects.toThrow();
+    expect(mocks.onboardingUpdateMany).not.toHaveBeenCalled();
+
+    mocks.onboardingFindUnique.mockResolvedValueOnce(null);
+    await caller.completeOnboarding();
+    expect(mocks.onboardingUpdateMany).toHaveBeenCalledWith({
+      where: { userId: "user_1" },
+      data: { redoRequested: false },
+    });
+  });
 });
 
 describe("models that aren't Claude", () => {

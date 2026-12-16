@@ -10,8 +10,13 @@ import {
   showSuccessToast,
   trpcToastOnError,
 } from "~/components/core/toast-notifications";
-import { formatCronDate, formatCronExpression } from "~/lib/cron-format";
+import {
+  formatCronDate,
+  formatCronExpression,
+  oneTimeOutcome,
+} from "~/lib/cron-format";
 import { cn } from "~/lib/utils";
+import { useRunEnd } from "../../agents/use-run-end";
 import type { ScheduleCardJob } from "../../tool-results/schedule/schema";
 
 interface ScheduleJobRowProps {
@@ -58,6 +63,15 @@ export function ScheduleJobRow({ job, compact = false }: ScheduleJobRowProps) {
   const beyondPage = loaded && !live && jobs.data.nextCursor !== undefined;
   const gone = loaded && !live && !beyondPage;
 
+  // Its reply, its activity and anything it flagged show up without a reload.
+  useRunEnd(live?.lastRunAt, () => {
+    void utils.trustclaw.getHistory.invalidate();
+    void utils.trustclaw.getConversations.invalidate();
+    void utils.trustclaw.getNeedsYou.invalidate();
+    void utils.trustclaw.getAgentWork.invalidate();
+    void utils.trustclaw.getAgentActivity.invalidate();
+  });
+
   const refresh = () => void utils.trustclaw.getCronJobs.invalidate();
   const toggle = trpc.trustclaw.toggleCronJob.useMutation({
     onError: trpcToastOnError,
@@ -97,11 +111,13 @@ export function ScheduleJobRow({ job, compact = false }: ScheduleJobRowProps) {
     ? "Deleted"
     : !live
       ? null
-      : !live.enabled
-        ? "Paused"
-        : live.lockedAt
-          ? "Running now"
-          : `Next run ${formatCronDate(live.nextRunAt)}`;
+      : live.lockedAt
+        ? "Running now"
+        : live.over
+          ? oneTimeOutcome(live)
+          : !live.enabled
+            ? "Paused"
+            : `Next run ${formatCronDate(live.nextRunAt)}`;
 
   const actions = (
     <div
@@ -131,25 +147,27 @@ export function ScheduleJobRow({ job, compact = false }: ScheduleJobRowProps) {
         </Button>
       ) : live ? (
         <>
-          <Button
-            aria-label={live.enabled ? "Pause this task" : "Resume this task"}
-            title={live.enabled ? "Pause" : "Resume"}
-            variant={compact ? "ghost" : "outline"}
-            size={compact ? "icon" : "sm"}
-            disabled={busy}
-            onClick={() =>
-              void toggle.mutateAsync({ jobId, enabled: !live.enabled })
-            }
-          >
-            {toggle.isPending ? (
-              <Spinner />
-            ) : live.enabled ? (
-              <Pause className="size-3.5" />
-            ) : (
-              <Play className="size-3.5" />
-            )}
-            {!compact && (live.enabled ? "Pause" : "Resume")}
-          </Button>
+          {!live.over && (
+            <Button
+              aria-label={live.enabled ? "Pause this task" : "Resume this task"}
+              title={live.enabled ? "Pause" : "Resume"}
+              variant={compact ? "ghost" : "outline"}
+              size={compact ? "icon" : "sm"}
+              disabled={busy}
+              onClick={() =>
+                void toggle.mutateAsync({ jobId, enabled: !live.enabled })
+              }
+            >
+              {toggle.isPending ? (
+                <Spinner />
+              ) : live.enabled ? (
+                <Pause className="size-3.5" />
+              ) : (
+                <Play className="size-3.5" />
+              )}
+              {!compact && (live.enabled ? "Pause" : "Resume")}
+            </Button>
+          )}
           <Button
             aria-label="Run now"
             title="Run now"
@@ -208,7 +226,9 @@ export function ScheduleJobRow({ job, compact = false }: ScheduleJobRowProps) {
             <span
               className={cn(
                 "text-xs",
-                live?.enabled ? "text-muted-foreground" : "text-chart-4",
+                live?.enabled || live?.over
+                  ? "text-muted-foreground"
+                  : "text-chart-4",
                 gone && "text-destructive",
               )}
             >

@@ -30,7 +30,7 @@ export function MemoryEntityMentions({
   if (error) {
     return (
       <ErrorDisplay
-        message={error.message || "Couldn't search HydraDB for this entity"}
+        message={error.message || "Couldn't search memory for this entity"}
         retryText="Try again"
         onRetry={() => void refetch()}
       />

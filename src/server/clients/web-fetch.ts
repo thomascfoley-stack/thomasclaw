@@ -25,6 +25,12 @@ const USER_AGENT = "Claw/1.0 (knowledge ingestion)";
 
 export class WebFetchError extends Error {}
 
+export class PrivateAddressError extends WebFetchError {
+  constructor() {
+    super("That address isn't publicly reachable.");
+  }
+}
+
 export type FetchedPage =
   | { kind: "text"; finalUrl: string; title: string; text: string }
   | {
@@ -81,14 +87,20 @@ function isPrivateIpv6(address: string): boolean {
   );
 }
 
-async function assertPublicUrl(url: URL): Promise<void> {
+// anyPort: also ports from 1024 up, which MCP servers use. The low ones (mail,
+// remote login) stay shut.
+export async function assertPublicUrl(
+  url: URL,
+  { anyPort = false } = {},
+): Promise<void> {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new WebFetchError("Only http and https links can be ingested.");
   }
   if (url.username || url.password) {
     throw new WebFetchError("Links with embedded credentials aren't allowed.");
   }
-  if (url.port !== "" && url.port !== "80" && url.port !== "443") {
+  const highPort = anyPort && Number(url.port) >= 1024;
+  if (!["", "80", "443"].includes(url.port) && !highPort) {
     throw new WebFetchError("Only standard web ports (80/443) are allowed.");
   }
 
@@ -99,7 +111,7 @@ async function assertPublicUrl(url: URL): Promise<void> {
     host.endsWith(".localhost") ||
     host.endsWith(".internal")
   ) {
-    throw new WebFetchError("That address isn't publicly reachable.");
+    throw new PrivateAddressError();
   }
 
   const addresses = isIP(host)
@@ -112,7 +124,7 @@ async function assertPublicUrl(url: URL): Promise<void> {
     addresses.length === 0 ||
     addresses.some((a) => isPrivateAddress(a.address))
   ) {
-    throw new WebFetchError("That address isn't publicly reachable.");
+    throw new PrivateAddressError();
   }
 }
 
@@ -127,11 +139,7 @@ export const safeLookup: LookupFunction = (hostname, options, callback) => {
         addresses.length === 0 ||
         addresses.some((a) => isPrivateAddress(a.address))
       ) {
-        callback(
-          new WebFetchError("That address isn't publicly reachable."),
-          "",
-          4,
-        );
+        callback(new PrivateAddressError(), "", 4);
         return;
       }
       if (options.all) {
@@ -158,7 +166,7 @@ export type Transport = (
   timeoutMs: number,
 ) => Promise<RawResponse>;
 
-function toHeaders(raw: IncomingHttpHeaders): Headers {
+export function toHeaders(raw: IncomingHttpHeaders): Headers {
   const headers = new Headers();
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined) continue;

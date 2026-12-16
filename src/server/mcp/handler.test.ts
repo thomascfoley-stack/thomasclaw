@@ -81,7 +81,9 @@ function rpc(
 }
 
 type RpcResult = {
-  tools?: { name: string; annotations?: Record<string, boolean> }[];
+  serverInfo?: { name: string; title?: string };
+  instructions?: string;
+  tools?: { name: string; description?: string; annotations?: Record<string, boolean> }[];
   content?: { type: string; text: string }[];
   isError?: boolean;
 };
@@ -162,6 +164,24 @@ describe("auth", () => {
   it("serves only POST once authenticated", async () => {
     const res = await handleMcpRequest(rpc("tok_a", "", {}, "GET"));
     expect(res.status).toBe(405);
+  });
+});
+
+describe("what Claude is told", () => {
+  it("is called claw and doesn't name the service behind memory", async () => {
+    const hello = await result(
+      await handleMcpRequest(
+        rpc("tok_b", "initialize", {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "test", version: "1" },
+        }),
+      ),
+    );
+    expect(hello.serverInfo).toMatchObject({ name: "claw", title: "Claw" });
+    const { tools = [] } = await result(await handleMcpRequest(rpc("tok_b", "tools/list")));
+    const words = [hello.instructions, ...tools.map((t) => t.description)].join("\n");
+    expect(words).not.toMatch(/HydraDB/);
   });
 });
 

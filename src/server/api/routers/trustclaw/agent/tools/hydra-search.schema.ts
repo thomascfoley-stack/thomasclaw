@@ -5,7 +5,7 @@ export const hydraSearchSchema = z.object({
     .string()
     .min(1)
     .describe(
-      "Natural-language question or search text to run against HydraDB",
+      "Natural-language question or search text to run against memory and knowledge",
     ),
   type: z
     .enum(["knowledge", "memory", "all"])

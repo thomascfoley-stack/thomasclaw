@@ -79,6 +79,11 @@ function authErrorMessage(
   return `Sign-in was refused: ${normalized.replace(/_/g, " ")}.`;
 }
 
+// A rejected field arrives as "[body.email] Invalid email address".
+function plainAuthMessage(message: string | undefined): string | undefined {
+  return message?.replace(/\[body[^\]]*\]\s*/g, "");
+}
+
 function GoogleIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
@@ -160,7 +165,8 @@ export function LoginPage({
     setPending(true);
     try {
       const result = await authClient.signIn.username({
-        username: loginUsername,
+        // A phone's keyboard adds a space after a suggested word.
+        username: loginUsername.trim(),
         password: loginPassword,
       });
       if (result.error) {
@@ -183,7 +189,8 @@ export function LoginPage({
 
     // Validate the username up front so the user gets a specific message
     // instead of a round-trip "Username is invalid" from the server.
-    const usernameError = validateUsername(regUsername);
+    const username = regUsername.trim();
+    const usernameError = validateUsername(username);
     if (usernameError) {
       showErrorToast(usernameError);
       return;
@@ -195,7 +202,7 @@ export function LoginPage({
         {
           email: regEmail,
           password: regPassword,
-          username: regUsername,
+          username,
           name: regName,
         },
         {
@@ -207,7 +214,9 @@ export function LoginPage({
         },
       );
       if (result.error) {
-        showErrorToast(result.error.message ?? "Failed to create account");
+        showErrorToast(
+          plainAuthMessage(result.error.message) ?? "Failed to create account",
+        );
         setPending(false);
         return;
       }
@@ -228,6 +237,7 @@ export function LoginPage({
         <Input
           id="login-username"
           type="text"
+          autoCapitalize="none"
           autoComplete="username"
           required
           value={loginUsername}
@@ -346,6 +356,7 @@ export function LoginPage({
                     <Input
                       id="reg-username"
                       type="text"
+                      autoCapitalize="none"
                       autoComplete="username"
                       required
                       minLength={USERNAME_MIN_LENGTH}

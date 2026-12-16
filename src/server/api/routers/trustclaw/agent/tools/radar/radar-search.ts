@@ -20,7 +20,7 @@ export function createRadarSearchTool(): Tool<
 > {
   return {
     description:
-      "Search everything Competitor Deal Radar remembers in HydraDB: accounts and their tiers, the people whose posts competitor reps engaged with (with the post text), the reps, CEO leads, past notes, drafts and sends, and scans. Use it for history and context about an account, a person or a competitor that radar_account does not show, or to find accounts by topic.",
+      "Search everything Competitor Deal Radar remembers: accounts and their tiers, the people whose posts competitor reps engaged with (with the post text), the reps, CEO leads, past notes, drafts and sends, and scans. Use it for history and context about an account, a person or a competitor that radar_account does not show, or to find accounts by topic.",
     inputSchema: zodSchema(radarSearchSchema),
     execute: async ({ query, entity, maxResults }) => {
       try {

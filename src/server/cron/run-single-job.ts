@@ -3,7 +3,7 @@ import { selfUrl } from "~/server/clients/self-url";
 import { db } from "~/server/clients/db";
 import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
-import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
+import { isOneTime } from "~/lib/cron-format";
 import { stripToolResultEchoes } from "~/server/api/routers/trustclaw/agent/strip-tool-echoes";
 import {
   generateSegment,
@@ -26,6 +26,7 @@ import {
 } from "~/server/clients/qstash";
 import {
   dispatchCronQueue,
+  nextRunAfterMiss,
   nextRunAfterRun,
   type QueuedCronJob,
 } from "./dispatch";
@@ -53,6 +54,7 @@ import {
   planCronFailure,
 } from "./retry";
 import { runMayHaveChanged } from "./retry-safety";
+import { stopIfSwitchedOff } from "./switched-off";
 
 // One scheduled job = one agent run = one CronRun record. Replaces the old
 // per-instance batching, where a single poisoned job took down its batchmates
@@ -164,6 +166,18 @@ export async function runSingleCronJob({
     await startNextQueued(queue, invocationId);
     return;
   }
+  // A run started by hand goes ahead whatever the switch says. When the switch
+  // can't be read, skip this run and leave the job as it is.
+  if (trigger === "schedule") {
+    const stopped = await stopIfSwitchedOff(job, invocationId).catch(
+      () => null,
+    );
+    if (stopped === null) await releaseLock(job, invocationId);
+    if (stopped !== false) {
+      await startNextQueued(queue, invocationId);
+      return;
+    }
+  }
   const run = await db.cronRun
     .create({
       data: {
@@ -211,7 +225,7 @@ async function releaseLock(job: CronJobRow, invocationId: string) {
         lockedAt: null,
         lockedBy: null,
         nextRunAt: job.enabled
-          ? computeNextRunSafe(job.expression, job.timezone)
+          ? nextRunAfterMiss(job.expression, job.timezone)
           : null,
       },
     })
@@ -471,9 +485,15 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
     });
   } catch (error) {
     console.error(`[cron/run] job ${job.id} failed:`, error);
-    const message =
-      error instanceof CronJobRefusal ? error.message : parseAgentError(error);
-    await fillEmptyReply(assistantMessageId, message);
+    const refused = error instanceof CronJobRefusal;
+    const message = refused ? error.message : parseAgentError(error);
+    if (job.kind === HEARTBEAT_JOB_KIND) {
+      await hideReply(assistantMessageId);
+    } else if (assistantMessageId) {
+      await fillEmptyReply(assistantMessageId, message);
+    } else if (!refused) {
+      await postFailure(job, message);
+    }
     await settleFailure(ctx, message, noTokens);
     return "ended";
   } finally {
@@ -490,8 +510,11 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
 
   if (action.kind === "fail") {
     // Say why in the Scheduled tasks chat too - an empty reply row is hidden
-    // there, so a failed run otherwise looked like it never happened.
-    await fillEmptyReply(assistantMessageId, action.error);
+    // there, so a failed run otherwise looked like it never happened. A
+    // heartbeat's prompt is hidden, so its error would stand there alone:
+    // Activity and the agent's flag carry it instead.
+    if (job.kind === HEARTBEAT_JOB_KIND) await hideReply(assistantMessageId);
+    else await fillEmptyReply(assistantMessageId, action.error);
     await settleFailure(ctx, action.error, tokens);
     return "ended";
   }
@@ -508,16 +531,7 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
     // A heartbeat that found nothing leaves no trace in the thread, and a
     // heartbeat never goes to Telegram: it reaches the user through flags.
     if (job.kind === HEARTBEAT_JOB_KIND) {
-      if (isQuietHeartbeat(text) && assistantMessageId) {
-        await db.message
-          .updateMany({
-            where: { id: assistantMessageId },
-            data: { messageType: "hidden" },
-          })
-          .catch((error) =>
-            console.error("[cron/run] hiding a quiet heartbeat failed:", error),
-          );
-      }
+      if (isQuietHeartbeat(text)) await hideReply(assistantMessageId);
       return "ended";
     }
     if (job.instance.telegramChatId && text) {
@@ -553,10 +567,13 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
   if (handoff === "lost") {
     await closeInterruptedRun(s.runId, noTokens);
   } else if (handoff === "failed") {
-    await appendReplyNotice(
-      assistantMessageId,
-      CRON_SEGMENT_ERRORS.handoffFailed,
-    );
+    if (job.kind === HEARTBEAT_JOB_KIND) await hideReply(assistantMessageId);
+    else {
+      await appendReplyNotice(
+        assistantMessageId,
+        CRON_SEGMENT_ERRORS.handoffFailed,
+      );
+    }
     await settleFailure(ctx, CRON_SEGMENT_ERRORS.handoffFailed, noTokens);
   } else {
     return "handed-off";
@@ -578,6 +595,50 @@ async function fillEmptyReply(
     });
   } catch (error) {
     console.error(`[cron/run] reply ${messageId} not updated:`, error);
+  }
+}
+
+// Takes a heartbeat's reply out of the agent's thread.
+async function hideReply(messageId: string | null): Promise<void> {
+  if (!messageId) return;
+  await db.message
+    .updateMany({
+      where: { id: messageId },
+      data: { messageType: "hidden" },
+    })
+    .catch((error) =>
+      console.error(`[cron/run] reply ${messageId} not hidden:`, error),
+    );
+}
+
+// A run that stopped before it had a reply row (no AI key) left its task in
+// the chat with no answer. Best-effort, like fillEmptyReply.
+async function postFailure(job: CronJobRow, text: string): Promise<void> {
+  try {
+    const conversationId =
+      job.conversationId ??
+      (
+        await db.conversation.findFirst({
+          where: {
+            instanceId: job.instanceId,
+            title: DEDICATED_CONVERSATION_TITLE,
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        })
+      )?.id;
+    if (!conversationId) return;
+    await db.message.create({
+      data: {
+        instanceId: job.instanceId,
+        conversationId,
+        role: "assistant",
+        content: [{ type: "text", text }],
+        source: "cron",
+      },
+    });
+  } catch (error) {
+    console.error(`[cron/run] job ${job.id}'s failure not posted:`, error);
   }
 }
 
@@ -807,8 +868,25 @@ interface FinalizeContext {
   scheduledFor: Date | null;
 }
 
+// The job on the schedule it has now. The run itself, or the user while it
+// ran, may have given a one-time task a new time: settled on the old one it
+// would be switched off and never run.
+async function onCurrentSchedule(
+  job: FinalizeContext["job"],
+): Promise<FinalizeContext["job"]> {
+  const now = await db.cronJob
+    .findUnique({
+      where: { id: job.id },
+      select: { expression: true, timezone: true },
+    })
+    .catch(() => null);
+  return now
+    ? { ...job, expression: now.expression, timezone: now.timezone }
+    : job;
+}
+
 async function finalizeSuccess({
-  job,
+  job: claimed,
   runId,
   invocationId,
   now,
@@ -820,6 +898,7 @@ async function finalizeSuccess({
   SegmentTokens & {
     resultText: string;
   }): Promise<void> {
+  const job = await onCurrentSchedule(claimed);
   // A paused job stays paused: no next fire, nextRunAt stays null.
   const nextRunAt = job.enabled
     ? nextRunAfterRun(job.expression, job.timezone, scheduledFor)
@@ -848,6 +927,8 @@ async function finalizeSuccess({
         lastError: null,
         consecutiveFailures: 0,
         retryAttempt: 0,
+        // A one-time task has had its turn.
+        ...(job.enabled && isSpent(job, nextRunAt) ? { enabled: false } : {}),
       },
     }),
   ]);
@@ -855,6 +936,14 @@ async function finalizeSuccess({
   if (job.enabled) {
     await scheduleNextFire(job.id, nextRunAt);
   }
+}
+
+// Whether a one-time task has no turn left once this run is over.
+function isSpent(
+  job: { expression: string },
+  nextRunAt: Date | null,
+): boolean {
+  return !nextRunAt && isOneTime(job.expression);
 }
 
 // Manual runs (Run now, Check now) never retry: the user is watching.
@@ -871,7 +960,7 @@ async function isManualRun(runId: string): Promise<boolean> {
 }
 
 async function finalizeFailure({
-  job,
+  job: claimed,
   runId,
   invocationId,
   now,
@@ -880,6 +969,7 @@ async function finalizeFailure({
   inputTokens,
   outputTokens,
 }: FinalizeContext & SegmentTokens & { error: string }): Promise<void> {
+  const job = await onCurrentSchedule(claimed);
   const agentJob = !!job.conversationId;
   // Only looked up when a retry is possible at all.
   const mayRetry =
@@ -942,6 +1032,7 @@ async function finalizeFailure({
     job.enabled && !autoPause
       ? nextRunAfterRun(job.expression, job.timezone, scheduledFor)
       : null;
+  const spent = job.enabled && !autoPause && isSpent(job, nextRunAt);
 
   await db.$transaction([
     closeRun,
@@ -955,7 +1046,7 @@ async function finalizeFailure({
         lastError: error.slice(0, 1000),
         consecutiveFailures: plan.consecutiveFailures,
         retryAttempt: 0,
-        ...(autoPause ? { enabled: false } : {}),
+        ...(autoPause || spent ? { enabled: false } : {}),
       },
     }),
   ]);
@@ -965,7 +1056,7 @@ async function finalizeFailure({
     if (job.instance.telegramChatId) {
       await sendTelegramMessage(
         job.instance.telegramChatId,
-        `A scheduled task failed ${AUTO_PAUSE_THRESHOLD} times in a row and has been paused. Last error: ${error.slice(0, 300)}\n\nFix it in Settings > Scheduled tasks and flip it back on.`,
+        `A scheduled task failed ${AUTO_PAUSE_THRESHOLD} times in a row and has been paused. Last error: ${error.slice(0, 300)}\n\n${job.kind === HEARTBEAT_JOB_KIND ? "Fix the cause, then turn the heartbeat back on in Agent setup." : "Fix it in Settings > Scheduled tasks and flip it back on."}`,
       ).catch(() => undefined);
     }
   } else if (job.enabled) {
@@ -978,6 +1069,7 @@ async function finalizeFailure({
       retried: plan.retried,
       autoPaused: autoPause,
       notRetried: changedSomething,
+      spent,
     });
   }
 }
@@ -992,6 +1084,7 @@ async function flagAgentJobFailure(
     retried: number;
     autoPaused: boolean;
     notRetried: boolean;
+    spent: boolean;
   },
 ): Promise<void> {
   if (!job.conversationId) return;
@@ -1005,11 +1098,21 @@ async function flagAgentJobFailure(
       select: { id: true },
     });
     if (!agent) return;
-    const flag = agentJobFailureFlag({
+    const failure = {
       heartbeat: job.kind === HEARTBEAT_JOB_KIND,
       prompt: job.prompt,
       ...outcome,
-    });
+    };
+    const flag = agentJobFailureFlag(failure);
+    // The pause replaces the item the first failure left open, which says the
+    // job runs again.
+    if (outcome.autoPaused) {
+      const { title } = agentJobFailureFlag({ ...failure, autoPaused: false });
+      await db.agentFlag.updateMany({
+        where: { conversationId: agent.id, title, resolvedAt: null },
+        data: { resolvedAt: new Date() },
+      });
+    }
     await raiseAgentFlag({
       instanceId: job.instanceId,
       conversationId: agent.id,

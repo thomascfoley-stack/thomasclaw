@@ -1,14 +1,21 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(),
   update: vi.fn(),
+  create: vi.fn(),
   scheduleNextFire: vi.fn(),
   cancelScheduledFire: vi.fn(),
 }));
 
 vi.mock("~/server/clients/db", () => ({
-  db: { cronJob: { findFirst: mocks.findFirst, update: mocks.update } },
+  db: {
+    cronJob: {
+      findFirst: mocks.findFirst,
+      update: mocks.update,
+      create: mocks.create,
+    },
+  },
 }));
 vi.mock("~/server/clients/qstash", () => ({
   scheduleNextFire: mocks.scheduleNextFire,
@@ -134,6 +141,107 @@ describe("schedule tool", () => {
         prompt: "Morning summary",
         timezone: "UTC",
       },
+    });
+  });
+
+  describe("a task that happens once", () => {
+    const LA = "America/Los_Angeles";
+    // 3:30 PM on Dec 20 there.
+    const at = new Date("2026-12-20T23:30:00.000Z");
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-15T12:00:00.000Z"));
+      mocks.create.mockImplementation(
+        ({ data }: { data: { expression: string } }) =>
+          Promise.resolve({ id: "job-2", prompt: "Call Sam", ...data }),
+      );
+      mocks.update.mockImplementation(({ data }: { data: object }) =>
+        Promise.resolve({ ...job, ...data }),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["runAt", "2026-12-20T15:30"],
+      ["runAt", "2026-12-20T23:30:00Z"],
+      // Some models put the date where the cron expression goes.
+      ["expression", "2026-12-20T15:30:00"],
+    ])("stores %s %s as its local date and time", async (field, value) => {
+      const result = await run({
+        action: "create",
+        prompt: "Call Sam",
+        timezone: LA,
+        [field]: value,
+      });
+
+      expect(mocks.create.mock.calls[0]?.[0]).toMatchObject({
+        data: { expression: "2026-12-20T15:30:00", nextRunAt: at },
+      });
+      expect(result).toMatchObject({
+        created: true,
+        expression: "2026-12-20T15:30:00",
+      });
+    });
+
+    it.each(["2026-12-14T15:30", "2026-02-31T15:30", "2026-12-20", "tomorrow"])(
+      "refuses %s",
+      async (runAt) => {
+        const result = await run({ action: "create", prompt: "Call Sam", runAt });
+
+        expect(result).toHaveProperty("error");
+        expect(mocks.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it("turns one that already ran back on when it gets a new time", async () => {
+      mocks.findFirst.mockResolvedValue({
+        ...job,
+        expression: "2026-12-14T09:00:00",
+        timezone: LA,
+        enabled: false,
+      });
+
+      await run({
+        action: "update",
+        jobId: "job-1",
+        runAt: "2026-12-20T15:30",
+      });
+
+      expect(mocks.update.mock.calls[0]?.[0]).toMatchObject({
+        data: { expression: "2026-12-20T15:30:00", enabled: true, nextRunAt: at },
+      });
+    });
+
+    it("won't resume one whose time has passed", async () => {
+      mocks.findFirst.mockResolvedValue({
+        ...job,
+        expression: "2026-12-14T09:00:00",
+        timezone: LA,
+        enabled: false,
+      });
+
+      const result = await run({ action: "resume", jobId: "job-1" });
+
+      expect(result).toHaveProperty("error");
+      expect(mocks.update).not.toHaveBeenCalled();
+    });
+
+    it("leaves a paused task paused when its time changes", async () => {
+      mocks.findFirst.mockResolvedValue({ ...job, enabled: false });
+
+      await run({
+        action: "update",
+        jobId: "job-1",
+        runAt: "2026-12-20T15:30",
+      });
+
+      const { data } = mocks.update.mock.calls[0]?.[0] as {
+        data: Record<string, unknown>;
+      };
+      expect(data.nextRunAt).toBeNull();
+      expect(data).not.toHaveProperty("enabled");
     });
   });
 

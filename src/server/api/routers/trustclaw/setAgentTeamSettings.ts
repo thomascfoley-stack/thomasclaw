@@ -2,6 +2,11 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { syncTeamJobs } from "~/server/agents/jobs";
+import {
+  STANDUP_JOB_KIND,
+  WEEKLY_REVIEW_JOB_KIND,
+  type TeamJobKind,
+} from "~/server/agents/schedule";
 import { recordActivity } from "./activity-memory";
 import { setAgentTeamSettingsInput } from "./setAgentTeamSettings.schema";
 
@@ -26,7 +31,10 @@ export const setAgentTeamSettings = protectedProcedure
       },
       select: { standupEnabled: true, agentReviewEnabled: true },
     });
-    await syncTeamJobs(instance.id, { timezone: input.timezone });
+    const switched: TeamJobKind[] = [];
+    if (input.standup !== undefined) switched.push(STANDUP_JOB_KIND);
+    if (input.review !== undefined) switched.push(WEEKLY_REVIEW_JOB_KIND);
+    await syncTeamJobs(instance.id, { timezone: input.timezone, switched });
     recordActivity(instance.id, {
       kind: "schedule",
       key: "agent_team_rituals",

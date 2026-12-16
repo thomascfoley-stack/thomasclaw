@@ -17,6 +17,7 @@ import { AgentActivity } from "./agent-activity";
 import { AgentHandoffRow } from "./agent-handoff-row";
 import { AgentProfileSection } from "./agent-profile-section";
 import { AgentReviewSection } from "./agent-review-section";
+import { useJobRun } from "./use-job-run";
 
 const HANDOFF_POLL_MS = 5000;
 
@@ -55,9 +56,16 @@ export function AgentWorkBody({ conversationId, name }: AgentWorkBodyProps) {
   });
   const checkNow = trpc.trustclaw.runCronJobNow.useMutation({
     onError: trpcToastOnError,
-    onSuccess: refresh,
+    onSuccess: () => {
+      refresh();
+      void utils.trustclaw.getCronJobs.invalidate();
+    },
   });
   const heartbeat = data?.heartbeat ?? null;
+  const checking = useJobRun(heartbeat?.jobId, () => {
+    refresh();
+    void utils.trustclaw.getHistory.invalidate();
+  });
 
   return (
     <div className="space-y-6">
@@ -114,18 +122,18 @@ export function AgentWorkBody({ conversationId, name }: AgentWorkBodyProps) {
             <Button
               variant="outline"
               size="sm"
-              disabled={checkNow.isPending}
+              disabled={checkNow.isPending || checking}
               onClick={async () => {
                 await checkNow.mutateAsync({ jobId: heartbeat.jobId });
                 showSuccessToast(`${name} is checking now`);
               }}
             >
-              {checkNow.isPending ? (
+              {checkNow.isPending || checking ? (
                 <Spinner />
               ) : (
                 <Zap className="size-3.5" />
               )}
-              Check now
+              {checking ? "Checking" : "Check now"}
             </Button>
           )}
         </section>

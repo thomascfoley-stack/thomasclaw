@@ -2,6 +2,7 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
 import { getCronJobsInput } from "./getCronJobs.schema";
 import { HEARTBEAT_JOB_KIND } from "./agent/agent-identity";
+import { isOver } from "./agent/tools/schedule-once";
 import { deletedAgentIds, notOnDeletedAgents } from "./deleted-agent-jobs";
 
 export const getCronJobs = protectedProcedure
@@ -20,11 +21,13 @@ export const getCronJobs = protectedProcedure
 
     // An agent's heartbeat is managed from the agent, not listed as a task,
     // and a deleted agent's paused tasks are hidden with it.
-    const where = {
-      instanceId: instance.id,
-      kind: { not: HEARTBEAT_JOB_KIND },
-      ...notOnDeletedAgents(await deletedAgentIds(instance.id)),
-    };
+    const where = input.jobId
+      ? { instanceId: instance.id, id: input.jobId }
+      : {
+          instanceId: instance.id,
+          kind: { not: HEARTBEAT_JOB_KIND },
+          ...notOnDeletedAgents(await deletedAgentIds(instance.id)),
+        };
     const [total, jobs] = await Promise.all([
       db.cronJob.count({ where }),
       db.cronJob.findMany({
@@ -57,7 +60,11 @@ export const getCronJobs = protectedProcedure
     }
 
     return {
-      items: jobs,
+      items: jobs.map((job) => ({
+        ...job,
+        // A one-time task that has had its turn: done, not paused.
+        over: !job.nextRunAt && isOver(job.expression, job.timezone),
+      })),
       nextCursor,
       // Every task the account has, so the list can say how many sit past
       // the loaded pages.

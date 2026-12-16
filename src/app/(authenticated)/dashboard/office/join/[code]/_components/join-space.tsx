@@ -113,9 +113,8 @@ export function JoinSpace({ code }: { code: string }) {
               <div className="flex items-center gap-2">
                 <Brain className="text-muted-foreground size-4" />
                 <span>
-                  Shared memory lives in this Claw&apos;s HydraDB, in a
-                  collection only this space&apos;s members can read. Every
-                  item says who it came from.
+                  Shared memory is kept in a collection only this space&apos;s
+                  members can read. Every item says who it came from.
                 </span>
               </div>
             </div>

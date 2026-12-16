@@ -73,7 +73,11 @@ const said = (id: string, role: UIMessage["role"], text: string) =>
 
 const view = (
   history: UIMessage[],
-  props: { backgroundRunActive?: boolean; compact?: boolean } = {},
+  props: {
+    backgroundRunActive?: boolean;
+    compact?: boolean;
+    lastMessageAt?: Date;
+  } = {},
 ) => (
   <ChatView
     initialMessages={history}
@@ -125,6 +129,21 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe("a chat somebody else writes in", () => {
+  it("fetches what was said, once for each time", () => {
+    const at = (minute: number) => ({
+      lastMessageAt: new Date(Date.UTC(2026, 11, 15, 9, minute)),
+    });
+    const { rerender } = render(view(earlier));
+    rerender(view(earlier, at(0)));
+    rerender(view(earlier, at(0)));
+    expect(mocks.refreshHistory).not.toHaveBeenCalled();
+    rerender(view(earlier, at(5)));
+    rerender(view(earlier, at(5)));
+    expect(mocks.refreshHistory).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("a reply that failed here", () => {

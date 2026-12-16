@@ -5,6 +5,7 @@ import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/c
 import {
   planTeamJobSync,
   safeTimezone,
+  TEAM_JOB_KINDS,
   TEAM_JOBS,
   type TeamJobKind,
 } from "./schedule";
@@ -17,6 +18,8 @@ export async function syncTeamJob(
   kind: TeamJobKind,
   wanted: boolean,
   timezone: string,
+  // createOnly: make a missing job, and leave one that exists as it is.
+  { createOnly = false } = {},
 ): Promise<void> {
   const existing = await db.cronJob.findFirst({
     where: { instanceId, kind },
@@ -24,7 +27,7 @@ export async function syncTeamJob(
     select: { id: true, enabled: true, expression: true, timezone: true },
   });
   const plan = planTeamJobSync(existing, wanted);
-  if (plan === "none") return;
+  if (plan === "none" || (createOnly && plan !== "create")) return;
   if (plan === "create") {
     const spec = TEAM_JOBS[kind];
     const tz = safeTimezone(timezone);
@@ -59,11 +62,13 @@ export async function syncTeamJob(
   await cancelScheduledFire(existing.id).catch(() => undefined);
 }
 
-// Both rituals, from the instance's switches. Returns false while the user
-// has no agents (nothing was created, so a later call should try again).
+// Both rituals, from the instance's switches. Only a ritual the user just
+// `switched` has its existing job turned on or off: one paused in Scheduled
+// tasks, or after failing, stays paused. Returns false while the user has no
+// agents (nothing was created, so a later call should try again).
 export async function syncTeamJobs(
   instanceId: string,
-  options: { timezone?: string } = {},
+  options: { timezone?: string; switched?: TeamJobKind[] } = {},
 ): Promise<boolean> {
   const instance = await db.composioClawInstance.findUnique({
     where: { id: instanceId },
@@ -82,13 +87,15 @@ export async function syncTeamJobs(
   });
   if (!instance || instance._count.conversations === 0) return false;
   const timezone = options.timezone ?? instance.user.timezone;
-  await syncTeamJob(instanceId, "agent_standup", instance.standupEnabled, timezone);
-  await syncTeamJob(
-    instanceId,
-    "agent_weekly_review",
-    instance.agentReviewEnabled,
-    timezone,
-  );
+  const wanted: Record<TeamJobKind, boolean> = {
+    agent_standup: instance.standupEnabled,
+    agent_weekly_review: instance.agentReviewEnabled,
+  };
+  for (const kind of TEAM_JOB_KINDS) {
+    await syncTeamJob(instanceId, kind, wanted[kind], timezone, {
+      createOnly: !options.switched?.includes(kind),
+    });
+  }
   return true;
 }
 

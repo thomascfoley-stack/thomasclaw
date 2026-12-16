@@ -293,7 +293,7 @@ export function VoiceSettings() {
                 <Button
                   variant="outline"
                   onClick={() => void testVoice()}
-                  disabled={testing}
+                  disabled={testing || !hasKey}
                 >
                   {testing ? (
                     <Spinner />
@@ -328,7 +328,10 @@ export function VoiceSettings() {
                 ))}
               </div>
               <p className="text-muted-foreground text-xs">
-                How fast replies are spoken on this device. Tap Test to hear it.
+                How fast replies are spoken on this device.{" "}
+                {hasKey
+                  ? "Tap Test to hear it."
+                  : "Add your Smallest.ai key to hear a test."}
               </p>
             </div>
           </div>

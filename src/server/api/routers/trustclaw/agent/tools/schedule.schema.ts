@@ -11,7 +11,9 @@ export const scheduleSchema = z.object({
     .enum(["create", "list", "update", "pause", "resume", "delete"])
     .describe("The action to perform"),
   expression: optional(z.string())
-    .describe("Cron expression for scheduling (required for create, optional for update)"),
+    .describe("Cron expression, for a task that repeats (create needs this or runAt; optional for update)"),
+  runAt: optional(z.string())
+    .describe("For a task that happens once: its date and time in the task's timezone, like 2026-12-20T15:30. Use it instead of expression"),
   prompt: optional(z.string())
     .describe("The task prompt to run on schedule (required for create, optional for update)"),
   timezone: optional(ianaTimezone)

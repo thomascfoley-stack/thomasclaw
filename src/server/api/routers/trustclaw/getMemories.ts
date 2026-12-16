@@ -27,7 +27,7 @@ const BUCKET_SCAN_PAGES = 5;
 function hydraFailure(action: string, err: unknown): TRPCError {
   return new TRPCError({
     code: "BAD_GATEWAY",
-    message: `HydraDB couldn't ${action}: ${
+    message: `Couldn't ${action}: ${
       err instanceof Error ? err.message : "unknown error"
     }`,
   });

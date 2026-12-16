@@ -7,7 +7,11 @@ import {
 } from "./skills";
 
 export const generateSkillInput = z.object({
-  description: z.string().trim().min(10).max(4000),
+  description: z
+    .string()
+    .trim()
+    .min(10, "Say a little more about what the skill does")
+    .max(4000),
 });
 export type GenerateSkillInput = z.infer<typeof generateSkillInput>;
 

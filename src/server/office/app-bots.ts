@@ -1,6 +1,7 @@
 import moment from "moment-timezone";
 import { z } from "zod";
 import type { Prisma } from "~/generated/prisma/client";
+import { formatCronExpression } from "~/lib/cron-format";
 import { SOURCE_KINDS, sourceKind } from "~/server/knowledge/sources/kinds";
 import { CLAUDE_MODEL_ID_PATTERN } from "~/server/api/routers/trustclaw/createInstance.schema";
 import { agentColor } from "~/server/api/routers/trustclaw/agent/agent-identity";
@@ -334,7 +335,7 @@ export function cronBot(
     kind: "schedule",
     name: scheduleName(job),
     team: owner ? OFFICE_TEAMS.agents : OFFICE_TEAMS.schedules,
-    role: `${owner ? `${owner.name}'s task · ` : ""}${next} · runs on ${job.expression}`,
+    role: `${owner ? `${owner.name}'s task · ` : ""}${next} · ${formatCronExpression(job.expression)}`,
     status,
     currentTask: clamp(running ? `Running now: ${job.prompt}` : job.prompt),
     lastActiveAt: isoOf(

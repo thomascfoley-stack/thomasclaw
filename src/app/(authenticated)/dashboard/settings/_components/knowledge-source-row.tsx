@@ -209,7 +209,7 @@ export function KnowledgeSourceRow({
         )}
         <AlertDialog
           title="Remove this source?"
-          description={`"${source.title}" will be removed from your knowledge base and HydraDB. This can't be undone.`}
+          description={`"${source.title}" will be removed from your knowledge base. This can't be undone.`}
           confirmLabel="Remove"
           confirmVariant="destructive"
           onConfirm={async () => {

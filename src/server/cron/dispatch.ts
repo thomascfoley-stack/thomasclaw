@@ -1,6 +1,7 @@
 import { env } from "~/env";
 import { db } from "~/server/clients/db";
 import { selfUrl } from "~/server/clients/self-url";
+import { isOneTime } from "~/lib/cron-format";
 import { computeNextRunSafe } from "~/server/api/routers/trustclaw/agent/tools/cron-utils";
 
 // One claimed job waiting its turn. scheduledFor is the occurrence the sweep
@@ -22,6 +23,18 @@ export function nextRunAfterRun(
   const from =
     scheduledFor && scheduledFor.getTime() > Date.now() ? scheduledFor : null;
   return computeNextRunSafe(expression, timezone, from ?? undefined);
+}
+
+// The next fire for a job that was claimed but couldn't be started: its next
+// occurrence. A one-time task has no other, so it stays due.
+export function nextRunAfterMiss(
+  expression: string,
+  timezone: string,
+): Date | null {
+  return (
+    computeNextRunSafe(expression, timezone) ??
+    (isOneTime(expression) ? new Date() : null)
+  );
 }
 
 // Starts the first job of an account's queue; the rest ride along and each
@@ -97,9 +110,7 @@ async function releaseQueuedJob(
       data: {
         lockedAt: null,
         lockedBy: null,
-        nextRunAt: job
-          ? computeNextRunSafe(job.expression, job.timezone)
-          : null,
+        nextRunAt: job ? nextRunAfterMiss(job.expression, job.timezone) : null,
       },
     });
   } catch (error) {

@@ -111,6 +111,8 @@ interface ChatViewProps {
   // A run for this session is executing server-side (started before this view
   // mounted - e.g. user switched away and back).
   backgroundRunActive?: boolean;
+  // When the chat was last written to, by this view or anything else.
+  lastMessageAt?: Date;
   // A thread shown beside its parent chat: just the messages and a composer.
   compact?: boolean;
   historyPageCount: number;
@@ -124,6 +126,7 @@ export function ChatView({
   streamId,
   conversationId,
   backgroundRunActive = false,
+  lastMessageAt,
   compact = false,
   historyPageCount,
   fetchOlderMessages,
@@ -470,6 +473,17 @@ export function ChatView({
     }
     wasRunningRef.current = backgroundRunActive;
   }, [compact, backgroundRunActive, utils]);
+
+  // Somebody else wrote here, such as a scheduled task: fetch what they said.
+  // A reply streaming into this view brings its own.
+  const writtenAt = lastMessageAt?.getTime();
+  const seenWriteRef = useRef(writtenAt);
+  useEffect(() => {
+    if (isStreaming || seenWriteRef.current === writtenAt) return;
+    const known = seenWriteRef.current !== undefined;
+    seenWriteRef.current = writtenAt;
+    if (known) void utils.trustclaw.getHistory.invalidate();
+  }, [writtenAt, isStreaming, utils]);
 
   // Keep pinned to the bottom: once on first paint, then on every new message
   // / streaming chunk as long as the user is already near the bottom.

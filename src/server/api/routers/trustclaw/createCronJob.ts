@@ -7,6 +7,7 @@ import {
   computeNextRunAt,
   validateCronExpression,
 } from "./agent/tools/cron-utils";
+import { isOver } from "./agent/tools/schedule-once";
 import { createCronJobInput } from "./createCronJob.schema";
 
 export const createCronJob = protectedProcedure
@@ -28,7 +29,9 @@ export const createCronJob = protectedProcedure
     } catch {
       throw new TRPCError({
         code: "BAD_REQUEST",
-        message: "That schedule isn't a valid cron expression.",
+        message: isOver(input.expression, timezone)
+          ? "That time has already passed."
+          : "That schedule isn't a valid cron expression.",
       });
     }
 

@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { RetryError } from "ai";
+import { APICallError, RetryError } from "ai";
 import { z } from "zod";
 
 const composioApiErrorSchema = z
@@ -52,6 +52,39 @@ function providerMessageFromBody(body: string): string | null {
 export const OUT_OF_CREDIT =
   /insufficient balance|exceeded_current_quota|insufficient_quota|credit_balance_exhausted|(?:spend|usage)_limit_exceeded|out of credits|credits are depleted|credit balance|insufficient_funds/i;
 
+// Who answered, by the address the model call went to.
+const PROVIDER_AT: Record<string, string> = {
+  "api.openai.com": "OpenAI",
+  "api.anthropic.com": "Anthropic",
+  "generativelanguage.googleapis.com": "Google",
+  "api.deepseek.com": "DeepSeek",
+  "api.moonshot.ai": "Moonshot",
+  "openrouter.ai": "OpenRouter",
+  "api.groq.com": "Groq",
+  "api.together.xyz": "Together",
+  "api.x.ai": "xAI",
+  "api.fireworks.ai": "Fireworks",
+};
+
+// A model provider that won't take the key. A 403 can also be about a country
+// or a flagged message, so it has to name the key. Google and xAI answer 400
+// to a wrong one.
+function refusedKey(error: unknown, haystack: string): string | null {
+  if (!APICallError.isInstance(error)) return null;
+  const refused =
+    error.statusCode === 401 ||
+    (error.statusCode === 403 && /api[ _-]?key/i.test(haystack)) ||
+    (error.statusCode === 400 &&
+      /(?:incorrect|invalid) api key|api key (?:not valid|expired)/i.test(
+        haystack,
+      ));
+  if (!refused) return null;
+  const host = URL.canParse(error.url) ? new URL(error.url).hostname : "";
+  const provider = PROVIDER_AT[host] ?? "Your AI provider";
+  // The chat offers its Settings button to a sentence with "in Settings".
+  return `${provider} refused your API key. Replace it in Settings, then try again.`;
+}
+
 export function parseAgentError(error: unknown): string {
   // After retries the provider's answer is on the last attempt's error.
   if (RetryError.isInstance(error)) return parseAgentError(error.lastError);
@@ -81,6 +114,9 @@ export function parseAgentError(error: unknown): string {
     }
     return "Your Anthropic account is out of API credits. Add billing/credits at console.anthropic.com (this is separate from a Claude.ai subscription), then try again.";
   }
+
+  const keyProblem = refusedKey(error, haystack);
+  if (keyProblem) return keyProblem;
 
   if (/rate.?limit|429|too many requests/i.test(haystack)) {
     // Without a provider's answer it was something else, such as Composio.

@@ -48,7 +48,7 @@ export const replay = protectedProcedure
     } catch (error) {
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
-        message: `HydraDB didn't answer: ${error instanceof Error ? error.message : "unknown error"}`,
+        message: `Memory didn't answer: ${error instanceof Error ? error.message : "unknown error"}`,
       });
     }
     return {

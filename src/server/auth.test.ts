@@ -1,3 +1,5 @@
+import { betterAuth } from "better-auth";
+import { memoryAdapter } from "better-auth/adapters/memory";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // auth.ts reads the gate env at module scope, so each scenario sets the env
@@ -399,5 +401,43 @@ describe("AUTH_SSO_ONLY=true", () => {
       sessionBefore(STAFF.id, fakeCtx("/sign-in/username", { user: STAFF })),
     ).resolves.toBeUndefined();
     expect(mod.loginGateConfig().ssoOnly).toBe(false);
+  });
+});
+
+describe("usernames", () => {
+  // Run against Better Auth itself with this app's own username settings.
+  it("says a name is taken however it is capitalised", async () => {
+    const { mod } = await loadAuth({});
+    const auth = betterAuth({
+      secret: BASE_ENV.BETTER_AUTH_SECRET,
+      baseURL: BASE_ENV.NEXT_PUBLIC_APP_URL,
+      database: memoryAdapter({
+        user: [],
+        session: [],
+        account: [],
+        verification: [],
+      }),
+      emailAndPassword: { enabled: true },
+      plugins: mod.auth.options.plugins.filter((p) => p.id === "username"),
+    });
+    const register = (username: string, email: string) =>
+      auth.handler(
+        new Request("http://localhost:3000/api/auth/sign-up/email", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            username,
+            email,
+            name: "Sam",
+            password: "a-long-password-1",
+          }),
+        }),
+      );
+    expect((await register("sam", "one@example.com")).status).toBe(200);
+    const second = await register("Sam", "two@example.com");
+    expect(second.status).toBe(400);
+    expect(await second.json()).toMatchObject({
+      message: "Username is already taken. Please try another.",
+    });
   });
 });

@@ -19,10 +19,13 @@ const mocks = vi.hoisted(() => ({
   messageFindMany: vi.fn(),
   messageFindUnique: vi.fn(),
   messageUpdate: vi.fn(),
+  messageCreate: vi.fn(),
   conversationFindFirst: vi.fn(),
   flagFindMany: vi.fn(),
   flagFindFirst: vi.fn(),
   flagCreate: vi.fn(),
+  flagUpdateMany: vi.fn(),
+  nextRun: vi.fn(),
   runFindUnique: vi.fn(),
 }));
 
@@ -46,12 +49,14 @@ vi.mock("~/server/clients/db", () => ({
       findMany: mocks.messageFindMany,
       findUnique: mocks.messageFindUnique,
       update: mocks.messageUpdate,
+      create: mocks.messageCreate,
     },
     conversation: { findFirst: mocks.conversationFindFirst },
     agentFlag: {
       findMany: mocks.flagFindMany,
       findFirst: mocks.flagFindFirst,
       create: mocks.flagCreate,
+      updateMany: mocks.flagUpdateMany,
     },
     $transaction: mocks.transaction,
   },
@@ -63,7 +68,7 @@ vi.mock("~/server/api/routers/trustclaw/agent/generate-segment", () => ({
   generateSegment: mocks.generateSegment,
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/tools/cron-utils", () => ({
-  computeNextRunSafe: () => new Date("2026-10-22T09:00:00.000Z"),
+  computeNextRunSafe: mocks.nextRun,
 }));
 vi.mock("~/server/clients/telegram", () => ({
   sendTelegramMessage: mocks.sendTelegramMessage,
@@ -84,6 +89,7 @@ import {
   handOffCronLock,
   runSingleCronJob,
 } from "./run-single-job";
+import { TRPCError } from "@trpc/server";
 import type { SegmentEnd } from "~/server/api/routers/trustclaw/agent/run-segments";
 
 const lockedAt = new Date("2026-10-21T19:00:00.000Z");
@@ -156,6 +162,8 @@ beforeEach(() => {
   mocks.scheduleNextFire.mockResolvedValue(undefined);
   mocks.cancelScheduledFire.mockResolvedValue(undefined);
   mocks.messageUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.flagUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.nextRun.mockReturnValue(new Date("2026-10-22T09:00:00.000Z"));
   mocks.flagFindMany.mockResolvedValue([]);
   mocks.conversationFindFirst.mockResolvedValue({
     id: "conv_lena",
@@ -331,6 +339,98 @@ describe("runSingleCronJob", () => {
         expect.objectContaining({ data: { messageType: "hidden" } }),
       );
       expect(mocks.sendTelegramMessageChunked).not.toHaveBeenCalled();
+    });
+
+    it("takes a failed heartbeat's error out of the thread", async () => {
+      mocks.jobFindUnique.mockResolvedValue({ ...heartbeat, retryAttempt: 0 });
+      mocks.messageFindMany.mockResolvedValue([]);
+      mocks.generateSegment.mockResolvedValue(
+        segmentOutcome({ kind: "done" }, "Something went wrong."),
+      );
+
+      await runSingleCronJob(params);
+
+      expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+        where: { id: "msg_1" },
+        data: { messageType: "hidden" },
+      });
+      // The run still says what happened: Activity reads it.
+      expect(finalizedRun()).toMatchObject({
+        status: "failed",
+        error: "Something went wrong.",
+      });
+    });
+  });
+
+  describe("one-time tasks", () => {
+    const once = { ...job, expression: "2026-10-21T19:00:00" };
+    const released = () =>
+      (
+        mocks.jobUpdateMany.mock.calls[0]![0] as {
+          data: Record<string, unknown>;
+        }
+      ).data;
+
+    it("switches itself off once it has run", async () => {
+      mocks.jobFindUnique.mockResolvedValue(once);
+      mocks.nextRun.mockReturnValue(null);
+      mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+      await runSingleCronJob(params);
+
+      expect(released()).toMatchObject({ enabled: false, nextRunAt: null });
+    });
+
+    it("keeps its turn when it was run by hand before its moment", async () => {
+      mocks.jobFindUnique.mockResolvedValue(once);
+      const at = new Date("2026-12-20T19:00:00.000Z");
+      mocks.nextRun.mockReturnValue(at);
+      mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+      await runSingleCronJob({ ...params, trigger: "manual" });
+
+      expect(released()).toMatchObject({ nextRunAt: at });
+      expect(released()).not.toHaveProperty("enabled");
+    });
+
+    it("keeps a new time it was given while it ran", async () => {
+      const moved = "2026-12-21T09:00:00";
+      const at = new Date("2026-12-21T09:00:00.000Z");
+      mocks.jobFindUnique
+        .mockResolvedValueOnce(once)
+        .mockResolvedValue({ ...once, expression: moved });
+      mocks.nextRun.mockImplementation((expression: string) =>
+        expression === moved ? at : null,
+      );
+      mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+      await runSingleCronJob(params);
+
+      expect(released()).toMatchObject({ nextRunAt: at });
+      expect(released()).not.toHaveProperty("enabled");
+    });
+
+    it("is off after a failure too, since it has no next time", async () => {
+      mocks.jobFindUnique.mockResolvedValue({ ...once, retryAttempt: 0 });
+      mocks.nextRun.mockReturnValue(null);
+      mocks.generateSegment.mockResolvedValue(
+        segmentOutcome({ kind: "done" }, "Rate limited"),
+      );
+
+      await runSingleCronJob(params);
+
+      expect(released()).toMatchObject({
+        enabled: false,
+        lastError: "Rate limited",
+      });
+    });
+
+    it("leaves a repeating task on", async () => {
+      mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+      await runSingleCronJob(params);
+
+      expect(released()).not.toHaveProperty("enabled");
     });
   });
 
@@ -566,6 +666,51 @@ describe("runSingleCronJob failure notes", () => {
       },
     });
   });
+
+  it("answers in the chat when a task stops before it has a reply row", async () => {
+    const reason = "Add an AI key in Settings to start chatting.";
+    mocks.conversationFindFirst.mockResolvedValue({ id: "conv_sched" });
+    mocks.prepareAgentRun.mockRejectedValue(
+      new TRPCError({ code: "PRECONDITION_FAILED", message: reason }),
+    );
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+    });
+
+    expect(mocks.messageCreate).toHaveBeenCalledWith({
+      data: {
+        instanceId: "inst_1",
+        conversationId: "conv_sched",
+        role: "assistant",
+        content: [{ type: "text", text: reason }],
+        source: "cron",
+      },
+    });
+    expect(finalizedRun()?.error).toBe(reason);
+  });
+
+  it("stays out of the chat when a heartbeat stops that early", async () => {
+    mocks.jobFindUnique.mockResolvedValue({
+      ...job,
+      conversationId: "conv_lena",
+      kind: "agent_heartbeat",
+      retryAttempt: 0,
+    });
+    mocks.messageFindMany.mockResolvedValue([]);
+    mocks.prepareAgentRun.mockRejectedValue(new Error("no key"));
+
+    await runSingleCronJob({
+      jobId: "job_1",
+      invocationId: "inv_1",
+      trigger: "schedule",
+    });
+
+    expect(mocks.messageCreate).not.toHaveBeenCalled();
+    expect(finalizedRunStatus()).toBe("failed");
+  });
 });
 
 describe("continueCronJob", () => {
@@ -752,6 +897,14 @@ describe("an agent's job that fails", () => {
     expect(mocks.flagCreate.mock.calls[0]![0]).toMatchObject({
       data: {
         title: `Heartbeat paused after ${AUTO_PAUSE_THRESHOLD} failed checks`,
+      },
+    });
+    // The earlier item says it runs again, which is no longer true.
+    expect(mocks.flagUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: {
+        conversationId: "conv_lena",
+        title: "Heartbeat check failed",
+        resolvedAt: null,
       },
     });
   });

@@ -1,16 +1,24 @@
 import { z } from "zod";
 
-export const skillNameSchema = z.string().trim().min(1).max(60);
-export const whenToUseSchema = z.string().trim().min(1).max(300);
+export const skillNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Give the skill a name")
+  .max(60);
+export const whenToUseSchema = z
+  .string()
+  .trim()
+  .min(1, "Say when to use it")
+  .max(300);
 export const instructionsSchema = z
-  .array(z.string().trim().min(1).max(1000))
-  .min(1)
+  .array(z.string().trim().min(1, "Describe this step").max(1000))
+  .min(1, "Add at least one step")
   .max(30);
 export const requiredInputsSchema = z
   .array(
     z.object({
-      name: z.string().trim().min(1).max(60),
-      description: z.string().trim().min(1).max(200),
+      name: z.string().trim().min(1, "Name this input").max(60),
+      description: z.string().trim().min(1, "Say what it is").max(200),
     }),
   )
   .max(20);
