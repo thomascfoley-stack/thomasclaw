@@ -1,7 +1,9 @@
-import { generateObject } from "ai";
+import { generateObject, NoObjectGeneratedError } from "ai";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure } from "~/server/api/trpc";
 import { db } from "~/server/clients/db";
+import { parseAgentError } from "./agent/error-parser";
+import { lightThinking } from "./agent/model-traits";
 import { resolveAgentModel } from "./agent/resolve-model";
 import { sanitizeString } from "./agent/context/build-context";
 import { generateSkillInput, skillDraftSchema } from "./generateSkill.schema";
@@ -31,7 +33,9 @@ export const generateSkill = protectedProcedure
         schema: skillDraftSchema,
         system: SKILL_DRAFTING_SYSTEM,
         prompt: sanitizeString(input.description),
-        maxOutputTokens: 2_000,
+        // Thinking counts toward this.
+        maxOutputTokens: 16_000,
+        ...lightThinking(instance.anthropicModel),
       });
       return object;
     } catch (err) {
@@ -41,7 +45,10 @@ export const generateSkill = protectedProcedure
       );
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
-        message: "Couldn't draft a skill from that - try rephrasing.",
+        // Rephrasing only helps when the model did answer.
+        message: NoObjectGeneratedError.isInstance(err)
+          ? "Couldn't draft a skill from that - try rephrasing."
+          : parseAgentError(err),
       });
     }
   });

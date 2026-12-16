@@ -150,7 +150,7 @@ export function SeatControls({
                   <Input
                     value={headlineFor(space.id)}
                     maxLength={HEADLINE_MAX}
-                    placeholder="One line members see, e.g. Watches Genpact's inbox"
+                    placeholder="One line members see, e.g. Watches the support inbox"
                     className="h-8 text-xs"
                     onChange={(e) =>
                       setDrafts((d) => ({ ...d, [space.id]: e.target.value }))

@@ -26,13 +26,26 @@ import { ThemeToggle } from "~/components/core/theme-toggle";
 import { OpenClawLogo } from "~/app/_components/openclaw-logo";
 import { cn } from "~/lib/utils";
 import { trpc } from "~/clients/trpc";
-import { authClient } from "~/clients/auth/react";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { useTerminalStore } from "./terminal-store";
 import { useChatDrawerStore } from "./chat-drawer-store";
 import { AddKnowledgeDialog } from "./add-knowledge-dialog";
 import { NotificationsButton } from "./notifications-button";
+import { NavbarMoreButton } from "./navbar-more-button";
+import { logOut } from "./log-out";
+import { useMemoryOn } from "./use-memory-on";
+import { useTimezoneFix } from "./use-timezone-fix";
 import { useThreadStore } from "./chat/threads/thread-store";
+
+// Pages that only work with memory.
+const NEEDS_MEMORY = ["/dashboard/graph", "/dashboard/lab"];
+// The pages a phone's bar has room for; the others are behind its More button.
+const ON_PHONES = [
+  "/dashboard",
+  "/dashboard/toolkits",
+  "/dashboard/office",
+  "/dashboard/settings",
+];
 
 export function DashboardNavbar({
   canSeeRadar,
@@ -66,13 +79,13 @@ export function DashboardNavbar({
   useEffect(() => {
     void useTerminalStore.persist.rehydrate();
   }, []);
-  // The mobile drawer only exists on the full chat page. During onboarding
-  // and the Composio activation gate the hamburger would be a dead button
-  // whose stale open state pops the drawer once the gates clear. Both queries
-  // are already warm from the layout banners.
+  useTimezoneFix();
+  const memoryOn = useMemoryOn();
+  // The mobile drawer only exists on the full chat page. During setup the
+  // hamburger would be a dead button whose stale open state pops the drawer
+  // once setup is done.
   const { data: status } = trpc.trustclaw.getStatus.useQuery();
-  const { data: composioKey } = trpc.trustclaw.getComposioKeyStatus.useQuery();
-  const drawerExists = !!status?.hasInstance && !!composioKey?.hasKey;
+  const drawerExists = !!status?.hasInstance && !status.redoOnboarding;
   // The chat's side panel shows one thing at a time. When a thread or an
   // agent's Work panel holds it, the toggle brings the activity pane back.
   const agentPanelFor = useTerminalStore((s) => s.agentPanelFor);
@@ -88,13 +101,6 @@ export function DashboardNavbar({
       closeThread();
       setTerminalOpen(true);
     } else setTerminalOpen(!terminalOpen);
-  };
-
-  const handleLogout = async () => {
-    await authClient.signOut();
-    // A full page load drops everything this person had open, so that the next
-    // one to sign in on this tab never sees it.
-    window.location.assign("/login");
   };
 
   const navItems = [
@@ -149,15 +155,18 @@ export function DashboardNavbar({
       icon: Settings,
       active: isSettings,
     },
-  ];
+  ].filter(({ href }) => memoryOn || !NEEDS_MEMORY.includes(href));
+  const moreItems = navItems.filter(({ href }) => !ON_PHONES.includes(href));
 
   // A rail down the left edge on desktop, a bar across the top on phones.
   const tipSide = isMobile ? "bottom" : "right";
-  // On a phone nine controls share one row: keep each 44px tall for touch
-  // but 36px wide, so the bar fits a 360px screen with the drawer button.
+  // On a phone up to nine controls share one row: keep each 44px tall for
+  // touch but 36px wide, so the bar fits a 360px screen. What doesn't fit is
+  // behind the More button.
   const touch =
     "[@media(pointer:coarse)]:h-11! [@media(pointer:coarse)]:w-9! md:[@media(pointer:coarse)]:w-11!";
   const item = `text-muted-foreground size-9 shrink-0 ${touch}`;
+  const notOnPhones = "max-md:hidden";
   const on = "bg-accent text-foreground";
 
   return (
@@ -183,12 +192,14 @@ export function DashboardNavbar({
 
       <nav
         aria-label="Primary"
-        className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] md:mt-1 md:flex-1 md:flex-col md:gap-1 md:overflow-visible"
+        className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none] md:mt-1 md:flex-1 md:flex-col md:gap-1 md:overflow-visible"
       >
-        <AddKnowledgeDialog
-          tooltipSide={tipSide}
-          className={`text-foreground size-9 shrink-0 md:mb-1 ${touch}`}
-        />
+        {memoryOn && (
+          <AddKnowledgeDialog
+            tooltipSide={tipSide}
+            className={`text-foreground size-9 shrink-0 md:mb-1 ${touch}`}
+          />
+        )}
         {navItems.map(({ href, label, icon: Icon, active }) => (
           <Tooltip key={href}>
             <TooltipTrigger asChild>
@@ -197,7 +208,11 @@ export function DashboardNavbar({
                 variant="ghost"
                 size="icon"
                 aria-label={label}
-                className={cn(item, active && on)}
+                className={cn(
+                  item,
+                  active && on,
+                  !ON_PHONES.includes(href) && notOnPhones,
+                )}
               >
                 <Link href={href} aria-current={active ? "page" : undefined}>
                   <Icon className="size-4" />
@@ -209,7 +224,7 @@ export function DashboardNavbar({
         ))}
       </nav>
 
-      <div className="flex items-center gap-0.5 md:flex-col md:gap-1">
+      <div className="flex items-center md:flex-col md:gap-1">
         {isChat && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -233,9 +248,18 @@ export function DashboardNavbar({
 
         <NotificationsButton side={tipSide} className={item} />
 
+        <NavbarMoreButton
+          items={moreItems}
+          className={cn(
+            item,
+            moreItems.some(({ active }) => active) && on,
+            "md:hidden",
+          )}
+        />
+
         <Tooltip>
           <TooltipTrigger asChild>
-            <ThemeToggle className={item} />
+            <ThemeToggle className={cn(item, notOnPhones)} />
           </TooltipTrigger>
           <TooltipContent side={tipSide}>Toggle theme</TooltipContent>
         </Tooltip>
@@ -246,8 +270,8 @@ export function DashboardNavbar({
               variant="ghost"
               size="icon"
               aria-label="Log out"
-              className={item}
-              onClick={() => handleLogout()}
+              className={cn(item, notOnPhones)}
+              onClick={() => void logOut()}
             >
               <LogOut className="size-4" />
             </Button>

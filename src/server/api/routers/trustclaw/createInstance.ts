@@ -6,6 +6,7 @@ import { findClaudeModel } from "~/server/clients/anthropic-models";
 import { isCompanyMember } from "~/server/company/access";
 import { createInstanceInput } from "./createInstance.schema";
 import { promptsFromSetup } from "./setup-prompts";
+import { ianaTimezone } from "./updateSettings.schema";
 import {
   assertCompanyModelSelectable,
   claudeKeyFor,
@@ -54,6 +55,7 @@ export const createInstance = protectedProcedure
     }
 
     const prompts = await promptsFromSetup(userId);
+    const timezone = ianaTimezone.safeParse(input.timezone).data;
 
     // Atomic create: instance + its first conversation + the active pointer all
     // commit together (no orphaned conversation if a later step fails). A racing
@@ -81,6 +83,13 @@ export const createInstance = protectedProcedure
           where: { id: instance.id },
           data: { activeConversationId: conversation.id },
         });
+        // Accounts start on UTC; "every day at 8am" should mean 8am here.
+        if (timezone) {
+          await tx.user.updateMany({
+            where: { id: userId, timezone: "UTC" },
+            data: { timezone },
+          });
+        }
         return instance;
       });
     } catch (err) {

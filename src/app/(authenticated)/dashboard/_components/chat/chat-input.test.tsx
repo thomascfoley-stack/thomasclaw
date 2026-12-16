@@ -22,6 +22,7 @@ vi.mock("~/components/core/toast-notifications", () => ({
   trpcToastOnError: vi.fn(),
 }));
 
+import { showErrorToast } from "~/components/core/toast-notifications";
 import { ChatInput } from "./chat-input";
 
 let conversationCounter = 0;
@@ -265,6 +266,45 @@ describe("ChatInput", () => {
       expect(
         screen.getByRole("button", { name: "Send message" }),
       ).toBeEnabled();
+    });
+  });
+
+  describe("attachments", () => {
+    const MB = 1024 * 1024;
+    const file = (name: string, bytes = 10) =>
+      new File([new Uint8Array(bytes)], name, { type: "text/plain" });
+
+    function attach(files: File[]) {
+      const { container } = render(<ChatInput {...makeProps()} />);
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files },
+      });
+    }
+
+    beforeEach(() => {
+      vi.mocked(showErrorToast).mockClear();
+    });
+
+    it("takes a file close to the 3MB it promises", async () => {
+      attach([file("big.txt", 2.9 * MB)]);
+      expect(await screen.findByText("big.txt")).toBeInTheDocument();
+      expect(showErrorToast).not.toHaveBeenCalled();
+    });
+
+    it("counts all files together", async () => {
+      attach([file("one.txt", 2 * MB), file("two.txt", 1.5 * MB)]);
+      expect(await screen.findByText("one.txt")).toBeInTheDocument();
+      expect(screen.queryByText("two.txt")).toBeNull();
+      expect(showErrorToast).toHaveBeenCalledTimes(1);
+    });
+
+    it("says how many files didn't fit", async () => {
+      attach(Array.from({ length: 10 }, (_, i) => file(`${i}.txt`)));
+      expect(await screen.findByText("7.txt")).toBeInTheDocument();
+      expect(screen.queryByText("8.txt")).toBeNull();
+      expect(showErrorToast).toHaveBeenCalledWith(
+        "You can attach up to 8 files. The last 2 were left out.",
+      );
     });
   });
 

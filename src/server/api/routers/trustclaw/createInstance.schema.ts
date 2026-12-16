@@ -65,6 +65,9 @@ export const createInstanceInput = z.object({
   anthropicModel: z
     .union([onboardingModelSchema, retiredHouseModelSchema])
     .default(DEFAULT_MODEL),
+  // The browser's timezone. Checked where it is saved, and left out when the
+  // server doesn't know it: that must not stop the agent from being made.
+  timezone: z.string().max(100).optional(),
 });
 
 export type CreateInstanceInput = z.infer<typeof createInstanceInput>;

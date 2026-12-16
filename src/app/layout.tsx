@@ -18,7 +18,7 @@ const code = Geist_Mono({
 });
 
 const DESCRIPTION =
-  "Your always-on AI agent that reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools - all from one chat.";
+  "Your always-on AI agent that reads and sends email, runs on a schedule, and works across 500+ tools - all from one chat.";
 
 // Titles read "<page> · Claw".
 export const metadata: Metadata = {

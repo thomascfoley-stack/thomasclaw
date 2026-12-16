@@ -7,6 +7,7 @@ import { DefaultChatTransport } from "ai";
 import { z } from "zod";
 import { trpc } from "~/clients/trpc";
 import { showErrorToast } from "~/components/core/toast-notifications";
+import { chatErrorToast } from "./chat/chat-error";
 
 const steerResponse = z.object({
   accepted: z.boolean(),
@@ -39,6 +40,19 @@ export function useChatHook({
       // Pin every send to the session this view is showing, so a sidebar
       // switch elsewhere can't reroute an in-flight message.
       body: { conversationId },
+      // The server loads the chat itself and reads only the newest user
+      // message. Sending the rest too would leave attachments less room than
+      // the 3MB they are promised (see chat-input.tsx).
+      prepareSendMessagesRequest: ({ id, messages, trigger, body }) => ({
+        body: {
+          ...body,
+          id,
+          trigger,
+          messages: messages.slice(
+            messages.map((message) => message.role).lastIndexOf("user"),
+          ),
+        },
+      }),
       prepareReconnectToStreamRequest: () => {
         return {
           api: `/api/chat?streamId=${streamId}&conversationId=${conversationId}`,
@@ -77,19 +91,12 @@ export function useChatHook({
     },
     onError: (error) => {
       // Surface send failures (409 busy, 429 throttled, model errors) - the
-      // optimistic user bubble otherwise vanishes silently on reload. Map the
-      // common statuses to plain sentences; fall back to the raw text.
-      const raw = error?.message ?? "";
-      let message = raw.slice(0, 200) || "Message failed - try again";
-      if (/still answering|\b409\b/i.test(raw)) {
-        message = "This chat is still answering. Wait for it to finish.";
-      } else if (/too many requests|rate limit|\b429\b/i.test(raw)) {
-        message = "You're sending messages too fast. Give it a moment.";
-      }
-      // Anything else is the server's own sentence (a model with no key,
-      // a provider out of credits): show it as written.
-      showErrorToast(message);
+      // optimistic user bubble otherwise vanishes silently on reload.
+      showErrorToast(chatErrorToast(error));
       void utils.trustclaw.getHistory.invalidate();
+      // Says whether a thread's run goes on without us, when only the
+      // connection dropped. onFinish, which follows, asks for the chats.
+      void utils.trustclaw.getThreads.invalidate();
     },
   });
 
@@ -132,6 +139,8 @@ export function useChatHook({
     clearErrorRef.current();
     void regenerateRef.current();
   }, []);
+
+  const clearError = useCallback(() => clearErrorRef.current(), []);
 
   const stopRef = useRef(chat.stop);
   stopRef.current = chat.stop;
@@ -193,6 +202,7 @@ export function useChatHook({
     status: chat.status,
     isStopping,
     error: chat.error,
+    clearError,
     setMessages: chat.setMessages,
   };
 }

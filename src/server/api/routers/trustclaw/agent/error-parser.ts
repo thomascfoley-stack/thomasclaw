@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { RetryError } from "ai";
 import { z } from "zod";
 
 const composioApiErrorSchema = z
@@ -46,7 +47,15 @@ function providerMessageFromBody(body: string): string | null {
   }
 }
 
+// Out of credit, a suspended account or a spending limit, across providers.
+// Not "exceeded your current quota": Gemini says that for a rate limit too.
+export const OUT_OF_CREDIT =
+  /insufficient balance|exceeded_current_quota|insufficient_quota|credit_balance_exhausted|(?:spend|usage)_limit_exceeded|out of credits|credits are depleted|credit balance|insufficient_funds/i;
+
 export function parseAgentError(error: unknown): string {
+  // After retries the provider's answer is on the last attempt's error.
+  if (RetryError.isInstance(error)) return parseAgentError(error.lastError);
+
   // Our own precondition errors ("Set your Composio API key in Settings",
   // "Add your Anthropic API key first") are written for display - pass them
   // through instead of flattening to the generic fallback.
@@ -58,24 +67,24 @@ export function parseAgentError(error: unknown): string {
 
   // OpenAI-compatible providers (every model but Claude) put the real
   // error on the AI SDK error's .responseBody, not the message.
-  const body = apiCallErrorSchema.safeParse(error).data?.responseBody ?? null;
+  // One that arrives mid-stream is that body itself, already parsed.
+  const body =
+    error !== null && typeof error === "object" && !(error instanceof Error)
+      ? JSON.stringify(error)
+      : (apiCallErrorSchema.safeParse(error).data?.responseBody ?? null);
   const haystack = body ? `${raw} ${body}` : raw;
 
-  // Out-of-credits / suspended account across providers.
-  if (
-    /insufficient balance|exceeded_current_quota|insufficient_quota|out of credits|credit balance|insufficient_funds/i.test(
-      haystack,
-    )
-  ) {
+  if (OUT_OF_CREDIT.test(haystack)) {
     // A response body means an OpenAI-compatible provider, not Anthropic.
     if (body) {
-      return "Your account with this model's provider is out of credit. Add credit there, then try again.";
+      return "Your account with this model's provider is out of credit or at its spending limit. Add credit or raise the limit there, then try again.";
     }
     return "Your Anthropic account is out of API credits. Add billing/credits at console.anthropic.com (this is separate from a Claude.ai subscription), then try again.";
   }
 
   if (/rate.?limit|429|too many requests/i.test(haystack)) {
-    return "Rate limit exceeded. Please wait a moment and try again.";
+    // Without a provider's answer it was something else, such as Composio.
+    return `${body ? "Your AI provider is limiting this key" : "A connected service is limiting requests"}. Wait a moment and try again.`;
   }
 
   // Composio tool errors embed "<status> {json}" in the message.

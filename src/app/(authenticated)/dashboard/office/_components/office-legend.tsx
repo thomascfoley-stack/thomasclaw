@@ -61,7 +61,7 @@ export function OfficeLegend({ onShowTips }: { onShowTips?: () => void }) {
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="max-h-[70dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-0"
+        className="max-h-[min(70dvh,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-0"
       >
         <div className="border-b px-4 py-3">
           <h3 className="font-heading text-sm font-semibold">

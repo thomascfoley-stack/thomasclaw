@@ -43,6 +43,7 @@ export function TrustClawBrand({ size = "md", logoLink }: TrustClawBrandProps) {
       {logoLink ? (
         <Link
           href={logoLink}
+          aria-label="Claw home"
           className="duration-fast ease-out-quad transition-opacity hover:opacity-80"
         >
           {logo}

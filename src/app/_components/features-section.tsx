@@ -1,11 +1,11 @@
 import Image from "next/image";
 import {
   AudioLines,
-  BrainCircuit,
   CalendarClock,
   KeyRound,
   Layers,
   Server,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { AnimateOnView } from "~/components/core/animate-on-view";
@@ -48,8 +48,8 @@ function IntegrationsCard({ index }: { index: number }) {
           </h3>
           <p className="text-muted-foreground max-w-[65ch] text-sm leading-relaxed">
             Connect Gmail, Calendar, Slack, GitHub, Notion, Linear, and
-            hundreds more through Composio. Every connection is an OAuth grant
-            scoped to your account, revocable in one click.
+            hundreds more through your own Composio key. Every connection is an
+            OAuth grant scoped to your account, revocable in one click.
           </p>
         </div>
         <div className="grid grid-cols-5 gap-2 pt-1 sm:grid-cols-8 lg:grid-cols-[repeat(15,minmax(0,1fr))]">
@@ -80,10 +80,12 @@ function ChannelsCard({ index }: { index: number }) {
       <GradientCard>
         <FeatureIcon icon={AudioLines} />
         <div className="flex flex-col gap-1.5">
-          <h3 className="text-foreground font-semibold">Beyond the browser</h3>
+          <h3 className="text-foreground font-semibold">
+            More ways to talk to it
+          </h3>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Message Claw from its Telegram bot, or talk to it on a realtime
-            voice call. Same agent, same memory, same tools.
+            Message Claw from its Telegram bot, or dictate in chat and have
+            replies read aloud. Same agent, same tools.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 pt-1">
@@ -103,7 +105,7 @@ function ChannelsCard({ index }: { index: number }) {
           <div className="border-border bg-background flex items-center gap-2 rounded-lg border px-3 py-2">
             <AudioLines className="text-primary size-5 shrink-0" aria-hidden />
             <span className="text-muted-foreground text-sm font-medium">
-              Voice calls
+              Voice
             </span>
           </div>
         </div>
@@ -126,10 +128,10 @@ const SIMPLE_FEATURES: SimpleFeature[] = [
       "Bring a key for OpenAI, DeepSeek, Kimi, Gemini, Claude and others. Keys are encrypted with AES-256-GCM before they ever touch the database.",
   },
   {
-    icon: BrainCircuit,
-    title: "Remembers everything",
+    icon: Users,
+    title: "A team of agents",
     description:
-      "Persistent vector memory in your own Postgres. Claw recalls decisions, preferences, and context across every conversation.",
+      "Give each agent its own role, look and standing instructions. They can ask each other questions, hand work over, and report back.",
   },
   {
     icon: CalendarClock,
@@ -161,19 +163,19 @@ function SimpleFeatureCard({
   );
 }
 
-function SelfHostCard({ index }: { index: number }) {
+function HostingCard({ index }: { index: number }) {
   return (
     <AnimateOnView delay={index * 0.1} className="md:col-span-2 lg:col-span-3">
       <GradientCard innerClassName="md:flex-row md:items-center md:gap-6">
         <FeatureIcon icon={Server} />
         <div className="flex flex-col gap-1.5">
           <h3 className="text-foreground font-semibold">
-            Runs on your infrastructure
+            Nothing to install
           </h3>
           <p className="text-muted-foreground max-w-[65ch] text-sm leading-relaxed">
-            Deploy to Vercel with Postgres, or run everything locally. The
-            codebase is open, so you can audit exactly what your agent can do
-            before you hand it your inbox.
+            Claw runs on Vercel with a Neon Postgres database, so you only
+            bring your keys. The codebase is open, so you can audit exactly
+            what your agent can do before you hand it your inbox.
           </p>
         </div>
       </GradientCard>
@@ -209,8 +211,8 @@ export function FeaturesSection() {
             A full personal agent, on your terms.
           </h2>
           <p className="text-muted-foreground mt-3 max-w-[65ch] text-base md:text-lg">
-            Email, calendar, code, and docs in one chat, with memory that
-            persists and jobs that run whether or not you are at the keyboard.
+            Email, calendar, code, and docs in one chat, with agents you shape
+            and jobs that run whether or not you are at the keyboard.
           </p>
         </AnimateOnView>
 
@@ -220,7 +222,7 @@ export function FeaturesSection() {
           <SimpleFeatureCard feature={SIMPLE_FEATURES[0]!} index={2} />
           <SimpleFeatureCard feature={SIMPLE_FEATURES[2]!} index={3} />
           <ChannelsCard index={4} />
-          <SelfHostCard index={5} />
+          <HostingCard index={5} />
         </div>
       </div>
     </section>

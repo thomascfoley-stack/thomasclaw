@@ -6,6 +6,7 @@ import { AnimatePresence } from "framer-motion";
 import { trpc } from "~/clients/trpc";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
 import { ErrorBoundary } from "~/components/core/error-boundary";
+import { browserTimezone } from "../browser-timezone";
 import {
   STEP_ORDER,
   WRITING_STYLES,
@@ -155,7 +156,9 @@ export function Onboarding({
     // the per-step saves are fire-and-forget and can lose the race on slow
     // connections.
     await persistState("model");
-    await createInstance.mutateAsync({});
+    await createInstance.mutateAsync({
+      timezone: browserTimezone() ?? undefined,
+    });
     setInstanceCreated(true);
   };
 

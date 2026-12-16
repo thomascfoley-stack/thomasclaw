@@ -318,7 +318,12 @@ export function PersonalitySettings() {
             </DialogDescription>
           </DialogHeader>
           <Form {...form}>
-            <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}>
+            {/* min-w-0: the template row scrolls instead of stretching the
+                form past the dialog. */}
+            <form
+              className="min-w-0"
+              onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
+            >
               <div className="max-h-[70vh] space-y-3 overflow-y-auto pr-1">
                 {!editing && (
                   <div className="space-y-1.5">

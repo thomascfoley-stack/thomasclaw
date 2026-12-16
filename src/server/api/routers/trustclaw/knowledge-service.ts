@@ -75,7 +75,7 @@ export function requireHydraForKnowledge(): void {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message:
-        "Knowledge ingestion needs HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE.",
+        "Memory isn't set up on this server yet, so there is nowhere to keep files and links.",
     });
   }
 }
@@ -130,7 +130,7 @@ function hydraFailure(action: string, err: unknown): TRPCError {
   const detail = err instanceof Error ? err.message : "unknown error";
   return new TRPCError({
     code: "BAD_GATEWAY",
-    message: `HydraDB couldn't ${action}: ${detail}`,
+    message: `Couldn't ${action}: ${detail}`,
   });
 }
 
@@ -205,7 +205,7 @@ async function settleFailedWrite(
       where: { id: pendingId },
       data: {
         status: "failed",
-        error: "HydraDB didn't confirm this write - remove it and try again.",
+        error: "This may not have been saved. Remove it and add it again.",
       },
     })
     .catch(() => undefined);
@@ -602,7 +602,7 @@ export async function refreshPendingStatuses(
               ? {
                   status: "failed",
                   error:
-                    "HydraDB has no record of this source - remove it and add it again.",
+                    "This never finished saving. Remove it and add it again.",
                 }
               : { updatedAt: new Date() },
           );

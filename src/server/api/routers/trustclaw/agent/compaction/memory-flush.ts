@@ -3,6 +3,7 @@ import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import { createMemorySaveTool } from "../tools/memory-save";
 import { createMemorySearchTool } from "../tools/memory-search";
+import { lightThinking } from "../model-traits";
 import { resolveAgentModel } from "../resolve-model";
 import { serializeMessages } from "./prompts";
 import type { ReconstructedMessage } from "../types";
@@ -92,7 +93,9 @@ export async function runMemoryFlush(
       messages: [{ role: "user" as const, content: flushPrompt }],
       tools: memoryTools,
       stopWhen: stepCountIs(3),
-      maxOutputTokens: 1_000,
+      // Thinking counts toward this.
+      maxOutputTokens: 16_000,
+      ...lightThinking(anthropicModel),
     });
 
     let memoriesSaved = 0;

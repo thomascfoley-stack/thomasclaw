@@ -17,6 +17,7 @@ vi.mock("~/server/clients/qstash", () => ({
 vi.mock("../../activity-memory", () => ({ recordActivity: vi.fn() }));
 
 import { createScheduleTool } from "./schedule";
+import { scheduleSchema } from "./schedule.schema";
 
 const job = {
   id: "job-1",
@@ -27,7 +28,7 @@ const job = {
   enabled: true,
 };
 
-function run(input: Record<string, string>) {
+function run(input: Record<string, string | undefined>) {
   const tool = createScheduleTool("inst-1", "UTC");
   if (!tool.execute) throw new Error("schedule tool has no execute");
   return tool.execute(
@@ -111,5 +112,35 @@ describe("schedule tool", () => {
       prompt: "Evening summary",
       previous: { prompt: "Morning summary" },
     });
+  });
+
+  it("leaves alone the fields a model sends empty", async () => {
+    mocks.findFirst.mockResolvedValue(job);
+    mocks.update.mockResolvedValue({ ...job, expression: "0 9 * * *" });
+    const input = {
+      action: "update",
+      jobId: "job-1",
+      expression: "0 9 * * *",
+      prompt: "",
+      timezone: "",
+    };
+
+    // The SDK hands the tool what the schema makes of the model's input.
+    await run(scheduleSchema.parse(input));
+
+    expect(mocks.update.mock.calls[0]?.[0]).toMatchObject({
+      data: {
+        expression: "0 9 * * *",
+        prompt: "Morning summary",
+        timezone: "UTC",
+      },
+    });
+  });
+
+  it("still refuses a timezone that doesn't exist", () => {
+    const parse = (timezone: string) =>
+      scheduleSchema.safeParse({ action: "create", timezone }).success;
+    expect(parse("Europe/Paris")).toBe(true);
+    expect(parse("Mars/Base")).toBe(false);
   });
 });

@@ -17,6 +17,13 @@ import type { RadarUserLike } from "~/server/radar/access";
 import { env } from "~/env";
 import { newestInLine } from "./house-model-line";
 import {
+  deepseekDefaults,
+  kimiFetch,
+  noRetryWithoutCredit,
+  optionalToolFields,
+  schemaInPrompt,
+} from "./provider-middleware";
+import {
   chooseClaudeKey,
   claudeKeySource,
   companyModelGate,
@@ -141,16 +148,33 @@ function directModel(
 ): LanguageModel | null {
   switch (provider) {
     case "openai":
-      return createOpenAI({ apiKey })(bareModel);
+      return wrapLanguageModel({
+        model: createOpenAI({ apiKey })(bareModel),
+        middleware: [optionalToolFields, noRetryWithoutCredit],
+      });
     case "anthropic":
       return createAnthropic({ apiKey })(bareModel);
     case "google":
-      return createGoogleGenerativeAI({ apiKey })(bareModel);
+      return wrapLanguageModel({
+        model: createGoogleGenerativeAI({ apiKey })(bareModel),
+        middleware: noRetryWithoutCredit,
+      });
     default: {
       // OpenAI-compatible providers only implement Chat Completions, not the
       // OpenAI Responses API - use .chat() so we hit /v1/chat/completions.
       const baseURL = OPENAI_COMPATIBLE_BASE_URLS[provider];
-      return baseURL ? createOpenAI({ apiKey, baseURL }).chat(bareModel) : null;
+      if (!baseURL) return null;
+      return wrapLanguageModel({
+        model: createOpenAI({
+          apiKey,
+          baseURL,
+          ...(provider === "moonshot" && { fetch: kimiFetch }),
+        }).chat(bareModel),
+        middleware:
+          provider === "deepseek"
+            ? [deepseekDefaults, schemaInPrompt]
+            : noRetryWithoutCredit,
+      });
     }
   }
 }
@@ -422,7 +446,7 @@ export async function resolveImageModel(
   if (!row?.providerApiKey) return null;
   try {
     const apiKey = decryptSecret(row.providerApiKey);
-    return createOpenAI({ apiKey }).image("gpt-image-1");
+    return createOpenAI({ apiKey }).image("gpt-image-2.6-flare");
   } catch (err) {
     console.error(
       "[resolve-model] failed to decrypt the OpenAI key",

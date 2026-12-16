@@ -31,9 +31,11 @@ export const saveMemory = protectedProcedure
       recordActivity(instance.id, { kind: "memory", title: "Saved a memory" });
       return { id, bucket };
     } catch (err) {
+      // Memory is off here: already a sentence for the user.
+      if (err instanceof TRPCError) throw err;
       throw new TRPCError({
         code: "BAD_GATEWAY",
-        message: `HydraDB couldn't save that memory: ${
+        message: `Couldn't save that memory: ${
           err instanceof Error ? err.message : "unknown error"
         }`,
       });

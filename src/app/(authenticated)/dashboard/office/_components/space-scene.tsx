@@ -78,8 +78,8 @@ export function SpaceScene({ data }: { data: SpaceData }) {
   const waitingCount = mine.reduce((n, b) => n + b.waitingOn.length, 0);
   useEffect(() => {
     const title = waitingCount
-      ? `(${waitingCount}) ${space.name} · Bot Office`
-      : `${space.name} · Bot Office`;
+      ? `(${waitingCount}) ${space.name} · Bot Office · Claw`
+      : `${space.name} · Bot Office · Claw`;
     document.title = title;
     const again = window.setTimeout(() => {
       document.title = title;
@@ -131,8 +131,8 @@ export function SpaceScene({ data }: { data: SpaceData }) {
     <>
       <title>
         {waitingCount
-          ? `(${waitingCount}) ${space.name} · Bot Office`
-          : `${space.name} · Bot Office`}
+          ? `(${waitingCount}) ${space.name} · Bot Office · Claw`
+          : `${space.name} · Bot Office · Claw`}
       </title>
       <OfficeShell
         badge={waitingCount}

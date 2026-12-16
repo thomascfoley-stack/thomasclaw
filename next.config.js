@@ -70,7 +70,8 @@ const config = {
                     // blob: is NOT matched by 'self' - without media-src, the
                     // <audio> object-URLs used for TTS read-aloud are
                     // CSP-blocked in prod (silent playback, console violation).
-                    "media-src 'self' blob:",
+                    // data: is the silent clip that unlocks sound on a tap.
+                    "media-src 'self' blob: data:",
                     "font-src 'self' data:",
                     // LiveKit Cloud: wss:// for the realtime signal socket and
                     // https:// for the region-settings fetch (voice calls). The

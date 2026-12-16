@@ -24,8 +24,9 @@ const GUARANTEES: {
     icon: Database,
     label: "DATA LOCATION",
     description:
-      "Chat history and vector memory live in your own Postgres database, on infrastructure you control.",
-    detail: "Deploy to Vercel with Postgres, or run everything locally.",
+      "Claw runs on Vercel and keeps your chats in a Neon database. Thomas Foley, who runs it, can reach that database to keep the site working.",
+    detail:
+      "Delete your agent in Settings and its chats and keys go with it.",
   },
   {
     icon: ShieldCheck,
@@ -54,7 +55,7 @@ export function SecuritySection() {
           <h2 className="text-foreground text-2xl font-bold tracking-tight md:text-3xl lg:text-4xl">
             Your keys stay encrypted.
             <br />
-            Your data stays in your database.
+            Your data is not for sale.
           </h2>
         </AnimateOnView>
 

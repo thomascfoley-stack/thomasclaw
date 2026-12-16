@@ -126,6 +126,7 @@ export function SpaceMemoryCard({
             size="sm"
             variant="outline"
             className="h-9 shrink-0"
+            aria-label="Search"
             disabled={!query.trim()}
           >
             {search.isFetching ? (

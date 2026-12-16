@@ -311,7 +311,7 @@ describe("drawing pictures", () => {
       providerApiKey: `enc(${KEY})`,
     });
     await expect(resolveImageModel("inst_1")).resolves.toMatchObject({
-      modelId: "gpt-image-1",
+      modelId: "gpt-image-2.6-flare",
     });
     expect(mocks.customModelFindFirst.mock.calls[0]?.[0]).toMatchObject({
       where: { instanceId: "inst_1", provider: "openai" },

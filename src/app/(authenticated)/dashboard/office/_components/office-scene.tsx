@@ -132,7 +132,9 @@ export function OfficeScene({
   // metadata can overwrite it once after load.
   const waitingCount = bots.reduce((n, b) => n + b.waitingOn.length, 0);
   useEffect(() => {
-    const title = waitingCount ? `(${waitingCount}) Bot Office` : "Bot Office";
+    const title = waitingCount
+      ? `(${waitingCount}) Bot Office · Claw`
+      : "Bot Office · Claw";
     document.title = title;
     const again = window.setTimeout(() => {
       document.title = title;
@@ -164,7 +166,9 @@ export function OfficeScene({
   return (
     <>
       <title>
-        {waitingCount ? `(${waitingCount}) Bot Office` : "Bot Office"}
+        {waitingCount
+          ? `(${waitingCount}) Bot Office · Claw`
+          : "Bot Office · Claw"}
       </title>
       <OfficeShell
         badge={waitingCount}
@@ -192,7 +196,7 @@ export function OfficeScene({
                 <Link href="/dashboard" className="underline">
                   agent
                 </Link>
-                , add a scheduled task, or connect Grok Bot.
+                , add a scheduled task, or bring an agent from elsewhere.
               </p>
             )}
           </>

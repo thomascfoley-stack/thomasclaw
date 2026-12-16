@@ -6,6 +6,7 @@ import { trpc, type RouterOutputs } from "~/clients/trpc";
 import { EmptyState } from "~/components/core/empty-state";
 import { ErrorBoundary } from "~/components/core/error-boundary";
 import { ErrorDisplay } from "~/components/core/error-display";
+import { useHydrated } from "~/components/core/use-hydrated";
 import { LabAsk } from "./lab-ask";
 import { LabDetailSheet } from "./lab-detail-sheet";
 import { percent } from "./lab-format";
@@ -20,12 +21,15 @@ type Run = RouterOutputs["lab"]["run"];
 // once with the graph and once by vector search alone, and the differences
 // are kept so anyone can check them.
 export function LabRoom() {
+  const hydrated = useHydrated();
   const {
-    data: summary,
-    isLoading,
+    data,
+    isLoading: loadingSummary,
     error,
     refetch,
   } = trpc.lab.getSummary.useQuery();
+  const summary = hydrated ? data : undefined;
+  const isLoading = loadingSummary || !hydrated;
   const [latest, setLatest] = useState<Run | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -54,8 +58,8 @@ export function LabRoom() {
         {summary && !summary.configured && (
           <EmptyState
             icon={FlaskConical}
-            title="The Lab needs HydraDB"
-            description="Set HYDRADB_API_KEY and HYDRADB_DATABASE to compare graph retrieval with vector search."
+            title="The Lab is off"
+            description="It compares two ways of searching memory, and memory isn't set up on this server yet."
           />
         )}
 

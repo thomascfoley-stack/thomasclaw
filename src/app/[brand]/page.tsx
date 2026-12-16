@@ -21,7 +21,9 @@ export async function generateMetadata({
   if (!brand) return {};
   return {
     title: { absolute: `Claw - by ${brand.name}` },
-    description: `An always-on AI agent for ${brand.name} - reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools.`,
+    description: `An always-on AI agent for ${brand.name} - reads and sends email, runs on a schedule, and works across 500+ tools.`,
+    // Demos for one prospect each, reached by link, not by search.
+    robots: { index: false },
     icons: [
       { rel: "icon", url: `/${brand.key}-icon.svg`, type: "image/svg+xml" },
       { rel: "icon", url: `/${brand.key}-favicon.ico`, sizes: "any" },

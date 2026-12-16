@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APICallError } from "ai";
 
 const mocks = vi.hoisted(() => ({
   messageUpdateMany: vi.fn(),
@@ -324,5 +325,112 @@ describe("driveRunSegment", () => {
     // budget-cut run still hands off to the next segment.
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     expect(mocks.markRunEnded).not.toHaveBeenCalled();
+  });
+
+  // What the row ends up holding after a run failed.
+  function savedContent(): Part[] {
+    const call = mocks.messageUpdateMany.mock.calls.at(-1)?.[0] as {
+      where: unknown;
+      data: { content: Part[] };
+    };
+    // Not only an empty row: onFinish may have filled it with the steps that
+    // did finish.
+    expect(call.where).toEqual({ id: "msg_1" });
+    return call.data.content;
+  }
+
+  it("keeps the text already written when the provider drops out", async () => {
+    await driveRunSegment(
+      params(
+        fakeResult([
+          { type: "text-start" },
+          { type: "text-delta", text: "The first half" },
+          { type: "error", error: new Error("socket hang up") },
+        ]),
+      ),
+    );
+
+    expect(savedContent()).toEqual([
+      { type: "text", text: "The first half" },
+      {
+        type: "text",
+        text: "\n\nThe reply was cut off here. Something went wrong. Please try again.",
+      },
+    ]);
+    expect(mocks.markRunEnded).toHaveBeenCalledWith("conv_1", claimedAt);
+  });
+
+  it("leaves a reply alone that got to its end past a bad chunk", async () => {
+    await driveRunSegment(
+      params(
+        fakeResult([
+          { type: "text-start" },
+          { type: "text-delta", text: "All of it" },
+          { type: "error", error: new Error("unreadable chunk") },
+          step,
+          { type: "finish", finishReason: "stop" },
+        ]),
+      ),
+    );
+
+    // onFinish saved it: only a row that is still empty may be written.
+    expect(mocks.messageUpdateMany.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: { content: { equals: [] } },
+    });
+  });
+
+  it("says so under a tool that had finished before the failure", async () => {
+    await driveRunSegment(
+      params(
+        fakeResult([
+          {
+            type: "tool-call",
+            toolCallId: "call_1",
+            toolName: "schedule",
+            input: { action: "create" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "call_1",
+            toolName: "schedule",
+            output: { created: true },
+          },
+          step,
+          { type: "error", error: new Error("socket hang up") },
+        ]),
+      ),
+    );
+
+    expect(savedContent()).toEqual([
+      expect.objectContaining({
+        toolCallId: "call_1",
+        state: "output-available",
+        output: { created: true },
+      }),
+      { type: "text", text: "Something went wrong. Please try again." },
+    ]);
+  });
+
+  it("marks a request the provider refused", async () => {
+    await driveRunSegment(
+      params(
+        fakeResult([
+          {
+            type: "error",
+            error: new APICallError({
+              message: "Bad Request",
+              url: "https://ai.test",
+              requestBodyValues: {},
+              statusCode: 400,
+              responseBody: '{"error":{"message":"No image input"}}',
+            }),
+          },
+        ]),
+      ),
+    );
+
+    expect(savedContent()).toEqual([
+      { type: "text", text: "No image input", refused: true },
+    ]);
   });
 });

@@ -40,7 +40,8 @@ export function SpaceGraphCard({ spaceId }: { spaceId: string }) {
           </div>
         ) : data.status === "disabled" ? (
           <p className="text-muted-foreground text-xs">
-            Set HYDRADB_API_KEY and HYDRADB_DATABASE to turn on shared memory.
+            Memory isn&apos;t set up on this server yet, so there is nothing
+            to draw.
           </p>
         ) : data.status === "error" ? (
           <div className="border-destructive/40 bg-destructive/5 flex items-start gap-2 rounded-lg border p-3">

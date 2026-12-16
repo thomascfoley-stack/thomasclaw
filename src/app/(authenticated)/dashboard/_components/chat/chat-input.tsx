@@ -138,6 +138,7 @@ interface Attachment {
   id: string;
   name: string;
   mediaType: string;
+  size: number;
   dataUrl: string;
   isImage: boolean;
 }
@@ -266,21 +267,15 @@ export function ChatInput({
         return;
       }
       const accepted: Attachment[] = [];
-      // Track the running TOTAL (server enforces a combined cap, not per-file;
-      // data URLs inflate bytes ~4/3, so budget on the encoded size).
-      let totalBytes = attachments.reduce(
-        (sum, a) => sum + a.dataUrl.length,
-        0,
-      );
+      // Track the running TOTAL: the server's cap is on all files together,
+      // in real bytes, like the limit the messages below state.
+      let totalBytes = attachments.reduce((sum, a) => sum + a.size, 0);
       for (const file of files.slice(0, room)) {
         if (file.size > MAX_FILE_BYTES) {
           showErrorToast(`"${file.name}" is over 3MB`);
           continue;
         }
-        if (
-          totalBytes + Math.ceil((file.size * 4) / 3) >
-          MAX_TOTAL_ATTACHMENT_BYTES
-        ) {
+        if (totalBytes + file.size > MAX_TOTAL_ATTACHMENT_BYTES) {
           showErrorToast(
             `"${file.name}" would push attachments over the 3MB total limit`,
           );
@@ -288,17 +283,24 @@ export function ChatInput({
         }
         try {
           const dataUrl = await readAsDataUrl(file);
-          totalBytes += dataUrl.length;
+          totalBytes += file.size;
           accepted.push({
             id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`,
             name: file.name,
             mediaType: file.type || "application/octet-stream",
+            size: file.size,
             dataUrl,
             isImage: file.type.startsWith("image/"),
           });
         } catch {
           showErrorToast(`Couldn't read "${file.name}"`);
         }
+      }
+      const left = files.length - room;
+      if (left > 0) {
+        showErrorToast(
+          `You can attach up to ${MAX_FILES} files. The last ${left === 1 ? "one was" : `${left} were`} left out.`,
+        );
       }
       if (accepted.length > 0) {
         setAttachments((prev) => [...prev, ...accepted]);
@@ -783,18 +785,18 @@ export function ChatInput({
 
         <div
           className={cn(
-            "mt-1.5 flex items-center justify-between gap-3",
+            "@container mt-1.5 flex items-center justify-between gap-3",
             compact && "hidden",
           )}
         >
-          <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+          <div className="flex min-w-0 flex-wrap items-center gap-0.5">
             <ModelPicker />
             <PersonalityControl compact conversationId={conversationId} />
             <MemoryBucketControl compact conversationId={conversationId} />
             {!compact && <UltraAgentToggle conversationId={conversationId} />}
             {contextSlot}
           </div>
-          <p className="text-muted-foreground/70 hidden shrink-0 text-xs lg:block">
+          <p className="text-muted-foreground/70 hidden shrink-0 text-xs @3xl:block">
             {isStreaming
               ? "Enter adds to the running task, Esc stops it"
               : "Enter to send, Shift+Enter for a new line"}

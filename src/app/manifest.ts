@@ -11,7 +11,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Claw",
     short_name: "Claw",
     description:
-      "Your always-on AI agent that reads and sends email, runs on a schedule, remembers everything, and works across 500+ tools - all from one chat.",
+      "Your always-on AI agent that reads and sends email, runs on a schedule, and works across 500+ tools - all from one chat.",
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",

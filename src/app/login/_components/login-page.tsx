@@ -90,6 +90,16 @@ function GoogleIcon() {
   );
 }
 
+// A real page load, not router.push: the router and the data cache still hold
+// what this tab showed before, signed out or as somebody else. Replaces the
+// sign-in page, so Back doesn't return to it. Never leaves this site: browsers
+// read a path like "/\evil.com" as another host.
+function openSignedIn(destination: string) {
+  const { origin } = window.location;
+  const url = new URL(destination, origin);
+  window.location.replace(url.origin === origin ? url.href : "/dashboard");
+}
+
 export function LoginPage({
   firstTime = false,
   googleEnabled = false,
@@ -161,9 +171,7 @@ export function LoginPage({
       // Keep the button in its pending state through the redirect - resetting
       // it here flips it back to "Sign in" while the dashboard is still
       // loading, which reads as a failed submit and invites a double-click.
-      // A full page load: the router keeps what it showed while signed out,
-      // which would send them straight back here.
-      window.location.assign(destination);
+      openSignedIn(destination);
     } catch {
       showErrorToast("Couldn't reach the server - check your connection and try again.");
       setPending(false);
@@ -203,8 +211,8 @@ export function LoginPage({
         setPending(false);
         return;
       }
-      // Stay pending through the full page load (see handleLogin).
-      window.location.assign(destination);
+      // Stay pending through the redirect (see handleLogin).
+      openSignedIn(destination);
     } catch {
       showErrorToast("Couldn't reach the server - check your connection and try again.");
       setPending(false);

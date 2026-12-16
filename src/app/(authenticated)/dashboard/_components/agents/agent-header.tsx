@@ -76,7 +76,15 @@ export function AgentHeader({ conversationId }: AgentHeaderProps) {
       />
       <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-semibold">{chat.title}</span>
+          {/* Next to a long role the name stays and the role is cut. */}
+          <span
+            className={cn(
+              "truncate text-sm font-semibold",
+              chat.agentRole && "max-w-[60%] shrink-0",
+            )}
+          >
+            {chat.title}
+          </span>
           {chat.agentRole && (
             <span className="text-muted-foreground truncate text-xs">
               {chat.agentRole}

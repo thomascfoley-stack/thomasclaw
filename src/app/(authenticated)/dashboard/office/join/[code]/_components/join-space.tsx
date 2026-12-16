@@ -6,6 +6,7 @@ import { Armchair, Brain, Users } from "lucide-react";
 import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { showTrpcErrorToast } from "~/components/core/toast-notifications";
+import { useHydrated } from "~/components/core/use-hydrated";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -29,6 +30,7 @@ const REASONS: Record<string, string> = {
 export function JoinSpace({ code }: { code: string }) {
   const router = useRouter();
   const utils = trpc.useUtils();
+  const hydrated = useHydrated();
   const { data, isLoading, error, refetch } =
     trpc.office.spaces.previewInvite.useQuery({ code });
   const accept = trpc.office.spaces.acceptInvite.useMutation();
@@ -45,7 +47,7 @@ export function JoinSpace({ code }: { code: string }) {
 
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-4 p-4 md:p-8">
-      {isLoading ? (
+      {isLoading || !hydrated ? (
         <Card>
           <CardHeader>
             <Skeleton className="h-6 w-48" />

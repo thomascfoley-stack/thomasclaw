@@ -30,6 +30,11 @@ import {
   settleToolError,
   toolErrorText,
 } from "~/server/api/routers/trustclaw/agent/step-parts";
+import { withNotice } from "~/server/api/routers/trustclaw/agent/reply-notice";
+import {
+  REFUSED_MARK,
+  wasRequestRefused,
+} from "~/server/api/routers/trustclaw/agent/context/attachments";
 import {
   toPlainRecordSafe,
   toPrismaJson,
@@ -67,17 +72,18 @@ type Handoff = "handed-off" | "stopped" | "failed";
 // Drive one segment of a run to completion independently of any viewer, then
 // settle its pre-created assistant row: onFinish fills it on success; on
 // failure it becomes a visible error bubble (silent no-reply failures are
-// worse than ugly ones); on stop or a budget cut the partial streamed so far
-// is persisted. A segment cut by its time budget mid-task hands the run to
-// the next segment instead of releasing it (see run-segments.ts).
+// worse than ugly ones) under whatever had streamed; on stop or a budget cut
+// the partial streamed so far is persisted. A segment cut by its time budget
+// mid-task hands the run to the next segment instead of releasing it (see
+// run-segments.ts).
 export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
   let runError: unknown = null;
   let finishReason: FinishReason | null = null;
   let completedSteps = 0;
   let budgetExpired = false;
-  // Everything streamed so far, in persisted-message shape. On abort this is
-  // the ground truth for the partial reply: the in-flight step's text never
-  // reaches onFinish.
+  // Everything streamed so far, in persisted-message shape. On abort or
+  // failure this is the ground truth for the partial reply: the in-flight
+  // step's text never reaches onFinish.
   const partialToolParts: Array<Record<string, unknown>> = [];
   const toolPartByCallId = new Map<string, Record<string, unknown>>();
   let partialText = "";
@@ -149,6 +155,9 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
           break;
         case "finish":
           finishReason = part.finishReason;
+          // One unreadable chunk on the way doesn't fail a reply that went on
+          // to its end.
+          if (finishReason === "stop") runError = null;
           break;
         case "error":
           runError = part.error ?? part;
@@ -167,13 +176,8 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
   const aborted = p.runController.signal.aborted;
   const userStopped = aborted && !budgetExpired;
   const emptyRow = { id: p.assistantMessageId, content: { equals: [] } };
-  // Branch on ROW STATE, not error plumbing: onFinish fills the row on
-  // success, so a still-empty row means the run either produced nothing or
-  // was cut mid-stream.
-  if (aborted) {
-    // The empty-row filter makes this a no-op if onFinish already settled
-    // the row with the completed steps.
-    const text = stripToolResultEchoes(partialText).trim();
+  const text = stripToolResultEchoes(partialText).trim();
+  if (aborted || runError) {
     // A call still in flight when the run was cut never returns: saved as
     // running it would spin in the chat forever.
     for (const toolPart of partialToolParts) {
@@ -181,29 +185,58 @@ export async function driveRunSegment(p: DriveRunSegmentParams): Promise<void> {
         settleToolError(toolPart, INTERRUPTED_TOOL_ERROR);
       }
     }
-    const stoppedParts: Array<Record<string, unknown>> = [
-      ...partialToolParts,
-      ...(text ? [{ type: "text", text }] : []),
-    ];
-    if (stoppedParts.length > 0) {
+  }
+  const partialParts: Array<Record<string, unknown>> = [
+    ...partialToolParts,
+    ...(text ? [{ type: "text", text }] : []),
+  ];
+  if (aborted) {
+    if (partialParts.length > 0) {
+      // The empty-row filter makes this a no-op if onFinish already settled
+      // the row with the completed steps.
       await db.message
         .updateMany({
           where: emptyRow,
-          data: { content: toPrismaJson(stoppedParts) },
+          data: { content: toPrismaJson(partialParts) },
         })
         .catch(() => undefined);
     } else if (userStopped) {
       // Stopped before anything streamed - nothing to keep.
       await db.message.deleteMany({ where: emptyRow }).catch(() => undefined);
     }
+  } else if (runError) {
+    // Whatever the row holds: when a tool had finished before the failure,
+    // onFinish filled it with the completed steps alone, and without the error
+    // it read as a reply that just ends, with no way to try again. The partial
+    // covers those steps too.
+    const reason = parseAgentError(runError);
+    await db.message
+      .updateMany({
+        where: { id: p.assistantMessageId },
+        data: {
+          content: toPrismaJson(
+            withNotice(
+              partialParts,
+              text ? `The reply was cut off here. ${reason}` : reason,
+              wasRequestRefused(runError) ? REFUSED_MARK : {},
+            ),
+          ),
+        },
+      })
+      .catch(() => undefined);
   } else {
-    const text = runError
-      ? parseAgentError(runError)
-      : "The model didn't return a response. Please try again.";
+    // A still-empty row means the run produced nothing.
     await db.message
       .updateMany({
         where: emptyRow,
-        data: { content: [{ type: "text", text }] },
+        data: {
+          content: [
+            {
+              type: "text",
+              text: "The model didn't return a response. Please try again.",
+            },
+          ],
+        },
       })
       .catch(() => undefined);
   }

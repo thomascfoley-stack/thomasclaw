@@ -46,6 +46,8 @@ agent/
 ├── run-segments.ts             # Segment budgets, continuation prompt, decideSegmentEnd (long runs)
 ├── generate-segment.ts         # One segment via agent.generate() - cron and Telegram
 ├── step-parts.ts               # Steps -> persisted assistant parts (onFinish + aborted segments)
+├── reply-notice.ts             # A sentence of ours under a reply (it was cut off, apps unavailable)
+├── connected-apps.ts           # Composio tools for a run, or why there are none
 ├── agent-profile.ts / agent-profile-service.ts  # Agent profiles: text in HydraDB, bookkeeping in agent_profile
 ├── agent-exchange.ts           # What one agent concluded for another, as a HydraDB document
 ├── room-decision.ts            # A room's wrap-up, saved as one General memory
@@ -54,6 +56,7 @@ agent/
 │
 ├── context/                    # Context window management
 │   ├── build-context.ts        # DB loading, message reconstruction, post-response orchestration
+│   ├── attachments.ts          # Attached files: to model parts, and which earlier ones go back
 │   ├── context-window.ts       # Maps model IDs → context window size (256K house models, 200K Claude)
 │   ├── token-estimation.ts     # chars/4 heuristic, shouldCompact()
 │   └── context-pruning.ts      # 2-phase pruning: soft trim then hard clear of tool results
@@ -107,7 +110,7 @@ Runs **after** the response when `contextTokens > contextWindow - reserveTokens`
 
 **Staged summarization**: If messages to compact > 100K chars, splits into halves, summarizes each, then merges with a final LLM call.
 
-**Fallback chain**: Full summarization → retry without large tool results → minimal text description. Never throws - compaction failure just means the next turn retries.
+**Fallback chain**: Full summarization → retry without large tool results → give up for this turn. An empty summary counts as a failure. Nothing is saved on a failure, so the messages and the last good summary stay and the next turn retries.
 
 **Persistence**: Updates `instance.lastCompactionSummary` with an optimistic lock on `compactionCount` to prevent concurrent compactions. The summary is injected as the first user message (wrapped in `<summary>` tags) on subsequent turns. When HydraDB is configured the summary is also ingested into the instance's HydraDB memories with `infer: true`, so facts from compacted turns remain recallable in later conversations.
 
@@ -118,6 +121,8 @@ Messages stored in `composio_claw_message` with `messageType`:
 - `hidden` - internal trigger messages not shown to user (excluded from context loading and history)
 - `memory_flush` - flush turn messages (excluded from context loading)
 - `compaction_summary` - reserved for future use
+
+Attached files are `ChatAttachment` rows (cascade with the message); the message's content has a `file-attachment` marker per file with the row's id. Each turn sends the newest earlier files back (`loadEarlierFiles`: 8 files / 3 MB, and 200K characters of text files from before the newest message) and names the rest `[attached earlier: name]`, as it does for old markers without an id. Incognito and hidden asks store no bytes. A reply part with `refused: true` means the provider refused that request, so files from before it are only named; when that message is retried, the mark moves to the user row and only the message's own files go.
 
 After compaction, `loadContextMessages()` only loads messages where `createdAt >= lastCompactionAt`, plus prepends the compaction summary. This keeps DB queries fast regardless of total conversation length.
 
@@ -161,7 +166,7 @@ Next to its own memories, every run recalls what the user's other agents already
 Skills are indexed on create/update (`indexSkillInHydra`) as a verbatim `Skill: <name>\nWhen to use: <text>` document (`infer: false` - fact extraction would shred the marker line). There is no delete in the HydraDB client, so renamed/deleted skills leave stale entries behind; that is safe because selection only ever *filters* live Postgres rows, so a stale hit matches nothing.
 
 ### Composio tools (dynamic)
-Created per-session via `getComposioForInstance(instanceId)` → `{ client, composioUserId }`, then `client.create(composioUserId, {...}).tools()`. Key resolution: a per-user BYO key (`ComposioClawInstance.composioApiKey`) wins; otherwise the owner's shared `COMPOSIO_API_KEY` env is used with a NAMESPACED tenant id (`trustclaw_<appUserId>`) so users' OAuth connections stay isolated. With neither, the helper throws `PRECONDITION_FAILED`.
+Created per-session via `getComposioForInstance(instanceId)` → `{ client, composioUserId }`, then `client.create(composioUserId, {...}).tools()`. Key resolution: a per-user BYO key (`ComposioClawInstance.composioApiKey`) wins; otherwise the owner's shared `COMPOSIO_API_KEY` env is used with a NAMESPACED tenant id (`trustclaw_<appUserId>`) so users' OAuth connections stay isolated. With neither, the helper throws `PRECONDITION_FAILED`. A run loads them through `loadConnectedApps` (`connected-apps.ts`), which never throws: when Composio fails the run goes ahead without those tools, the prompt says why, and the reply ends with the reason.
 
 ### MCP tools (user-configured)
 `loadMcpTools(instanceId, { toolResultImages })` (`server/clients/mcp.ts`) loads every server in Settings → MCP servers. Each tool (`mcpTool`) returns a **record** `{ text, images }`, never MCP's raw content array: persisted tool parts must be records, and an array was saved as `{}`, so later turns and segments saw MCP results as empty. An `isError` result throws, so it persists as `output-error`. Calls get `MCP_CALL_TIMEOUT_MS` (180s, inside the segment budget; progress resets it) and the run's abort signal. `toModelOutput` sends images as `image-data` parts only when `acceptsToolResultImages(modelId)` (`resolve-model.ts`) holds - Claude presets and `anthropic/*` customs; `@ai-sdk/openai`'s Chat Completions path (house models) JSON-stringifies them into base64 text, so other models get a "not shown" note instead. Image bytes are never persisted: `persistedToolOutput` (`step-parts.ts`, also used by `app/api/chat/drive-run.ts`) keeps each image's media type with `omitted: true`.

@@ -27,7 +27,7 @@ interface NeedsYouSheetProps {
 // The one place agents reach the user: everything they have flagged.
 export function NeedsYouSheet({ count, onOpenAgent }: NeedsYouSheetProps) {
   const utils = trpc.useUtils();
-  const { data, isLoading, error, refetch } =
+  const { data, isLoading, isFetching, error, refetch } =
     trpc.trustclaw.getNeedsYou.useQuery(undefined, { refetchInterval: 60_000 });
   const resolve = trpc.trustclaw.resolveAgentFlag.useMutation({
     onError: trpcToastOnError,
@@ -40,7 +40,9 @@ export function NeedsYouSheet({ count, onOpenAgent }: NeedsYouSheetProps) {
   const flags = data?.flags ?? [];
 
   return (
-    <Sheet>
+    // The count comes with the chat list, which is newer than this list when an
+    // agent has just raised something.
+    <Sheet onOpenChange={(open) => void (open && refetch())}>
       <SheetTrigger asChild>
         <button
           type="button"
@@ -79,7 +81,7 @@ export function NeedsYouSheet({ count, onOpenAgent }: NeedsYouSheetProps) {
                 Try again
               </button>
             </div>
-          ) : isLoading ? (
+          ) : isLoading || (isFetching && count > 0 && flags.length === 0) ? (
             <div className="space-y-3 py-2">
               <Skeleton className="h-16 w-full" />
               <Skeleton className="h-16 w-full" />

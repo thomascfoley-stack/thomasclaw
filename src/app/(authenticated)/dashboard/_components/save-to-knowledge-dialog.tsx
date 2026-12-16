@@ -107,10 +107,10 @@ export function SaveToKnowledgeDialog({
           <Button
             disabled={!effectiveSlug || save.isPending}
             onClick={() =>
-              void save.mutateAsync({
-                conversationId,
-                bucketSlug: effectiveSlug,
-              })
+              void save
+                .mutateAsync({ conversationId, bucketSlug: effectiveSlug })
+                // Toasted by onError.
+                .catch(() => undefined)
             }
           >
             {save.isPending ? (

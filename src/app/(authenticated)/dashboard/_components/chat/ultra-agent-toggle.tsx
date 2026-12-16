@@ -21,13 +21,21 @@ import { useUltraAgentStore } from "./ultra-agent-store";
 
 const KEY_HREF = settingsHref("models", "hydradb-key");
 
+// Only for the team building it: swarm runs don't exist yet, so to anyone else
+// the button would ask for a key and then do nothing.
 export function UltraAgentToggle({
   conversationId,
 }: {
   conversationId: string;
 }) {
   const router = useRouter();
-  const { data } = trpc.trustclaw.getHydraKeyStatus.useQuery();
+  const { data: company } = trpc.office.spaces.company.useQuery(undefined, {
+    staleTime: 5 * 60_000,
+  });
+  const staff = company?.member ?? false;
+  const { data } = trpc.trustclaw.getHydraKeyStatus.useQuery(undefined, {
+    enabled: staff,
+  });
   const on = useUltraAgentStore((s) => s.enabledFor === conversationId);
   const enable = useUltraAgentStore((s) => s.enable);
   const disable = useUltraAgentStore((s) => s.disable);
@@ -49,6 +57,8 @@ export function UltraAgentToggle({
     }
     enable(conversationId);
   };
+
+  if (!staff) return null;
 
   return (
     <>

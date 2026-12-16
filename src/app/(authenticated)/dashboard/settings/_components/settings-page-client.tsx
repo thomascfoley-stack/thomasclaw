@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { trpc } from "~/clients/trpc";
 import Link from "next/link";
 import { ErrorDisplay } from "~/components/core/error-display";
+import { useHydrated } from "~/components/core/use-hydrated";
 import { ModelSettings } from "./model-settings";
 import { ComposioApiKeySettings } from "./composio-api-key-settings";
 import { AnthropicApiKeySettings } from "./anthropic-api-key-settings";
@@ -84,8 +85,14 @@ const MemorySettings = dynamic(
 );
 
 export function SettingsPageClient() {
-  const { data, isLoading, error, refetch } =
-    trpc.trustclaw.getInstance.useQuery();
+  const hydrated = useHydrated();
+  const {
+    data,
+    isLoading: loadingInstance,
+    error,
+    refetch,
+  } = trpc.trustclaw.getInstance.useQuery();
+  const isLoading = loadingInstance || !hydrated;
   const instance = data?.instance ?? null;
 
   const tab = parseSettingsTab(useSearchParams().get("tab"));

@@ -81,7 +81,7 @@ export function NewSpaceDialog({
                 <FormItem>
                   <FormLabel>Name</FormLabel>
                   <FormControl>
-                    <Input placeholder="GTM" autoFocus {...field} />
+                    <Input placeholder="Book club" autoFocus {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

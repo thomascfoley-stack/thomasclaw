@@ -56,7 +56,8 @@ export function MemoryExplorer() {
       className="flex h-full min-h-0 flex-col gap-0"
     >
       <header className="border-border flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 md:px-6">
-        <div className="min-w-0 flex-1">
+        {/* On phones the title keeps its width, so the tabs wrap below. */}
+        <div className="min-w-max flex-1 sm:min-w-0">
           <h1 className="font-heading text-foreground text-lg font-semibold tracking-tight md:text-xl">
             Context graph
           </h1>

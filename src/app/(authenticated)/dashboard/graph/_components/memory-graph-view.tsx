@@ -279,7 +279,7 @@ export function MemoryGraphView({ scope }: { scope: GraphScope }) {
         <EmptyState
           icon={Network}
           title="The memory graph is off"
-          description="Set HYDRADB_API_KEY and HYDRADB_DATABASE to turn on the HydraDB context layer."
+          description="Memory isn't set up on this server yet, so there is nothing to draw."
         />
       </div>
     );

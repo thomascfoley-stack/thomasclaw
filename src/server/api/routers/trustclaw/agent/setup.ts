@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { sampleLabComparison } from "~/server/lab/sample";
 import { ToolLoopAgent, stepCountIs } from "ai";
 import type {
@@ -8,10 +9,7 @@ import type {
 } from "ai";
 import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
-import {
-  getComposioForInstance,
-  hasComposioKey,
-} from "~/server/clients/composio";
+import { hasComposioKey } from "~/server/clients/composio";
 import { loadMcpTools } from "~/server/clients/mcp";
 import {
   resolveAgentModel,
@@ -42,6 +40,7 @@ import {
   sanitizeString,
   deepSanitize,
 } from "./context/build-context";
+import { loadEarlierFiles, withFiles } from "./context/attachments";
 import {
   DEFAULT_COMPACTION_SETTINGS,
   type CompactionSettings,
@@ -56,7 +55,10 @@ import {
 } from "~/server/office/spaces/company";
 import { isCompanyMember } from "~/server/company/access";
 import { assistantPartsFromSteps } from "./step-parts";
+import { withNotice } from "./reply-notice";
 import { resolveChatAgent } from "./chat-agent";
+import { acceptsImages } from "./model-traits";
+import { connectedAppsNote, loadConnectedApps } from "./connected-apps";
 import { messagePreview } from "../message-preview";
 import {
   steerPrompt,
@@ -80,6 +82,9 @@ const HEARTBEAT_HELD_MESSAGE =
 const CONSULT_HELD_MESSAGE =
   "Held: another agent asked you this, not the user, so you can't send, schedule, save or change anything in this turn. Answer from what you know and can read, and say what you would do so the asking agent can put it to the user.";
 import type { ReconstructedMessage } from "./types";
+
+// Messages between two mentions that connected apps can't be used.
+const APPS_NOTICE_EVERY = 10;
 
 type MessageSource = "web" | "telegram" | "cron" | "whatsapp";
 
@@ -577,66 +582,12 @@ export async function prepareAgentRun(
   // providers (Kimi, DeepSeek, OpenRouter and the like).
   const chatCompletions = usesChatCompletions(instance.anthropicModel);
 
-  // Build attachment parts. Images are native model parts everywhere; PDFs are
-  // native parts except on Chat Completions providers, which reject file parts; text-like files
-  // are inlined into the message text. The persisted message stores lightweight
-  // markers only (no bytes), so DB and future context stay lean - attachments
-  // inform the turn they're sent on.
-  type ImagePart = { type: "image"; image: Uint8Array; mediaType: string };
-  type FilePart = {
-    type: "file";
-    data: Uint8Array;
-    mediaType: string;
-    filename: string;
-  };
-  const mediaParts: Array<ImagePart | FilePart> = [];
-  const attachmentMarkers: Array<{
-    type: "file-attachment";
-    name: string;
-    mediaType: string;
-  }> = [];
-  const TEXT_FILE_RE = /\.(csv|tsv|txt|md|markdown|json|ya?ml|xml|log)$/i;
-  const isTextual = (a: { name: string; mediaType: string }) =>
-    a.mediaType.startsWith("text/") ||
-    ["application/json", "application/xml", "application/csv"].includes(
-      a.mediaType,
-    ) ||
-    TEXT_FILE_RE.test(a.name);
-
-  for (const att of attachments) {
-    attachmentMarkers.push({
-      type: "file-attachment",
-      name: att.name,
-      mediaType: att.mediaType,
-    });
-    const bytes = Buffer.from(att.data, "base64");
-    if (att.mediaType.startsWith("image/")) {
-      mediaParts.push({
-        type: "image",
-        image: new Uint8Array(bytes),
-        mediaType: att.mediaType,
-      });
-    } else if (att.mediaType === "application/pdf" && !chatCompletions) {
-      mediaParts.push({
-        type: "file",
-        data: new Uint8Array(bytes),
-        mediaType: "application/pdf",
-        filename: att.name,
-      });
-    } else if (att.mediaType === "application/pdf") {
-      modelUserMessage += `\n\n[Attached PDF "${att.name}" - this model can't read PDFs; ask the user to share it as text/CSV or switch to a Claude model to read it directly.]`;
-    } else if (isTextual(att)) {
-      const text = bytes.toString("utf8").slice(0, 200_000);
-      modelUserMessage += `\n\n--- Attached file: ${att.name} ---\n${text}`;
-    } else {
-      modelUserMessage += `\n\n[Attached file "${att.name}" (${att.mediaType}) - unsupported format; ask the user to share it as PDF, CSV, or text if you need its contents.]`;
-    }
-  }
-
-  const userContent =
-    mediaParts.length > 0
-      ? [{ type: "text" as const, text: modelUserMessage }, ...mediaParts]
-      : modelUserMessage;
+  const files = attachments.map((att) => ({
+    id: randomUUID(),
+    name: att.name,
+    mediaType: att.mediaType,
+    bytes: new Uint8Array(Buffer.from(att.data, "base64")),
+  }));
   // Used to scrub the note from post-response tasks (memory flush) so the
   // switch instruction can never be saved as a durable "memory".
   const personaSwitchNoteRe =
@@ -665,12 +616,22 @@ export async function prepareAgentRun(
     source === "cron"
       ? dropUnansweredUserTurns(loadedMessages)
       : loadedMessages;
+  const earlierFiles = await loadEarlierFiles(instanceId, dbMessages);
+  // Chat Completions providers reject file parts.
+  const hasPicture = [...files, ...earlierFiles.values()].some((file) =>
+    file.mediaType.startsWith("image/"),
+  );
+  const accepts = {
+    images: !hasPicture || (await acceptsImages(instance.anthropicModel)),
+    pdfs: !chatCompletions,
+  };
   const aiMessages = buildContext(
     dbMessages,
     incognito || historySince ? null : conversation.lastCompactionSummary,
     // On regenerate the loaded history already ends with this user turn -
     // appending it again would send it to the model twice.
-    regenerate ? null : userContent,
+    regenerate ? null : withFiles(modelUserMessage, files, accepts),
+    { byId: earlierFiles, accepts },
   );
 
   const contextWindow = getContextWindow(instance.anthropicModel);
@@ -700,7 +661,29 @@ export async function prepareAgentRun(
         instanceId,
         conversationId,
         role: "user",
-        content: [{ type: "text", text: userMessage }, ...attachmentMarkers],
+        // Files are kept beside the message, which names them. A message
+        // that stays off the thread (incognito) keeps only their names.
+        content: [
+          { type: "text", text: userMessage },
+          ...files.map(({ id, name, mediaType, bytes }) => ({
+            type: "file-attachment",
+            name,
+            mediaType,
+            ...(offThread ? {} : { id, size: bytes.length }),
+          })),
+        ],
+        ...(files.length > 0 &&
+          !offThread && {
+            attachments: {
+              create: files.map(({ id, name, mediaType, bytes }) => ({
+                id,
+                instanceId,
+                name,
+                mimeType: mediaType,
+                data: bytes,
+              })),
+            },
+          }),
         source,
         ...(effectiveMessageType && { messageType: effectiveMessageType }),
       },
@@ -730,26 +713,27 @@ export async function prepareAgentRun(
 
   // The Composio session (key load → connection setup → tool fetch) and the
   // user's MCP servers load independently, so run them concurrently - this is
-  // ~300-600ms of wall-clock off every turn. MCP per-server failures are
-  // isolated and never block the run; clients stay open for the run and are
-  // closed in onFinish.
-  const [composioTools, mcp] = await Promise.all([
-    (async (): Promise<ToolSet> => {
-      // No key for connected apps: the run goes ahead without those tools.
-      if (!hasComposioKey(instance.composioApiKey)) return {};
-      const { client: composio, composioUserId } =
-        await getComposioForInstance(instanceId);
-      const session = await composio.create(composioUserId, {
-        manageConnections: {
-          waitForConnections: true,
-        },
-      });
-      return session.tools();
-    })(),
+  // ~300-600ms of wall-clock off every turn. Failures of either are isolated
+  // and never block the run; MCP clients stay open for the run and are closed
+  // in onFinish.
+  const [apps, mcp] = await Promise.all([
+    loadConnectedApps(instanceId, instance.composioApiKey),
     loadMcpTools(instanceId, {
       toolResultImages: acceptsToolResultImages(instance.anthropicModel),
     }),
   ]);
+  // Said under the reply, so the user hears it even when the request needed no
+  // app, but not under every reply while it lasts.
+  const appsProblem = apps.problem;
+  const appsNotice =
+    appsProblem &&
+    !consult &&
+    !heartbeat &&
+    !dbMessages
+      .slice(-APPS_NOTICE_EVERY)
+      .some((row) => JSON.stringify(row.content).includes(appsProblem))
+      ? appsProblem
+      : null;
 
   // Spaces the user is in give the run space_search; the first read arms
   // the send check, which then holds every write until the user says yes.
@@ -808,7 +792,7 @@ export async function prepareAgentRun(
   });
   const allTools: ToolSet = sanitizeToolResults(
     sendCheck.guard({
-      ...composioTools,
+      ...apps.tools,
       ...customTools,
       ...mcp.tools,
     }),
@@ -841,7 +825,9 @@ export async function prepareAgentRun(
     model,
     instructions: {
       role: "system",
-      content: systemPrompt,
+      content: appsProblem
+        ? `${systemPrompt}\n\n${connectedAppsNote(appsProblem)}`
+        : systemPrompt,
       ...(chatCompletions
         ? {}
         : {
@@ -899,7 +885,11 @@ export async function prepareAgentRun(
         await db.message.update({
           where: { id: assistantMessageRow.id },
           data: {
-            content: toPrismaJson(assistantParts),
+            content: toPrismaJson(
+              appsNotice
+                ? withNotice(assistantParts, appsNotice)
+                : assistantParts,
+            ),
             inputTokens,
             outputTokens,
             cacheReadTokens,

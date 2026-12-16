@@ -6,6 +6,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { trpc } from "~/clients/trpc";
 import { ErrorDisplay } from "~/components/core/error-display";
 import { ErrorBoundary } from "~/components/core/error-boundary";
+import { useHydrated } from "~/components/core/use-hydrated";
 import { Button } from "~/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { ToolkitCard } from "./toolkit-card";
@@ -15,6 +16,7 @@ import { ToolkitsClientSkeleton } from "./toolkits-client.skeleton";
 type FilterTab = "all" | "connected";
 
 export function ToolkitsClient() {
+  const hydrated = useHydrated();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterTab>("all");
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -68,7 +70,8 @@ export function ToolkitsClient() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    // hydrated: the sentinel only exists once the outline has been replaced.
+  }, [hydrated, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // Event-delegated pointer tracking for glow effect
   const handlePointerMove = useCallback(
@@ -88,6 +91,8 @@ export function ToolkitsClient() {
     },
     [],
   );
+
+  if (!hydrated) return <ToolkitsClientSkeleton />;
 
   if (needsKey) {
     return (

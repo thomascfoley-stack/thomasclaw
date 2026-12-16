@@ -31,6 +31,7 @@ import { usePersistedPanelLayout } from "~/lib/use-persisted-panel-layout";
 import { useTerminalStore } from "../terminal-store";
 import { isToolUIPart } from "ai";
 import { useChatHook, type ChatFilePart } from "../use-chat-hook";
+import { useMemoryOn } from "../use-memory-on";
 import { useVoiceCallStore } from "./voice-call-store";
 import { UserMessage } from "./user-message";
 import { AssistantMessage } from "./assistant-message/assistant-message";
@@ -82,6 +83,7 @@ const FALLBACK_PROMPTS = [
   "Show my scheduled tasks",
   "What do you remember about me?",
 ];
+const NEEDS_MEMORY = /\bremember\b/i;
 
 const NEAR_BOTTOM_PX = 80;
 const NEAR_TOP_PX = 120;
@@ -135,6 +137,7 @@ export function ChatView({
     messages,
     status,
     error,
+    clearError,
     setMessages,
     isStopping,
     steer,
@@ -144,6 +147,7 @@ export function ChatView({
     conversationId,
   });
   const errorNotice = error ? chatErrorNotice(error) : null;
+  const replyMayArrive = errorNotice?.replyMayArrive ?? false;
   const terminalOpen = useTerminalStore((s) => s.terminalOpen);
   const setTerminalOpen = useTerminalStore((s) => s.setTerminalOpen);
 
@@ -219,13 +223,17 @@ export function ChatView({
     { isConnected: true, limit: 50 },
     { enabled: isEmpty, retry: false, staleTime: 5 * 60 * 1000 },
   );
+  const memoryOn = useMemoryOn();
   const samplePrompts = useMemo(() => {
     const connected = toolkitsQuery.data?.items ?? [];
     const derived = connected
       .map((t) => TOOLKIT_PROMPTS[t.slug])
       .filter((p): p is string => !!p);
-    return [...derived.slice(0, 2), ...FALLBACK_PROMPTS].slice(0, 4);
-  }, [toolkitsQuery.data]);
+    const fallback = FALLBACK_PROMPTS.filter(
+      (prompt) => memoryOn || !NEEDS_MEMORY.test(prompt),
+    );
+    return [...derived.slice(0, 2), ...fallback].slice(0, 4);
+  }, [toolkitsQuery.data, memoryOn]);
 
   const {
     enabled: voiceEnabled,
@@ -408,6 +416,18 @@ export function ChatView({
           (p) => p.type === "text" && p.text.trim().length > 0,
         );
       if (incomingEmpty && localHasContent) return;
+      // A message whose send failed may be only here: it stays, at the end,
+      // where Retry sends it.
+      const unsent =
+        error &&
+        lastLocal?.role === "user" &&
+        !initialMessages.some(
+          (m) =>
+            m.role === "user" &&
+            assistantText(m.parts) === assistantText(lastLocal.parts),
+        )
+          ? [lastLocal]
+          : [];
       // Merge, don't replace: the server page holds only the newest N rows, so
       // wholesale adoption truncates locally-known older messages (they
       // silently vanish after every turn once the conversation outgrows a
@@ -419,10 +439,37 @@ export function ChatView({
         const firstSharedIdx = current.findIndex((m) => serverIds.has(m.id));
         const olderLocal =
           firstSharedIdx <= 0 ? [] : current.slice(0, firstSharedIdx);
-        return [...olderLocal, ...initialMessages];
+        return [...olderLocal, ...initialMessages, ...unsent];
       });
+      // The reply made it after all. Left up, the error would offer a Retry
+      // that throws this reply away and pays for another.
+      const replyArrived =
+        !hasNewestRow &&
+        lastInitial.role === "assistant" &&
+        !incomingEmpty &&
+        unsent.length === 0;
+      if (replyMayArrive && replyArrived) clearError();
     }
-  }, [initialMessages, isStreaming, messages, setMessages]);
+  }, [
+    initialMessages,
+    isStreaming,
+    messages,
+    setMessages,
+    error,
+    replyMayArrive,
+    clearError,
+  ]);
+
+  // When a run ends without this view, the chat list fetches its reply. Threads
+  // aren't in that list, so they look themselves.
+  const utils = trpc.useUtils();
+  const wasRunningRef = useRef(false);
+  useEffect(() => {
+    if (compact && wasRunningRef.current && !backgroundRunActive) {
+      void utils.trustclaw.getHistory.invalidate();
+    }
+    wasRunningRef.current = backgroundRunActive;
+  }, [compact, backgroundRunActive, utils]);
 
   // Keep pinned to the bottom: once on first paint, then on every new message
   // / streaming chunk as long as the user is already near the bottom.
@@ -815,7 +862,9 @@ export function ChatView({
                           }
                           onOpenTerminal={handleOpenTerminal}
                           onRegenerate={
-                            message.id === lastMessage?.id && !isStreaming
+                            message.id === lastMessage?.id &&
+                            !isStreaming &&
+                            !backgroundBusy
                               ? regenerate
                               : undefined
                           }
@@ -878,7 +927,7 @@ export function ChatView({
             )}
           </div>
 
-          {errorNotice && !isStreaming && (
+          {errorNotice && !isStreaming && !backgroundBusy && (
             <div className="border-destructive/30 bg-destructive/10 mx-3 mb-2 flex max-w-2xl items-center justify-between gap-3 rounded-xl border px-4 py-2.5 md:mx-auto md:w-full">
               <p className="text-destructive min-w-0 text-sm">
                 {errorNotice.text}
@@ -1015,10 +1064,10 @@ export function ChatView({
             <SheetHeader className="sr-only">
               <SheetTitle>Activity</SheetTitle>
             </SheetHeader>
+            {/* No Hide button here: the sheet has its own close button. */}
             <TerminalPane
               messages={messages}
               status={status}
-              onHide={() => setMobileTerminalOpen(false)}
               liveEvents={voiceEvents}
             />
           </SheetContent>

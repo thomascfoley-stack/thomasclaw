@@ -682,8 +682,9 @@
      with a hairline edge. Used for popovers and floating panels. */
   .glass {
     background: color-mix(in oklch, var(--popover) 82%, transparent);
+    /* Standard property only: the build adds the -webkit- one for Safari, and
+       when both are written here it keeps just -webkit-, which Chrome ignores. */
     backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
     border: 1px solid var(--border);
   }
 

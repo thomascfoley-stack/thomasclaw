@@ -1,5 +1,6 @@
 import { generateText } from "ai";
 import { z } from "zod";
+import { lightThinking } from "../model-traits";
 import { resolveAgentModel } from "../resolve-model";
 import { serializeMessages } from "./prompts";
 import { sanitizeString } from "../context/build-context";
@@ -47,7 +48,9 @@ export async function distillMemoriesFromConversation(
         content: `<conversation>\n${serialized}\n</conversation>`,
       },
     ],
-    maxOutputTokens: 2_000,
+    // Thinking counts toward this.
+    maxOutputTokens: 16_000,
+    ...lightThinking(anthropicModel),
   });
 
   let parsed: unknown;

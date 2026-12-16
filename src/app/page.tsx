@@ -12,7 +12,7 @@ const jsonLd = {
   "@type": "SoftwareApplication",
   name: "Claw",
   description:
-    "Self-hostable personal AI agent with vector memory, 500+ tool integrations, scheduled tasks, and a Telegram bot. Your keys, your data, your infrastructure.",
+    "Personal AI agent with 500+ tool integrations, scheduled tasks, and a Telegram bot. Runs on your own AI key.",
   applicationCategory: "Productivity",
   operatingSystem: "Web",
   offers: {
@@ -50,7 +50,7 @@ export default function Page() {
         <footer className="border-border relative border-t px-4 py-6">
           <div className="text-muted-foreground mx-auto flex max-w-6xl flex-col items-center gap-2 text-center text-xs">
             <TrustClawBrand size="sm" />
-            <p>Self-hosted. Your keys, your data, your agent.</p>
+            <p>Your keys, your data, your agent.</p>
             <Link
               href="/privacy"
               className="hover:text-foreground underline underline-offset-4"

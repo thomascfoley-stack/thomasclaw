@@ -4,6 +4,7 @@
 import { generateText, type LanguageModel } from "ai";
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
+import { lightThinking } from "../model-traits";
 import { resolveAgentModel } from "../resolve-model";
 import { rememberInHydra } from "../tools/hydra-memory";
 import type { ReconstructedMessage } from "../types";
@@ -38,9 +39,20 @@ interface CompactionResult {
 
 const ADAPTIVE_CHUNK_THRESHOLD = 100_000;
 const LARGE_TOOL_RESULT_THRESHOLD = 10_000;
+// Thinking counts toward this, so it is far more than a summary needs.
+const MAX_OUTPUT_TOKENS = 16_000;
+
+type SummaryModel = { model: LanguageModel } & ReturnType<typeof lightThinking>;
+
+// A model that thinks until it runs out of room returns no text. Saved as the
+// summary, that would wipe everything before the cut from the agent's memory.
+function nonEmpty(summary: string): string {
+  if (!summary.trim()) throw new Error("The model returned an empty summary");
+  return summary;
+}
 
 async function summarize(
-  model: LanguageModel,
+  model: SummaryModel,
   conversationText: string,
   previousSummary: string | null,
 ): Promise<string> {
@@ -55,17 +67,17 @@ async function summarize(
   }
 
   const result = await generateText({
-    model,
+    ...model,
     system: COMPACTION_SYSTEM_PROMPT,
     messages: [{ role: "user", content: prompt }],
-    maxOutputTokens: 4_000,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
   });
 
-  return result.text;
+  return nonEmpty(result.text);
 }
 
 async function stagedSummarize(
-  model: LanguageModel,
+  model: SummaryModel,
   messages: ReconstructedMessage[],
   previousSummary: string | null,
 ): Promise<string> {
@@ -81,7 +93,7 @@ async function stagedSummarize(
   const secondSummary = await summarize(model, secondText, firstSummary);
 
   const mergeResult = await generateText({
-    model,
+    ...model,
     system: COMPACTION_SYSTEM_PROMPT,
     messages: [
       {
@@ -89,10 +101,10 @@ async function stagedSummarize(
         content: `<summary-1>\n${firstSummary}\n</summary-1>\n\n<summary-2>\n${secondSummary}\n</summary-2>\n\n${MERGE_SUMMARIES_PROMPT}`,
       },
     ],
-    maxOutputTokens: 4_000,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
   });
 
-  return mergeResult.text;
+  return nonEmpty(mergeResult.text);
 }
 
 function stripLargeToolResults(
@@ -120,7 +132,10 @@ export async function runCompaction(
 
   if (messagesToCompact.length === 0) return null;
 
-  const model = await resolveAgentModel(instanceId, anthropicModel);
+  const model = {
+    model: await resolveAgentModel(instanceId, anthropicModel),
+    ...lightThinking(anthropicModel),
+  };
   let summary: string;
 
   try {
@@ -136,8 +151,13 @@ export async function runCompaction(
       const stripped = stripLargeToolResults(messagesToCompact);
       const strippedText = serializeMessages(stripped);
       summary = await summarize(model, strippedText, previousSummary);
-    } catch {
-      summary = `Conversation covered ${messagesToCompact.length} messages. Summary unavailable due to context limits.`;
+    } catch (err) {
+      // Keep the messages and the last good summary; the next turn retries.
+      console.error(
+        `[compaction] no summary for conversation ${conversationId}:`,
+        err instanceof Error ? err.message : err,
+      );
+      return null;
     }
   }
 

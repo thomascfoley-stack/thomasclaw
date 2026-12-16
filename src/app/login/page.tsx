@@ -8,13 +8,20 @@ import { env } from "~/env";
 import { safeNextPath } from "~/lib/login-redirect";
 import { ErrorDisplay } from "~/components/core/error-display";
 
-export const metadata: Metadata = { title: "Sign in" };
-
-export default async function Page({
-  searchParams,
-}: {
+type PageProps = {
   searchParams: Promise<{ tab?: string; error?: string; next?: string }>;
-}) {
+};
+
+export async function generateMetadata({
+  searchParams,
+}: PageProps): Promise<Metadata> {
+  const { tab } = await searchParams;
+  const registering =
+    tab === "register" && !loginGateConfig().passwordSignUpDisabled;
+  return { title: registering ? "Create account" : "Sign in" };
+}
+
+export default async function Page({ searchParams }: PageProps) {
   const { tab, error, next } = await searchParams;
   const gate = loginGateConfig();
   const defaultTab =

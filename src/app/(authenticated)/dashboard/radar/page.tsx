@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { trpcServer, HydrateClient } from "~/clients/trpc/server";
 import { auth } from "~/server/auth";
 import { radarAccessDecision } from "~/server/radar/access";
@@ -16,17 +17,26 @@ import {
   RADAR_REPS_DEFAULT_INPUT,
 } from "./_components/radar-format";
 
-export const metadata: Metadata = { title: "Radar" };
+// Cached so the page and its title share one session lookup.
+const getAccess = cache(async () => {
+  const session = await auth.api
+    .getSession({ headers: await headers() })
+    .catch(() => null);
+  return radarAccessDecision(session?.user ?? null);
+});
+
+export async function generateMetadata(): Promise<Metadata> {
+  const decision = await getAccess();
+  const visible = decision.allowed || decision.reason === "auth_lock_off";
+  return { title: visible ? "Radar" : "Page not found" };
+}
 
 export default async function RadarPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await auth.api
-    .getSession({ headers: await headers() })
-    .catch(() => null);
-  const decision = radarAccessDecision(session?.user ?? null);
+  const decision = await getAccess();
   if (!decision.allowed) {
     if (decision.reason === "auth_lock_off") return <RadarLockedNotice />;
     notFound();

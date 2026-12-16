@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { TRPCError } from "@trpc/server";
 import { db } from "~/server/clients/db";
 import {
   HydraError,
@@ -36,11 +37,15 @@ export function effectiveBucket(
   return tag && known.has(tag) ? tag : DEFAULT_MEMORY_BUCKET;
 }
 
+// Shown to people as it is: nobody using the site can set this up.
+export const MEMORY_OFF_MESSAGE = "Memory isn't set up on this server yet.";
+
 export function requireMemoryLayer(): void {
   if (!isHydraConfigured()) {
-    throw new Error(
-      "Memory needs HydraDB - set HYDRADB_API_KEY and HYDRADB_DATABASE.",
-    );
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: MEMORY_OFF_MESSAGE,
+    });
   }
 }
 

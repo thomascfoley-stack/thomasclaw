@@ -14,6 +14,7 @@ import {
 import { runCompaction } from "../compaction/run-compaction";
 import { runMemoryFlush } from "../compaction/memory-flush";
 import { COMPACTION_SUMMARY_PREFIX } from "../compaction/prompts";
+import { pastUserContent, type EarlierFiles } from "./attachments";
 
 const MESSAGE_SAFETY_CAP = 200;
 
@@ -33,6 +34,8 @@ function deepSanitize<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map(deepSanitize) as T;
   }
+  // An attached file's bytes: walking them as an object would destroy them.
+  if (value instanceof Uint8Array) return value;
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
@@ -149,8 +152,11 @@ export function buildContext(
   lastCompactionSummary: string | null,
   // null on regenerate: the loaded history already ends with the user turn.
   userContent: UserContent | null,
+  earlierFiles?: EarlierFiles,
 ): ReconstructedMessage[] {
-  const aiMessages = deepSanitize(reconstructMessages(dbMessages));
+  const aiMessages = deepSanitize(
+    reconstructMessages(dbMessages, earlierFiles),
+  );
 
   // Anthropic requires the first message to be a user turn. The
   // MESSAGE_SAFETY_CAP window can land on an assistant/tool row (200+ short
@@ -201,6 +207,7 @@ export function reconstructMessages(
     role: string;
     content: unknown;
   }>,
+  earlierFiles?: EarlierFiles,
 ): ReconstructedMessage[] {
   const result: ReconstructedMessage[] = [];
 
@@ -217,7 +224,11 @@ export function reconstructMessages(
       .join("\n");
 
     if (role === "user") {
-      result.push({ role: "user", content: textContent || "(empty)" });
+      result.push({
+        role: "user",
+        content:
+          pastUserContent(textContent, contentArray, earlierFiles) || "(empty)",
+      });
       continue;
     }
 
@@ -228,7 +239,9 @@ export function reconstructMessages(
         (r): r is z.SafeParseSuccess<z.infer<typeof dynamicToolPartSchema>> =>
           r.success,
       )
-      .map((r) => r.data);
+      // A fresh id for each call: providers' own ids can repeat from turn to
+      // turn, and Kimi's ("search:0") break Claude's rules for them.
+      .map((r, i) => ({ ...r.data, toolCallId: `call_${result.length}_${i}` }));
 
     if (toolParts.length === 0) {
       result.push({ role: "assistant", content: textContent || "(empty)" });

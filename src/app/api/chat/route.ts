@@ -10,6 +10,13 @@ import { db } from "~/server/clients/db";
 import { TRPCError } from "@trpc/server";
 import { prepareAgentRun } from "~/server/api/routers/trustclaw/agent/setup";
 import { parseAgentError } from "~/server/api/routers/trustclaw/agent/error-parser";
+import { keepThinkingSignature } from "~/server/api/routers/trustclaw/agent/keep-thinking-signature";
+import {
+  fileMarkers,
+  isMarkedRefused,
+  retriedAfterRefusal,
+} from "~/server/api/routers/trustclaw/agent/context/attachments";
+import { toPrismaJson } from "~/server/api/routers/trustclaw/agent/context/build-context";
 import {
   tryClaimRun,
   markRunEnded,
@@ -81,6 +88,10 @@ const chatRequestBody = z.object({
   // turn without persisting a duplicate user row.
   trigger: z.enum(["submit-message", "regenerate-message"]).optional(),
 });
+
+function fileKey(name: string, size: number | undefined): string {
+  return `${name}:${size ?? ""}`;
+}
 
 async function getAuthenticatedInstance(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -210,7 +221,13 @@ export async function POST(request: Request) {
     });
   }
 
-  if (!userText.trim() && attachments.length === 0) {
+  // Once the chat has reloaded, a message's files are in the request by name
+  // only: a retry gets them back from the stored message.
+  const storedFiles = fileMarkers(lastUserMessage?.parts);
+  const nothingNew = !userText.trim() && attachments.length === 0;
+  const mayRetry =
+    body.data.trigger === "regenerate-message" && storedFiles.length > 0;
+  if (nothingNew && !mayRetry) {
     return new Response("Empty message", { status: 400 });
   }
   if (userText.length > MAX_MESSAGE_CHARS) {
@@ -247,7 +264,7 @@ export async function POST(request: Request) {
     const lastUser = await db.message.findFirst({
       where: { conversationId, role: "user", messageType: "regular" },
       orderBy: { createdAt: "desc" },
-      select: { createdAt: true, content: true },
+      select: { id: true, createdAt: true, content: true },
     });
     const lastUserText = Array.isArray(lastUser?.content)
       ? (lastUser.content as Array<{ type?: unknown; text?: unknown }>)
@@ -255,18 +272,48 @@ export async function POST(request: Request) {
           .map((p) => p.text as string)
           .join("\n")
       : "";
-    if (lastUser && lastUserText === userText) {
+    // By its files as well: two messages that are only a picture have the
+    // same (empty) text.
+    const sentFiles = [
+      ...attachments.map((file) =>
+        fileKey(file.name, Buffer.from(file.data, "base64").length),
+      ),
+      ...storedFiles.map((file) => fileKey(file.name, file.size)),
+    ];
+    const lastFiles = fileMarkers(lastUser?.content).map((file) =>
+      fileKey(file.name, file.size),
+    );
+    if (
+      lastUser &&
+      lastUserText === userText &&
+      sentFiles.join("\n") === lastFiles.join("\n")
+    ) {
       isRegenerate = true;
-      await db.message
-        .deleteMany({
-          where: {
-            conversationId,
-            role: "assistant",
-            createdAt: { gte: lastUser.createdAt },
-          },
-        })
-        .catch(() => undefined);
+      const replies = {
+        conversationId,
+        role: "assistant" as const,
+        createdAt: { gte: lastUser.createdAt },
+      };
+      // Sent again as it was, a refused request would only be refused again.
+      const dropped = await db.message
+        .findMany({ where: replies, select: { content: true } })
+        .catch(() => []);
+      if (dropped.some((reply) => isMarkedRefused(reply.content))) {
+        await db.message
+          .update({
+            where: { id: lastUser.id },
+            data: {
+              content: toPrismaJson(retriedAfterRefusal(lastUser.content)),
+            },
+          })
+          .catch(() => undefined);
+      }
+      await db.message.deleteMany({ where: replies }).catch(() => undefined);
     }
+  }
+  if (nothingNew && !isRegenerate) {
+    await markRunEnded(conversationId, claimedAt);
+    return new Response("Empty message", { status: 400 });
   }
 
   try {
@@ -290,7 +337,7 @@ export async function POST(request: Request) {
     // agent.stream() returns streamText() result - supports toUIMessageStreamResponse
     result = await agent.stream({
       prompt: messages,
-      experimental_transform: smoothStream(),
+      experimental_transform: [keepThinkingSignature(), smoothStream()],
       abortSignal: runController.signal,
     });
   } catch (error) {

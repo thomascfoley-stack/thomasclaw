@@ -4,6 +4,7 @@ import { db } from "~/server/clients/db";
 import { isHydraConfigured } from "~/server/clients/hydradb";
 import { reconstructMessages } from "./agent/context/build-context";
 import { distillMemoriesFromConversation } from "./agent/compaction/distill-memories";
+import { MEMORY_OFF_MESSAGE } from "./agent/tools/hydra-memory";
 import { saveMemory } from "./agent/tools/memory-save";
 import { ensureBucketsSeeded } from "./bucket-service";
 import { saveConversationToBucketInput } from "./saveConversationToBucket.schema";
@@ -23,8 +24,7 @@ export const saveConversationToBucket = protectedProcedure
     if (!isHydraConfigured()) {
       throw new TRPCError({
         code: "PRECONDITION_FAILED",
-        message:
-          "Memory needs HydraDB. Set HYDRADB_API_KEY and HYDRADB_DATABASE.",
+        message: MEMORY_OFF_MESSAGE,
       });
     }
 

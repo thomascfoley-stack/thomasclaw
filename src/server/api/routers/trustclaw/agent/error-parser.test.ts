@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { RetryError } from "ai";
 import { describe, expect, it } from "vitest";
 import { parseAgentError } from "./error-parser";
 
@@ -44,14 +45,43 @@ describe("parseAgentError", () => {
         "account with this model's provider is out of credit",
       );
     });
+
+    const quota =
+      '{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","code":"credit_balance_exhausted"}}';
+
+    it("is still found after the SDK gave up retrying", () => {
+      const lastError = apiCallError("You exceeded your current quota", quota);
+      const error = new RetryError({
+        message: "Failed after 5 attempts",
+        reason: "maxRetriesExceeded",
+        errors: [lastError],
+      });
+      expect(parseAgentError(error)).toContain("out of credit");
+    });
+
+    it("is found in an error sent mid-stream, which is not an Error", () => {
+      expect(parseAgentError(JSON.parse(quota))).toContain("out of credit");
+    });
+
+    it("is not what Gemini's rate limit means, despite its wording", () => {
+      const error = apiCallError(
+        "You exceeded your current quota",
+        '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. Please retry in 34s.","status":"RESOURCE_EXHAUSTED"}}',
+      );
+      expect(parseAgentError(error)).toContain("limiting this key");
+    });
   });
 
   describe("rate limits", () => {
     it.each(["rate limit exceeded", "rate-limit hit", "HTTP 429", "Too Many Requests"])(
-      "maps %s to the rate limit message",
+      "says who is limiting: %s",
       (text) => {
+        expect(parseAgentError(apiCallError(text, `{"error":"${text}"}`))).toBe(
+          "Your AI provider is limiting this key. Wait a moment and try again.",
+        );
+        // Composio's and others' errors carry no model response.
         expect(parseAgentError(new Error(text))).toBe(
-          "Rate limit exceeded. Please wait a moment and try again.",
+          "A connected service is limiting requests. Wait a moment and try again.",
         );
       },
     );

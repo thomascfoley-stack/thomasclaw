@@ -25,6 +25,7 @@ import {
   type ProfileMaterial,
 } from "./agent-profile";
 import { resolveChatAgent } from "./chat-agent";
+import { lightThinking } from "./model-traits";
 import { resolveAgentModel } from "./resolve-model";
 import { searchMemories } from "./tools/hydra-memory";
 
@@ -65,7 +66,9 @@ async function writeProfile(
       model,
       system: PROFILE_SYSTEM_PROMPT,
       prompt: buildProfilePrompt(material),
-      maxOutputTokens: 400,
+      // Thinking counts toward this.
+      maxOutputTokens: 16_000,
+      ...lightThinking(modelId),
       maxRetries: 1,
       abortSignal: AbortSignal.timeout(PROFILE_CALL_TIMEOUT_MS),
     });

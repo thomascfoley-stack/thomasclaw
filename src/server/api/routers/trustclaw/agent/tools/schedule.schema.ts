@@ -1,24 +1,22 @@
 import { z } from "zod";
 import { ianaTimezone } from "../../updateSettings.schema";
 
+// Some models send "" for a field they mean to leave out. Taken as text, it
+// would wipe a task's instructions on an update.
+const optional = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+
 export const scheduleSchema = z.object({
   action: z
     .enum(["create", "list", "update", "pause", "resume", "delete"])
     .describe("The action to perform"),
-  expression: z
-    .string()
-    .optional()
+  expression: optional(z.string())
     .describe("Cron expression for scheduling (required for create, optional for update)"),
-  prompt: z
-    .string()
-    .optional()
+  prompt: optional(z.string())
     .describe("The task prompt to run on schedule (required for create, optional for update)"),
-  timezone: ianaTimezone
-    .optional()
+  timezone: optional(ianaTimezone)
     .describe("IANA timezone for the schedule (defaults to user's timezone)"),
-  jobId: z
-    .string()
-    .optional()
+  jobId: optional(z.string())
     .describe("Job ID (required for update, pause, resume and delete)"),
 });
 

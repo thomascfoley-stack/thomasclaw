@@ -29,6 +29,10 @@ export function TrustClawChat({
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       enabled: !!activeConversationId,
+      // Coming back to a chat always looks for what was said meanwhile, the
+      // question just sent included. (refetchOnMount wouldn't: switching
+      // chats changes this query's key, it doesn't mount a new one.)
+      staleTime: 0,
     },
   );
 

@@ -24,8 +24,8 @@ interface RenderedAttachment {
 }
 
 // Attachments arrive two ways: as AI SDK "file" parts (live send, carry a data
-// URL) or as our persisted "file-attachment" markers (reloaded history, name
-// only). Normalize both for display.
+// URL) or as our persisted "file-attachment" markers (reloaded history, with
+// an id when the file was kept). Normalize both for display.
 function extractAttachments(message: UIMessage): RenderedAttachment[] {
   const parts = message.parts as Array<Record<string, unknown>>;
   const out: RenderedAttachment[] = [];
@@ -42,6 +42,7 @@ function extractAttachments(message: UIMessage): RenderedAttachment[] {
         key: `a${i}`,
         name: typeof p.name === "string" ? p.name : "file",
         mediaType: typeof p.mediaType === "string" ? p.mediaType : "",
+        url: typeof p.id === "string" ? `/api/attachment/${p.id}` : undefined,
       });
     }
   });

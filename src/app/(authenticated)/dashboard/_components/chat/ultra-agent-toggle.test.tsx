@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   status: { current: undefined as { hasKey: boolean } | undefined },
+  company: { current: undefined as { member: boolean } | undefined },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -13,6 +14,11 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("~/clients/trpc", () => ({
   trpc: {
+    office: {
+      spaces: {
+        company: { useQuery: () => ({ data: mocks.company.current }) },
+      },
+    },
     trustclaw: {
       getHydraKeyStatus: {
         useQuery: () => ({ data: mocks.status.current }),
@@ -29,6 +35,7 @@ const toggle = () => screen.getByRole("button", { name: "Ultra Agent" });
 beforeEach(() => {
   mocks.push.mockReset();
   mocks.status.current = undefined;
+  mocks.company.current = { member: true };
   useUltraAgentStore.setState({ enabledFor: null });
 });
 
@@ -37,6 +44,18 @@ afterEach(() => {
 });
 
 describe("UltraAgentToggle", () => {
+  it("shows only to staff, and not before that is known", () => {
+    mocks.company.current = undefined;
+    const { container, rerender } = render(
+      <UltraAgentToggle conversationId="a" />,
+    );
+    expect(container).toBeEmptyDOMElement();
+
+    mocks.company.current = { member: false };
+    rerender(<UltraAgentToggle conversationId="a" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("asks for a key and stays off when there is none", async () => {
     const user = userEvent.setup();
     mocks.status.current = { hasKey: false };

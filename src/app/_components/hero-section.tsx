@@ -3,11 +3,11 @@ import Link from "next/link";
 import {
   ArrowRight,
   Blocks,
-  BrainCircuit,
   CalendarClock,
   Drama,
   Mail,
   TrainFront,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -16,7 +16,7 @@ import { ChatMockup } from "./chat-mockup";
 const CAPABILITIES: { icon: LucideIcon; label: string }[] = [
   { icon: Mail, label: "Reads & sends your email" },
   { icon: CalendarClock, label: "Runs on a schedule" },
-  { icon: BrainCircuit, label: "Remembers everything" },
+  { icon: Users, label: "A team of agents" },
   { icon: Drama, label: "Swappable personalities" },
   { icon: Blocks, label: "500+ tools, one chat" },
 ];
@@ -102,7 +102,7 @@ export function HeroSection() {
         <div className="flex flex-1 flex-col items-center gap-6 text-center lg:items-start lg:text-left">
           <span className="border-border bg-card/60 text-muted-foreground inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium backdrop-blur">
             <TrainFront className="size-3.5" aria-hidden />
-            Self-hosted personal AI agent
+            Personal AI agent
           </span>
 
           <h1 className="text-foreground text-4xl leading-tight font-bold tracking-tight text-balance md:text-5xl lg:text-6xl">
@@ -111,8 +111,8 @@ export function HeroSection() {
 
           <p className="text-muted-foreground max-w-[65ch] text-base text-pretty md:text-lg">
             A personal AI agent that runs on your own key: OpenAI, DeepSeek,
-            Kimi, Gemini, Claude and others. Keep your data in your own
-            Postgres, and read every line of the open codebase.
+            Kimi, Gemini, Claude and others. Nothing to install, and you can
+            read every line of the open codebase.
           </p>
 
           <div className="flex flex-col items-center gap-4 sm:flex-row">

@@ -320,6 +320,7 @@ model ComposioClawInstance {
   mcpServers        McpServer[]
   generatedImages   GeneratedImage[]
   customAvatars     CustomAvatar[]
+  chatAttachments   ChatAttachment[]
   knowledgeSources  KnowledgeSource[]
   assistantSources  AssistantSource[]
   channelIdentities ChannelIdentity[]
@@ -984,10 +985,31 @@ model Message {
   createdAt    DateTime             @default(now())
   instance     ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   conversation Conversation?        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  attachments  ChatAttachment[]
 
   @@index([instanceId, createdAt])
   @@index([conversationId, createdAt])
   @@map("composio_claw_message")
+}
+
+// A file the user attached to a chat message. The message's content names it
+// by id; the bytes are here so later turns, a retry and the chat itself still
+// have it. Deleted with its message. Never written for incognito chats.
+model ChatAttachment {
+  id         String   @id @default(uuid())
+  instanceId String
+  messageId  String
+  name       String
+  mimeType   String
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  instance ComposioClawInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  message  Message              @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId])
+  @@index([messageId])
+  @@map("composio_claw_chat_attachment")
 }
 
 model Memory {

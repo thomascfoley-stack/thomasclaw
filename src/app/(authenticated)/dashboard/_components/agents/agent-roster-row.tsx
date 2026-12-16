@@ -93,9 +93,17 @@ export function AgentRosterRow({
         />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-1.5">
-            <span className="truncate text-sm font-medium">{agent.title}</span>
+            {/* Next to a long role the name stays and the role is cut. */}
+            <span
+              className={cn(
+                "truncate text-sm font-medium",
+                agent.agentRole && "max-w-[60%] shrink-0",
+              )}
+            >
+              {agent.title}
+            </span>
             {agent.agentRole && (
-              <span className="text-muted-foreground shrink-0 truncate text-xs">
+              <span className="text-muted-foreground min-w-0 truncate text-xs">
                 {agent.agentRole}
               </span>
             )}

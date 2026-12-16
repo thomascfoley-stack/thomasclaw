@@ -213,13 +213,13 @@ export function CronJobsSettings() {
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />
                           <span title={job.expression}>
-                            {describeSchedule(job.expression)}
+                            {describeSchedule(job.expression)} (
+                            {job.timezone ?? "UTC"})
                           </span>
                         </span>
                         {job.nextRunAt && (
                           <span>
-                            Next: {formatCronDate(job.nextRunAt)} (
-                            {job.timezone ?? "UTC"})
+                            Next: {formatCronDate(job.nextRunAt)} your time
                           </span>
                         )}
                         {isRunning && (

@@ -125,7 +125,7 @@ export function InviteDialog({
                     <FormControl>
                       <Input
                         type="email"
-                        placeholder="aditya@hydradb.com"
+                        placeholder="name@example.com"
                         autoFocus
                         {...field}
                       />

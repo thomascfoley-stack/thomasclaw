@@ -2,39 +2,39 @@ import { AnimateOnView } from "~/components/core/animate-on-view";
 
 interface ComparisonRow {
   category: string;
-  selfHosted: string;
+  claw: string;
   hosted: string;
 }
 
 const ROWS: ComparisonRow[] = [
   {
     category: "Where your data lives",
-    selfHosted: "Your Postgres database, on your infrastructure",
+    claw: "A Neon Postgres database, run by Thomas Foley",
     hosted: "The vendor's cloud",
   },
   {
     category: "Model API keys",
-    selfHosted: "Yours, encrypted with AES-256-GCM at rest",
+    claw: "Yours, encrypted with AES-256-GCM at rest",
     hosted: "Held and managed by the vendor",
   },
   {
-    category: "Memory",
-    selfHosted: "pgvector tables you can query, export, or delete",
-    hosted: "Stored on the vendor's side",
+    category: "Deleting your data",
+    claw: "Delete your agent in Settings and its chats go too",
+    hosted: "Up to the vendor",
   },
   {
     category: "Code",
-    selfHosted: "Open and auditable",
+    claw: "Open and auditable",
     hosted: "Usually closed source",
   },
   {
     category: "Model choice",
-    selfHosted: "Any model your key unlocks",
+    claw: "Any model your key unlocks",
     hosted: "The vendor's menu",
   },
   {
-    category: "Who can switch it off",
-    selfHosted: "Only you",
+    category: "Who you pay for AI",
+    claw: "The AI company, directly",
     hosted: "The vendor",
   },
 ];
@@ -45,15 +45,15 @@ export function ComparisonSection() {
       <div className="mx-auto max-w-4xl">
         <AnimateOnView className="mb-10 md:mb-16">
           <p className="text-muted-foreground mb-4 font-mono text-xs font-medium uppercase tracking-widest">
-            Self-hosted vs hosted
+            Your key vs theirs
           </p>
           <h2 className="text-foreground text-2xl font-bold tracking-tight md:text-3xl lg:text-4xl">
-            What self-hosting actually changes.
+            What bringing your own key actually changes.
           </h2>
           <p className="text-muted-foreground mt-3 max-w-[65ch] text-base md:text-lg">
-            Hosted assistants are convenient, and for plenty of people the
-            right choice. Here is what moves to your side of the table when
-            you run the agent yourself.
+            Most assistants pick the model for you, and for plenty of people
+            that is the right choice. Here is what moves to your side of the
+            table when the agent runs on your key.
           </p>
         </AnimateOnView>
 
@@ -67,10 +67,10 @@ export function ComparisonSection() {
               <tr className="border-border border-b">
                 <th className="py-4 pr-4 text-left" />
                 <th className="text-foreground px-4 py-4 text-left text-sm font-semibold md:text-base">
-                  Self-hosted Claw
+                  Claw
                 </th>
                 <th className="text-muted-foreground px-4 py-4 text-left text-sm font-semibold md:text-base">
-                  Typical hosted assistant
+                  Typical assistant
                 </th>
               </tr>
             </thead>
@@ -81,7 +81,7 @@ export function ComparisonSection() {
                     {row.category}
                   </td>
                   <td className="text-foreground px-4 py-4 align-top text-xs md:text-sm">
-                    {row.selfHosted}
+                    {row.claw}
                   </td>
                   <td className="text-muted-foreground px-4 py-4 align-top text-xs md:text-sm">
                     {row.hosted}
