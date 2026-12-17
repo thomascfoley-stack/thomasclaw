@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { trpc } from "~/clients/trpc";
+import { trpc, type RouterOutputs } from "~/clients/trpc";
 import {
   showErrorToast,
   trpcToastOnError,
@@ -16,11 +16,13 @@ const OPENING_LIMIT_MS = 20_000;
 interface OnboardingClientProps {
   hasExistingInstance: boolean;
   hasOnboardingState: boolean;
+  emptyAccount: RouterOutputs["trustclaw"]["getStatus"]["emptyAccount"];
 }
 
 export function OnboardingClient({
   hasExistingInstance,
   hasOnboardingState,
+  emptyAccount,
 }: OnboardingClientProps) {
   const { data, isLoading } = trpc.trustclaw.getInstance.useQuery(undefined, {
     enabled: hasOnboardingState,
@@ -44,6 +46,7 @@ export function OnboardingClient({
     <MotionConfig reducedMotion="user">
       <Onboarding
         hasExistingInstance={hasExistingInstance}
+        emptyAccount={emptyAccount}
         savedState={data?.onboardingState ?? null}
         finishing={finishing}
         onComplete={() => {

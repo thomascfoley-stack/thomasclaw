@@ -41,7 +41,7 @@ import { useVoicePlayback } from "./use-voice-playback";
 import { useVoiceConversation } from "./use-voice-conversation";
 import type { VoiceCockpitEvent, VoiceTranscriptEntry } from "./voice-call";
 import type { AgentState } from "@livekit/components-react";
-import { env } from "~/env";
+import { env } from "~/env-public";
 import { TerminalPane } from "../terminal/terminal-pane";
 import { cn } from "~/lib/utils";
 import { ChatGreeting } from "./chat-greeting";

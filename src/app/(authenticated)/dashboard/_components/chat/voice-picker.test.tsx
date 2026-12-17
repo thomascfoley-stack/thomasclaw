@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted((): { NEXT_PUBLIC_LIVEKIT_URL?: string } => ({}));
-vi.mock("~/env", () => ({ env }));
+vi.mock("~/env-public", () => ({ env }));
 vi.mock("~/clients/trpc", () => ({
   trpc: {
     useUtils: () => ({}),

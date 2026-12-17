@@ -4,13 +4,17 @@ import { collectToolSlugs, isReadSlug } from "./tool-slugs";
 // The send check (docs/bot-office.md, Spaces): once a run has read a
 // space's shared memory, nothing in that run may send, schedule or save
 // without the user's OK. Enforced here, not in the prompt: after the
-// space_search tool fires, every tool that writes anywhere returns a
-// refusal that tells the model to ask. The user's yes arrives as a new
-// message, which starts a fresh run with the check disarmed (unless the
-// agent reads the space again). A run's later segments start disarmed too.
+// space_search tool fires, or an agent it asked answers from a run in which
+// it did, or a tool quotes another chat that still waits for the user after
+// one, every tool that writes anywhere returns a refusal that tells the model
+// to ask. The user's yes arrives as a new message, which starts a fresh run
+// with the check disarmed (unless the agent reads the space again). Runs
+// nobody wrote for (a long run's later segments, scheduled tasks, another
+// agent's question or work) start armed when a space was read in their chat
+// since the user last wrote (space-read-since.ts).
 
 export const SEND_CHECK_MESSAGE =
-  "Held by the space check: you read shared space memory in this turn, so this needs the user's OK first. Tell the user exactly what you want to send, schedule or save and ask them to confirm. Once they say yes in their next message, do it then, without searching the space again first.";
+  "Held by the space check: you, or another agent you have this from, read shared space memory since the user last wrote, so this needs the user's OK first. Tell the user exactly what you want to send, schedule or save and ask them to confirm. Once they say yes in their next message, do it then, without searching the space or asking that agent again first.";
 
 // This app's own tools that change something.
 const WRITE_TOOLS = new Set([

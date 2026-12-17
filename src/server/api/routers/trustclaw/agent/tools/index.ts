@@ -19,6 +19,7 @@ import { createCompanyBrainShareTool } from "./company-brain-share";
 import { createDailyBriefTool } from "./daily-brief";
 import { createSourcesStatusTool } from "./sources-status";
 import { isHydraConfigured } from "~/server/clients/hydradb";
+import type { OnChatsRead } from "../space-read-since";
 import type { RadarToolActor } from "./radar/actor";
 import { createRadarAccountTool } from "./radar/radar-account";
 import { createRadarAddCompetitorTool } from "./radar/radar-add-competitor";
@@ -34,6 +35,9 @@ interface CustomToolOptions {
   // The chat this run is in, and from when on its messages are in the run's
   // context: memories are saved with it, and a search leaves those out.
   chat?: { conversationId: string; since: Date };
+  // Told which chats a result quotes. When one holds what was read in a space,
+  // it arms the run's send check and gives the mark for the result.
+  onChatsRead?: OnChatsRead;
   // When true, everything that saves to or searches the user's memory, files
   // and earlier chats is omitted.
   incognito?: boolean;
@@ -88,6 +92,7 @@ export function createCustomTools(
   const {
     activeBucket,
     chat,
+    onChatsRead,
     incognito = false,
     memory = true,
     radar = null,
@@ -110,7 +115,7 @@ export function createCustomTools(
     generate_image: createGenerateImageTool(instanceId),
     // Reads of the user's own agents (status, and the ideas from their
     // smoke break) - on in incognito too.
-    office_status: createOfficeStatusTool(instanceId),
+    office_status: createOfficeStatusTool(instanceId, onChatsRead),
     smoke_break_ideas: createSmokeBreakIdeasTool(instanceId),
   };
 
@@ -157,6 +162,7 @@ export function createCustomTools(
     tools.hydra_search = createHydraSearchTool(instanceId, {
       memory,
       seen: chat,
+      onChatsRead,
     });
     tools.knowledge_ingest = createKnowledgeIngestTool(instanceId);
     tools.knowledge_add_url = createKnowledgeAddUrlTool(instanceId);

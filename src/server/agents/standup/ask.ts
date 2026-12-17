@@ -30,6 +30,7 @@ export async function askForStandup(params: {
   agent: { id: string; title: string; agentInstructions: string | null };
   prompt: string;
   since: Date;
+  onSpaceRead: () => void;
 }): Promise<StandupAnswer> {
   const claim = await tryClaimRun(params.agent.id);
   if (!claim) return { kind: "busy" };
@@ -45,6 +46,7 @@ export async function askForStandup(params: {
       userMessageType: "hidden",
       consult: { from: STANDUP_ROOM_TITLE },
       historySince: params.since,
+      onSpaceRead: params.onSpaceRead,
       recallQuery: `${params.agent.title}: my work and plans. ${params.agent.agentInstructions ?? ""}`.slice(
         0,
         1000,

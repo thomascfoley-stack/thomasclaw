@@ -1,9 +1,6 @@
 "use client";
 
 import { memo, useState, useRef, useEffect, useMemo } from "react";
-import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
 import dayjs from "~/lib/dayjs";
 import { Copy, Check, RefreshCw } from "lucide-react";
 import { ShareToCompanyButton } from "~/components/core/share-to-company-button";
@@ -21,25 +18,10 @@ import {
 } from "../../tool-results/memory/schema";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ToolCallSegment } from "./tool-call-segment";
-import { CodeBlock } from "./code-block";
+import { AnswerMarkdown } from "./answer-markdown";
 import { messageMeta } from "../message-metadata";
 import { stripToolResultEchoes } from "~/server/api/routers/trustclaw/agent/strip-tool-echoes";
 import { PROSE_CLASSES } from "./prose-classes";
-
-// Assistant replies regularly contain external links and code - links must
-// never navigate the chat away, and tables must scroll instead of blowing out
-// the bubble width.
-const MARKDOWN_COMPONENTS: Components = {
-  a: ({ node: _node, ...props }) => (
-    <a {...props} target="_blank" rel="noopener noreferrer" />
-  ),
-  pre: ({ node: _node, ...props }) => <CodeBlock {...props} />,
-  table: ({ node: _node, ...props }) => (
-    <div className="overflow-x-auto">
-      <table {...props} />
-    </div>
-  ),
-};
 
 type TextUIPart = { type: "text"; text: string };
 
@@ -179,13 +161,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           return (
             <div key={`text-${idx}`}>
               <div className={`min-w-0 flex-1 ${PROSE_CLASSES}`}>
-                <Markdown
-                  remarkPlugins={[remarkGfm]}
-                  rehypePlugins={[rehypeHighlight]}
-                  components={MARKDOWN_COMPONENTS}
-                >
-                  {textContent}
-                </Markdown>
+                <AnswerMarkdown>{textContent}</AnswerMarkdown>
               </div>
             </div>
           );

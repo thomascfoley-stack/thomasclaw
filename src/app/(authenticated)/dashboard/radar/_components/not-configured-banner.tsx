@@ -25,7 +25,7 @@ export function NotConfiguredBanner({
         <p className="font-medium">Radar is not configured</p>
         <p className="text-muted-foreground">
           {configured.message ??
-            "APIFY_TOKEN is missing, so scans and roster refreshes are off."}
+            "The Apify token is missing, so scans and roster refreshes are off."}
         </p>
       </div>
     </div>

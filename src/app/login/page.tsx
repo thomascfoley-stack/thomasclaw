@@ -5,7 +5,7 @@ import { LoginPage } from "./_components/login-page";
 import { auth, loginGateConfig, signupRestrictionMessage } from "~/server/auth";
 import { db } from "~/server/clients/db";
 import { env } from "~/env";
-import { isSpaceInvitePath, safeNextPath } from "~/lib/login-redirect";
+import { isLostSignIn, isSpaceInvitePath, safeNextPath } from "~/lib/login-redirect";
 import { ErrorDisplay } from "~/components/core/error-display";
 
 type PageProps = {
@@ -44,7 +44,12 @@ export default async function Page({ searchParams }: PageProps) {
   }
 
   if (session) {
-    redirect(safeNextPath(next));
+    // Signed in, so what got lost was "Connect Google" in Settings.
+    redirect(
+      isLostSignIn(error)
+        ? `/dashboard/settings?tab=account&error=${error}`
+        : safeNextPath(next),
+    );
   }
 
   let firstTime = false;

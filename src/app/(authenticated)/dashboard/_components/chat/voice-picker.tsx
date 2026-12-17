@@ -2,7 +2,7 @@
 
 import { AudioLines, Check } from "lucide-react";
 import { trpc } from "~/clients/trpc";
-import { env } from "~/env";
+import { env } from "~/env-public";
 import { Button } from "~/components/ui/button";
 import {
   Popover,

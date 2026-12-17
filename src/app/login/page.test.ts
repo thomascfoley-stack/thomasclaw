@@ -19,7 +19,11 @@ vi.mock("./_components/login-page", () => ({ LoginPage: () => null }));
 
 import Page, { generateMetadata } from "./page";
 
-const open = async (search: { tab?: string; next?: string }) => {
+const open = async (search: {
+  tab?: string;
+  next?: string;
+  error?: string;
+}) => {
   const page = await Page({ searchParams: Promise.resolve(search) });
   return (page.props as { defaultTab?: string }).defaultTab;
 };
@@ -54,4 +58,19 @@ it("takes somebody who is signed in straight to the invite", async () => {
   });
   await expect(open({ next: invite })).rejects.toThrow("redirected");
   expect(mocks.redirect).toHaveBeenCalledWith(invite);
+});
+
+it("takes somebody whose way back from Google got lost to Settings", async () => {
+  mocks.session.mockResolvedValue({ user: {} });
+  mocks.redirect.mockImplementation(() => {
+    throw new Error("redirected");
+  });
+  for (const error of ["state_mismatch", "please_restart_the_process"]) {
+    await expect(open({ error })).rejects.toThrow("redirected");
+    expect(mocks.redirect).toHaveBeenLastCalledWith(
+      `/dashboard/settings?tab=account&error=${error}`,
+    );
+  }
+  await expect(open({ error: "access_denied" })).rejects.toThrow("redirected");
+  expect(mocks.redirect).toHaveBeenLastCalledWith("/dashboard");
 });

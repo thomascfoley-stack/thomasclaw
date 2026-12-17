@@ -1,13 +1,21 @@
 import { timingSafeEqual } from "node:crypto";
-import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { betterAuth, type GenericEndpointContext } from "better-auth";
+import {
+  APIError,
+  getOAuthState,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
-import { bearer, deviceAuthorization, username } from "better-auth/plugins";
+import { username } from "better-auth/plugins";
 import type { GoogleProfile } from "better-auth/social-providers";
 import { db } from "~/server/clients/db";
 import { env } from "~/env";
-import { encryptSecret, isEncrypted } from "~/server/clients/crypto";
+import {
+  decryptSecret,
+  encryptSecret,
+  isEncrypted,
+} from "~/server/clients/crypto";
 import {
   USERNAME_MIN_LENGTH,
   USERNAME_MAX_LENGTH,
@@ -24,6 +32,7 @@ import {
   gateMessage,
   googleEmailVerified,
   isDomainLockActive,
+  isEmailAllowed,
   isPasswordAuthPath,
   isSignInGateActive,
   parseCsvList,
@@ -89,6 +98,7 @@ const redisRateLimitStorage = isRedisConfigured()
 // Enforced in the user.create.before hook so Google sign-up can't slip past the
 // email gate (OAuth carries no invite-code header).
 // No domain is hardcoded here: the allow-list comes entirely from env vars.
+// Google and Vercel also have to have confirmed the address, restricted or not.
 //
 // Who may SIGN IN (override 7, docs/competitor-radar.md WP5): when
 // ALLOWED_EMAIL_DOMAINS is set, every session creation (password, username,
@@ -195,20 +205,17 @@ function inviteCodeValid(supplied: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-// The one client allowed to start the device flow: the Claw app.
-export const MOBILE_CLIENT_ID = "trustclaw-mobile";
-
 // The sign-in gate for paths that hold a user but create no session: the MCP
 // connector's consent screen and every request its tokens make. A user who
 // could no longer sign in can no longer use a token either.
-export function userPassesSignInGate(user: {
-  email: string | null;
-  emailVerified: boolean;
-}): boolean {
+export function userPassesSignInGate(
+  user: { email: string | null; emailVerified: boolean },
+  path: string | null = null,
+): boolean {
   return decideSignIn({
     email: user.email,
     emailVerified: user.emailVerified,
-    path: null,
+    path,
     ssoOnly,
     gateActive,
     lock,
@@ -216,10 +223,85 @@ export function userPassesSignInGate(user: {
   }).allowed;
 }
 
+const idTokenClaims = z.object({ email: z.string() });
+
+// The address of a connected account, in small letters. It can differ from the
+// person's own, and only the token kept from the last sign-in names it.
+function connectedAddress(idToken: string | null | undefined): string | null {
+  try {
+    const payload = decryptSecret(idToken ?? "").split(".")[1] ?? "";
+    const claims = Buffer.from(payload, "base64url").toString();
+    return idTokenClaims.parse(JSON.parse(claims)).email.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+// How somebody can sign in. `username` is null when a password wouldn't get
+// them in: none is set, or the gate refuses it.
+export async function getSignInWays(userId: string) {
+  const user = await db.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: {
+      email: true,
+      emailVerified: true,
+      username: true,
+      accounts: {
+        select: { providerId: true, accountId: true, idToken: true },
+      },
+    },
+  });
+  const from = (id: string) => user.accounts.filter((a) => a.providerId === id);
+  const passwordWorks =
+    from("credential").length > 0 &&
+    userPassesSignInGate(user, "/sign-in/username");
+  const username = passwordWorks ? user.username : null;
+  const providers = [
+    { id: "google" as const, label: "Google", enabled: googleEnabled },
+    { id: "vercel" as const, label: "Vercel", enabled: vercelEnabled },
+  ];
+  const working = providers.filter((p) => p.enabled).flatMap((p) => from(p.id));
+  return {
+    email: user.email,
+    username,
+    // "@a.com, @b.com" when only those can be connected.
+    allowedDomains: domainsLabel(gate),
+    providers: providers
+      .map((p) => ({
+        ...p,
+        accounts: from(p.id).map((account) => ({
+          id: account.accountId,
+          email: connectedAddress(account.idToken),
+          // Something else still gets the person in.
+          canDisconnect: !!username || working.some((w) => w !== account),
+        })),
+      }))
+      .filter((p) => p.enabled || p.accounts.length > 0),
+  };
+}
+
+// Whether the account being added comes from "Connect" in Settings. Better
+// Auth writes the link into the state only for the signed-in user who pressed
+// it, and keeps the state on the server, for one use in that browser: a plain
+// sign-in can't claim one. It doesn't look at who is signed in when the answer
+// comes back, so this does: "stale" is somebody who left or changed meanwhile.
+async function connectingFromSettings(
+  userId: string,
+  ctx: GenericEndpointContext | null,
+): Promise<"no" | "yes" | "stale"> {
+  // Outside a request there is no state, and asking for it throws.
+  const link = (await getOAuthState().catch(() => null))?.link;
+  if (!ctx || !link) return "no";
+  const session = await getSessionFromCtx(ctx);
+  return link.userId === userId && session?.user.id === userId
+    ? "yes"
+    : "stale";
+}
+
 // OAuth provider tokens (Google access/refresh/id) are secrets - encrypt them
-// at rest with the same AES-256-GCM envelope as the API keys. The app never
-// reads them back (Google tools go through Composio), so encrypt-on-write is
-// sufficient; nothing needs to decrypt them.
+// at rest with the same AES-256-GCM envelope as the API keys. The app reads
+// back only the address in the id token (connectedAddress); Google tools go
+// through Composio.
 const ACCOUNT_TOKEN_FIELDS = [
   "accessToken",
   "refreshToken",
@@ -248,28 +330,32 @@ export const auth = betterAuth({
                 google: {
                   clientId: env.GOOGLE_CLIENT_ID!,
                   clientSecret: env.GOOGLE_CLIENT_SECRET!,
+                  // Without this Google goes straight on with the account it
+                  // used last, so nobody could correct a wrong one.
+                  prompt: "select_account",
+                  // Nothing here sends us a Google token of its own, and
+                  // connecting with one would skip the checks below.
+                  disableIdTokenSignIn: true,
                   // Account-chooser hint only; the lock's real check is
                   // mapProfileToUser below.
                   ...(env.GOOGLE_HOSTED_DOMAIN
                     ? { hd: env.GOOGLE_HOSTED_DOMAIN }
                     : {}),
-                  // Under the lock, a Google account is verified only with a
-                  // Workspace `hd` in the allowed domains (or an ALLOWED_EMAILS
-                  // address). Spread after the claim in Better Auth's Google
-                  // provider, so this overrides email_verified.
-                  ...(lock
-                    ? {
-                        mapProfileToUser: (p: GoogleProfile) => ({
-                          emailVerified: googleEmailVerified({
-                            emailVerifiedClaim: p.email_verified,
-                            hd: p.hd,
-                            email: p.email,
-                            lock,
-                            gate,
-                          }),
-                        }),
-                      }
-                    : {}),
+                  mapProfileToUser: (p: GoogleProfile) => ({
+                    // As ours are stored: connecting compares them as they are.
+                    email: p.email.toLowerCase(),
+                    // Under the lock, a Google account is verified only with a
+                    // Workspace `hd` in the allowed domains (or an
+                    // ALLOWED_EMAILS address). Spread after the claim in Better
+                    // Auth's Google provider, so this overrides email_verified.
+                    emailVerified: googleEmailVerified({
+                      emailVerifiedClaim: p.email_verified,
+                      hd: p.hd,
+                      email: p.email,
+                      lock,
+                      gate,
+                    }),
+                  }),
                 },
               }
             : {}),
@@ -286,6 +372,9 @@ export const auth = betterAuth({
         },
       }
     : {}),
+  // Only for "Connect" in Settings: on the sign-in page Better Auth joins
+  // accounts by the same address alone, and then asks the hooks below.
+  account: { accountLinking: { allowDifferentEmails: true } },
   databaseHooks: {
     user: {
       create: {
@@ -324,6 +413,18 @@ export const auth = betterAuth({
           // (decideAccountLink). Lookups go through Better Auth's adapter so
           // they see rows from its open transaction.
           if (account.providerId !== "credential") {
+            const connecting = await connectingFromSettings(
+              account.userId,
+              ctx,
+            );
+            // Better Auth then goes back to Settings with an error.
+            if (connecting === "stale") return false;
+            // The gate below looks at the person's own address, and this one
+            // may be another.
+            if (connecting === "yes" && gateActive) {
+              const address = connectedAddress(account.idToken);
+              if (!address || !isEmailAllowed(address, gate)) return false;
+            }
             const adapter = ctx?.context.internalAdapter;
             const accounts = adapter
               ? await adapter.findAccounts(account.userId)
@@ -348,6 +449,7 @@ export const auth = betterAuth({
               providerId: account.providerId,
               userHasCredentialAccount: hasCredential,
               userEmailVerified,
+              connectedByUser: connecting === "yes",
             });
             if (!decision.allowed) {
               throw new APIError("FORBIDDEN", {
@@ -356,6 +458,41 @@ export const auth = betterAuth({
             }
           }
           return { data: encryptAccountTokens(account) };
+        },
+        after: async (account, ctx) => {
+          // Better Auth connects only an account whose provider vouches for
+          // its address. That proves the person's own one if it is the same,
+          // as the next sign-in would (it compares them too), and says nothing
+          // about any other.
+          const adapter = ctx?.context.internalAdapter;
+          if (
+            !adapter ||
+            (await connectingFromSettings(account.userId, ctx)) !== "yes"
+          ) {
+            return;
+          }
+          const owner = await adapter.findUserById(account.userId);
+          if (
+            owner?.email.toLowerCase() === connectedAddress(account.idToken)
+          ) {
+            await adapter.updateUser(account.userId, { emailVerified: true });
+          }
+        },
+      },
+      delete: {
+        before: async (account) => {
+          // A password, which isn't listed there, always stays: without it
+          // decideAccountLink would let the owner of the address into an
+          // account that a stranger opens with a Google account of their own.
+          const { providers } = await getSignInWays(account.userId);
+          const found = providers
+            .find((p) => p.id === account.providerId)
+            ?.accounts.find((a) => a.id === account.accountId);
+          if (!found?.canDisconnect) {
+            throw new APIError("FORBIDDEN", {
+              message: "You need this to sign in, so it can't be disconnected.",
+            });
+          }
         },
       },
       update: {
@@ -408,6 +545,9 @@ export const auth = betterAuth({
       ? [`https://${process.env.VERCEL_BRANCH_URL}`]
       : []),
   ],
+  // For when the way back from Google can't be read: it took too long, or
+  // another tab started over.
+  onAPIError: { errorURL: "/login" },
   database: prismaAdapter(db, { provider: "postgresql" }),
   emailAndPassword: {
     enabled: true,
@@ -444,18 +584,6 @@ export const auth = betterAuth({
       // fails in the database with no hint about why.
       validationOrder: { username: "post-normalization" },
     }),
-    // The native app signs in with the device flow (RFC 8628): it shows a
-    // code, the user approves it at /device on the web, and the app polls for
-    // a session token. Every session still passes the sign-in gate above.
-    deviceAuthorization({
-      expiresIn: "10m",
-      interval: "5s",
-      verificationUri: "/device",
-      validateClient: (clientId) => clientId === MOBILE_CLIENT_ID,
-    }),
-    // ...and sends that token as `Authorization: Bearer`, which this turns
-    // into the session cookie for getSession (tRPC, /api/chat).
-    bearer(),
     // The MCP connector's OAuth server (claude.ai custom connectors): client
     // registration and tokens for /api/mcp. Codes come only from the consent
     // screen at /oauth/authorize; see src/server/mcp/.

@@ -1,6 +1,8 @@
 import { zodSchema } from "ai";
 import type { Tool } from "ai";
+import { db } from "~/server/clients/db";
 import { loadOfficeForInstance } from "~/server/office/load-office";
+import type { OnChatsRead } from "../space-read-since";
 import {
   officeStatusSchema,
   type OfficeStatusInput,
@@ -11,6 +13,7 @@ import {
 // such as Grok Bot) with what each is doing and what waits on the user.
 export function createOfficeStatusTool(
   instanceId: string,
+  onChatsRead?: OnChatsRead,
 ): Tool<OfficeStatusInput, Record<string, unknown>> {
   return {
     description:
@@ -25,9 +28,26 @@ export function createOfficeStatusTool(
           (!wantTeam || b.team.toLowerCase() === wantTeam) &&
           (!status || b.status === status),
       );
+      // The chats whose words are in there: an agent's own, and for what the
+      // other scheduled tasks reported the one they share (run-single-job.ts).
+      const shown = new Set(bots.map((b) => b.belongsTo?.id ?? b.id));
+      const chats = office.bots.flatMap((b) =>
+        shown.has(b.id) && b.action?.kind === "chat"
+          ? [b.action.conversationId]
+          : [],
+      );
+      const tasks =
+        includeActivity &&
+        bots.some((b) => b.action?.kind === "schedule" && !b.belongsTo)
+          ? await db.conversation.findMany({
+              where: { instanceId, title: "Scheduled tasks" },
+              select: { id: true },
+            })
+          : [];
       const count = (s: string) =>
         office.bots.filter((b) => b.status === s).length;
       return {
+        ...(await onChatsRead?.([...chats, ...tasks.map((chat) => chat.id)])),
         asOf: office.now,
         totals: {
           bots: office.bots.length,

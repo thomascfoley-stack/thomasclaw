@@ -22,7 +22,7 @@ export function SetupChecklist({ overview }: { overview: Overview }) {
     },
     {
       done: c.cronSecret,
-      text: "Set CRON_SECRET on the deployment, so Run now and the backstop can start runs.",
+      text: "Set the cron secret on the deployment, so Run now and the backstop can start runs.",
     },
     {
       done: !!s.emailCampaignName && !!s.linkedinCampaignName,

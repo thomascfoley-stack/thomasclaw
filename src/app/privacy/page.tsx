@@ -14,7 +14,7 @@ const sections = (): { title: string; points: string[] }[] => [
     title: "Signing in with Google",
     points: [
       "Google gives Claw your name, email address and profile picture.",
-      "They are used only to create your account and sign you in.",
+      "They are used only to create your account, sign you in and show you which Google account is connected.",
       "Signing in does not give Claw access to your Gmail, Calendar, Drive or contacts.",
     ],
   },

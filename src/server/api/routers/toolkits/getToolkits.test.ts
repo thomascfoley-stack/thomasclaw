@@ -59,3 +59,28 @@ describe("getToolkits when Composio turns the key away", () => {
     await expect(answer(503, "user_1")).rejects.toMatchObject(other);
   });
 });
+
+it("only names logos the browser will load", async () => {
+  const logos = ["https://logos.composio.dev/api/gmail", undefined].concat(
+    "https://cdn.example/slack.svg",
+    "http://logos.composio.dev/api/x",
+    "https://logos.composio.dev.evil.example/x.svg",
+  );
+  const items = logos.map((logo, i) => ({
+    slug: `app${i}`,
+    name: "App",
+    logo,
+  }));
+  mocks.getComposioForUser.mockResolvedValue({
+    client: { create: async () => ({ toolkits: async () => ({ items }) }) },
+    composioUserId: "user_1",
+  });
+  const answered = await caller.getToolkits({ limit: 20 });
+  expect(answered.items.map(({ logo }) => logo)).toEqual([
+    "https://logos.composio.dev/api/gmail",
+    "https://logos.composio.dev/api/app1",
+    "https://logos.composio.dev/api/app2",
+    "https://logos.composio.dev/api/app3",
+    "https://logos.composio.dev/api/app4",
+  ]);
+});

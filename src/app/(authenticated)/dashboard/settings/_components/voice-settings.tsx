@@ -4,7 +4,7 @@ import { VoiceSettingsSkeleton } from "./voice-settings.skeleton";
 import { useState, useRef, useEffect } from "react";
 import { CheckCircle2, Volume2 } from "lucide-react";
 import { trpc } from "~/clients/trpc";
-import { env } from "~/env";
+import { env } from "~/env-public";
 import {
   VOICE_SPEEDS,
   getVoiceSpeed,

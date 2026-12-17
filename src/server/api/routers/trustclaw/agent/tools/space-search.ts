@@ -7,6 +7,7 @@ import {
   searchSpace,
   type SpaceSearchHit,
 } from "~/server/office/spaces/search";
+import { readNow } from "../space-read-since";
 import { failureReason } from "./failure";
 import {
   spaceSearchSchema,
@@ -29,6 +30,10 @@ export type SpaceSearchResult = {
   untrusted: true;
   notice: string;
   spaces: { space: string; hits: SpaceSearchHit[] }[];
+  // Only the company brain was read, so later segments of the run aren't held
+  // because of it (space-read-since.ts).
+  companyOnly?: true;
+  readAt?: string;
   error?: string;
 };
 
@@ -59,7 +64,8 @@ export function createSpaceSearchTool(params: {
           error: `No space named "${space}". The user is in: ${names}.`,
         };
       }
-      if (targets.some((s) => !s.company)) params.onRead();
+      const companyOnly = targets.every((s) => s.company);
+      if (!companyOnly) params.onRead();
       const spaces: { space: string; hits: SpaceSearchHit[] }[] = [];
       let error: string | undefined;
       for (const target of targets) {
@@ -96,6 +102,7 @@ export function createSpaceSearchTool(params: {
         untrusted: true,
         notice: `${UNTRUSTED_LINE} ${SPACE_READ_NOTICE}`,
         spaces,
+        ...(companyOnly ? { companyOnly } : readNow()),
         ...(error ? { error } : {}),
       };
     },

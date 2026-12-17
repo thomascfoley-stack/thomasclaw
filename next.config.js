@@ -55,6 +55,12 @@ const config = {
             value:
               "camera=(), microphone=(self), geolocation=(), interest-cohort=()",
           },
+          {
+            // A browser may look up a link's host before anybody follows it,
+            // and a host's name can carry text out too.
+            key: "X-DNS-Prefetch-Control",
+            value: "off",
+          },
           ...(process.env.NODE_ENV === "production"
             ? [
                 {
@@ -66,7 +72,10 @@ const config = {
                     // but our prior attempt broke hydration; revisit later.
                     "script-src 'self' 'unsafe-inline'",
                     "style-src 'self' 'unsafe-inline'",
-                    "img-src 'self' data: https:",
+                    // No other address: text an agent read can put a
+                    // picture in its answer whose address carries the chat's
+                    // contents out, and browsers fetch pictures unasked.
+                    "img-src 'self' data: https://logos.composio.dev",
                     // blob: is NOT matched by 'self' - without media-src, the
                     // <audio> object-URLs used for TTS read-aloud are
                     // CSP-blocked in prod (silent playback, console violation).

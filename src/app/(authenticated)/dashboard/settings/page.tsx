@@ -24,6 +24,7 @@ export default async function Page() {
     trpcServer.api.trustclaw.getVoiceKeyStatus.prefetch(),
     trpcServer.api.trustclaw.getPersonalities.prefetch(),
     trpcServer.api.trustclaw.getKnowledgeSources.prefetch(),
+    trpcServer.api.trustclaw.getSignInWays.prefetch(),
   ]);
 
   return (

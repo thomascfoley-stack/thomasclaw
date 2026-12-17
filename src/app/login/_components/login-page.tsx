@@ -1,13 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { TrustClawBrand } from "~/app/_components/trustclaw-brand";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { authClient } from "~/clients/auth/react";
-import { isSpaceInvitePath, safeNextPath } from "~/lib/login-redirect";
+import {
+  connectingProvider,
+  isLostSignIn,
+  isSpaceInvitePath,
+  safeNextPath,
+} from "~/lib/login-redirect";
 import { showErrorToast } from "~/components/core/toast-notifications";
 import {
   USERNAME_HINT,
@@ -47,8 +53,13 @@ function authErrorMessage(
   code: string,
   restrictionMessage?: string,
   allowedDomainsLabel?: string,
-): string {
+  // What can be connected in Settings after signing in with a password.
+  connectable?: string,
+): React.ReactNode {
   const normalized = code.trim().toLowerCase();
+  if (isLostSignIn(normalized)) {
+    return "That took too long or was started twice. Try again.";
+  }
   // "unable_to_create_user" is what better-auth emits when the signup gate
   // (user.create.before hook) rejects an OAuth sign-up.
   if (
@@ -60,8 +71,22 @@ function authErrorMessage(
     }`;
   }
   // Google vouched for an address that already has a password account.
-  if (normalized === "unable_to_link_account" && !allowedDomainsLabel) {
-    return "That email already has an account with a username and password. Sign in with those instead.";
+  if (normalized === "unable_to_link_account" && connectable) {
+    return (
+      <>
+        That email already has an account with a username and password. Sign in
+        with those, then connect {connectable} in Settings, under Account. If
+        you didn&apos;t make that account, write to the contact on the{" "}
+        <Link href="/privacy" className="underline underline-offset-4">
+          privacy page
+        </Link>
+        .
+      </>
+    );
+  }
+  // Under the domain lock this is an account outside the company, as below.
+  if (normalized === "unverified_email" && connectable) {
+    return "That account's email isn't confirmed yet, so it can't be used here. Confirm it there, then try again.";
   }
   // The sign-in gate (session hook), the domain lock (unverified Google
   // account, blocked link) and SSO-only all land here from the OAuth callback.
@@ -121,6 +146,10 @@ export function LoginPage({
   const [pending, setPending] = useState(false);
   // Where sign-in lands: the (sanitized) deep link, or the dashboard.
   const destination = safeNextPath(next);
+  const connecting = ssoOnly ? null : connectingProvider(next);
+  // Pressed here it wouldn't connect, but make another empty account.
+  const googleButton = googleEnabled && connecting !== "google";
+  const vercelButton = vercelEnabled && connecting !== "vercel";
 
   const handleSocial = async (provider: "google" | "vercel") => {
     const label = provider === "google" ? "Google" : "Vercel";
@@ -228,7 +257,7 @@ export function LoginPage({
     }
   };
 
-  const hasSso = googleEnabled || vercelEnabled;
+  const hasSso = googleButton || vercelButton;
 
   const loginForm = (
     <form className="space-y-4" onSubmit={handleLogin}>
@@ -274,8 +303,24 @@ export function LoginPage({
 
         {errorCode && (
           <div className="bg-destructive/10 text-destructive mb-4 rounded-xl px-4 py-3 text-sm">
-            {authErrorMessage(errorCode, restrictionMessage, allowedDomainsLabel)}
+            {authErrorMessage(
+              errorCode,
+              restrictionMessage,
+              allowedDomainsLabel,
+              passwordSignUpDisabled
+                ? undefined
+                : googleEnabled
+                  ? "Google"
+                  : "Vercel",
+            )}
           </div>
+        )}
+
+        {connecting && (
+          <p className="mb-4 text-center text-sm">
+            Sign in with your username and password, then connect{" "}
+            {connecting === "google" ? "Google" : "Vercel"} in Settings.
+          </p>
         )}
 
         {isSpaceInvitePath(next) && (
@@ -289,7 +334,7 @@ export function LoginPage({
         <div className="glass elevated rounded-2xl p-6 sm:p-7">
           {hasSso && (
             <div className="space-y-2">
-              {googleEnabled && (
+              {googleButton && (
                 <Button
                   type="button"
                   variant="outline"
@@ -301,7 +346,7 @@ export function LoginPage({
                   Continue with Google
                 </Button>
               )}
-              {vercelEnabled && (
+              {vercelButton && (
                 <Button
                   type="button"
                   variant="outline"

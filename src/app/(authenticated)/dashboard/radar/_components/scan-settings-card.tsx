@@ -143,7 +143,7 @@ export function ScanSettingsCard({
         <CardDescription>
           {apifyConfigured
             ? "Applies from the next scan."
-            : "APIFY_TOKEN is missing: scans are off until it is set."}
+            : "The Apify token is missing: scans are off until it is set."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

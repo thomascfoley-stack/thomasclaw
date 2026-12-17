@@ -26,6 +26,7 @@ import { LoreStep } from "./lore-step";
 import { ModelStep } from "./model-step";
 import { IntegrationsStep } from "./integrations-step";
 import { TelegramStep } from "./telegram-step";
+import { OtherAccountLink } from "./other-account-link";
 import { ProgressDots } from "./progress-dots";
 
 type AnimationState =
@@ -80,6 +81,8 @@ interface OnboardingProps {
   // The finished setup is being applied; the dashboard replaces this next.
   finishing: boolean;
   hasExistingInstance?: boolean;
+  // What made this account, when there is nothing in it yet.
+  emptyAccount?: "google" | "vercel" | null;
   savedState?: SavedOnboardingState | null;
 }
 
@@ -91,6 +94,7 @@ export function Onboarding({
   onComplete,
   finishing,
   hasExistingInstance = false,
+  emptyAccount,
   savedState,
 }: OnboardingProps) {
   const [chosenStep, setStep] = useState<Step>(() => {
@@ -102,6 +106,8 @@ export function Onboarding({
       ? "model"
       : saved;
   });
+  // The page setup opens with: the first one, or where it was left.
+  const [openedAt] = useState(chosenStep);
   const [wizardState, setWizardState] = useState<OnboardingWizardState>(() => ({
     name: savedState?.name ?? "",
     writingStyle:
@@ -306,6 +312,10 @@ export function Onboarding({
             />
           )}
         </AnimatePresence>
+
+        {(step === "name" || step === openedAt) &&
+          !instanceCreated &&
+          emptyAccount && <OtherAccountLink provider={emptyAccount} />}
       </div>
     </div>
   );

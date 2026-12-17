@@ -134,6 +134,7 @@ type ToolOptions = {
     name: string;
     remember?: boolean;
     room?: boolean;
+    onSpaceRead?: () => void;
   } | null;
   spaces?: { spaces: object[] } | null;
 };
@@ -223,6 +224,7 @@ describe("prepareAgentRun: delegation", () => {
       name: "Finance",
       remember: true,
       room: false,
+      onSpaceRead: expect.any(Function) as () => void,
     });
     expect(prompt.canDelegate).toBe(true);
     expect(prompt.handoffFrom).toBeNull();
@@ -369,6 +371,15 @@ describe("prepareAgentRun: what a finished turn leaves behind", () => {
       parts: [],
     });
     expect(mocks.refreshAgentProfile).not.toHaveBeenCalled();
+  });
+
+  it("saves no decision from what a member read in a shared space", async () => {
+    mocks.conversationFindFirst.mockResolvedValue(room);
+    const { tools } = await prepare({ conversationId: "croom" });
+    tools.agents?.onSpaceRead?.();
+    await finish();
+    expect(mocks.recordTurn).toHaveBeenCalled();
+    expect(mocks.saveRoomDecision).not.toHaveBeenCalled();
   });
 
   it("refreshes an agent's profile after it worked, and saves no room decision for it", async () => {

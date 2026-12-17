@@ -10,6 +10,7 @@ import {
 } from "../schedule";
 import { raiseAgentFlag } from "~/server/api/routers/trustclaw/agent/agent-flags";
 import { resolveAgentModel } from "~/server/api/routers/trustclaw/agent/resolve-model";
+import { READ_SPACE } from "~/server/api/routers/trustclaw/agent/space-read-since";
 import { listTeamAgents, mirrorTeamRecord, ownerFirstName } from "../team";
 import { askForStandup } from "./ask";
 import {
@@ -123,6 +124,8 @@ export async function runStandup(params: {
       now,
     );
   });
+  // An agent that finds the post later has this from a space as well.
+  const space = { read: false };
   const answers = await runPool(
     asked,
     CONCURRENCY,
@@ -131,6 +134,9 @@ export async function runStandup(params: {
         instanceId: params.instanceId,
         agent,
         since,
+        onSpaceRead: () => {
+          space.read = true;
+        },
         prompt: buildStandupPrompt({
           name: agent.title,
           role: agent.agentRole,
@@ -197,7 +203,7 @@ export async function runStandup(params: {
       instanceId: params.instanceId,
       conversationId: room.id,
       role: "assistant",
-      content: [{ type: "text", text }],
+      content: [{ type: "text", text, ...(space.read && READ_SPACE) }],
       source: "cron",
     },
   });
@@ -206,13 +212,15 @@ export async function runStandup(params: {
     data: { lastMessageAt: new Date() },
   });
   const dayKey = moment.tz(now, timezone).format("YYYY-MM-DD");
-  mirrorTeamRecord(params.instanceId, {
-    id: `standup_${room.id}_${dayKey}`,
-    type: "agent_standup",
-    title: `Standup ${dayKey}`,
-    text,
-    metadata: { entity: "agent_standup", day: dayKey },
-  });
+  if (!space.read) {
+    mirrorTeamRecord(params.instanceId, {
+      id: `standup_${room.id}_${dayKey}`,
+      type: "agent_standup",
+      title: `Standup ${dayKey}`,
+      text,
+      metadata: { entity: "agent_standup", day: dayKey },
+    });
+  }
 
   const count = (kind: StandupSection["kind"]) =>
     sections.filter((s) => s.kind === kind).length;

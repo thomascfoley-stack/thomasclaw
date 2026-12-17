@@ -1,6 +1,7 @@
 import { Prisma } from "~/generated/prisma/client";
 import { db } from "~/server/clients/db";
 import { recordAgentExchange } from "../agent-exchange";
+import { READ_SPACE, readSpaceSinceAsked } from "../space-read-since";
 import {
   HANDOFF_BRIEF_MAX,
   HANDOFF_STALE_MS,
@@ -72,6 +73,7 @@ export async function finishHandoff(
       instanceId: true,
       title: true,
       brief: true,
+      createdAt: true,
       fromConversationId: true,
       toConversationId: true,
       from: { select: { title: true, instanceId: true } },
@@ -88,6 +90,14 @@ export async function finishHandoff(
     return false;
   }
 
+  // What held the agent that did the work holds the one that reads of it,
+  // whatever the person told that agent meanwhile.
+  const readSpace =
+    outcome.status === "done" &&
+    (await readSpaceSinceAsked([handoff.toConversationId], {
+      from: [{ chat: handoff.fromConversationId, at: handoff.createdAt }],
+      until: handoff.createdAt,
+    }).catch(() => true));
   await db.message.create({
     data: {
       instanceId: handoff.instanceId,
@@ -101,6 +111,7 @@ export async function finishHandoff(
             title: handoff.title,
             outcome,
           }),
+          ...(readSpace && READ_SPACE),
         },
       ],
       source: "web",
@@ -117,7 +128,7 @@ export async function finishHandoff(
     .update({ where: { id }, data: { reportedAt: now } })
     .catch(() => undefined);
 
-  if (outcome.status === "done" && !memoryOff) {
+  if (outcome.status === "done" && !memoryOff && !readSpace) {
     const instance = await db.composioClawInstance
       .findUnique({
         where: { id: handoff.instanceId },

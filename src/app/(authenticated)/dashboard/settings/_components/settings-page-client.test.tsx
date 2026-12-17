@@ -2,9 +2,13 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ hydraOn: false }));
+const mocks = vi.hoisted(() => ({
+  hydraOn: false,
+  tab: "memory",
+  instance: { id: "ann" } as { id: string } | null,
+}));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("tab=memory"),
+  useSearchParams: () => new URLSearchParams({ tab: mocks.tab }),
 }));
 vi.mock("../../_components/use-hydra-on", () => ({
   useHydraOn: () => mocks.hydraOn,
@@ -18,7 +22,7 @@ vi.mock("~/clients/trpc", () => ({
   trpc: {
     trustclaw: {
       getInstance: {
-        useQuery: () => ({ data: { instance: { id: "ann" } }, error: null }),
+        useQuery: () => ({ data: { instance: mocks.instance }, error: null }),
       },
     },
   },
@@ -40,4 +44,25 @@ describe("the memory tab", () => {
       cleanup();
     }
   });
+});
+
+it("offers to sign out the other devices right after how you sign in", () => {
+  mocks.tab = "account";
+  render(<SettingsPageClient />);
+  expect(screen.getByText("sign-in").nextElementSibling).toHaveTextContent(
+    "sign-out-elsewhere",
+  );
+});
+
+it("shows how somebody signs in also without an agent", () => {
+  mocks.instance = null;
+  for (const tab of ["account", "models"]) {
+    mocks.tab = tab;
+    render(<SettingsPageClient />);
+    expect(screen.getByText("Set one up")).toBeInTheDocument();
+    expect(screen.getByText("sign-in")).toBeInTheDocument();
+    expect(screen.getByText("sign-out-elsewhere")).toBeInTheDocument();
+    expect(screen.queryByText("danger-zone")).toBeNull();
+    cleanup();
+  }
 });

@@ -17,6 +17,10 @@ function getTelegramApiBase(): string {
   return `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}`;
 }
 
+// Telegram would fetch the first address in a message by itself to show a
+// preview, so planted text could send a chat's contents out that way.
+const NO_PREVIEW = { link_preview_options: { is_disabled: true } };
+
 // Best-effort outbound. These are UI feedback (typing indicator, partial/final
 // replies) - a send failure must NEVER throw: throwing here cuts the agent loop
 // short (the user gets no final answer) and leaks as an unhandled rejection in
@@ -32,7 +36,12 @@ export async function sendTelegramMessage(
     const markdownResponse = await fetch(`${TELEGRAM_API_BASE}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "Markdown" }),
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: "Markdown",
+        ...NO_PREVIEW,
+      }),
     });
     if (markdownResponse.ok) return;
 
@@ -40,7 +49,7 @@ export async function sendTelegramMessage(
     const plainResponse = await fetch(`${TELEGRAM_API_BASE}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text }),
+      body: JSON.stringify({ chat_id: chatId, text, ...NO_PREVIEW }),
     });
     if (!plainResponse.ok) {
       console.error(`[telegram] sendMessage failed: ${plainResponse.status}`, {

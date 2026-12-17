@@ -107,6 +107,9 @@ vi.mock("./system-prompt", () => ({
   buildSystemPrompt: () => "system prompt",
 }));
 vi.mock("../activity-memory", () => ({ recordTurn: vi.fn() }));
+vi.mock("./space-read-since", () => ({
+  readSpaceSinceAsked: vi.fn().mockResolvedValue(false),
+}));
 vi.mock("./tools", () => ({ createCustomTools: () => ({}) }));
 vi.mock("./turn-recall", () => {
   const nothing = { relevant: [] };

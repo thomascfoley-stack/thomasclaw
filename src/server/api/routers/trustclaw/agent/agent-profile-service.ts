@@ -27,6 +27,7 @@ import {
 import { resolveChatAgent } from "./chat-agent";
 import { lightThinking } from "./model-traits";
 import { resolveAgentModel } from "./resolve-model";
+import { readSpaceSinceAsked } from "./space-read-since";
 import { searchMemories } from "./tools/hydra-memory";
 
 // Keeps each agent's profile current. The text is one knowledge document
@@ -151,7 +152,7 @@ export async function refreshAgentProfile(params: {
     }
 
     try {
-      const [memories, replies, jobs] = await Promise.all([
+      const [memories, replies, jobs, held] = await Promise.all([
         searchMemories({
           instanceId,
           query: [inputs.name, inputs.role, inputs.instructions]
@@ -184,6 +185,9 @@ export async function refreshAgentProfile(params: {
           select: { prompt: true },
           take: 10,
         }),
+        // Other agents read the profile: what waits for the person's word
+        // (space-send-check.ts) stays out of it.
+        readSpaceSinceAsked([conversationId]),
       ]);
       const profile = await writeProfile(
         instanceId,
@@ -191,7 +195,7 @@ export async function refreshAgentProfile(params: {
         {
           ...inputs,
           memories,
-          recentWork: replies
+          recentWork: (held ? [] : replies)
             .map((reply) => replyText(reply.content))
             .filter((text) => text.length > 0),
           jobs: jobs.map((job) => job.prompt),

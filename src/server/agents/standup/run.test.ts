@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   syncStandupRoom: vi.fn(),
   askForStandup: vi.fn(),
   resolveAgentModel: vi.fn(),
+  ingest: vi.fn(),
 }));
 
 vi.mock("~/server/clients/db", () => ({
@@ -34,9 +35,9 @@ vi.mock("~/server/clients/db", () => ({
   },
 }));
 vi.mock("~/server/clients/hydradb", () => ({
-  isHydraConfigured: () => false,
+  isHydraConfigured: () => true,
   hydraCollectionFor: (id: string) => id,
-  hydraIngestTextDocument: vi.fn(),
+  hydraIngestTextDocument: mocks.ingest,
 }));
 vi.mock("~/server/api/routers/trustclaw/agent/resolve-model", () => ({
   resolveAgentModel: mocks.resolveAgentModel,
@@ -73,6 +74,7 @@ beforeEach(() => {
   mocks.flagCreate.mockResolvedValue({ id: "flag_1" });
   mocks.messageCreate.mockResolvedValue({ id: "msg_1" });
   mocks.conversationUpdate.mockResolvedValue({});
+  mocks.ingest.mockResolvedValue({});
 });
 
 describe("runStandup", () => {
@@ -152,6 +154,24 @@ describe("runStandup", () => {
       outputTokens: 120,
     });
   });
+
+  it.each([true, false])(
+    "marks the post, and keeps it from memory, only when a space was read for it (%s)",
+    async (read) => {
+      mocks.conversationFindMany.mockResolvedValue([
+        agent("a_lena", "Lena", "2026-11-16T20:00:00Z"),
+      ]);
+      mocks.askForStandup.mockImplementation(
+        ({ onSpaceRead }: { onSpaceRead: () => void }) => {
+          if (read) onSpaceRead();
+          return Promise.resolve({ kind: "answered", text: "DONE: Read the rota." });
+        },
+      );
+      await runStandup({ instanceId: "inst_1", deadlineAt: Date.now() + 200_000, now });
+      expect("readSpace" in posted().content[0]!).toBe(read);
+      expect(mocks.ingest).toHaveBeenCalledTimes(read ? 0 : 1);
+    },
+  );
 
   it("doesn't raise a flag that is already open", async () => {
     mocks.conversationFindMany.mockResolvedValue([

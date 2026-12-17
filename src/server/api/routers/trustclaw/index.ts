@@ -1,5 +1,6 @@
 import { router } from "~/server/api/trpc";
 import { getInstance } from "./getInstance";
+import { getSignInWays } from "./getSignInWays";
 import { getStatus } from "./getStatus";
 import { createInstance } from "./createInstance";
 import { updateSettings } from "./updateSettings";
@@ -62,6 +63,7 @@ import { renameConversation } from "./renameConversation";
 import { deleteConversation } from "./deleteConversation";
 import { getIntegrationAuthLinks } from "./getIntegrationAuthLinks";
 import { saveOnboardingState } from "./saveOnboardingState";
+import { removeEmptyAccount } from "./removeEmptyAccount";
 import { restartOnboarding } from "./restartOnboarding";
 import { completeOnboarding } from "./completeOnboarding";
 import { checkConnectionStatus } from "./checkConnectionStatus";
@@ -109,6 +111,7 @@ import { toggleSkill } from "./toggleSkill";
 
 export const trustclawRouter = router({
   getInstance,
+  getSignInWays,
   getStatus,
   createInstance,
   updateSettings,
@@ -171,6 +174,7 @@ export const trustclawRouter = router({
   deleteConversation,
   getIntegrationAuthLinks,
   saveOnboardingState,
+  removeEmptyAccount,
   restartOnboarding,
   completeOnboarding,
   checkConnectionStatus,

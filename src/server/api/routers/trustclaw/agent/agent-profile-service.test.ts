@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
     profileDeleteMany: vi.fn(),
     messageFindMany: vi.fn(),
     cronFindMany: vi.fn(),
+    readSpaceSinceAsked: vi.fn(),
   };
 });
 
@@ -57,6 +58,9 @@ vi.mock("~/server/clients/db", () => ({
     message: { findMany: mocks.messageFindMany },
     cronJob: { findMany: mocks.cronFindMany },
   },
+}));
+vi.mock("./space-read-since", () => ({
+  readSpaceSinceAsked: mocks.readSpaceSinceAsked,
 }));
 vi.mock("./resolve-model", () => ({
   resolveAgentModel: mocks.resolveAgentModel,
@@ -109,6 +113,7 @@ beforeEach(() => {
   mocks.messageFindMany.mockResolvedValue([
     { content: [{ type: "text", text: "Chased the Acme invoice." }] },
   ]);
+  mocks.readSpaceSinceAsked.mockResolvedValue(false);
   mocks.cronFindMany.mockResolvedValue([{ prompt: "List overdue invoices." }]);
   mocks.resolveAgentModel.mockResolvedValue({});
   mocks.generateText.mockResolvedValue({
@@ -147,6 +152,14 @@ describe("refreshAgentProfile", () => {
     expect(prompt).toContain("Acme pays net 30.");
     expect(prompt).toContain("Chased the Acme invoice.");
     expect(prompt).toContain("List overdue invoices.");
+  });
+
+  it("leaves out its recent work while that waits for the user's word on a space", async () => {
+    mocks.readSpaceSinceAsked.mockResolvedValue(true);
+    await expect(refresh()).resolves.toBe("refreshed");
+    const prompt = JSON.stringify(mocks.generateText.mock.calls);
+    expect(prompt).toContain("Own invoices.");
+    expect(prompt).not.toContain("Chased the Acme invoice.");
   });
 
   it("stores the text in HydraDB under the agent's stable id, and only bookkeeping in Neon", async () => {

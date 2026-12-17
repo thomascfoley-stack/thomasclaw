@@ -17,11 +17,15 @@ export async function logOut(): Promise<void> {
     );
     return;
   }
+  leaveSignedOut("/login");
+}
+
+export function leaveSignedOut(to: string): void {
   try {
     // Unsent drafts and the last message sent in each chat (chat-input.tsx).
     sessionStorage.clear();
   } catch {
     // Storage is blocked, so nothing was kept there.
   }
-  leavePage("/login");
+  leavePage(to);
 }

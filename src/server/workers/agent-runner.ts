@@ -18,6 +18,8 @@ export interface RunAgentInput {
   recallQuery?: string;
   // The request it comes from had memory turned off; so has this run.
   memoryOff?: boolean;
+  // Told when a space is read for this run.
+  onSpaceRead?: () => void;
   // Lets a caller (e.g. a hung-up voice session) cancel an in-flight run.
   abortSignal?: AbortSignal;
   // Saved as the reply when abortSignal ends the run before it answered.

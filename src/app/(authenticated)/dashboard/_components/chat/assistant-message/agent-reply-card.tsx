@@ -1,13 +1,12 @@
 "use client";
 
 import { MessageSquare } from "lucide-react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { trpc } from "~/clients/trpc";
 import { PersonalityAvatar } from "~/app/_components/personality-avatar";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
 import { AgentAvatar } from "../../agents/agent-avatar";
 import type { AgentReplyData } from "../../tool-results/agent-reply/schema";
+import { AnswerMarkdown } from "./answer-markdown";
 import { PROSE_CLASSES } from "./prose-classes";
 
 interface AgentReplyCardProps {
@@ -77,7 +76,7 @@ export function AgentReplyCard({ data, onOpenDetails }: AgentReplyCardProps) {
         </div>
       </div>
       <div className={`${PROSE_CLASSES} px-3 pt-1 pb-2.5`}>
-        <Markdown remarkPlugins={[remarkGfm]}>{data.reply}</Markdown>
+        <AnswerMarkdown>{data.reply}</AnswerMarkdown>
       </div>
     </div>
   );

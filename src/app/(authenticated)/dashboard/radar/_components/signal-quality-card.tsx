@@ -89,7 +89,7 @@ export function SignalQualityCard() {
         <p className="text-muted-foreground">
           {judge.configured
             ? `Judge: ${judge.modelId ?? judge.houseModelId} · ~$${judge.spentUsd.toFixed(2)} of $${judge.capUsd.toFixed(2)} in the last ${judge.windowHours} h.`
-            : "Judge: no house model key (MOONSHOT_API_KEY or OPENROUTER_API_KEY). Rules only; undecided engagements stay unjudged and never post."}
+            : "Judge: no house model key (Moonshot or OpenRouter). Rules only; undecided engagements stay unjudged and never post."}
         </p>
         <p className="text-muted-foreground">
           {progress.active

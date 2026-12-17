@@ -40,6 +40,7 @@ export default async function Page() {
           <OnboardingClient
             hasExistingInstance={status.hasInstance}
             hasOnboardingState={status.hasOnboardingState}
+            emptyAccount={status.emptyAccount}
           />
         </ErrorBoundary>
       </HydrateClient>

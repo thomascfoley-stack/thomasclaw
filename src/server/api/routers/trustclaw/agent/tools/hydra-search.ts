@@ -6,8 +6,10 @@ import {
   isHydraConfigured,
   type HydraSearchHit,
 } from "~/server/clients/hydradb";
+import { db } from "~/server/clients/db";
 import { instanceOwner, type MemoryHit, searchItems } from "~/server/memory";
 import { type PastTurn, searchPastChats } from "../past-chats";
+import type { OnChatsRead } from "../space-read-since";
 import { failureReason, MEMORY_UNREACHABLE } from "./failure";
 import {
   hydraSearchSchema,
@@ -20,7 +22,7 @@ type SearchResult = {
   found: boolean;
   results: HydraSearchHit[];
   error?: string;
-};
+} & Awaited<ReturnType<OnChatsRead>>;
 
 export type SearchScope = {
   // False on a turn with memory turned off: only documents are searched, no
@@ -34,10 +36,13 @@ const DEFAULT_RESULTS = 8;
 // Up to this many results, a document comes with its three best passages.
 const FULL_RESULTS = 10;
 
+// The id of a turn in either store, before its message's.
+const TURN = "turn_";
+
 const chatHit = (turn: PastTurn): HydraSearchHit => ({
   content: turn.text,
   title: turn.title,
-  sourceId: `turn_${turn.id}`,
+  sourceId: `${TURN}${turn.id}`,
   sourceType: "conversation_turn",
   relevance: turn.relevance,
   updatedAt: turn.at.toISOString(),
@@ -99,6 +104,23 @@ export async function searchEverything(
   };
 }
 
+// The chats that results were said in.
+async function chatsOf(
+  instanceId: string,
+  results: HydraSearchHit[],
+): Promise<string[]> {
+  const ids = results.flatMap(({ sourceId }) =>
+    sourceId?.startsWith(TURN) ? [sourceId.slice(TURN.length)] : [],
+  );
+  if (ids.length === 0) return [];
+  const rows = await db.message.findMany({
+    where: { id: { in: ids }, instanceId },
+    select: { conversationId: true },
+    distinct: ["conversationId"],
+  });
+  return rows.flatMap((row) => row.conversationId ?? []);
+}
+
 // What HydraDB holds of chats next to the user's documents.
 const FROM_CHATS = new Set(["conversation_turn", "agent_exchange"]);
 
@@ -106,12 +128,16 @@ const FROM_CHATS = new Set(["conversation_turn", "agent_exchange"]);
 // never crashes the turn - the model gets found:false plus a short reason.
 export function createHydraSearchTool(
   instanceId: string,
-  scope: SearchScope = {},
+  { onChatsRead, ...scope }: SearchScope & { onChatsRead?: OnChatsRead } = {},
 ): Tool<HydraSearchInput, SearchResult> {
   const memory = scope.memory ?? true;
   const what = memory
     ? "the user's files, saved links and app content, memories and earlier chats"
     : "the user's files, saved links and app content";
+  const withMark = async (found: SearchResult) => ({
+    ...found,
+    ...(await onChatsRead?.(await chatsOf(instanceId, found.results))),
+  });
   return {
     description: isHydraConfigured()
       ? "Search the user's ingested knowledge and saved memories with hybrid semantic + keyword retrieval. Returns ranked text chunks with their source titles and relevance scores."
@@ -119,12 +145,14 @@ export function createHydraSearchTool(
     inputSchema: zodSchema(hydraSearchSchema),
     execute: async ({ query, type = "all", maxResults = DEFAULT_RESULTS }) => {
       if (!isHydraConfigured()) {
-        return searchEverything(instanceId, {
-          ...scope,
-          query,
-          type,
-          limit: maxResults,
-        });
+        return withMark(
+          await searchEverything(instanceId, {
+            ...scope,
+            query,
+            type,
+            limit: maxResults,
+          }),
+        );
       }
       try {
         const { hits } = await hydraQuery({
@@ -136,7 +164,7 @@ export function createHydraSearchTool(
         const results = memory
           ? hits
           : hits.filter((hit) => !FROM_CHATS.has(hit.sourceType ?? ""));
-        return { found: results.length > 0, results };
+        return await withMark({ found: results.length > 0, results });
       } catch (err) {
         const message = err instanceof Error ? err.message : "unknown error";
         console.error(`[hydra_search] instance=${instanceId} failed:`, message);

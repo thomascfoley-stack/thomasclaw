@@ -144,6 +144,18 @@ describe("compatibility: everything unset", () => {
     }
   });
 
+  // Its real owner would later be let into the account a stranger made.
+  it("Google or Vercel makes no account for an address it hasn't confirmed", () => {
+    const sso = { ...signUpBase, path: "/callback/:id", gate: f.gate };
+    expect(decideSignUp(sso)).toEqual({
+      allowed: false,
+      code: "unverified_email",
+    });
+    expect(decideSignUp({ ...sso, emailVerified: true })).toEqual({
+      allowed: true,
+    });
+  });
+
   it("an unverified password account still can't be taken over by linking", () => {
     expect(
       decideAccountLink({
@@ -218,16 +230,6 @@ describe("ALLOWED_EMAIL_DOMAINS=hydradb.com (sign-in gate, override 7)", () => {
     }
   });
 
-  it("gates the native app's device-flow sessions the same way", () => {
-    const path = "/device/token";
-    expect(
-      decideSignIn({ ...signInBase, ...on, path, email: "sam@hydradb.com" }),
-    ).toEqual({ allowed: true });
-    const denied = decideSignIn({ ...signInBase, ...on, path });
-    expect(denied).toEqual({ allowed: false, code: "domain_not_allowed" });
-    expect(sessionHookResult(denied, path)).toEqual({ kind: "deny_silently" });
-  });
-
   it("denies a session for a user whose email could not be loaded", () => {
     expect(decideSignIn({ ...signInBase, ...on, email: null })).toEqual({
       allowed: false,
@@ -287,7 +289,12 @@ describe("AUTH_SSO_ONLY", () => {
       code: "sso_only",
     });
     expect(
-      decideSignUp({ ...signUpBase, ssoOnly: true, path: "/callback/:id" }),
+      decideSignUp({
+        ...signUpBase,
+        ssoOnly: true,
+        path: "/callback/:id",
+        emailVerified: true,
+      }),
     ).toEqual({ allowed: true });
   });
 });
@@ -400,6 +407,17 @@ describe("AUTH_DOMAIN_LOCK=true", () => {
         providerId: "credential",
         userHasCredentialAccount: true,
         userEmailVerified: false,
+      }),
+    ).toEqual({ allowed: true });
+  });
+
+  it("lets somebody signed in to the account connect one themselves", () => {
+    expect(
+      decideAccountLink({
+        providerId: "google",
+        userHasCredentialAccount: true,
+        userEmailVerified: false,
+        connectedByUser: true,
       }),
     ).toEqual({ allowed: true });
   });
@@ -537,7 +555,7 @@ describe("sessionHookResult and gateMessage", () => {
       "Sign-up is restricted.",
     );
     expect(gateMessage("link_blocked", labels)).toMatch(
-      /already has a password account/,
+      /already has a password account.* connect .* in Settings/,
     );
     expect(
       gateMessage("domain_not_allowed", {

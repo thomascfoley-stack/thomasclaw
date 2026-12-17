@@ -7,7 +7,7 @@ import { isAddition, steerText } from "./steer";
 
 // On the message another agent's chat sent (ask_agent, delegate_to_agent):
 // which chat it was.
-const FROM_PART = "data-from-chat";
+export const FROM_PART = "data-from-chat";
 export const fromChat = (conversationId: string) => ({
   type: FROM_PART,
   conversationId,

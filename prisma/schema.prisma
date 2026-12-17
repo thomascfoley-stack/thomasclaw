@@ -103,9 +103,7 @@ model Verification {
   @@map("verification")
 }
 
-// Better Auth device authorization (RFC 8628), the native app's sign-in: the
-// app shows a code, the user approves it on the web at /device, and the app
-// polls for a session token it sends as a bearer header from then on.
+// Unused: left from the phone app's sign-in, which is gone.
 model DeviceCode {
   id              String    @id
   deviceCode      String    @unique

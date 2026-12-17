@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ hydraQuery: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  hydraQuery: vi.fn(),
+  messageFindMany: vi.fn(),
+}));
 
-vi.mock("~/server/clients/db", () => ({ db: {} }));
+vi.mock("~/server/clients/db", () => ({
+  db: { message: { findMany: mocks.messageFindMany } },
+}));
 vi.mock("~/server/clients/hydradb", () => ({
   isHydraConfigured: () => true,
   hydraCollectionFor: (instanceId: string) => `col_${instanceId}`,
@@ -44,6 +49,26 @@ describe("hydra_search with HydraDB", () => {
     });
     expect(mocks.hydraQuery).toHaveBeenCalledWith(
       expect.objectContaining({ type: "knowledge" }),
+    );
+  });
+
+  it("is marked when a chat it found holds what was read in a space", async () => {
+    const said = { ...turn, sourceId: "turn_m1" };
+    mocks.hydraQuery.mockResolvedValue({ hits: [file, said] });
+    mocks.messageFindMany.mockResolvedValue([{ conversationId: "c1" }]);
+    const onChatsRead = vi.fn().mockResolvedValue({ readSpace: true });
+    const tool = createHydraSearchTool("i1", { onChatsRead });
+    expect(
+      await tool.execute!(
+        { query: "lease" },
+        { toolCallId: "t", messages: [] },
+      ),
+    ).toEqual({ found: true, results: [file, said], readSpace: true });
+    expect(onChatsRead).toHaveBeenCalledWith(["c1"]);
+    expect(mocks.messageFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["m1"] }, instanceId: "i1" },
+      }),
     );
   });
 });

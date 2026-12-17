@@ -38,7 +38,13 @@ vi.mock("./onboarding", () => ({
 import { OnboardingClient } from "./onboarding-client";
 
 async function finish() {
-  render(<OnboardingClient hasExistingInstance hasOnboardingState={false} />);
+  render(
+    <OnboardingClient
+      hasExistingInstance
+      hasOnboardingState={false}
+      emptyAccount={null}
+    />,
+  );
   fireEvent.click(screen.getByRole("button"));
   await act(() => vi.advanceTimersByTimeAsync(0));
 }

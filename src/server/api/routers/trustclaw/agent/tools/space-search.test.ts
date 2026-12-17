@@ -101,7 +101,8 @@ it("says in plain words that a space couldn't be searched", async () => {
 describe("space_search and the send check", () => {
   it("doesn't arm when only the company brain is read", async () => {
     const onRead = vi.fn();
-    await search("HydraDB", onRead);
+    // Said in the result, for the later segments of a long run.
+    expect(await search("HydraDB", onRead)).toHaveProperty("companyOnly", true);
     expect(onRead).not.toHaveBeenCalled();
     expect(mocks.searchSpace).toHaveBeenCalledTimes(1);
   });
@@ -114,7 +115,7 @@ describe("space_search and the send check", () => {
 
   it("arms when every space is searched", async () => {
     const onRead = vi.fn();
-    await search(undefined, onRead);
+    expect(await search(undefined, onRead)).not.toHaveProperty("companyOnly");
     expect(onRead).toHaveBeenCalledTimes(1);
   });
 });

@@ -22,7 +22,9 @@ const transcriptLines = z.array(smokeBreakLine);
 
 // The Bot Office smoke break (docs/bot-office.md): what the user's agents
 // pitched and argued about at 4 AM, the judge's top ideas, and whether the
-// morning email went out. Reads only this instance's rows.
+// morning email went out. Reads only this instance's rows, and not the nights of
+// the spaces its owner runs: those are shared memory, which space_search reads
+// and holds writes for.
 export function createSmokeBreakIdeasTool(
   instanceId: string,
 ): Tool<SmokeBreakIdeasInput, Record<string, unknown>> {
@@ -32,7 +34,7 @@ export function createSmokeBreakIdeasTool(
     inputSchema: zodSchema(smokeBreakIdeasSchema),
     execute: async ({ dayKey, limit, includeTranscript }) => {
       const rows = await db.officeSmokeBreak.findMany({
-        where: { instanceId, ...(dayKey ? { dayKey } : {}) },
+        where: { instanceId, spaceId: null, ...(dayKey ? { dayKey } : {}) },
         orderBy: { startedAt: "desc" },
         take: limit,
         select: {

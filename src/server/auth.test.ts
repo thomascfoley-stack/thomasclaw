@@ -31,7 +31,7 @@ const mockEnv = vi.hoisted(() => ({ env: {} as Record<string, string> }));
 vi.mock("~/env", () => mockEnv);
 
 const dbMock = vi.hoisted(() => ({
-  user: { findUnique: vi.fn() },
+  user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
   account: { findMany: vi.fn() },
 }));
 vi.mock("~/server/clients/db", () => ({ db: dbMock }));
@@ -40,6 +40,7 @@ vi.mock("~/server/clients/redis", () => ({
   isRedisConfigured: () => false,
 }));
 vi.mock("~/server/clients/crypto", () => ({
+  decryptSecret: (v: string) => v.replace("enc:", ""),
   encryptSecret: (v: string) => `enc:${v}`,
   isEncrypted: (v: string) => v.startsWith("enc:"),
 }));
@@ -164,15 +165,17 @@ describe("auth.ts with every gate env unset (unchanged behaviour)", () => {
     ).resolves.toMatchObject({ data: { email: OUTSIDER.email } });
   });
 
-  it("only configures Google, without hd or a profile mapper", async () => {
+  it("only configures Google, without hd", async () => {
     const { mod } = await loadAuth({
       GOOGLE_CLIENT_ID: "gid",
       GOOGLE_CLIENT_SECRET: "gsecret",
     });
     const google = mod.auth.options.socialProviders?.google;
-    expect(google).toMatchObject({ clientId: "gid" });
+    expect(google).toMatchObject({
+      clientId: "gid",
+      disableIdTokenSignIn: true,
+    });
     expect(google && "hd" in google).toBe(false);
-    expect(google && "mapProfileToUser" in google).toBe(false);
     expect(mod.auth.options.socialProviders?.vercel).toBeUndefined();
     expect(mod.loginGateConfig()).toEqual({
       googleEnabled: true,
@@ -351,8 +354,8 @@ describe("AUTH_DOMAIN_LOCK=true", () => {
       picture: "",
       sub: "1",
     };
-    expect(mapper?.(profile)).toEqual({ emailVerified: false });
-    expect(mapper?.({ ...profile, hd: "hydradb.com" })).toEqual({
+    expect(mapper?.(profile)).toMatchObject({ emailVerified: false });
+    expect(mapper?.({ ...profile, hd: "hydradb.com" })).toMatchObject({
       emailVerified: true,
     });
   });
@@ -404,6 +407,65 @@ describe("AUTH_SSO_ONLY=true", () => {
   });
 });
 
+describe("getSignInWays", () => {
+  const google = { GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsecret" };
+  const claims = Buffer.from(`{"email":"Sam@gmail.com"}`).toString("base64url");
+  const ways = async (
+    env: Partial<EnvShape>,
+    emailVerified = true,
+    idToken: string | null = `enc:e30.${claims}.e30`,
+  ) => {
+    const { mod } = await loadAuth(env);
+    dbMock.user.findUniqueOrThrow.mockResolvedValueOnce({
+      email: STAFF.email,
+      emailVerified,
+      username: "sam",
+      accounts: [
+        { providerId: "credential", accountId: "u2", idToken: null },
+        { providerId: "google", accountId: "g", idToken },
+      ],
+    });
+    return mod.getSignInWays(STAFF.id);
+  };
+
+  it("counts a password only where it gets the person in", async () => {
+    const locked = {
+      ...google,
+      ALLOWED_EMAIL_DOMAINS: "hydradb.com",
+      AUTH_DOMAIN_LOCK: "true" as const,
+    };
+    expect((await ways(google, false)).username).toBe("sam");
+    expect((await ways(locked)).username).toBe("sam");
+    expect((await ways(locked, false)).username).toBeNull();
+    expect(
+      (await ways({ ...google, AUTH_SSO_ONLY: "true" })).username,
+    ).toBeNull();
+  });
+
+  it("lists what the site has switched on, and what is connected", async () => {
+    const vercel = {
+      SSO_VERCEL_CLIENT_ID: "vid",
+      SSO_VERCEL_CLIENT_SECRET: "vsecret",
+    };
+    expect((await ways({})).providers).toMatchObject([
+      { id: "google", accounts: [{ id: "g" }] },
+    ]);
+    expect((await ways({ ...google, ...vercel })).providers).toMatchObject([
+      { id: "google", accounts: [{ id: "g" }] },
+      { id: "vercel", accounts: [] },
+    ]);
+  });
+
+  it("reads the connected address from the token that was kept", async () => {
+    const address = async (idToken?: string | null) =>
+      (await ways(google, true, idToken)).providers[0]?.accounts[0]?.email;
+    expect(await address()).toBe("sam@gmail.com");
+    for (const unreadable of [null, "enc:", "enc:e30.e30.e30", "enc:a.b.c"]) {
+      expect(await address(unreadable)).toBeNull();
+    }
+  });
+});
+
 describe("usernames", () => {
   // Run against Better Auth itself with this app's own username settings.
   it("says a name is taken however it is capitalised", async () => {
@@ -439,5 +501,54 @@ describe("usernames", () => {
     expect(await second.json()).toMatchObject({
       message: "Username is already taken. Please try another.",
     });
+  });
+});
+
+describe("the only way to be signed in", () => {
+  // Run against Better Auth itself with this app's own plugins.
+  it("is the browser's own cookie: no code to approve, no token in a header", async () => {
+    const { mod } = await loadAuth({});
+    const store: Record<string, { token: string }[]> = {
+      user: [],
+      session: [],
+      account: [],
+      verification: [],
+      deviceCode: [],
+    };
+    const auth = betterAuth({
+      secret: BASE_ENV.BETTER_AUTH_SECRET,
+      baseURL: BASE_ENV.NEXT_PUBLIC_APP_URL,
+      database: memoryAdapter(store),
+      emailAndPassword: { enabled: true },
+      plugins: mod.auth.options.plugins,
+    });
+    const post = (path: string, body: object) =>
+      auth.handler(
+        new Request(`http://localhost:3000/api/auth${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    const asked = await post("/device/code", {
+      client_id: "trustclaw-mobile",
+    });
+    expect(asked.status).toBe(404);
+
+    const registered = await post("/sign-up/email", {
+      username: "ada",
+      email: "ada@example.com",
+      name: "Ada",
+      password: "a-long-password-1",
+    });
+    expect(registered.status).toBe(200);
+    expect(registered.headers.get("set-auth-token")).toBeNull();
+    const as = (headers: Record<string, string>) =>
+      auth.api.getSession({ headers: new Headers(headers) });
+    const cookie = registered.headers.getSetCookie()[0]!.split(";")[0]!;
+    expect((await as({ cookie }))?.user.email).toBe("ada@example.com");
+    const token = store.session![0]!.token;
+    expect(await as({ authorization: `Bearer ${token}` })).toBeNull();
   });
 });

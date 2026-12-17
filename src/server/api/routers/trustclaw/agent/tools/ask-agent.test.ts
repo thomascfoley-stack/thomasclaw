@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RunAgentInput } from "~/server/workers/agent-runner";
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
@@ -137,6 +138,26 @@ describe("ask_agent", () => {
     await ask("SDR");
     mocks.runAgent.mockRejectedValue(new Error("model down"));
     await ask("SDR");
+    expect(mocks.recordAgentExchange).not.toHaveBeenCalled();
+  });
+
+  it("says when a space was read for the answer, and keeps it from other agents", async () => {
+    const onSpaceRead = vi.fn();
+    const asking = { ...self, onSpaceRead };
+    expect(await ask("SDR", "Who owns Acme?", asking)).not.toHaveProperty(
+      "readSpace",
+    );
+    expect(onSpaceRead).not.toHaveBeenCalled();
+    mocks.recordAgentExchange.mockClear();
+    mocks.runAgent.mockImplementation((input: RunAgentInput) => {
+      input.onSpaceRead?.();
+      return Promise.resolve({ conversationId: "c1", text: "Dana." });
+    });
+    expect(await ask("SDR", "Who owns Acme?", asking)).toMatchObject({
+      reply: "Dana.",
+      readSpace: true,
+    });
+    expect(onSpaceRead).toHaveBeenCalledTimes(1);
     expect(mocks.recordAgentExchange).not.toHaveBeenCalled();
   });
 

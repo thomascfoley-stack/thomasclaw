@@ -82,8 +82,9 @@ const deny = (code: GateCode): GateDecision => ({ allowed: false, code });
  * Account creation (databaseHooks.user.create.before).
  * - SSO-only or the domain lock: password sign-up is refused for every email.
  * - Sign-in gate active: an address that could never sign in is not created.
- * - Lock: SSO sign-up needs an allowed, provider-verified email; the invite
- *   code does not bypass it.
+ * - SSO sign-up needs a provider-verified email: its real owner would later
+ *   be let into an account that somebody else made with it.
+ * - Lock: it also needs an allowed one; the invite code does not bypass it.
  * - Otherwise the legacy SIGNUP_RESTRICTED gate, unchanged.
  */
 export function decideSignUp(a: {
@@ -102,9 +103,11 @@ export function decideSignUp(a: {
   if (isSignInGateActive(a.gate) && !isEmailAllowed(a.email, a.gate)) {
     return deny("domain_not_allowed");
   }
+  if (!isPasswordAuthPath(a.path) && !a.emailVerified) {
+    return deny("unverified_email");
+  }
   if (a.lock) {
     if (!isEmailAllowed(a.email, a.gate)) return deny("domain_not_allowed");
-    if (!a.emailVerified) return deny("unverified_email");
     return ALLOW;
   }
   if (!a.signupRestricted) return ALLOW;
@@ -134,14 +137,16 @@ export function decideSignIn(a: {
  * An SSO account may not be linked onto a user that has a password account
  * with an unverified email. Anyone can register with someone else's address;
  * linking would put its real owner inside an account whose password the
- * stranger knows.
+ * stranger knows. Somebody who is signed in to the account may connect one
+ * from Settings (connectedByUser).
  */
 export function decideAccountLink(a: {
   providerId: string;
   userHasCredentialAccount: boolean;
   userEmailVerified: boolean;
+  connectedByUser?: boolean;
 }): GateDecision {
-  if (a.providerId === "credential") return ALLOW;
+  if (a.providerId === "credential" || a.connectedByUser) return ALLOW;
   if (a.userHasCredentialAccount && !a.userEmailVerified) {
     return deny("link_blocked");
   }
@@ -188,7 +193,7 @@ export function gateMessage(code: GateCode, a: GateMessageLabels): string {
     case "unverified_email":
       return "Verify your email by signing in with Google first.";
     case "link_blocked":
-      return "This email already has a password account. Sign in with that instead.";
+      return `This email already has a password account. Sign in with the password, then connect ${a.ssoLabel ?? "Google"} in Settings.`;
   }
 }
 

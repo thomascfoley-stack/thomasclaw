@@ -5,6 +5,7 @@ import { matchAgent, wrapAgentMessage } from "../agent-directory";
 import { recordAgentExchange } from "../agent-exchange";
 import { parseAgentError } from "../error-parser";
 import { markRunEnded, tryClaimRun } from "../run-registry";
+import { READ_SPACE, readNow } from "../space-read-since";
 import { askAgentSchema, type AskAgentInput } from "./ask-agent.schema";
 
 // Long enough for a real answer, short enough to finish inside the calling
@@ -23,6 +24,8 @@ export type AskAgentContext = {
   // The asking chat is a room: what its members say stays in the room, so
   // the exchange is not shown in (or loaded by) the member's own thread.
   room?: boolean;
+  // Told when an answer comes from an agent that read a space for it.
+  onSpaceRead?: () => void;
 };
 
 type AskAgentResult =
@@ -32,6 +35,8 @@ type AskAgentResult =
       agentId: string;
       personalityId: string | null;
       reply: string;
+      readSpace?: true;
+      readAt?: string;
     }
   | { asked: false; error: string };
 
@@ -110,6 +115,7 @@ export function createAskAgentTool(
         // Imported here: the runner imports prepareAgentRun, which builds
         // this tool.
         const { runAgent } = await import("~/server/workers/agent-runner");
+        const space = { read: false };
         const result = await runAgent({
           instanceId,
           conversationId: target.id,
@@ -124,11 +130,15 @@ export function createAskAgentTool(
             ...(self.room && { hidden: true }),
           },
           ...(self.remember === false && { memoryOff: true }),
+          onSpaceRead: () => {
+            space.read = true;
+          },
           abortSignal: claim.controller.signal,
           abortNotice: TIMEOUT_NOTICE,
         });
         const reply = result.text.trim();
-        if (reply && self.remember !== false) {
+        if (space.read) self.onSpaceRead?.();
+        if (reply && self.remember !== false && !space.read) {
           // What this agent concluded, where the user's other agents'
           // recall can find it (shared-recall.ts).
           void recordAgentExchange(instanceId, {
@@ -146,6 +156,7 @@ export function createAskAgentTool(
           agentId: target.id,
           personalityId: target.personalityId,
           reply: reply || "(no answer)",
+          ...(space.read && { ...READ_SPACE, ...readNow() }),
         };
       } catch (error) {
         const late = claim.controller.signal.aborted;

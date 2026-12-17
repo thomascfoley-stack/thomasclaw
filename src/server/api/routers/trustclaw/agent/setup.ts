@@ -50,6 +50,8 @@ import {
   type CompactionSettings,
 } from "./context/token-estimation";
 import { settleOnAbort } from "./settle-on-abort";
+import { isContinuePrompt } from "./run-segments";
+import { READ_SPACE, readNow, readSpaceSinceAsked } from "./space-read-since";
 import { createSpaceSendCheck } from "./space-send-check";
 import { listSpacesForUser } from "~/server/office/spaces/access";
 import {
@@ -196,6 +198,9 @@ interface PrepareAgentRunParams {
   // that asks or hands over, or in an earlier segment. The run's own text is
   // checked either way.
   memoryOff?: boolean;
+  // Told when a space is read for this run: what it answers holds the writes of
+  // the agent that asked (space-send-check.ts).
+  onSpaceRead?: () => void;
   // Loads only history written at or after this time, and no compaction
   // summary. Scheduled runs pass their own start time, so a run sees its task
   // (and its earlier segments) instead of every past run in the shared
@@ -816,8 +821,9 @@ export async function prepareAgentRun(
       ? appsProblem
       : null;
 
-  // Spaces the user is in give the run space_search; the first read arms
-  // the send check, which then holds every write until the user says yes.
+  // Spaces the user is in give the run space_search; the first read, its own or
+  // that of an agent it asks, arms the send check, which then holds every write
+  // until the user says yes.
   const sendCheck = createSpaceSendCheck(
     consult
       ? CONSULT_HELD_MESSAGE
@@ -826,11 +832,42 @@ export async function prepareAgentRun(
         : undefined,
   );
   if (consult || heartbeat) sendCheck.arm();
+  const onSpaceRead = () => {
+    sendCheck.arm();
+    params.onSpaceRead?.();
+  };
+  // What the person wrote here counts as their word, and what they wrote to the
+  // agent that asks.
+  const from = [
+    { chat: conversationId },
+    ...(askedBy ? [{ chat: askedBy, at: requestAt }] : []),
+  ];
+  // A later part of a long task, a scheduled task (also when it is asked again)
+  // and another agent's message aren't started by the person: what was read in
+  // this chat before holds them too, until the person writes again.
+  const heldFromBefore =
+    (isContinuePrompt(userMessage) ||
+      regenerate ||
+      source === "cron" ||
+      askedBy) &&
+    (await readSpaceSinceAsked([conversationId], {
+      began: historySince,
+      from,
+    }));
+  if (heldFromBefore) onSpaceRead();
+  // So does what a tool finds in other chats.
+  const onChatsRead = async (chats: string[]) => {
+    if (chats.length === 0) return {};
+    if (!(await readSpaceSinceAsked(chats, { from, hidden: true }))) return {};
+    onSpaceRead();
+    return { ...READ_SPACE, ...readNow() };
+  };
   const asAgent: AskAgentContext = {
     conversationId: conversation.id,
     name: conversation.title,
     remember: !memoryOptedOut,
     room: conversation.memberIds.length > 0,
+    onSpaceRead,
   };
   const customTools = createCustomTools(instanceId, userTimezone, {
     // A consulted agent answers; it doesn't ask onward (no chains or loops).
@@ -843,6 +880,7 @@ export async function prepareAgentRun(
       conversationId,
       since: loadedMessages[0]?.createdAt ?? requestAt,
     },
+    onChatsRead,
     incognito,
     memory: !memoryOptedOut,
     userId: instance.userId,
@@ -861,7 +899,7 @@ export async function prepareAgentRun(
               name: s.name,
               company: s.company,
             })),
-            onRead: sendCheck.arm,
+            onRead: onSpaceRead,
             isPrivate: () => incognito || memoryOptedOut,
           }
         : null,
@@ -1067,8 +1105,8 @@ export async function prepareAgentRun(
             parts: assistantParts.filter(isTurnPart),
           });
           // A room turn in which members answered leaves its wrap-up in
-          // memory as the room's decision.
-          if (conversation.memberIds.length > 0 && !consult) {
+          // memory as the room's decision, unless its writes are held.
+          if (conversation.memberIds.length > 0 && !sendCheck.armed()) {
             void saveRoomDecision({
               instanceId,
               roomId: conversationId,
@@ -1102,14 +1140,15 @@ export async function prepareAgentRun(
           },
           contextTokens: totalContextTokens,
           settings,
-          remember: memoryOptedOut
-            ? null
-            : {
-                messages: flushSafeMessages,
-                saved: [...memories.alwaysOn, ...memories.relevant].map(
-                  (note) => note.text,
-                ),
-              },
+          remember:
+            memoryOptedOut || heldFromBefore
+              ? null
+              : {
+                  messages: flushSafeMessages,
+                  saved: [...memories.alwaysOn, ...memories.relevant].map(
+                    (note) => note.text,
+                  ),
+                },
           until: startedAt + MAX_RUN_MS,
         });
         try {

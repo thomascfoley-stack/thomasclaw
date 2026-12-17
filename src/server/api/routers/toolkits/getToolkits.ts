@@ -2,6 +2,10 @@ import { protectedProcedure } from "~/server/api/trpc";
 import { getToolkitsInput } from "./getToolkits.schema";
 import { openSession } from "./open-session";
 
+// Composio may keep a logo anywhere, but the browser only takes pictures from
+// this host (img-src in next.config.js), which has one for every app.
+const LOGOS = "https://logos.composio.dev/";
+
 export const getToolkits = protectedProcedure
   .input(getToolkitsInput)
   .query(async ({ ctx, input }) => {
@@ -27,7 +31,9 @@ export const getToolkits = protectedProcedure
     const items = toolkitsResult.items.map((toolkit) => ({
       slug: toolkit.slug,
       name: toolkit.name,
-      logo: toolkit.logo ?? `https://logos.composio.dev/api/${toolkit.slug}`,
+      logo: toolkit.logo?.startsWith(LOGOS)
+        ? toolkit.logo
+        : `${LOGOS}api/${toolkit.slug}`,
       noAuth: toolkit.isNoAuth,
       connected: !!toolkit.connection?.isActive,
     }));

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
     conversationUpdate: vi.fn(),
     instanceFindUnique: vi.fn(),
     recordAgentExchange: vi.fn(),
+    readSpaceSinceAsked: vi.fn(),
   };
 });
 
@@ -46,6 +47,11 @@ vi.mock("../agent-exchange", () => ({
   recordAgentExchange: mocks.recordAgentExchange,
 }));
 
+vi.mock("../space-read-since", () => ({
+  READ_SPACE: { readSpace: true },
+  readSpaceSinceAsked: mocks.readSpaceSinceAsked,
+}));
+
 import { HANDOFF_STALE_MS, STALE_HANDOFF_ERROR } from "./handoff";
 import {
   finishHandoff,
@@ -59,6 +65,7 @@ const row = {
   brief: "Chase the Acme invoice and report back.",
   fromConversationId: "from_1",
   toConversationId: "to_1",
+  createdAt: new Date("2026-11-10T11:00:00Z"),
   from: { title: "Chief of staff", instanceId: "inst_1" },
   to: { title: "Finance", instanceId: "inst_1" },
 };
@@ -72,6 +79,7 @@ beforeEach(() => {
   mocks.messageCreate.mockResolvedValue({});
   mocks.conversationUpdate.mockResolvedValue({});
   mocks.instanceFindUnique.mockResolvedValue({ incognitoMode: false });
+  mocks.readSpaceSinceAsked.mockResolvedValue(false);
 });
 
 describe("openHandoff", () => {
@@ -203,6 +211,25 @@ describe("finishHandoff", () => {
     });
     expect(mocks.recordAgentExchange).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["a space was read for it", () => Promise.resolve(true)],
+    ["that can't be told", () => Promise.reject(new Error("timeout"))],
+  ])(
+    "marks the report, and keeps it from other agents, when %s",
+    async (_why, read) => {
+      mocks.readSpaceSinceAsked.mockImplementation(read);
+      await finishHandoff("h1", { status: "done", summary: "Paid." });
+      expect(mocks.readSpaceSinceAsked).toHaveBeenCalledWith(["to_1"], {
+        from: [{ chat: "from_1", at: row.createdAt }],
+        until: row.createdAt,
+      });
+      expect(mocks.messageCreate.mock.calls[0]?.[0]).toMatchObject({
+        data: { content: [{ type: "text", readSpace: true }] },
+      });
+      expect(mocks.recordAgentExchange).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("settleStaleHandoffs", () => {

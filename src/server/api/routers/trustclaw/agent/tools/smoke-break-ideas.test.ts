@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 interface FindManyArgs {
-  where: Record<string, string>;
+  where: Record<string, string | null>;
   orderBy: { startedAt: "desc" };
   take: number;
   select: { transcript: boolean };
@@ -88,11 +88,11 @@ function lastArgs(): FindManyArgs {
 describe("smoke_break_ideas", () => {
   beforeEach(() => findMany.mockReset());
 
-  it("reads only this instance's smoke breaks, newest first", async () => {
+  it("reads only this instance's own smoke breaks, newest first", async () => {
     findMany.mockResolvedValue([row]);
     const result = await run({});
     const args = lastArgs();
-    expect(args.where).toEqual({ instanceId: "inst_1" });
+    expect(args.where).toEqual({ instanceId: "inst_1", spaceId: null });
     expect(args.orderBy).toEqual({ startedAt: "desc" });
     expect(args.take).toBe(3);
     expect(args.select.transcript).toBe(false);
@@ -115,6 +115,7 @@ describe("smoke_break_ideas", () => {
     const result = await run({ dayKey: "2026-10-27" });
     expect(lastArgs().where).toEqual({
       instanceId: "inst_1",
+      spaceId: null,
       dayKey: "2026-10-27",
     });
     expect(result).toEqual({

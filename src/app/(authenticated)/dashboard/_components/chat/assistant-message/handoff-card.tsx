@@ -2,12 +2,11 @@
 
 import { useEffect, useRef } from "react";
 import { ArrowRightLeft } from "lucide-react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { trpc } from "~/clients/trpc";
 import { trpcToastOnError } from "~/components/core/toast-notifications";
 import { isOpenHandoff } from "~/server/api/routers/trustclaw/agent/handoff/handoff-status";
 import type { HandoffCardData } from "../../tool-results/handoff/schema";
+import { AnswerMarkdown } from "./answer-markdown";
 import { HandoffStatusBadge } from "./handoff-status";
 import { PROSE_CLASSES } from "./prose-classes";
 
@@ -97,9 +96,7 @@ export function HandoffCard({ data, onOpenDetails }: HandoffCardProps) {
           </p>
         ) : handoff?.status === "done" && handoff.resultSummary ? (
           <div className={PROSE_CLASSES}>
-            <Markdown remarkPlugins={[remarkGfm]}>
-              {handoff.resultSummary}
-            </Markdown>
+            <AnswerMarkdown>{handoff.resultSummary}</AnswerMarkdown>
           </div>
         ) : handoff?.status === "failed" && handoff.error ? (
           <p className="text-destructive text-xs break-words">

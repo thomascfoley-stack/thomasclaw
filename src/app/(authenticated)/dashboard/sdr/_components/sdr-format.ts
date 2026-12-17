@@ -29,7 +29,7 @@ export function laneRank(lane: string): number {
 const BLOCKED_TEXT: Record<string, string> = {
   monaco_key_missing: "No Monaco key set",
   linear_key_missing: "No Linear key set",
-  keys_unreadable: "Keys could not be decrypted (ENCRYPTION_KEY changed?)",
+  keys_unreadable: "Keys could not be decrypted (encryption key changed?)",
   monaco_unreachable: "Monaco did not answer",
   monaco_identity_mismatch:
     "The Monaco key acts as someone other than the configured user",

@@ -15,6 +15,7 @@ import { runCompaction } from "../compaction/run-compaction";
 import { runMemoryFlush } from "../compaction/memory-flush";
 import { COMPACTION_SUMMARY_PREFIX } from "../compaction/prompts";
 import { hasMemoryOffTurns } from "../memory-off-turns";
+import { readSpaceSinceAsked } from "../space-read-since";
 import { pastUserContent, type EarlierFiles } from "./attachments";
 
 const MESSAGE_SAFETY_CAP = 200;
@@ -305,8 +306,9 @@ export async function runPostResponseTasks(params: {
   contextTokens: number;
   settings: CompactionSettings;
   // What may be remembered of the chat, and the memories the run was given.
-  // Null when this turn had memory turned off: it still compacts, which is the
-  // chat's own summary, but remembers nothing.
+  // Null when this turn had memory turned off, or began held by what was read in
+  // a space (space-send-check.ts): it still compacts, which is the chat's own
+  // summary, but remembers nothing.
   remember: { messages: ReconstructedMessage[]; saved: string[] } | null;
   // When the server stops.
   until: number;
@@ -380,7 +382,11 @@ async function compact({
       cutAt,
       previousSummary: conversation.lastCompactionSummary,
       compactionCount: conversation.compactionCount,
-      remember: !(await hasMemoryOffTurns(conversationId, cutAt)),
+      // A scheduled task isn't held by what was read before it, but that is in
+      // the summary as well.
+      remember:
+        !(await hasMemoryOffTurns(conversationId, cutAt)) &&
+        !(await readSpaceSinceAsked([conversationId])),
     });
   } catch {
     // Compaction failure is non-fatal - next turn will retry

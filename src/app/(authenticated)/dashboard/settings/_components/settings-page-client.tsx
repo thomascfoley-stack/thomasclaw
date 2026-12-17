@@ -20,6 +20,8 @@ import { TelegramSettings } from "./telegram-settings";
 import { TimezoneSettings } from "./timezone-settings";
 import { RerunSetup } from "./rerun-setup";
 import { DangerZone } from "./danger-zone";
+import { SignInSettings } from "./sign-in-settings";
+import { SignOutElsewhere } from "./sign-out-elsewhere";
 import { SettingsPageSkeleton } from "./settings-page.skeleton";
 import { SettingsNav } from "./settings-nav";
 import { SettingsOverview } from "./settings-overview";
@@ -138,9 +140,21 @@ export function SettingsPageClient() {
     );
   }
 
+  // About the person, not their agent.
+  const signIn = (
+    <>
+      <SettingsSection id="sign-in">
+        <SignInSettings />
+      </SettingsSection>
+      <SettingsSection id="sign-out-elsewhere">
+        <SignOutElsewhere />
+      </SettingsSection>
+    </>
+  );
+
   if (!instance) {
     return (
-      <div className="mx-auto w-full max-w-2xl p-4 md:p-6">
+      <div className="mx-auto w-full max-w-2xl space-y-6 p-4 md:p-6">
         <div className="text-center">
           <p className="text-muted-foreground">
             You don&apos;t have an agent yet.
@@ -152,6 +166,7 @@ export function SettingsPageClient() {
             Set one up
           </Link>
         </div>
+        {signIn}
       </div>
     );
   }
@@ -271,6 +286,7 @@ export function SettingsPageClient() {
 
           {tab === "account" && (
             <>
+              {signIn}
               <SettingsSection id="mac-app">
                 <MacAppSettings />
               </SettingsSection>

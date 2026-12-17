@@ -93,3 +93,101 @@ describe("registering", () => {
     expect(mocks.signUp.mock.calls[0]?.[0]).toMatchObject({ username: "ada" });
   });
 });
+
+describe("coming back from Google without getting in", () => {
+  const told = (props: Parameters<typeof LoginPage>[0]) => {
+    render(<LoginPage googleEnabled {...props} />);
+    const text = document.body.textContent;
+    cleanup();
+    return text;
+  };
+
+  it("says how to connect Google to an account with a password", () => {
+    const errorCode = "unable_to_link_account";
+    const advice =
+      "Sign in with those, then connect Google in Settings, under Account.";
+    expect(told({ errorCode })).toContain(advice);
+    expect(told({ errorCode, allowedDomainsLabel: "@corp.test" })).toContain(
+      advice,
+    );
+    // Where passwords are off there is no signing in with one first.
+    expect(
+      told({
+        errorCode,
+        allowedDomainsLabel: "@corp.test",
+        passwordSignUpDisabled: true,
+      }),
+    ).toContain("Sign-in is limited to @corp.test accounts.");
+  });
+
+  it("says who can help when somebody else used the address", () => {
+    render(<LoginPage googleEnabled errorCode="unable_to_link_account" />);
+    expect(document.body).toHaveTextContent(
+      "If you didn't make that account, write to the contact on the privacy page.",
+    );
+    expect(screen.getByRole("link", { name: "privacy page" })).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
+    expect(document.body).not.toHaveTextContent("@");
+  });
+
+  it("says to try again when it took too long", () => {
+    expect(told({ errorCode: "please_restart_the_process" })).toContain(
+      "That took too long or was started twice. Try again.",
+    );
+  });
+
+  it("says what is missing when Google hasn't confirmed the address", () => {
+    const errorCode = "unverified_email";
+    const advice = "That account's email isn't confirmed yet";
+    expect(told({ errorCode })).toContain(advice);
+    expect(told({ errorCode, allowedDomainsLabel: "@corp.test" })).toContain(
+      advice,
+    );
+    // Under the domain lock it is a Google account outside the company's.
+    expect(
+      told({
+        errorCode,
+        allowedDomainsLabel: "@corp.test",
+        passwordSignUpDisabled: true,
+      }),
+    ).toContain("Sign-in is limited to @corp.test accounts.");
+  });
+});
+
+describe("after leaving an empty account that Google made", () => {
+  const next = "/dashboard/settings?tab=account&connect=google";
+  const google = () =>
+    screen.queryByRole("button", { name: "Continue with Google" });
+
+  it("says how to go on, without the button that makes another", () => {
+    render(<LoginPage googleEnabled next={next} />);
+    expect(document.body).toHaveTextContent(
+      "Sign in with your username and password, then connect Google in Settings.",
+    );
+    expect(google()).toBeNull();
+    expect(screen.queryByText("or")).toBeNull();
+    cleanup();
+
+    render(<LoginPage googleEnabled vercelEnabled next={next} />);
+    expect(google()).toBeNull();
+    expect(screen.getByText("Continue with Vercel")).toBeInTheDocument();
+    expect(screen.getByText("or")).toBeInTheDocument();
+  });
+
+  it("is as usual everywhere else", () => {
+    for (const props of [
+      { next: "/dashboard/settings?tab=account" },
+      // Signed out later, with Google connected.
+      { next: "/dashboard/settings?tab=account&connected=google" },
+      // Nobody has a password here.
+      { next, ssoOnly: true },
+    ]) {
+      render(<LoginPage googleEnabled {...props} />);
+      expect(google()).toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent("then connect");
+      cleanup();
+    }
+  });
+});

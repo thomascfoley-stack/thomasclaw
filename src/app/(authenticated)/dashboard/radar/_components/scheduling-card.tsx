@@ -14,7 +14,7 @@ type RadarSettingsOutput = RouterOutputs["radar"]["getSettings"];
 
 function pollingReason(c: RadarSettingsOutput["configured"]): string {
   if (!c.baseUrl) return "NEXT_PUBLIC_APP_URL is not set";
-  if (!c.webhookSecret) return "RADAR_APIFY_WEBHOOK_SECRET is not set";
+  if (!c.webhookSecret) return "the Apify webhook secret is not set";
   return `${c.baseUrl} is not a public https URL`;
 }
 
@@ -45,7 +45,7 @@ export function SchedulingCard({
             <span>
               {configured.apify
                 ? "Apify token set"
-                : "APIFY_TOKEN is missing: Radar can't scan"}
+                : "The Apify token is missing: Radar can't scan"}
             </span>
           </li>
           <li className="flex items-start gap-2">
