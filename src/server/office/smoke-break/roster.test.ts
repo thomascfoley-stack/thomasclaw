@@ -137,14 +137,14 @@ describe("buildAgentRoster", () => {
     expect([...instructions]).toEqual([["app:chat:c1", "Watch my inbox."]]);
   });
 
-  it("takes the six most recently active, in the order given", () => {
+  it("brings every agent, in the order given", () => {
     const { participants } = buildAgentRoster({
       agents: agents(9),
       claudeVoice: null,
       botVoice: VOICE,
     });
     expect(participants.map((p) => p.id)).toEqual(
-      [1, 2, 3, 4, 5, 6].map((n) => `app:chat:c${n}`),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `app:chat:c${n}`),
     );
   });
 

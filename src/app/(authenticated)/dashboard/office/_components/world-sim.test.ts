@@ -261,7 +261,7 @@ describe("WorldSim", () => {
 });
 
 describe("free time", () => {
-  it("sends idle bots to the dumpster and leaves busy ones at their desks", () => {
+  it("sends everyone but the working to the dumpster, and them too for the talk", () => {
     const bots = [
       bot("busy", "GTM", "working"),
       bot("asking", "GTM", "waiting"),
@@ -277,11 +277,16 @@ describe("free time", () => {
     sim.sync(bots, now);
     const places = sim.places();
     expect(places.get("busy")).toBe("desk");
-    expect(places.get("asking")).toBe("desk");
-    expect(places.get("stuck")).toBe("desk");
+    expect(places.get("asking")).toBe("smoke");
+    expect(places.get("stuck")).toBe("smoke");
     expect(places.get("sleepy")).toBe("smoke");
     expect(places.get("fresh")).toBe("smoke");
     expect(places.get("gone")).toBe("away");
+
+    sim.gathered = true;
+    sim.sync(bots, now);
+    expect(sim.places().get("busy")).toBe("smoke");
+    expect(sim.places().get("gone")).toBe("away");
   });
 });
 

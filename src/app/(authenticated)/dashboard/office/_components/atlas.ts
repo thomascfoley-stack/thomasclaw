@@ -42,6 +42,12 @@ export function atlasImage(): HTMLImageElement | null {
   return image;
 }
 
+// Where a frame sits in the atlas, for code that repaints it.
+export function frameBox(key: string): { x: number; y: number } | null {
+  const [x, y] = FRAMES[key] ?? [];
+  return x === undefined || y === undefined ? null : { x, y };
+}
+
 export type SpriteOptions = {
   frame?: string;
   variant?: string;

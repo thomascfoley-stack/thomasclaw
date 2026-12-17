@@ -3,7 +3,7 @@ import type { OfficeBot } from "../office-bot.schema";
 import type { SmokeBreakParticipant } from "./schema";
 
 // Who comes out to the dumpster tonight. The owner's night
-// (buildAgentRoster): the user's own agents, up to six, most recently
+// (buildAgentRoster): all of the user's own agents, most recently
 // active first, each speaking as itself on the user's own model; Claude joins
 // as itself, when the user has a key for it, only while the user has fewer
 // than three agents. A space's night (buildRoster): Claude plus up to six of
@@ -17,7 +17,7 @@ export const CLAUDE_PARTICIPANT = {
 } as const;
 
 export const DEFAULT_CLAUDE_VOICE = "claude-sonnet-5-5";
-const MAX_BOTS = 6;
+const SPACE_BOTS = 6;
 const INSTRUCTIONS_MAX = 1_500;
 
 function hash(value: string): number {
@@ -49,7 +49,7 @@ export function buildRoster(params: {
       (a, b) =>
         hash(`${params.dayKey}:${a.id}`) - hash(`${params.dayKey}:${b.id}`),
     )
-    .slice(0, MAX_BOTS)
+    .slice(0, SPACE_BOTS)
     .map((b) => ({
       id: b.id,
       name: b.name,
@@ -87,7 +87,7 @@ export function buildAgentRoster(params: {
   instructions: Map<string, string>;
 } {
   const instructions = new Map<string, string>();
-  const speakers = params.agents.slice(0, MAX_BOTS).map((agent) => {
+  const speakers = params.agents.map((agent) => {
     const id = agentBotId(agent.id);
     const standing = agent.agentInstructions?.trim();
     if (standing) instructions.set(id, standing.slice(0, INSTRUCTIONS_MAX));

@@ -1,7 +1,8 @@
 import { animFrame, drawFrame, loadAtlas, pick } from "./atlas";
 import { drawRects, handProps, mirror, type AvatarState } from "./sprites";
 
-// The people of the office who are not one of your agents (they are owls):
+// The people of the office who are not one of your agents (those look like
+// themselves: agent-sprites.ts, avatar-sprites.ts):
 // "You", feed bots and Claude. One hand-drawn body in a handful
 // of looks, each name always getting the same one, with the walk, idle
 // and seated-typing animations the art ships.

@@ -53,6 +53,10 @@ export const avatarRigSchema = z.object({
   // Its shapes have been fitted to the picture once, so the ones that are
   // still ovals are meant to be.
   fitted: z.boolean().optional(),
+  // How it gets about in the office: in the body its picture shows ("own"),
+  // or with its head on the office's walking body ("legs"). Left out, the
+  // picture decides (standsAlone).
+  body: z.enum(["own", "legs"]).optional(),
 });
 
 export type Oval = z.infer<typeof ovalSchema>;
@@ -122,6 +126,7 @@ export function fitRig(rig: AvatarRig): AvatarRig {
     })),
     energy: clamp(rig.energy, 0.3, 1.8),
     ...(rig.fitted && { fitted: true }),
+    ...(rig.body && { body: rig.body }),
   };
 }
 

@@ -863,29 +863,23 @@ export function buildWorld(groups: TeamGroup[]): World {
     h: 1,
     solid: false,
   });
-  const smokeSpots: { x: number; y: number }[] = [];
-  for (let sx = dumpster.x + 3; sx <= dumpster.x + 8; sx++) {
-    for (let sy = yardTop + 5; sy <= yardTop + 8; sy++)
-      smokeSpots.push({ x: sx, y: sy });
+  // The circle they talk in: two rows facing each other beside the dumpster,
+  // far enough apart to see who is who, then the gaps between for a crowd.
+  const circle = { left: dumpster.x + 4, top: yardTop + 5 };
+  const smokeSpots: { x: number; y: number; dir: Dir }[] = [];
+  for (const shift of [0, 1, 2]) {
+    for (let i = 0; i < 4; i++) {
+      for (const row of [0, 3]) {
+        const x = circle.left + i * 3 + shift;
+        const y = circle.top + row;
+        if (x >= court.x - 1) continue;
+        smokeSpots.push({ x, y, dir: i < 2 ? "right" : "left" });
+      }
+    }
   }
-  smokeSpots.push({ x: 1, y: dumpster.y }, { x: 1, y: dumpster.y + 1 });
-  smokeSpots
-    .sort(
-      (a, b) =>
-        Math.hypot(a.x - dumpster.x - 1, a.y - dumpster.y) -
-        Math.hypot(b.x - dumpster.x - 1, b.y - dumpster.y),
-    )
-    .forEach((t, i) =>
-      spots.smoke.push(
-        spot(
-          `smoke:${i}`,
-          t.x,
-          t.y,
-          t.x < dumpster.x + 1 ? "right" : "left",
-          "smoke",
-        ),
-      ),
-    );
+  smokeSpots.forEach((t, i) =>
+    spots.smoke.push(spot(`smoke:${i}`, t.x, t.y, t.dir, "smoke")),
+  );
   const flowerAt: [number, number][] = [
     [12, 1],
     [14, 6],

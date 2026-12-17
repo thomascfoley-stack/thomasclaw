@@ -1,6 +1,8 @@
 import { STATUS_LED, type OfficeBot } from "./office-model";
 import { characterLimb, characterOf, drawCharacter } from "./agent-sprites";
 import { drawSprite } from "./atlas";
+import { headOf } from "./avatar-heads";
+import { avatarHeadroom, avatarLimb, drawAvatar } from "./avatar-sprites";
 import { drawRoomba, type Pose } from "./sprites";
 import { drawCabinet, drawRack } from "./fixtures";
 import {
@@ -168,11 +170,13 @@ function sceneOf(world: World): Scene {
 }
 
 // How far above its feet an actor's head ends: an owl is short, a person
-// tall, and a seat at a desk lifts both.
-function headRoom(a: Actor, owl: boolean): number {
+// tall, a picture's head taller still, and a seat at a desk lifts them all.
+function headRoom(a: Actor, look: OfficeBot["look"]): number {
   // At a desk the mark has to clear the monitor in front of the sitter.
   if (a.place === "desk") return 46;
-  return owl ? 20 : STAFF_HEIGHT + 1;
+  if (characterOf(look)) return 20;
+  const head = headOf(look);
+  return head ? avatarHeadroom(head) : STAFF_HEIGHT + 1;
 }
 
 function poseOf(a: Actor): Pose {
@@ -190,7 +194,7 @@ function bubble(
   s: number,
 ) {
   const x = a.x;
-  const y = a.y - headRoom(a, !!characterOf(bot.look)) - 6;
+  const y = a.y - headRoom(a, bot.look) - 6;
   if (a.place === "nap") {
     ctx.font = `700 ${Math.round(7 * s)}px monospace`;
     ctx.fillStyle = "#d9ccff";
@@ -382,7 +386,7 @@ function anchorOf(f: FrameInput, id: string) {
     return {
       x: a.x,
       y: a.y,
-      top: a.y - headRoom(a, !!characterOf(bot?.look)) - 6,
+      top: a.y - headRoom(a, bot?.look) - 6,
       actor: a,
     };
   }
@@ -773,11 +777,15 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       t: t + ((a.id.length * 97) % 400),
       back: undefined,
     };
-    // An agent is drawn as its own character (an owl in its outfit, or a
-    // round creature); everyone else is one of the office's people.
+    // An agent is drawn as its own character: an owl in its outfit, a round
+    // creature, or the head of its picture on a body. Everyone else is one
+    // of the office's people.
     const character = characterOf(bot?.look);
+    const head = headOf(bot?.look);
     if (character) {
       drawCharacter(ctx, s, character, ax, cover ? a.y - 7 : a.y, state);
+    } else if (head) {
+      drawAvatar(ctx, s, head, ax, a.y, state);
     } else {
       drawStaff(
         ctx,
@@ -797,11 +805,15 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     // again over the patch they cover.
     if (a.place !== "nap") {
       const feet = a.y;
+      const reach = head ? 13 : 10;
       let clipped = false;
       for (const item of scene.solid) {
         const bottom = (item.y + item.h) * 16;
         if (bottom <= feet + 2 || item.y * 16 - 48 > feet) continue;
-        if (item.x * 16 - 4 > a.x + 9 || (item.x + item.w) * 16 + 4 < a.x - 9) {
+        if (
+          item.x * 16 - 4 > a.x + reach - 1 ||
+          (item.x + item.w) * 16 + 4 < a.x - reach + 1
+        ) {
           continue;
         }
         if (!clipped) {
@@ -809,9 +821,9 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
           ctx.save();
           ctx.beginPath();
           ctx.rect(
-            Math.round((a.x - 10) * s),
+            Math.round((a.x - reach) * s),
             Math.round((feet - 34) * s),
-            Math.round(20 * s),
+            Math.round(reach * 2 * s),
             Math.round(37 * s),
           );
           ctx.clip();
@@ -823,7 +835,9 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     if (greets && bot && pose !== "smoke" && !you.path.length) {
       const limb = character
         ? characterLimb(character)
-        : { sleeve: "#3c678a", hand: "#f5d4b4" };
+        : head
+          ? avatarLimb(head)
+          : { sleeve: "#3c678a", hand: "#f5d4b4" };
       const up = character ? 0 : 6;
       const lift = Math.floor((t + a.id.length * 90) / 220) % 2;
       p(ax + 6, a.y - 13 - up, 1, 4, "#1d1626");
@@ -987,7 +1001,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
       f.dpr,
       f.font,
       a.x,
-      a.y - headRoom(a, !!characterOf(f.bots.get(a.id)?.look)) - 8,
+      a.y - headRoom(a, f.bots.get(a.id)?.look) - 8,
       line,
       said,
     );
@@ -1031,7 +1045,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
         f.dpr,
         f.font,
         a.x,
-        a.y - headRoom(a, !!characterOf(f.bots.get(a.id)?.look)) - 8,
+        a.y - headRoom(a, f.bots.get(a.id)?.look) - 8,
         `${line.speaker}: ${line.text}`,
         replayed,
       );
@@ -1049,11 +1063,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, f: FrameInput) {
     const w = ctx.measureText(label).width / s + 6;
     const h = size / s + 4;
     const x = near.x;
-    const y =
-      near.y -
-      headRoom(near, !!characterOf(f.bots.get(near.id)?.look)) -
-      10 -
-      h / 2;
+    const y = near.y - headRoom(near, f.bots.get(near.id)?.look) - 10 - h / 2;
     p(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2, "#1d1626");
     p(x - w / 2, y - h / 2, w, h, "#ffffff");
     ctx.fillStyle = "#1d1626";

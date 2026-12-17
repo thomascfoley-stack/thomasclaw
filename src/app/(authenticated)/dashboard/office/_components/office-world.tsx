@@ -15,6 +15,7 @@ import dayjs from "~/lib/dayjs";
 import { useIsMobile } from "~/lib/use-is-mobile";
 import { prefersReducedMotion, subscribeFrame } from "./animation-loop";
 import { loadAtlas } from "./atlas";
+import { AvatarLoader } from "./avatar-loader";
 import { BotFace } from "./bot-face";
 import { FindBot } from "./find-bot";
 import { groupBots } from "./group-bots";
@@ -124,7 +125,8 @@ export function OfficeWorld({
   toolbarEnd?: ReactNode;
   // Height kept clear at the top for a header floating over the map.
   insetTop?: number;
-  // 4 to 6 AM, a night running now, or a replay: idle bots are out back.
+  // 4 to 6 AM, a night running now, or a replay: everyone who isn't working
+  // is out back, and while there are lines to play the working ones too.
   freeTime: boolean;
   // Lines to play over the speakers; live plays the newest as they land.
   replay: { lines: ReplayLine[]; live: boolean } | null;
@@ -186,10 +188,7 @@ export function OfficeWorld({
 
   const layoutKey = layoutKeyOf(groupBots(bots));
   const roomH = Math.max(0, frame.h - insetTop - INSET_BOTTOM);
-  const world = useMemo(
-    () => buildWorld(groupsOfKey(layoutKey)),
-    [layoutKey],
-  );
+  const world = useMemo(() => buildWorld(groupsOfKey(layoutKey)), [layoutKey]);
   // A rebuilt map keeps "You" and every bot where they were standing.
   const sim = useMemo(() => {
     const next = new WorldSim(world);
@@ -232,11 +231,13 @@ export function OfficeWorld({
     };
   }, [sim]);
 
+  const talking = replay !== null;
   useEffect(() => {
     sim.motion = !prefersReducedMotion();
     sim.freeTime = freeTime;
+    sim.gathered = talking;
     sim.sync(bots, performance.timeOrigin + performance.now());
-  }, [sim, bots, freeTime]);
+  }, [sim, bots, freeTime, talking]);
 
   const centerOn = useCallback((x: number, y: number, smooth: boolean) => {
     const scroller = scrollRef.current;
@@ -634,6 +635,7 @@ export function OfficeWorld({
       className="relative h-full w-full overflow-hidden"
       style={{ background: night ? "#2a2444" : "#4d4570" }}
     >
+      <AvatarLoader bots={bots} />
       <div
         ref={scrollRef}
         className="absolute inset-0 overflow-auto [scrollbar-width:none] md:overscroll-contain [&::-webkit-scrollbar]:hidden"

@@ -25,7 +25,7 @@ const PLACES: [string, string][] = [
   ["Empty desk, dark screen", "offline"],
   ["Check mark and confetti", "just finished its work"],
   ["Blue ring", "something new is waiting on you"],
-  ["Out back at the dumpster", "free time, idle bots only"],
+  ["Out back at the dumpster", "the smoke break, everyone talking"],
   [
     "File cabinets",
     "a scheduled task; open drawer = running, padlock = paused",

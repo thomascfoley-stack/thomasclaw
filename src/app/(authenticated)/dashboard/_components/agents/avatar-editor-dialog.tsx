@@ -62,6 +62,11 @@ const MOODS: { mood: AvatarMood; label: string }[] = [
   { mood: "working", label: "Working" },
   { mood: "alert", label: "Needs you" },
 ];
+const BODIES: { body: AvatarRig["body"]; label: string }[] = [
+  { body: undefined, label: "Automatic" },
+  { body: "own", label: "Its own" },
+  { body: "legs", label: "Add legs" },
+];
 // How close the editor comes to a part: enough for it to fill much of the
 // picture, whatever its size.
 const zoomFor = (size: number) => Math.min(6, Math.max(1.3, 0.3 / size));
@@ -558,6 +563,30 @@ export function AvatarEditorDialog({
                   }
                   className="accent-primary w-full"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label id="avatar-body">Body in the office</Label>
+                <div
+                  role="group"
+                  aria-labelledby="avatar-body"
+                  className="flex gap-1"
+                >
+                  {BODIES.map((item) => (
+                    <Button
+                      key={item.label}
+                      type="button"
+                      size="sm"
+                      variant={rig.body === item.body ? "secondary" : "ghost"}
+                      aria-pressed={rig.body === item.body}
+                      disabled={busy}
+                      onClick={() => setRig({ ...rig, body: item.body })}
+                      className="flex-1 px-2"
+                    >
+                      {item.label}
+                    </Button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>

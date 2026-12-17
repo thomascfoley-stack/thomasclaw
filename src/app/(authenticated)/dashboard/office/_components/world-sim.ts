@@ -19,10 +19,11 @@ import {
 } from "./world-layout";
 
 // Who is where on the map, and how they get there. Bots that are working,
-// waiting or blocked sit at their desk, free time or not; idle bots nap
-// after 70 minutes, the two longest-idle awake ones play tennis, and the
-// rest wander between the kitchen, lounge, bathroom, bench and their desk
-// (or all head to the dumpster during free time). Moves follow
+// waiting or blocked sit at their desk; idle bots nap after 70 minutes, the
+// two longest-idle awake ones play tennis, and the rest wander between the
+// kitchen, lounge, bathroom, bench and their desk. In free time everyone who
+// isn't working is at the dumpster, and for a smoke break they all are.
+// Moves follow
 // breadth-first paths along the tiles. The player is "You", steered by
 // keys, clicks or taps.
 
@@ -112,8 +113,11 @@ export class WorldSim {
   readonly actors = new Map<string, Actor>();
   held: Dir | null = null;
   motion = true;
-  // Free time: everyone who is in the office is out at the dumpster.
+  // Free time: everyone who isn't working is out at the dumpster.
   freeTime = false;
+  // A smoke break is being talked through, live or replayed: everyone is out
+  // for it, whatever they were doing.
+  gathered = false;
   onPlaces: (() => void) | null = null;
   // Status changes seen in the last few seconds, by bot id.
   readonly effects = new Map<string, Effect>();
@@ -193,6 +197,7 @@ export class WorldSim {
     for (const [id, effect] of prev.effects) this.effects.set(id, effect);
     this.motion = prev.motion;
     this.freeTime = prev.freeTime;
+    this.gathered = prev.gathered;
     this.synced = prev.synced;
   }
 
@@ -281,10 +286,7 @@ export class WorldSim {
       }
       if (bot.status === "offline" || bot.status === "unknown") {
         this.leave(a);
-      } else if (bot.status !== "idle") {
-        a.mode = "work";
-        this.go(a, seat, "desk", move);
-      } else if (this.freeTime) {
+      } else if (this.gathered || (this.freeTime && bot.status !== "working")) {
         a.mode = "smoke";
         const here =
           a.spot?.key.startsWith("smoke:") === true
@@ -296,6 +298,9 @@ export class WorldSim {
         if (here) this.go(a, here, "smoke", move);
         else if (overflow) this.go(a, overflow, "stroll", move);
         else this.go(a, seat, "desk", move);
+      } else if (bot.status !== "idle") {
+        a.mode = "work";
+        this.go(a, seat, "desk", move);
       } else if (napping.has(bot.id)) {
         a.mode = "nap";
         const bed =

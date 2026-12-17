@@ -52,7 +52,8 @@ export const officeBotKind = z.enum(["agent", "schedule", "source"]);
 export type OfficeBotKind = z.infer<typeof officeBotKind>;
 
 // An agent's character: its colour as a hex and its stored look string
-// (an owl's outfit, "blob:<shape>" or "icon:<key>", see parseAgentLook).
+// (an owl's outfit, a shape, an icon, a face or a picture, see
+// parseAgentLook).
 export const officeBotLook = z.object({
   color: z.string(),
   look: z.string(),
