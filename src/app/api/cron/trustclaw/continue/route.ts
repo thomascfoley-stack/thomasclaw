@@ -67,6 +67,7 @@ export async function POST(request: Request) {
       invocationStartedAt,
       scheduledFor: body.data.scheduledFor,
       queue: body.data.queue,
+      calls: body.data.calls,
     }),
   );
   return Response.json({ continued: true }, { status: 202 });

@@ -164,11 +164,10 @@ export async function GET(request: Request) {
     },
   });
 
-  // One execute invocation per job (isolation: a poisoned job can't take
-  // down batchmates), but one account's jobs run one after another: they
+  // One execute invocation per account. Its jobs run one after another: they
   // share a conversation and a model key, and a same-minute burst of them hit
   // the provider's rate limit together and all failed. Each run starts the
-  // account's next job when it ends (dispatchCronQueue). Accounts are
+  // account's next job when it ends, whatever its outcome. Accounts are
   // staggered so a herd doesn't slam the providers in one burst.
   const queues = new Map<string, QueuedCronJob[]>();
   for (const job of [...claimedJobs].sort(
@@ -191,10 +190,9 @@ export async function GET(request: Request) {
         new Promise<boolean>((resolve) => {
           setTimeout(
             () => {
-              dispatchCronQueue(queue, invocationId, now.toISOString()).then(
-                resolve,
-                () => resolve(false),
-              );
+              dispatchCronQueue(queue, invocationId, {
+                nowOverride: now.toISOString(),
+              }).then(resolve, () => resolve(false));
             },
             Math.min(i * 400, 15_000),
           );

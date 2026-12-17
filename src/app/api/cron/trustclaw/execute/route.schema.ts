@@ -15,6 +15,8 @@ export const executeJobInput = z.object({
   scheduledFor: z.string().datetime().optional(),
   // The account's other claimed jobs, started one by one after this run.
   queue: z.array(queuedCronJob).default([]),
+  // How many self-calls in a row led to this one.
+  calls: z.number().int().min(1).default(1),
 });
 
 export type ExecuteJobInput = z.infer<typeof executeJobInput>;

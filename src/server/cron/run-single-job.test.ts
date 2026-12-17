@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   flagUpdateMany: vi.fn(),
   nextRun: vi.fn(),
   runFindUnique: vi.fn(),
+  instanceFindUnique: vi.fn(),
 }));
 
 vi.mock("~/env", () => ({
@@ -58,6 +59,7 @@ vi.mock("~/server/clients/db", () => ({
       create: mocks.flagCreate,
       updateMany: mocks.flagUpdateMany,
     },
+    composioClawInstance: { findUnique: mocks.instanceFindUnique },
     $transaction: mocks.transaction,
   },
 }));
@@ -572,7 +574,10 @@ describe("runSingleCronJob with other jobs of the account queued", () => {
     jobId: "job_1",
     invocationId: "inv_1",
     trigger: "schedule" as const,
-    queue: [{ jobId: "job_2" }, { jobId: "job_3" }],
+    queue: [
+      { jobId: "job_2", scheduledFor: "2026-12-17T20:00:00.000Z" },
+      { jobId: "job_3" },
+    ],
   };
 
   function fetchBody(call: number): Record<string, unknown> {
@@ -580,13 +585,117 @@ describe("runSingleCronJob with other jobs of the account queued", () => {
     return JSON.parse(init.body as string) as Record<string, unknown>;
   }
 
-  it("starts the next job once this run has finished", async () => {
+  // Every queued job, as the database has it.
+  function jobsOfKind(kinds: Record<string, string> = {}) {
+    mocks.jobFindUnique.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve({
+          ...job,
+          id: where.id,
+          kind: kinds[where.id] ?? "task",
+        }),
+    );
+  }
+
+  const ranJobs = () =>
+    mocks.runCreate.mock.calls.map(
+      ([arg]) => (arg as { data: { jobId: string } }).data.jobId,
+    );
+
+  // A run that takes this long, on a clock the test moves.
+  function runsTake(ms: number) {
+    vi.useFakeTimers({ now: new Date("2026-12-17T20:00:05.000Z") });
+    mocks.generateSegment.mockImplementation(() => {
+      vi.setSystemTime(Date.now() + ms);
+      return Promise.resolve(segmentOutcome({ kind: "done" }));
+    });
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("runs short jobs one after another without calling itself", async () => {
+    jobsOfKind();
+    let running = 0;
+    let most = 0;
+    mocks.generateSegment.mockImplementation(async () => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running--;
+      return segmentOutcome({ kind: "done" });
+    });
+
+    await runSingleCronJob(params);
+
+    expect(ranJobs()).toEqual(["job_1", "job_2", "job_3"]);
+    expect(most).toBe(1);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    // Each with a lock taken anew, and only while it is still this sweep's.
+    for (const id of ["job_2", "job_3"]) {
+      expect(mocks.jobUpdateMany).toHaveBeenCalledWith({
+        where: { id, lockedBy: "inv_1" },
+        data: { lockedAt: expect.any(Date) as Date },
+      });
+    }
+  });
+
+  it("runs a shared job as the scheduled one it is", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-17T19:59:00.000Z") });
+    jobsOfKind();
     mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob({ ...params, trigger: "manual" });
+
+    expect(
+      mocks.runCreate.mock.calls.map(
+        ([arg]) => (arg as { data: { trigger: string } }).data.trigger,
+      ),
+    ).toEqual(["manual", "schedule", "schedule"]);
+    // Its next time comes after the one it was claimed for.
+    expect(mocks.nextRun).toHaveBeenCalledWith(
+      job.expression,
+      job.timezone,
+      new Date("2026-12-17T20:00:00.000Z"),
+    );
+  });
+
+  it("gives every job the time that is left of the invocation", async () => {
+    jobsOfKind();
+    runsTake(12_000);
+    const startedAt = Date.now();
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob({
+      ...params,
+      queue: [...params.queue, { jobId: "job_4" }],
+    });
+
+    // Started at 0, 12 and 24 seconds; the fourth would start at 36.
+    expect(ranJobs()).toEqual(["job_1", "job_2", "job_3"]);
+    expect(
+      mocks.generateSegment.mock.calls.map(
+        ([arg]) => (arg as { invocationStartedAt: number }).invocationStartedAt,
+      ),
+    ).toEqual([startedAt, startedAt, startedAt]);
+    expect(
+      mocks.prepareAgentRun.mock.calls.map(
+        ([arg]) => (arg as { invocationStartedAt: number }).invocationStartedAt,
+      ),
+    ).toEqual([startedAt, startedAt, startedAt]);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(fetchBody(0)).toMatchObject({ jobId: "job_4", queue: [], calls: 2 });
+  });
+
+  it("starts the next job on its own after a long one", async () => {
+    jobsOfKind();
+    runsTake(30_000);
     mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
 
     await runSingleCronJob(params);
 
     expect(finalizedRunStatus()).toBe("succeeded");
+    expect(ranJobs()).toEqual(["job_1"]);
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     expect(mocks.fetch.mock.calls[0]![0]).toBe(
       "https://app.test/api/cron/trustclaw/execute",
@@ -598,16 +707,167 @@ describe("runSingleCronJob with other jobs of the account queued", () => {
     });
   });
 
-  it("starts the next job after a failed run too", async () => {
-    mocks.generateSegment.mockResolvedValue(
-      segmentOutcome({ kind: "done" }, "Rate limit exceeded."),
-    );
+  it.each([
+    "office_smoke_break",
+    "office_space_smoke_break",
+    "agent_standup",
+    "agent_weekly_review",
+  ])("gives a %s an invocation of its own", async (kind) => {
+    jobsOfKind({ job_2: kind });
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
     mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
 
     await runSingleCronJob(params);
 
-    expect(finalizedRunStatus()).toBe("failed");
+    expect(ranJobs()).toEqual(["job_1"]);
     expect(fetchBody(0)).toMatchObject({ jobId: "job_2" });
+  });
+
+  // What was written to the jobs that had to wait.
+  const leftDue = () =>
+    mocks.jobUpdateMany.mock.calls
+      .map(([arg]) => arg as { where: { id: string }; data: object })
+      .filter(
+        ({ where, data }) =>
+          where.id !== "job_1" && Object.hasOwn(data, "lockedBy"),
+      );
+  const unlocked = { lockedAt: null, lockedBy: null };
+  const bothLeftDue = () => [
+    // Only where the claim took the old time: a new one is kept.
+    {
+      where: { id: "job_2", lockedBy: "inv_1", nextRunAt: null },
+      data: { ...unlocked, nextRunAt: new Date("2026-12-17T20:00:00.000Z") },
+    },
+    { where: { id: "job_2", lockedBy: "inv_1" }, data: unlocked },
+    {
+      where: { id: "job_3", lockedBy: "inv_1", nextRunAt: null },
+      data: { ...unlocked, nextRunAt: new Date() },
+    },
+    { where: { id: "job_3", lockedBy: "inv_1" }, data: unlocked },
+  ];
+
+  it("leaves what is left due when the host ends the chain", async () => {
+    jobsOfKind();
+    runsTake(30_000);
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 508 }));
+
+    await runSingleCronJob(params);
+
+    // Asked once: every later call of this chain would be refused too.
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(leftDue()).toEqual(bothLeftDue());
+  });
+
+  it("starts queued jobs in the first four calls of a chain only", async () => {
+    jobsOfKind();
+    runsTake(30_000);
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob({ ...params, calls: 3 });
+    expect(fetchBody(0)).toMatchObject({ jobId: "job_2", calls: 4 });
+    expect(leftDue()).toEqual([]);
+
+    await runSingleCronJob({ ...params, calls: 4 });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(leftDue()).toEqual(bothLeftDue());
+  });
+
+  it("still shares the fourth call, and tells a later segment its place", async () => {
+    jobsOfKind();
+    mocks.generateSegment
+      .mockResolvedValueOnce(segmentOutcome({ kind: "done" }))
+      .mockResolvedValue(segmentOutcome({ kind: "continue" }));
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob({ ...params, calls: 4 });
+
+    expect(ranJobs()).toEqual(["job_1", "job_2"]);
+    expect(mocks.fetch.mock.calls[0]![0]).toBe(
+      "https://app.test/api/cron/trustclaw/continue",
+    );
+    expect(fetchBody(0)).toMatchObject({
+      jobId: "job_2",
+      calls: 5,
+      queue: [{ jobId: "job_3" }],
+    });
+  });
+
+  it("shares no call past the fourth", async () => {
+    jobsOfKind();
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob({ ...params, calls: 5 });
+
+    expect(ranJobs()).toEqual(["job_1"]);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(leftDue()).toEqual(bothLeftDue());
+  });
+
+  it("starts a new count when QStash carries the next segment", async () => {
+    jobsOfKind();
+    mocks.publishSelfPost.mockResolvedValueOnce(true);
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+
+    await runSingleCronJob({ ...params, calls: 3 });
+
+    expect(mocks.publishSelfPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ calls: 1, segment: 2 }) as object,
+      }),
+    );
+  });
+
+  it("frees the other jobs when one can't be freed", async () => {
+    jobsOfKind();
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+    mocks.jobUpdateMany.mockImplementation(
+      ({ where }: { where: { id: string; nextRunAt?: null } }) =>
+        where.id === "job_2" && "nextRunAt" in where
+          ? Promise.reject(new Error("database is away"))
+          : Promise.resolve({ count: 1 }),
+    );
+
+    await runSingleCronJob({ ...params, calls: 5 });
+
+    // job_2's write failed; job_3 was freed all the same.
+    expect(leftDue().map(({ where }) => where.id)).toEqual([
+      "job_2",
+      "job_3",
+      "job_3",
+    ]);
+  });
+
+  it("moves a job refused for another reason to its next time", async () => {
+    jobsOfKind();
+    runsTake(30_000);
+    const later = new Date("2026-12-17T21:00:00.000Z");
+    mocks.nextRun.mockReturnValue(later);
+    mocks.fetch
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob(params);
+
+    expect(mocks.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: "job_2", lockedBy: "inv_1" },
+      data: { lockedAt: null, lockedBy: null, nextRunAt: later },
+    });
+    expect(fetchBody(1)).toMatchObject({ jobId: "job_3" });
+  });
+
+  it("starts the next job after a failed run too", async () => {
+    jobsOfKind();
+    mocks.generateSegment
+      .mockResolvedValueOnce(
+        segmentOutcome({ kind: "done" }, "Rate limit exceeded."),
+      )
+      .mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob(params);
+
+    expect(ranJobs()).toEqual(["job_1", "job_2", "job_3"]);
   });
 
   it("carries the queue to the next segment instead of starting it", async () => {
@@ -626,28 +886,68 @@ describe("runSingleCronJob with other jobs of the account queued", () => {
   });
 
   it("skips a queued job it no longer holds and starts the one after", async () => {
+    jobsOfKind();
     mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
     mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
-    // The finalize release, then job_2's re-stamp (paused meanwhile), then
-    // job_3's.
-    mocks.jobUpdateMany
-      .mockResolvedValueOnce({ count: 1 })
-      .mockResolvedValueOnce({ count: 0 })
-      .mockResolvedValueOnce({ count: 1 });
+    // Paused while it waited.
+    mocks.jobUpdateMany.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve({ count: where.id === "job_2" ? 0 : 1 }),
+    );
 
     await runSingleCronJob(params);
 
+    expect(ranJobs()).toEqual(["job_1"]);
     expect(fetchBody(0)).toMatchObject({ jobId: "job_3", queue: [] });
   });
 
   it("starts the next job when this one was taken over before it ran", async () => {
-    mocks.jobFindUnique.mockResolvedValue({ ...job, lockedBy: "inv_other" });
-    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+    mocks.jobFindUnique.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve({
+          ...job,
+          id: where.id,
+          lockedBy: where.id === "job_1" ? "inv_other" : "inv_1",
+        }),
+    );
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
 
     await runSingleCronJob(params);
 
-    expect(mocks.runCreate).not.toHaveBeenCalled();
-    expect(fetchBody(0)).toMatchObject({ jobId: "job_2" });
+    expect(ranJobs()).toEqual(["job_2", "job_3"]);
+  });
+
+  it("starts the next job when this one can't get a run row", async () => {
+    jobsOfKind();
+    mocks.runCreate.mockRejectedValueOnce(new Error("database is away"));
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob(params);
+
+    expect(ranJobs()).toEqual(["job_1", "job_2", "job_3"]);
+    expect(mocks.generateSegment).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the next job when this one is switched off", async () => {
+    jobsOfKind({ job_1: "office_smoke_break" });
+    mocks.instanceFindUnique.mockResolvedValue({ smokeBreakEnabled: false });
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await runSingleCronJob(params);
+
+    expect(ranJobs()).toEqual(["job_2", "job_3"]);
+  });
+
+  it("leaves the order to the worker's queue when the worker runs it", async () => {
+    jobsOfKind();
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await runSingleCronJob({ ...params, continueInline: true });
+
+    expect(ranJobs()).toEqual(["job_1"]);
+    // Its call is the first of a chain, however often it makes one.
+    expect(fetchBody(0)).toMatchObject({ jobId: "job_2", calls: 1 });
   });
 });
 
@@ -743,6 +1043,86 @@ describe("continueCronJob", () => {
       }),
     );
     expect(finalizedRunStatus()).toBe("succeeded");
+  });
+
+  it("starts the account's next job when the run is over", async () => {
+    const queue = [{ jobId: "job_2" }];
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    // A short last segment: in the same invocation.
+    await continueCronJob({
+      ...params,
+      queue,
+      calls: 2,
+      invocationStartedAt: Date.now(),
+    });
+    expect(mocks.runCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+
+    // A long one: in one of its own.
+    await continueCronJob({
+      ...params,
+      queue,
+      calls: 2,
+      invocationStartedAt: Date.now() - 30_000,
+    });
+    expect(mocks.runCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the queue to the next sweep late in a chain", async () => {
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await continueCronJob({
+      ...params,
+      queue: [{ jobId: "job_2" }],
+      calls: 5,
+      invocationStartedAt: Date.now(),
+    });
+
+    expect(mocks.runCreate).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: "job_2", lockedBy: "inv_1" },
+      data: { lockedAt: null, lockedBy: null },
+    });
+  });
+
+  it("counts a segment's calls by its number when they weren't sent", async () => {
+    mocks.generateSegment.mockResolvedValue(
+      segmentOutcome({ kind: "continue" }),
+    );
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 202 }));
+
+    await continueCronJob({ ...params, segment: 3 });
+
+    const init = mocks.fetch.mock.calls[0]![1] as RequestInit;
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      segment: 4,
+      calls: 4,
+    });
+  });
+
+  it("starts the account's next job when it lost this one", async () => {
+    mocks.jobFindUnique.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve({
+          ...job,
+          id: where.id,
+          lockedBy: where.id === "job_1" ? "inv_other" : "inv_1",
+        }),
+    );
+    mocks.generateSegment.mockResolvedValue(segmentOutcome({ kind: "done" }));
+
+    await continueCronJob({
+      ...params,
+      queue: [{ jobId: "job_2" }],
+      calls: 2,
+      invocationStartedAt: Date.now(),
+    });
+
+    expect(mocks.runCreate).toHaveBeenCalledTimes(1);
   });
 
   it("closes the run when the lock changed hands before it started", async () => {

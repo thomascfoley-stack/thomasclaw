@@ -16,6 +16,8 @@ export const cronContinueInput = z.object({
   segment: z.number().int().min(2).max(MAX_RUN_SEGMENTS),
   scheduledFor: z.string().datetime().optional(),
   queue: z.array(queuedCronJob).default([]),
+  // How many self-calls in a row led to this one.
+  calls: z.number().int().min(1).optional(),
 });
 
 export type CronContinueInput = z.infer<typeof cronContinueInput>;

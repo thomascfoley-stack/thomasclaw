@@ -4,7 +4,7 @@
 
 One scheduled job = one agent run = one `CronRun` history row (a long run spans several **segments**, see below). Two schedulers coexist race-safely over the same DB locks:
 
-1. **Sweeper (always on):** Vercel Cron hits `GET /api/cron/trustclaw` (configured in `vercel.json`). It claims due jobs atomically and dispatches one `POST /api/cron/trustclaw/execute` invocation **per job**, but **one account's jobs run one after another** (`~/server/cron/dispatch.ts`): the sweep starts each account's first job with the rest as `queue`, and every run starts the next queued job when its chain ends (success, failure or lost lock). A same-minute burst of one account's jobs shared one conversation and one model key and all hit the provider's rate limit. The sweep runs every 30 minutes, so without QStash a job starts up to 30 minutes after its time; `vercel.json` needs Vercel Pro for that (Hobby refuses anything more often than daily). Every self-call (this dispatch, Run now, segment continues) is addressed with `selfUrl` (`~/server/clients/self-url.ts`): `NEXT_PUBLIC_APP_URL`, never `VERCEL_PROJECT_PRODUCTION_URL`, which is the project's shortest custom domain even when that domain only forwards here, and a forward drops the bearer token.
+1. **Sweeper (always on):** Vercel Cron hits `GET /api/cron/trustclaw` (configured in `vercel.json`). It claims due jobs atomically and dispatches one `POST /api/cron/trustclaw/execute` invocation **per account**, whose jobs **run one after another** (`~/server/cron/dispatch.ts`): the sweep starts each account's first job with the rest as `queue`, and every run starts the next queued job when its chain ends (success, failure or lost lock): in the same invocation while that is under 30s old, else in an `/execute` of its own (the smoke breaks, the standup and the weekly review always get their own, they plan around a whole segment). Vercel answers 508 once a chain of self-calls is about five long, so every call carries how many came before it (`calls`) and only the first four start queued jobs, which leaves a long job calls for its next segments. What is left of the queue then (or after a 508) is unlocked, stays due at its own time, and the next sweep starts it on a new chain. A same-minute burst of one account's jobs shared one conversation and one model key and all hit the provider's rate limit. The sweep runs every 30 minutes, so without QStash a job starts up to 30 minutes after its time; `vercel.json` needs Vercel Pro for that (Hobby refuses anything more often than daily). Every self-call (this dispatch, Run now, segment continues) is addressed with `selfUrl` (`~/server/clients/self-url.ts`): `NEXT_PUBLIC_APP_URL`, never `VERCEL_PROJECT_PRODUCTION_URL`, which is the project's shortest custom domain even when that domain only forwards here, and a forward drops the bearer token.
 2. **QStash push (env-gated):** when `QSTASH_TOKEN` is set, each run schedules the job's next fire as a delayed one-shot QStash message targeting `POST /api/cron/qstash`. Exact-minute delivery between sweeps. Without the env vars everything no-ops and the sweeper is the only scheduler.
 
 ## Architecture
@@ -21,10 +21,10 @@ GET /api/cron/trustclaw               POST /api/cron/qstash
     |     past-due jobs                     |     acks 200 and skips)
     |  3. Re-arms QStash orphans            |  3. after(runSingleCronJob)
     |     (chain-heal backstop)             |
-    |  4. One fetch per claimed job,        |
+    |  4. One fetch per account,            |
     |     jittered (i*400ms, cap 15s)       |
     v                                       |
-POST /execute (one per job)                 |
+POST /execute (one or more jobs)            |
     |  1. Validates fencing token           |
     |     (lockedBy === invocationId)       |
     |  2. Routes to worker queue if         |
@@ -85,7 +85,7 @@ Jobs use DB-level locking via atomic `UPDATE ... WHERE` to prevent duplicates:
 | Missed tick / lost QStash delivery | Sweeper claims past-due jobs; chain-heal re-arms future ones |
 | Job disabled while running | Toggle clears lock; running agent's fenced release is a no-op |
 | Job deleted while running | Row gone; release updates 0 rows; CronRun rows cascade away |
-| Poisoned job | Isolated: one execute invocation per job, no batchmates; its end (even a failure) starts the account's next queued job |
+| Poisoned job | Its own run row, lock and failure count; its end (even a failure) starts the account's next queued job |
 | Several jobs of one account due together | Queued: they run one at a time, each re-stamps its lock when it starts |
 | A run fails or ends unfinished | The CronRun row and the Scheduled tasks reply row both say why (an empty reply row is hidden in the chat) |
 

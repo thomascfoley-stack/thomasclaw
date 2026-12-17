@@ -26,8 +26,10 @@ import {
 } from "~/server/clients/qstash";
 import {
   dispatchCronQueue,
+  LAST_CALL_TO_START,
   nextRunAfterMiss,
   nextRunAfterRun,
+  refreshQueuedLock,
   type QueuedCronJob,
 } from "./dispatch";
 import { toPrismaJson } from "~/server/api/routers/trustclaw/agent/context/build-context";
@@ -83,6 +85,11 @@ const DEDICATED_CONVERSATION_TITLE = "Scheduled tasks";
 // The next segment answers as soon as it has taken over the lock. Bounded so
 // a hung request can't eat the time this invocation needs to finalize.
 const CONTINUE_REQUEST_TIMEOUT_MS = 20_000;
+
+// How far into an invocation the account's next job may still start in it.
+// Vercel allows only a few self-calls in a row, so short jobs share one; a
+// later start would leave a job with one long step too little time for it.
+const SHARE_INVOCATION_MS = 30_000;
 
 // A chain that ends without finishing is a failed run: it counts toward
 // auto-pause, so a job too big to ever complete stops running nightly.
@@ -143,6 +150,10 @@ interface RunSingleCronJobParams {
   // The account's other claimed jobs: started one by one once this run's
   // chain ends, so one account never runs two jobs at once.
   queue?: QueuedCronJob[];
+  // Set when this job shares the invocation of the one before it.
+  invocationStartedAt?: number;
+  // How many self-calls in a row led to this invocation.
+  calls?: number;
 }
 
 export async function runSingleCronJob({
@@ -153,8 +164,18 @@ export async function runSingleCronJob({
   continueInline = false,
   scheduledFor,
   queue = [],
+  invocationStartedAt = Date.now(),
+  calls = 1,
 }: RunSingleCronJobParams): Promise<void> {
-  const invocationStartedAt = Date.now();
+  const startNext = () =>
+    startNextQueued({
+      queue,
+      invocationId,
+      invocationStartedAt,
+      calls,
+      // The worker's queue gives every job its own turn.
+      mayShare: !continueInline,
+    });
   const now = nowOverride ? new Date(nowOverride) : new Date();
 
   const job = await loadJob(jobId).catch((error) => {
@@ -163,7 +184,7 @@ export async function runSingleCronJob({
   });
   // Deleted while queued, or claimed by someone else - not ours to run.
   if (job?.lockedBy !== invocationId) {
-    await startNextQueued(queue, invocationId);
+    await startNext();
     return;
   }
   // A run started by hand goes ahead whatever the switch says. When the switch
@@ -174,7 +195,7 @@ export async function runSingleCronJob({
     );
     if (stopped === null) await releaseLock(job, invocationId);
     if (stopped !== false) {
-      await startNextQueued(queue, invocationId);
+      await startNext();
       return;
     }
   }
@@ -196,7 +217,7 @@ export async function runSingleCronJob({
     });
   if (!run) {
     await releaseLock(job, invocationId);
-    await startNextQueued(queue, invocationId);
+    await startNext();
     return;
   }
 
@@ -212,8 +233,9 @@ export async function runSingleCronJob({
     continueInline,
     scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
     queue,
+    calls,
   });
-  if (ended === "ended") await startNextQueued(queue, invocationId);
+  if (ended === "ended") await startNext();
 }
 
 // A run that never started still frees its job and re-arms its schedule.
@@ -232,13 +254,61 @@ async function releaseLock(job: CronJobRow, invocationId: string) {
     .catch(() => undefined);
 }
 
-async function startNextQueued(
-  queue: QueuedCronJob[],
-  invocationId: string,
-): Promise<void> {
-  if (queue.length === 0) return;
-  await dispatchCronQueue(queue, invocationId).catch((error) =>
+interface NextQueued {
+  queue: QueuedCronJob[];
+  invocationId: string;
+  invocationStartedAt: number;
+  calls: number;
+  mayShare: boolean;
+}
+
+// The account's next job: in this invocation while it is young, else in one of
+// its own, or with the next sweep when the chain is too long. Never throws.
+async function startNextQueued({
+  queue,
+  invocationId,
+  invocationStartedAt,
+  calls,
+  mayShare,
+}: NextQueued): Promise<void> {
+  const [next, ...rest] = queue;
+  if (!next) return;
+  if (
+    mayShare &&
+    calls <= LAST_CALL_TO_START &&
+    Date.now() - invocationStartedAt < SHARE_INVOCATION_MS &&
+    (await canShareInvocation(next.jobId)) &&
+    (await refreshQueuedLock(next.jobId, invocationId))
+  ) {
+    // It starts the rest itself.
+    await runSingleCronJob({
+      ...next,
+      invocationId,
+      trigger: "schedule",
+      queue: rest,
+      invocationStartedAt,
+      calls,
+    });
+    return;
+  }
+  // The worker is no link of a chain: its calls start a new one.
+  await dispatchCronQueue(queue, invocationId, {
+    calls: mayShare ? calls : 0,
+  }).catch((error) =>
     console.error("[cron/run] starting the next queued job failed:", error),
+  );
+}
+
+// The jobs that plan their work around a whole segment get one of their own.
+async function canShareInvocation(jobId: string): Promise<boolean> {
+  const job = await db.cronJob
+    .findUnique({ where: { id: jobId }, select: { kind: true } })
+    .catch(() => null);
+  return (
+    !!job &&
+    job.kind !== SMOKE_BREAK_JOB_KIND &&
+    job.kind !== SPACE_SMOKE_BREAK_JOB_KIND &&
+    !isTeamJobKind(job.kind)
   );
 }
 
@@ -254,19 +324,29 @@ interface ContinueCronJobParams {
   invocationStartedAt: number;
   scheduledFor?: string;
   queue?: QueuedCronJob[];
+  calls?: number;
 }
 
 // A later segment of a long run, after /api/cron/trustclaw/continue has taken
 // over the job's lock. Never throws (runs in after()).
 export async function continueCronJob(p: ContinueCronJobParams): Promise<void> {
   const queue = p.queue ?? [];
+  const calls = p.calls ?? p.segment;
+  const startNext = () =>
+    startNextQueued({
+      queue,
+      invocationId: p.invocationId,
+      invocationStartedAt: p.invocationStartedAt,
+      calls,
+      mayShare: true,
+    });
   const job = await loadJob(p.jobId).catch((error) => {
     console.error(`[cron/run] job ${p.jobId} reload failed:`, error);
     return null;
   });
   if (job?.lockedBy !== p.invocationId) {
     await closeInterruptedRun(p.runId, { inputTokens: 0, outputTokens: 0 });
-    await startNextQueued(queue, p.invocationId);
+    await startNext();
     return;
   }
   const ended = await runCronSegment({
@@ -281,8 +361,9 @@ export async function continueCronJob(p: ContinueCronJobParams): Promise<void> {
     continueInline: false,
     scheduledFor: p.scheduledFor ? new Date(p.scheduledFor) : null,
     queue,
+    calls,
   });
-  if (ended === "ended") await startNextQueued(queue, p.invocationId);
+  if (ended === "ended") await startNext();
 }
 
 // Pass a segmented run's lock to its next segment. The lock is re-stamped
@@ -317,6 +398,7 @@ interface CronSegment {
   continueInline: boolean;
   scheduledFor: Date | null;
   queue: QueuedCronJob[];
+  calls: number;
 }
 
 export type CronSegmentAction =
@@ -446,6 +528,7 @@ async function runCronSegment(s: CronSegment): Promise<"ended" | "handed-off"> {
         ? { conversationId: agentThread.id }
         : { dedicatedConversationTitle: DEDICATED_CONVERSATION_TITLE }),
       stopWhen: segmentStopConditions(s.invocationStartedAt),
+      invocationStartedAt: s.invocationStartedAt,
       ...(s.segment === 1
         ? {
             userMessage: taskPrompt,
@@ -679,6 +762,7 @@ async function requestCronContinuation(
     segment: s.segment + 1,
     ...(s.scheduledFor ? { scheduledFor: s.scheduledFor.toISOString() } : {}),
     queue: s.queue,
+    calls: s.calls + 1,
   };
   // Through QStash when it is on: a direct self-call per segment forms one
   // invocation chain that Vercel ends with 508 after a few hops. The continue
@@ -687,7 +771,8 @@ async function requestCronContinuation(
   if (
     await publishSelfPost({
       path: "/api/cron/trustclaw/continue",
-      body,
+      // A delivery from QStash starts a new chain.
+      body: { ...body, calls: 1 },
       deduplicationId: `cron:${s.runId}:${body.segment}`,
     })
   ) {

@@ -120,4 +120,16 @@ describe("POST /api/cron/trustclaw/continue", () => {
       }),
     );
   });
+
+  it("passes on how many calls led to it", async () => {
+    mocks.handOffCronLock.mockResolvedValue(new Date());
+
+    await POST(continueRequest({ ...validBody, calls: 3 }));
+    const task = mocks.after.mock.calls[0]![0] as () => Promise<void>;
+    await task();
+
+    expect(mocks.continueCronJob).toHaveBeenCalledWith(
+      expect.objectContaining({ calls: 3 }),
+    );
+  });
 });

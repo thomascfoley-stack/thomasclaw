@@ -206,6 +206,8 @@ interface PrepareAgentRunParams {
   // (and its earlier segments) instead of every past run in the shared
   // conversation, which had grown to a million tokens of context per step.
   historySince?: Date;
+  // When the server function this runs in started, if that was earlier.
+  invocationStartedAt?: number;
 }
 
 interface PrepareAgentRunResult {
@@ -243,9 +245,8 @@ export async function prepareAgentRun(
     continues = false,
     stopWhen = [stepCountIs(100)],
     historySince,
+    invocationStartedAt: startedAt = Date.now(),
   } = params;
-
-  const startedAt = Date.now();
 
   // Select only what this function reads - the full row drags every prompt
   // blob and encrypted key across the wire on EVERY agent turn.
