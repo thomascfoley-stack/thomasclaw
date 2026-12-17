@@ -1,3 +1,4 @@
+import type { ProviderMetadata } from "ai";
 import { z } from "zod";
 import { createCatalogCache } from "~/server/clients/catalog-cache";
 
@@ -52,4 +53,48 @@ export function lightThinking(modelId: string): {
   return /^(moonshot(ai)?\/)?kimi-k[3-9]/.test(modelId)
     ? { providerOptions: { openai: { reasoningEffort: "low" } } }
     : {};
+}
+
+// Call settings for reading positions off a picture while somebody waits: as
+// little thinking as a model can be asked for without turning the request down.
+export function quickLook(modelId: string): {
+  providerOptions?: ProviderMetadata;
+} {
+  const slash = modelId.indexOf("/");
+  const provider =
+    slash < 0 ? "anthropic" : modelId.slice(0, slash).toLowerCase();
+  const model = modelId.slice(slash + 1);
+  // The company's slots serve the newest GPT 5 or Gemini 3: each provider only
+  // reads its own setting.
+  if (provider === "company") {
+    return {
+      providerOptions: {
+        openai: { reasoningEffort: "low" },
+        google: { thinkingConfig: { thinkingLevel: "low" } },
+      },
+    };
+  }
+  if (provider === "anthropic") {
+    return /fable|mythos|opus-(5|4-[678])|sonnet-(5|4-6)|haiku-5/.test(model)
+      ? { providerOptions: { anthropic: { effort: "low" } } }
+      : {};
+  }
+  if (provider === "google") {
+    if (model.startsWith("gemini-2.5-flash")) {
+      return {
+        providerOptions: { google: { thinkingConfig: { thinkingBudget: 0 } } },
+      };
+    }
+    return /^gemini-([3-9]|\d\d)/.test(model)
+      ? {
+          providerOptions: {
+            google: { thinkingConfig: { thinkingLevel: "low" } },
+          },
+        }
+      : {};
+  }
+  // Chat and pro models don't take it.
+  return /^(openai\/)?(gpt-([5-9]|\d\d)|o\d)(?!.*-(chat|pro))/.test(model)
+    ? { providerOptions: { openai: { reasoningEffort: "low" } } }
+    : lightThinking(model);
 }

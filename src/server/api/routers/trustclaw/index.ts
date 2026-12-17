@@ -100,7 +100,7 @@ import { addMcpServer } from "./addMcpServer";
 import { removeMcpServer } from "./removeMcpServer";
 import { saveConversationToBucket } from "./saveConversationToBucket";
 import { getSkills } from "./getSkills";
-import { findAvatarFace } from "./findAvatarFace";
+import { readAvatarPart } from "./readAvatarPart";
 import { generateSkill } from "./generateSkill";
 import { getAvatars } from "./getAvatars";
 import { saveAvatar } from "./saveAvatar";
@@ -211,7 +211,7 @@ export const trustclawRouter = router({
   removeMcpServer,
   saveConversationToBucket,
   getSkills,
-  findAvatarFace,
+  readAvatarPart,
   generateSkill,
   getAvatars,
   saveAvatar,

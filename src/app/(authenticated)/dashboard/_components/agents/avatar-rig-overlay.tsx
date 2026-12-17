@@ -1,6 +1,12 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import { outlinePath, ovalRing, type Outline } from "~/lib/live-avatar/outline";
 import {
   evenOutline,
@@ -28,6 +34,8 @@ interface AvatarRigOverlayProps {
   selected: RigPart | null;
   // How many times larger than usual the picture is shown.
   zoom: number;
+  // Goes up when better marks have come, which then slide into place.
+  improved: number;
   // A shape is being drawn on top: the marks only show where things are.
   faint: boolean;
   onSelect: (part: RigPart) => void;
@@ -68,6 +76,32 @@ const CORNERS = [
   { grip: "se", right: 1, down: 1, cursor: "cursor-nwse-resize" },
 ] as const;
 
+// Lets every mark that has changed come from where it was, and a new one fade
+// in.
+function slide(svg: SVGSVGElement, before: AvatarRig, after: AvatarRig) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const { part } of listParts(after)) {
+    const now = ovalOf(after, part);
+    const was = ovalOf(before, part);
+    const mark = svg.querySelector(`[data-part="${partKey(part)}"]`);
+    if (!now || !mark) continue;
+    const [wide, high] = was ? [was.rx / now.rx, was.ry / now.ry] : [1, 1];
+    const right = was ? (was.cx - now.cx * wide) * 100 : 0;
+    const down = was ? (was.cy - now.cy * high) * 100 : 0;
+    mark.animate(
+      was
+        ? {
+            transform: [
+              `translate(${right}px, ${down}px) scale(${wide}, ${high})`,
+              "none",
+            ],
+          }
+        : { opacity: [0, 1] },
+      { duration: 250, easing: "ease-out" },
+    );
+  }
+}
+
 // The marks on an avatar's picture, laid over it: a named shape per part, an
 // oval or its exact outline, which drags to move. The edge of the selected one
 // can be pulled anywhere, with dots to show it; its corners change its size
@@ -76,6 +110,7 @@ export function AvatarRigOverlay({
   rig,
   selected,
   zoom,
+  improved,
   faint,
   onSelect,
   onDragStart,
@@ -87,6 +122,13 @@ export function AvatarRigOverlay({
   // next ones are laid out from where that one was let go.
   const [pulled, setPulled] = useState<OutlineGrip[] | null>(null);
   const [last, setLast] = useState<{ x: number; y: number } | null>(null);
+
+  const shown = useRef({ rig, improved });
+  useLayoutEffect(() => {
+    const { rig: before, improved: times } = shown.current;
+    shown.current = { rig, improved };
+    if (times !== improved && ref.current) slide(ref.current, before, rig);
+  }, [rig, improved]);
 
   const oval = selected && ovalOf(rig, selected);
   const edge =

@@ -37,6 +37,7 @@ const sections = (): { title: string; points: string[] }[] => [
         ? "Your memories and files are kept with HydraDB, with a copy of your chats."
         : "If you connect your own HydraDB, the text of your memories and files is copied to it, so that it can search them.",
       "Other services you connect, such as Composio, Smallest.ai or Telegram, receive what they need to do their part.",
+      "When you make an avatar from a picture, your browser looks for the face in it. Only if your browser isn't sure, the picture also goes to your AI model, as your messages do.",
       "If you talk to Claw by microphone, your browser's own speech service turns it into text.",
       "If you join a shared space, its members can see your name and what you share there. Its owner can also see your email address.",
       "Claw runs on Vercel and keeps its data in a Neon database.",
@@ -77,7 +78,7 @@ export default function Page() {
             Privacy
           </h1>
           <p className="text-muted-foreground text-sm">
-            Last updated December 15, 2026
+            Last updated December 17, 2026
           </p>
         </div>
         {sections().map((section) => (

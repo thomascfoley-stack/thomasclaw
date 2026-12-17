@@ -13,6 +13,7 @@ import {
   MAX_SWAYS,
   type AvatarRig,
   type Oval,
+  type Sway,
 } from "~/lib/live-avatar/rig";
 import { clearOf, snapRound, whiteLeftOut } from "~/lib/live-avatar/round";
 import {
@@ -22,6 +23,7 @@ import {
   type Picture,
 } from "~/lib/live-avatar/snap";
 import {
+  clearOutlines,
   listParts,
   ovalOf,
   samePart,
@@ -264,17 +266,25 @@ export function fitPart(
 // ones whose real edge is in doubt. What may cover something else goes first,
 // so that an eye behind a nose ends where the nose begins. The page gets to
 // draw between one part and the next, and it ends early, with nothing fitted,
-// once `stopped` says nobody is waiting for it anymore.
+// once `stopped` says nobody is waiting for it anymore. The parts taken from
+// `exact` are in place already.
 export async function fitAll(
   rig: AvatarRig,
   picture: Picture,
   stopped?: () => boolean,
+  exact?: AvatarRig,
 ) {
+  const inPlace = exact
+    ? listParts(exact).map(({ part }) => ovalOf(exact, part))
+    : [];
   const turn = (part: RigPart) =>
     ["hand", "nose", "ear", "sway", "mouth", "eye"].indexOf(kindOf(rig, part));
   const loose = listParts(rig)
     .map(({ part }) => part)
-    .filter((part) => part.kind !== "head" && !ovalOf(rig, part)?.outline)
+    .filter((part) => {
+      const oval = ovalOf(rig, part);
+      return part.kind !== "head" && !oval?.outline && !inPlace.includes(oval);
+    })
     .sort((a, b) => turn(a) - turn(b));
 
   let next = rig;
@@ -338,48 +348,192 @@ const moved = (mine: Oval, was: Oval | null | undefined) =>
   mine.rx !== was.rx ||
   mine.ry !== was.ry;
 
-// The rig without the hair it started with, which marks nothing on the
-// picture.
+const unlessStock = (mine: Oval | null, stock: Oval | null) =>
+  mine && (mine.outline || moved(mine, stock)) ? mine : null;
+
+// The rig without the mouth, nose and hair it started with, which mark nothing
+// on the picture.
 export const withoutStock = (rig: AvatarRig): AvatarRig => ({
   ...rig,
+  mouth: unlessStock(rig.mouth, DEFAULT_RIG.mouth),
+  nose: unlessStock(rig.nose, DEFAULT_RIG.nose),
   sways: rig.sways.filter(
     (sway) =>
       !!sway.outline || DEFAULT_RIG.sways.every((stock) => moved(sway, stock)),
   ),
 });
 
+type Shape = Outline | Sway | Sway[] | undefined;
+const same = (a: Shape, b: Shape) => JSON.stringify(a) === JSON.stringify(b);
+
+const isOwn = (mine: Oval | null, was: Oval | null | undefined) =>
+  mine ? moved(mine, was) || !same(mine.outline, was?.outline) : !!was;
+
+// Which parts the user has drawn, moved or taken off since `base`.
+export function ownParts(rig: AvatarRig, base: AvatarRig) {
+  return {
+    head: isOwn(rig.head, base.head),
+    eyes:
+      rig.eyes.length !== base.eyes.length ||
+      rig.eyes.some((eye, e) => isOwn(eye, base.eyes[e])),
+    mouth: isOwn(rig.mouth, base.mouth),
+    nose: isOwn(rig.nose, base.nose),
+  };
+}
+
+// The eyes with the found ones in the place of those that aren't the user's
+// own, unless theirs is on that very eye: then it's the other one that is left.
+function eyesWith(rig: AvatarRig, found: AvatarRig, base: AvatarRig): Oval[] {
+  if (!ownParts(rig, base).eyes) return found.eyes;
+  if ([rig, found, base].some(({ eyes }) => eyes.length !== 2)) return rig.eyes;
+  const own = rig.eyes.map((eye, e) => isOwn(eye, base.eyes[e]));
+  return rig.eyes.map((eye, e) => {
+    if (own[e]) return eye;
+    const [next, other] = [found.eyes[e]!, found.eyes[1 - e]!];
+    return onSpot(next, rig.eyes[1 - e]!) ? other : next;
+  });
+}
+
+// The swaying parts they have placed or changed since.
+const ownSways = (rig: AvatarRig, base: AvatarRig) =>
+  withoutStock(rig).sways.filter(
+    (sway) => !base.sways.some((was) => same(was, sway)),
+  );
+
+// The ones they have taken off or moved away since.
+const goneSways = (rig: AvatarRig, base: AvatarRig) =>
+  withoutStock(base).sways.filter(
+    (was) => !rig.sways.some((sway) => onSpot(sway, was)),
+  );
+
+// Whether the user has done anything to the shapes since `base`.
+export const isTouched = (rig: AvatarRig, base: AvatarRig) =>
+  Object.values(ownParts(rig, base)).some(Boolean) ||
+  !same(rig.sways, base.sways);
+
+// Whether two parts lie on the same spot.
+const onSpot = (a: Oval, b: Oval) =>
+  Math.abs(a.cx - b.cx) < Math.max(a.rx, b.rx) &&
+  Math.abs(a.cy - b.cy) < Math.max(a.ry, b.ry);
+
 // Brings what was just found on the picture into a rig the user may have
 // worked on: what they drew, moved or took off since `base` stays that way,
-// the other ovals move to where the face is, and what was missing is added.
+// the other parts move to where the face is, and what was missing is added.
 export function mergeFound(
   rig: AvatarRig,
   found: AvatarRig,
   base: AvatarRig,
 ): AvatarRig {
-  const keep = (mine: Oval | null, theirs: Oval | null, was: Oval | null) => {
-    if (!mine) return was ? null : theirs;
-    return mine.outline || moved(mine, was) ? mine : (theirs ?? mine);
-  };
-  const ownEyes =
-    rig.eyes.length !== base.eyes.length ||
-    rig.eyes.some((eye, e) => !!eye.outline || moved(eye, base.eyes[e]));
-  const mine = withoutStock(rig).sways;
+  const own = ownParts(rig, base);
+  const { mouth, nose, sways: mine } = withoutStock(rig);
   const known = [...mine, ...withoutStock(base).sways];
-  const covered = (oval: Oval) =>
-    known.some(
-      (sway) =>
-        Math.abs(sway.cx - oval.cx) < Math.max(sway.rx, oval.rx) &&
-        Math.abs(sway.cy - oval.cy) < Math.max(sway.ry, oval.ry),
-    );
   return {
     ...rig,
-    head: keep(rig.head, found.head, base.head) ?? rig.head,
-    eyes: ownEyes || found.eyes.length === 0 ? rig.eyes : found.eyes,
-    mouth: keep(rig.mouth, found.mouth, base.mouth),
-    nose: keep(rig.nose, found.nose, base.nose),
-    sways: [...mine, ...found.sways.filter((sway) => !covered(sway))].slice(
-      0,
-      MAX_SWAYS,
-    ),
+    head: own.head ? rig.head : found.head,
+    eyes: found.eyes.length === 0 ? rig.eyes : eyesWith(rig, found, base),
+    mouth: own.mouth ? rig.mouth : (found.mouth ?? mouth),
+    nose: own.nose ? rig.nose : (found.nose ?? nose),
+    sways: withMore(mine, found.sways, known),
+  };
+}
+
+// The swaying parts with more of them, except where one is or was already.
+const withMore = (mine: Sway[], more: Sway[], known: Sway[]) =>
+  [
+    ...mine,
+    ...more.filter((sway) => !known.some((other) => onSpot(other, sway))),
+  ].slice(0, MAX_SWAYS);
+
+// Puts better marks in the place of the ones found before, `base`: what the
+// user has drawn, moved, added or taken off since then stays that way, and
+// nothing else does.
+export function replaceFound(
+  rig: AvatarRig,
+  found: AvatarRig,
+  base: AvatarRig,
+): AvatarRig {
+  const own = ownParts(rig, base);
+  const mine = ownSways(rig, base);
+  return {
+    ...rig,
+    head: own.head ? rig.head : found.head,
+    eyes: eyesWith(rig, found, base),
+    mouth: own.mouth ? rig.mouth : found.mouth,
+    nose: own.nose ? rig.nose : found.nose,
+    sways: withMore(mine, found.sways, [...mine, ...goneSways(rig, base)]),
+  };
+}
+
+// The base that goes with the rig replaceFound gives. What the user took off
+// stays in it, or it would count as never found and come back with the next
+// marks.
+export const replacedBase = (
+  rig: AvatarRig,
+  found: AvatarRig,
+  base: AvatarRig,
+): AvatarRig => ({
+  ...found,
+  ...baseOfOwn(replaceFound(rig, found, base), rig, base),
+  sways: [...found.sways, ...goneSways(rig, base)],
+});
+
+// What to compare head, eyes, mouth and nose with from now on: the ones that
+// are the user's own with what they were before.
+function baseOfOwn(now: AvatarRig, rig: AvatarRig, base: AvatarRig) {
+  const own = ownParts(rig, base);
+  const count = base.eyes.length;
+  const paired = [rig, now].every(({ eyes }) => eyes.length === count);
+  const eyes = paired
+    ? base.eyes.map((was, e) => (isOwn(rig.eyes[e]!, was) ? was : now.eyes[e]!))
+    : base.eyes;
+  return {
+    head: own.head ? base.head : now.head,
+    eyes: own.eyes ? eyes : now.eyes,
+    mouth: own.mouth ? base.mouth : now.mouth,
+    nose: own.nose ? base.nose : now.nose,
+  };
+}
+
+// The same part once better marks are there, or null when it is gone: what
+// sways may have another number then.
+export function partAfter(
+  part: RigPart,
+  before: AvatarRig,
+  after: AvatarRig,
+): RigPart | null {
+  if (part.kind !== "sway") return ovalOf(after, part) && part;
+  const was = before.sways[part.index];
+  const index = after.sways.findIndex((sway) => was && onSpot(sway, was));
+  return index < 0 ? null : { kind: "sway", index };
+}
+
+// What a saved avatar is compared with. Which of its shapes were drawn by hand
+// isn't known, so every outlined one and everything that sways counts as
+// theirs.
+export const savedBase = (rig: AvatarRig): AvatarRig => ({
+  ...clearOutlines(rig),
+  sways: rig.sways.map(asOwn),
+});
+
+// For a base: something sways there, and the user has put it there.
+const asOwn = (sway: Sway): Sway => ({ ...sway, label: "" });
+
+// What to compare the rig with from now on, so that what the user had done to
+// it (see mergeFound) still counts as theirs.
+export function nextBase(
+  now: AvatarRig,
+  rig: AvatarRig,
+  base: AvatarRig,
+): AvatarRig {
+  const mine = ownSways(rig, base);
+  return {
+    ...now,
+    ...baseOfOwn(now, rig, base),
+    sways: [
+      ...now.sways.map((sway) =>
+        mine.some((other) => onSpot(other, sway)) ? asOwn(sway) : sway,
+      ),
+      ...base.sways,
+    ],
   };
 }

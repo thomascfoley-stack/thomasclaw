@@ -1,4 +1,6 @@
+import type { Picture } from "~/lib/live-avatar/snap";
 import type { Frame } from "./avatar-frame";
+import { loadAvatarPixels } from "./live-avatar-pixels";
 
 // The side, in pixels, of the square an uploaded picture is kept at.
 export const AVATAR_SIDE = 512;
@@ -25,7 +27,7 @@ function sheetOf(width: number, height: number) {
   return { canvas, context };
 }
 
-export async function readPhoto(file: File): Promise<Photo> {
+export async function readPhoto(file: Blob): Promise<Photo> {
   const bitmap = await createImageBitmap(file);
   try {
     const scale = Math.min(1, MOST / Math.max(bitmap.width, bitmap.height));
@@ -40,18 +42,27 @@ export async function readPhoto(file: File): Promise<Photo> {
   }
 }
 
-// Cuts a square out of a photo and turns it into what gets stored: scaled to
-// AVATAR_SIDE, as a data URL.
-export function cutPhoto(photo: Photo, { x, y, side }: Frame): string {
-  const { canvas, context } = sheetOf(AVATAR_SIDE, AVATAR_SIDE);
-  const scale = AVATAR_SIDE / side;
-  context.drawImage(
+function squareOf(photo: Photo, { x, y, side }: Frame, size: number) {
+  const sheet = sheetOf(size, size);
+  const scale = size / side;
+  sheet.context.drawImage(
     photo,
     -x * scale,
     -y * scale,
     photo.width * scale,
     photo.height * scale,
   );
+  return sheet;
+}
+
+// A square of a photo, as a photo of its own.
+export const pieceOf = (photo: Photo, frame: Frame): Photo =>
+  squareOf(photo, frame, Math.max(1, Math.round(frame.side))).canvas;
+
+// Cuts a square out of a photo and turns it into what gets stored: scaled to
+// AVATAR_SIDE, as a data URL.
+export function cutPhoto(photo: Photo, frame: Frame): string {
+  const { canvas, context } = squareOf(photo, frame, AVATAR_SIDE);
   const webp = canvas.toDataURL("image/webp", 0.92);
   if (webp.startsWith("data:image/webp")) return webp;
   // Safari can't write WebP, and a busy photo as a PNG is too large to save.
@@ -64,18 +75,15 @@ export function cutPhoto(photo: Photo, { x, y, side }: Frame): string {
   return canvas.toDataURL("image/jpeg", 0.92);
 }
 
-// A saved avatar's picture as a data URL, the form the face finder takes.
-export async function savedAvatarImage(id: string): Promise<string> {
+// A saved avatar's picture, the form the face finder takes.
+export async function savedAvatarPhoto(id: string): Promise<Photo> {
   const response = await fetch(avatarSrc(id));
   if (!response.ok) throw new Error("The picture couldn't be loaded");
-  const blob = await response.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      typeof reader.result === "string"
-        ? resolve(reader.result)
-        : reject(new Error("The picture couldn't be read"));
-    reader.onerror = () => reject(new Error("The picture couldn't be read"));
-    reader.readAsDataURL(blob);
-  });
+  return readPhoto(await response.blob());
+}
+
+// The pixels that shapes are fitted to, or null when the picture can't be read.
+export async function loadPicture(src: string): Promise<Picture | null> {
+  const pixels = await loadAvatarPixels(src, AVATAR_SIDE);
+  return pixels && { pixels, side: AVATAR_SIDE };
 }

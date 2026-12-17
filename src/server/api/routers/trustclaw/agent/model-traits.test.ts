@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/server/clients/redis", () => ({ getRedis: () => null }));
 
-import { acceptsImages, lightThinking } from "./model-traits";
+import { acceptsImages, lightThinking, quickLook } from "./model-traits";
 
 const fetchMock = vi.fn<(url: string) => Promise<Response>>();
 
@@ -58,5 +58,51 @@ describe("lightThinking", () => {
     expect(lightThinking("deepseek-v4-flash")).toEqual({});
     expect(lightThinking("moonshot/kimi-k2.6")).toEqual({});
     expect(lightThinking("claude-sonnet-5-5")).toEqual({});
+  });
+});
+
+describe("quickLook", () => {
+  const claude = { providerOptions: { anthropic: { effort: "low" } } };
+  const openai = { providerOptions: { openai: { reasoningEffort: "low" } } };
+  const gemini = (thinkingConfig: object) => ({
+    providerOptions: { google: { thinkingConfig } },
+  });
+
+  it.each([
+    ["claude-opus-5-5", claude],
+    ["claude-sonnet-5-5", claude],
+    ["anthropic/claude-haiku-5-5", claude],
+    ["claude-opus-4-6", claude],
+    ["google/gemini-3.8-flash", gemini({ thinkingLevel: "low" })],
+    ["google/gemini-2.5-flash", gemini({ thinkingBudget: 0 })],
+    ["openai/gpt-5.5", openai],
+    ["openrouter/openai/gpt-5.5", openai],
+    ["moonshot/kimi-k3", openai],
+    ["openrouter/moonshotai/kimi-k3", openai],
+  ])("keeps %s from thinking long", (modelId, settings) => {
+    expect(quickLook(modelId)).toEqual(settings);
+  });
+
+  it("covers whatever serves a company slot", () => {
+    expect(quickLook("company/gpt")).toEqual(quickLook("company/gemini-flash"));
+    expect(quickLook("company/gpt")).toMatchObject(openai);
+    expect(quickLook("company/gpt")).toMatchObject(
+      gemini({ thinkingLevel: "low" }),
+    );
+  });
+
+  // Each of these turns the setting down, and the whole request with it.
+  it.each([
+    "claude-haiku-4-5",
+    "claude-sonnet-4-5",
+    "claude-3-5-sonnet-20241022",
+    "google/gemini-2.5-pro",
+    "openai/gpt-4o",
+    "openai/gpt-5-pro",
+    "openai/gpt-5-chat-latest",
+    "openrouter/meta-llama/llama-4-maverick",
+    "xai/grok-4",
+  ])("asks nothing of %s", (modelId) => {
+    expect(quickLook(modelId)).toEqual({});
   });
 });

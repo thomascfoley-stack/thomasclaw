@@ -219,6 +219,9 @@ export function clearOutline(rig: AvatarRig, part: RigPart): AvatarRig {
   return oval ? withOval(rig, part, { ...oval, outline: undefined }) : rig;
 }
 
+export const clearOutlines = (rig: AvatarRig) =>
+  listParts(rig).reduce((next, { part }) => clearOutline(next, part), rig);
+
 // Puts a cut-out part in front of every other one. Only the ones brought
 // forward before get a number, so shapes drawn later still land where they
 // usually would among the rest.

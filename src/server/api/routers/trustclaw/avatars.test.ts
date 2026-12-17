@@ -10,19 +10,11 @@ const mocks = vi.hoisted(() => ({
   avatarUpdateMany: vi.fn(),
   avatarDeleteMany: vi.fn(),
   conversationUpdateMany: vi.fn(),
-  generateObject: vi.fn(),
 }));
 
 vi.mock("~/env", () => ({ env: {} }));
 vi.mock("~/server/auth", () => ({ auth: {} }));
 vi.mock("~/server/radar/access", () => ({ isRadarUser: () => false }));
-vi.mock("ai", () => ({ generateObject: mocks.generateObject }));
-vi.mock("./agent/resolve-model", () => ({
-  resolveAgentModel: (_: string, modelId: string) =>
-    modelId.startsWith("house/")
-      ? Promise.reject(new Error("Add your own AI key"))
-      : Promise.resolve(modelId),
-}));
 vi.mock("~/server/clients/db", () => ({
   db: {
     composioClawInstance: { findUnique: mocks.instanceFindUnique },
@@ -42,8 +34,6 @@ import { createCallerFactory, router } from "~/server/api/trpc";
 import type { createTRPCContext } from "~/server/api/trpc";
 import { MAX_AVATARS } from "./avatar-image";
 import { deleteAvatar } from "./deleteAvatar";
-import { findAvatarFace } from "./findAvatarFace";
-import { foundFaceSchema } from "./findAvatarFace.schema";
 import { getAvatars } from "./getAvatars";
 import { saveAvatar } from "./saveAvatar";
 
@@ -52,7 +42,7 @@ type Session = NonNullable<
 >;
 
 const createCaller = createCallerFactory(
-  router({ deleteAvatar, findAvatarFace, getAvatars, saveAvatar }),
+  router({ deleteAvatar, getAvatars, saveAvatar }),
 );
 const caller = createCaller({
   headers: new Headers(),
@@ -72,7 +62,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.instanceFindUnique.mockResolvedValue({
     id: "inst_1",
-    anthropicModel: "claude-opus-5-5",
   });
   mocks.avatarCount.mockResolvedValue(0);
   mocks.avatarCreate.mockResolvedValue({ id: ID });
@@ -196,128 +185,5 @@ describe("deleteAvatar", () => {
     mocks.avatarDeleteMany.mockResolvedValue({ count: 0 });
     await expect(caller.deleteAvatar({ id: ID })).rejects.toThrow(/not found/);
     expect(mocks.conversationUpdateMany).not.toHaveBeenCalled();
-  });
-});
-
-describe("findAvatarFace", () => {
-  const face = {
-    hasFace: true,
-    head: { cx: 0.5, cy: 0.4, rx: 0.3, ry: 0.9 },
-    eyes: [
-      { cx: 0.4, cy: 0.35, rx: 0.05, ry: 0.03 },
-      { cx: 0.6, cy: 0.35, rx: 0.05, ry: 0.03 },
-    ],
-    mouth: { cx: 0.5, cy: 0.55, rx: 0.1, ry: 0.03 },
-    nose: null,
-    sways: [],
-    hands: [
-      {
-        label: "Right hand",
-        cx: 0.85,
-        cy: 0.7,
-        rx: 0.1,
-        ry: 0.15,
-        ax: 0.75,
-        ay: 0.9,
-      },
-    ],
-  };
-
-  it("sends the picture to the model and returns the face it found, pulled into range", async () => {
-    mocks.generateObject.mockResolvedValue({ object: face });
-    const result = await caller.findAvatarFace({ image: PNG });
-    expect(result.found).toBe(true);
-    expect(result.rig.eyes).toHaveLength(2);
-    expect(result.rig.head.ry).toBe(0.6);
-    expect(result.rig.energy).toBe(1);
-    expect(result.rig.sways).toEqual([{ ...face.hands[0], hand: true }]);
-    const sent = JSON.stringify(mocks.generateObject.mock.calls[0]?.[0]);
-    expect(sent).toContain('"type":"image"');
-    expect(sent).toContain('"mediaType":"image/png"');
-  });
-
-  it("uses the first two hands of a picture that shows more", async () => {
-    const hands = [0.1, 0.3, 0.6, 0.9].map((cx) => ({ ...face.hands[0]!, cx }));
-    const seen = { ...face, hands };
-    expect(foundFaceSchema.safeParse(seen).success).toBe(true);
-    mocks.generateObject.mockResolvedValue({ object: seen });
-    const { rig } = await caller.findAvatarFace({ image: PNG });
-    expect(rig.sways.map((sway) => sway.cx)).toEqual([0.1, 0.3]);
-  });
-
-  it("looks with the user's own model, and keeps Kimi from overthinking", async () => {
-    mocks.generateObject.mockResolvedValue({ object: face });
-    await caller.findAvatarFace({ image: PNG });
-    mocks.instanceFindUnique.mockResolvedValue({
-      id: "inst_1",
-      anthropicModel: "moonshot/kimi-k3",
-    });
-    await caller.findAvatarFace({ image: PNG });
-    expect(mocks.generateObject.mock.calls[0]?.[0]).toMatchObject({
-      model: "claude-opus-5-5",
-    });
-    expect(mocks.generateObject.mock.calls[0]?.[0]).not.toHaveProperty(
-      "providerOptions",
-    );
-    expect(mocks.generateObject.mock.calls[1]?.[0]).toMatchObject({
-      model: "moonshot/kimi-k3",
-      providerOptions: { openai: { reasoningEffort: "low" } },
-    });
-  });
-
-  it("says a key is needed, and looks with nobody else's model, without one", async () => {
-    mocks.instanceFindUnique.mockResolvedValue({
-      id: "inst_1",
-      anthropicModel: "house/kimi-k3",
-    });
-    await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
-      found: false,
-      needsKey: true,
-      rig: DEFAULT_RIG,
-    });
-    expect(mocks.generateObject).not.toHaveBeenCalled();
-  });
-
-  it("doesn't ask a model that can't look at pictures", async () => {
-    mocks.instanceFindUnique.mockResolvedValue({
-      id: "inst_1",
-      anthropicModel: "deepseek/deepseek-v4-pro",
-    });
-    await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
-      found: false,
-      needsKey: false,
-      cantSee: true,
-      rig: DEFAULT_RIG,
-    });
-    expect(mocks.generateObject).not.toHaveBeenCalled();
-  });
-
-  it("hands back the starting rig when there is no face or the model fails", async () => {
-    mocks.generateObject.mockResolvedValue({
-      object: { ...face, hasFace: false },
-    });
-    await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
-      found: false,
-      needsKey: false,
-      rig: DEFAULT_RIG,
-    });
-    const quiet = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    mocks.generateObject.mockRejectedValue(new Error("no vision"));
-    await expect(caller.findAvatarFace({ image: PNG })).resolves.toEqual({
-      found: false,
-      needsKey: false,
-      failed: true,
-      rig: DEFAULT_RIG,
-    });
-    quiet.mockRestore();
-  });
-
-  it("refuses something that isn't a picture before calling the model", async () => {
-    await expect(
-      caller.findAvatarFace({ image: "data:text/html;base64,PGI+" }),
-    ).rejects.toThrow(/can't be used/);
-    expect(mocks.generateObject).not.toHaveBeenCalled();
   });
 });

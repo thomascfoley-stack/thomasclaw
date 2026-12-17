@@ -32,6 +32,17 @@ const config = {
         ],
       },
       {
+        // The networks of the face finder, whose names change with what is in
+        // them (known-face-nets.ts).
+        source: "/face/:name(.+-[0-9a-f]{8}\\.\\w+)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
         source: "/:path*",
         headers: [
           {

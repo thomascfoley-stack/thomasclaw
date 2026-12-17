@@ -23,6 +23,12 @@ it("says where memory is kept on this site, not where it might be", () => {
   expect(there).not.toContain("If you connect your own HydraDB");
 });
 
+it("says when an avatar's picture goes to an AI company", () => {
+  expect(renderToStaticMarkup(<Page />)).toMatch(
+    /your browser looks for the face in it\. Only if your browser isn(&#x27;|')t sure, the picture also goes to your AI model/,
+  );
+});
+
 it("names who runs the site and how to reach them", () => {
   const html = renderToStaticMarkup(<Page />);
   expect(html).toContain(`Claw is run by ${OPERATOR_NAME}`);

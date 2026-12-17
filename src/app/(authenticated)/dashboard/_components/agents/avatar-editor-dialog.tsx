@@ -26,13 +26,25 @@ import type { AvatarMood } from "~/lib/live-avatar/pose";
 import { DEFAULT_RIG, fitRig, type AvatarRig } from "~/lib/live-avatar/rig";
 import { cn } from "~/lib/utils";
 import type { Picture } from "~/lib/live-avatar/snap";
-import { findFace, type FoundFace } from "./avatar-find-face";
-import { fitAll, fitPart, mergeFound, withoutStock } from "./avatar-fit";
+import { faceNote, NOT_FOUND, shownTo } from "./avatar-face-note";
+import { findFace, loadFinders, type MarkedFace } from "./avatar-find-face";
+import {
+  fitAll,
+  fitPart,
+  isTouched,
+  mergeFound,
+  nextBase,
+  ownParts,
+  partAfter,
+  savedBase,
+  withoutStock,
+} from "./avatar-fit";
 import {
   followHead,
   headFrame,
   middleFrame,
   reframe,
+  wholeFrame,
   type Frame,
 } from "./avatar-frame";
 import { AvatarRigOverlay } from "./avatar-rig-overlay";
@@ -46,15 +58,15 @@ import {
 import { AvatarRigTools, type RigTool } from "./avatar-rig-tools";
 import { AvatarShapeBrush } from "./avatar-shape-brush";
 import {
-  AVATAR_SIDE,
   avatarSrc,
   cutPhoto,
+  loadPicture,
   readPhoto,
-  savedAvatarImage,
+  savedAvatarPhoto,
   type Photo,
 } from "./avatar-upload";
 import { LiveAvatar } from "./live-avatar";
-import { loadAvatarPixels } from "./live-avatar-pixels";
+import { useCloserLook } from "./use-closer-look";
 import { useRigHistory } from "./use-rig-history";
 
 const MOODS: { mood: AvatarMood; label: string }[] = [
@@ -77,14 +89,6 @@ const REST = 150;
 
 const fittedNote = (count: number) =>
   `Fitted ${count === 1 ? "one shape" : `${count} shapes`} to the picture.`;
-
-const PLACE_HEAD =
-  "Put the Head mark around the head, then press Crop to head.";
-
-async function readPicture(src: string): Promise<Picture | null> {
-  const pixels = await loadAvatarPixels(src, AVATAR_SIDE);
-  return pixels && { pixels, side: AVATAR_SIDE };
-}
 
 interface AvatarEditorDialogProps {
   open: boolean;
@@ -109,11 +113,13 @@ export function AvatarEditorDialog({
   const [upload, setUpload] = useState<string | null>(null);
   // The photo that was uploaded, and which square of it is the picture.
   const [photo, setPhoto] = useState<{ all: Photo; frame: Frame } | null>(null);
-  const { rig, setRig, mark, undo, canUndo, restart } = useRigHistory(
+  const history = useRigHistory(
     avatar?.rig ?? DEFAULT_RIG,
+    avatar && savedBase(avatar.rig),
   );
-  // The rig as it was before the user changed anything, to tell what they did.
-  const [base, setBase] = useState(rig);
+  const { rig, base, setRig, mark, canUndo } = history;
+  // The rig that is there without the user having changed anything.
+  const [given, setGiven] = useState(rig);
   const [played, setPlayed] = useState(rig);
   useEffect(() => {
     const rest = setTimeout(() => setPlayed(rig), REST);
@@ -133,9 +139,6 @@ export function AvatarEditorDialog({
   const [note, setNote] = useState<string | null>(null);
   const [over, setOver] = useState(false);
 
-  const find = trpc.trustclaw.findAvatarFace.useMutation();
-  const look = (image: string): Promise<FoundFace> =>
-    find.mutateAsync({ image });
   const save = trpc.trustclaw.saveAvatar.useMutation({
     onSuccess: async ({ id }) => {
       await utils.trustclaw.getAvatars.invalidate();
@@ -147,23 +150,52 @@ export function AvatarEditorDialog({
 
   const src = avatar ? avatarSrc(avatar.id) : upload;
   const [picture, setPicture] = useState<Picture | null>(null);
-  const [fitting, setFitting] = useState(false);
-  const busy = find.isPending || fitting;
+  const [work, setWork] = useState<"finding" | "fitting" | null>(null);
+  const busy = work !== null;
   const unsaved =
-    !!upload || rig !== base || name.trim() !== (avatar?.name ?? "");
-  const looked = useRef(false);
-  const closed = useRef(false);
+    !!upload || rig !== given || name.trim() !== (avatar?.name ?? "");
+  // Whether something saw the face for sure, so a guess can't replace it.
+  const seen = useRef(!!avatar);
   useEffect(() => {
-    closed.current = false;
-    return () => {
-      closed.current = true;
-    };
+    if (!seen.current) void loadFinders();
   }, []);
-  const stopped = () => closed.current;
+  const fittedOnce = useRef(false);
+  // How often better marks have come.
+  const [improved, setImproved] = useState(0);
+  const { looking, begin, hold, look } = useCloserLook({
+    isUntouched: () => !isTouched(history.now().rig, history.now().base),
+    onBetter: (marks) => {
+      const { rig: before } = history.now();
+      history.improve(marks);
+      const { rig: after } = history.now();
+      setSelected((part) => part && partAfter(part, before, after));
+      setImproved((times) => times + 1);
+    },
+    onMove: (all, marks) => {
+      show(all, marks.frame);
+      const { energy, body } = history.now().rig;
+      history.restart({ ...marks.rig, energy, body });
+      setSelected(null);
+      setClose(null);
+    },
+  });
+  // What the AI model makes of a face. It isn't asked about one the browser is
+  // sure of.
+  async function lookCloser(
+    all: Photo,
+    face: MarkedFace,
+    signal: AbortSignal,
+    kept?: Frame,
+  ) {
+    const sure = face.state === "sure";
+    const looked = sure ? null : await look(all, face, signal, kept);
+    if (sure || looked?.state === "found") seen.current = true;
+    return looked;
+  }
   useEffect(() => {
     if (!src) return;
     let gone = false;
-    void readPicture(src).then((read) => {
+    void loadPicture(src).then((read) => {
       if (!gone) setPicture(read);
     });
     return () => {
@@ -190,8 +222,16 @@ export function AvatarEditorDialog({
   }
 
   function stepBack() {
-    undo();
+    if (history.undoesLook) begin();
+    history.undo();
     setNote(null);
+  }
+
+  function show(all: Photo, frame: Frame) {
+    const image = cutPhoto(all, frame);
+    setUpload(image);
+    setPhoto({ all, frame });
+    return image;
   }
 
   function select(part: RigPart | null) {
@@ -220,52 +260,56 @@ export function AvatarEditorDialog({
     if (!busy) stepBack();
   }
 
+  // Whether the browser's marks go into the rig.
+  const canUse = ({ state }: MarkedFace) =>
+    state === "sure" || (state === "unsure" && !seen.current);
+
   async function pick(file: File | undefined) {
     if (!file) return;
+    const signal = begin();
     let all: Photo;
-    let image: string;
     try {
       all = await readPhoto(file);
-      image = cutPhoto(all, middleFrame(all));
+      if (signal.aborted) return;
+      show(all, middleFrame(all));
     } catch {
+      if (signal.aborted) return;
       setNote("That picture couldn't be read. Try a PNG, JPEG or WebP.");
       return;
     }
-    setUpload(image);
-    setPhoto({ all, frame: middleFrame(all) });
     setNote(null);
     setName(
       (current) => current || file.name.replace(/\.[^.]+$/, "").slice(0, 40),
     );
-    setFitting(true);
+    setWork("finding");
     try {
-      const face = await findFace(all, look);
-      setUpload(face.image);
-      setPhoto({ all, frame: face.frame });
-      const read = face.found ? await readPicture(face.image) : null;
-      setBase(face.rig);
-      const ready = read
-        ? (await fitAll(face.rig, read, stopped)).rig
-        : face.rig;
-      restart(ready);
-      const looseHand = ready.sways.some((sway) => sway.hand && !sway.outline);
-      setNote(
-        face.found
-          ? `Found the face. If a shape looks off, pick it and pull its edge into place.${looseHand ? " Brush over the hand so it waves cleanly." : ""}`
-          : face.needsKey
-            ? `${PLACE_HEAD} Add an AI key in Settings and I'll find faces for you.`
-            : face.cantSee
-              ? `This AI model can't look at pictures. ${PLACE_HEAD} Or pick another model in Settings.`
-              : face.failed
-                ? `The AI couldn't look just now. ${PLACE_HEAD}`
-                : `I couldn't find the face. ${PLACE_HEAD}`,
-      );
-      if (!face.found) setSelected({ kind: "head" });
+      const face = await findFace(all);
+      if (signal.aborted) return;
+      show(all, face.frame);
+      history.restart(face.rig);
+      setWork(null);
+
+      const looked = await lookCloser(all, face, signal);
+      if (signal.aborted) return;
+      const { rig: now, base } = history.now();
+      const note = faceNote(face.state, looked, now);
+      if (seen.current || face.state === "unsure") {
+        const loose = now.sways.some((sway) => sway.hand && !sway.outline);
+        setNote(
+          loose ? `${note} Brush over the hand so it waves cleanly.` : note,
+        );
+      } else if (!isTouched(now, base)) {
+        setNote(note);
+        setSelected({ kind: "head" });
+      } else if (looked?.otherModel) {
+        setNote(shownTo(looked.otherModel));
+      }
     } catch {
-      setNote(`I couldn't look for the face. ${PLACE_HEAD}`);
+      if (signal.aborted) return;
+      setNote(NOT_FOUND);
       setSelected({ kind: "head" });
     } finally {
-      setFitting(false);
+      if (!signal.aborted) setWork(null);
     }
   }
 
@@ -275,82 +319,122 @@ export function AvatarEditorDialog({
     if (!photo || busy) return;
     const { all, frame } = photo;
     const near = headFrame(all, frame, withoutStock(rig));
-    const image = cutPhoto(all, near);
-    setFitting(true);
+    const signal = begin();
+    setWork("finding");
     setNote(null);
     setClose(null);
     try {
-      setUpload(image);
-      setPhoto({ all, frame: near });
-      const face = await find.mutateAsync({ image }).catch(() => null);
-      const [mine, start] = face?.found
+      const image = show(all, near);
+      const face = await findFace(all, near);
+      if (signal.aborted) return;
+      const found = canUse(face);
+      // A face that was seen and is still where it was needn't be looked for.
+      const settled = seen.current && !ownParts(rig, base).head;
+      const [mine, start] = found
         ? [withoutStock(rig), withoutStock(base)]
         : [rig, base];
       const carry = (from: AvatarRig) =>
         reframe(followHead(from, start), frame, near);
-      const next = face?.found
-        ? mergeFound(carry(mine), face.rig, carry({ ...start, head: rig.head }))
-        : carry(mine);
-      const read = await readPicture(image);
-      setBase(next);
-      restart(read ? (await fitAll(next, read, stopped)).rig : next);
+      const [now, was] = [carry(mine), carry({ ...start, head: rig.head })];
+      const next = found ? mergeFound(now, face.rig, was) : now;
+      setWork("fitting");
+      const read = await loadPicture(image);
+      const ready = read
+        ? (await fitAll(next, read, () => signal.aborted, face.rig)).rig
+        : next;
+      if (signal.aborted) return;
+      history.restart(ready, nextBase(ready, now, was));
+      setWork(null);
+
+      const looked = settled ? null : await lookCloser(all, face, signal, near);
+      if (signal.aborted) return;
       setNote(
-        face?.found
-          ? "Found the face. If a shape looks off, pick it and pull its edge into place."
-          : "Now pick any part that is off and pull it into place.",
+        faceNote(
+          found ? face.state : "none",
+          looked,
+          history.now().rig,
+          "Now pick any part that is off and pull it into place.",
+        ),
       );
+    } catch {
+      if (signal.aborted) return;
+      // The marks are still those of the square from before.
+      setUpload(upload);
+      setPhoto(photo);
+      setNote("That didn't work. Try again in a moment.");
     } finally {
-      setFitting(false);
+      if (!signal.aborted) setWork(null);
     }
   }
 
   // An avatar from before shapes could follow their edges gets that the first
   // time it is opened.
   async function fitSaved() {
-    if (!avatar || looked.current) return;
+    if (!avatar || fittedOnce.current) return;
     if (avatar.rig.fitted || hasShapes(avatar.rig)) return;
-    looked.current = true;
-    const read = await readPicture(avatarSrc(avatar.id));
-    if (!read) return;
-    setFitting(true);
-    const { rig: next, fitted } = await fitAll(avatar.rig, read, stopped);
-    setFitting(false);
+    fittedOnce.current = true;
+    const signal = begin();
+    const read = await loadPicture(avatarSrc(avatar.id));
+    if (!read || signal.aborted) return;
+    setWork("fitting");
+    const { rig: next, fitted } = await fitAll(
+      avatar.rig,
+      read,
+      () => signal.aborted,
+    );
+    if (signal.aborted) return;
+    setWork(null);
     if (fitted.length === 0) return;
     change(next);
-    setBase(next);
+    setGiven(next);
     setNote(`${fittedNote(fitted.length)} Save to keep it.`);
   }
 
   // Looks for the face again and snaps every shape the user hasn't drawn
-  // themselves to its edges. Without a model that can look, the shapes snap
-  // from where they are.
+  // themselves to its edges. When nobody can find it, the shapes snap from
+  // where they are.
   async function autoFit() {
-    if (!src || !picture || busy) return;
-    setFitting(true);
+    if (!picture || busy) return;
+    const signal = begin();
+    setWork("finding");
     setNote(null);
     try {
-      const image = avatar ? await savedAvatarImage(avatar.id) : src;
-      const face = await look(image).catch(() => null);
-      const placed = face?.found ? mergeFound(rig, face.rig, base) : rig;
-      const { rig: next, fitted } = await fitAll(placed, picture, stopped);
-      if (placed !== rig || fitted.length > 0) change(next);
+      const all = photo?.all ?? (avatar && (await savedAvatarPhoto(avatar.id)));
+      if (!all || signal.aborted) return;
+      const kept = photo?.frame ?? wholeFrame(all);
+      const face = await findFace(all, kept);
+      if (signal.aborted) return;
+      const found = canUse(face);
+      const placed = found ? mergeFound(rig, face.rig, base) : rig;
+      setWork("fitting");
+      const { rig: next, fitted } = await fitAll(
+        placed,
+        picture,
+        () => signal.aborted,
+        face.rig,
+      );
+      if (signal.aborted) return;
+      const changed = found || fitted.length > 0;
+      if (changed) change(next);
+      history.settle(nextBase(next, rig, base), changed);
+      setWork(null);
+
+      const looked = await lookCloser(all, face, signal, kept);
+      if (signal.aborted) return;
       setNote(
-        fitted.length > 0
-          ? fittedNote(fitted.length)
-          : face?.found
-            ? "Every shape is in place."
-            : face?.needsKey
-              ? "Nothing new to fit. Move each shape close to its spot first, or add an AI key in Settings and I'll find them for you."
-              : face?.cantSee
-                ? "This AI model can't look at pictures. Move each shape close to its spot first, or pick another model in Settings."
-                : face && !face.failed
-                  ? "Nothing new to fit. Move each shape close to its spot first, or brush over it with Select."
-                  : "The AI couldn't look just now. Move each shape close to its spot, then try again.",
+        faceNote(
+          found ? face.state : "none",
+          looked,
+          history.now().rig,
+          fitted.length > 0
+            ? fittedNote(fitted.length)
+            : "Nothing new to fit. Move each shape close to its spot first, or brush over it with Select.",
+        ),
       );
     } catch {
-      setNote("That didn't work. Try again in a moment.");
+      if (!signal.aborted) setNote("That didn't work. Try again in a moment.");
     } finally {
-      setFitting(false);
+      if (!signal.aborted) setWork(null);
     }
   }
 
@@ -371,7 +455,10 @@ export function AvatarEditorDialog({
     void pick(event.dataTransfer.files[0]);
   }
 
-  const progress = find.isPending ? "Finding the face…" : "Fitting the shapes…";
+  const progress =
+    work === "finding" ? "Finding the face…" : "Fitting the shapes…";
+  const line =
+    note ?? (looking ? "Looking closer with your AI model…" : undefined);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -421,7 +508,10 @@ export function AvatarEditorDialog({
         ) : (
           <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_15rem]">
             <div className="space-y-3">
-              <div className="bg-muted relative aspect-square w-full overflow-hidden rounded-xl">
+              <div
+                onPointerDownCapture={hold}
+                className="bg-muted relative aspect-square w-full overflow-hidden rounded-xl"
+              >
                 <div
                   className="absolute inset-0 transition-transform duration-200 motion-reduce:transition-none"
                   style={
@@ -446,6 +536,7 @@ export function AvatarEditorDialog({
                       rig={rig}
                       selected={selected}
                       zoom={zoom}
+                      improved={improved}
                       faint={tool !== "shape" && !!picked}
                       onSelect={setSelected}
                       onDragStart={() => {
@@ -478,10 +569,10 @@ export function AvatarEditorDialog({
                 role="status"
                 className={cn(
                   "text-muted-foreground text-sm",
-                  (busy || !note) && "sr-only",
+                  (busy || !line) && "sr-only",
                 )}
               >
-                {busy ? progress : note}
+                {busy ? progress : line}
               </p>
               {/* Kept on the page while it waits, so the keyboard doesn't lose its place. */}
               <div
@@ -603,7 +694,9 @@ export function AvatarEditorDialog({
           <Button
             type="button"
             disabled={!src || !name.trim() || busy || save.isPending}
-            onClick={() =>
+            onClick={() => {
+              // What is saved is what is there now.
+              begin();
               void save
                 .mutateAsync({
                   id: avatar?.id,
@@ -611,8 +704,8 @@ export function AvatarEditorDialog({
                   image: avatar ? undefined : (upload ?? undefined),
                   rig: { ...fitRig(rig), fitted: true },
                 })
-                .catch(() => undefined)
-            }
+                .catch(() => undefined);
+            }}
           >
             {save.isPending && <Spinner />}
             Save avatar
